@@ -1159,11 +1159,13 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let font_size = opts.get("font_size").and_then(|x| x.as_u64()).unwrap_or(14).clamp(8, 24) as u32;
     let keep_headings = pdf_opt_bool(opts, "keep_headings", true);
     let neutral_colors = pdf_opt_bool(opts, "neutral_colors", false);
+    let mermaid_center = pdf_opt_bool(opts, "mermaid_center", false);
     let page_numbers = pdf_opt_bool(opts, "page_numbers", true);
     let paper = pdfexport::paper_name(&page_size);
     let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
     let footer_margin = pdfexport::footer_margin_mm(margin_mm, body_pad, page_numbers);
-    let bottom_margin = if page_numbers { footer_margin } else { margin_mm };
+    let top_margin = pdfexport::top_margin_mm(margin_mm, body_pad);
+    let bottom_margin = footer_margin;
     // Ask where to save first (native dialog: XDG portal / GTK on Linux,
     // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
     // no print work and leaves the export modal open.
@@ -1202,6 +1204,12 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // default, forced off by offline and lockdown in security::effective);
     // off = no fetch, the image renders as its alt text.
     let remote_ok = security::effective(&cfg_value()).sec.remote_media;
+    let mermaid_ok = security::effective(&cfg_value()).sec.mermaid;
+    let accent = themefs::fonts(&root)
+        .into_iter()
+        .find(|(k, _)| *k == themefs::ACCENT_KIND.0)
+        .and_then(|(_, v)| pdfexport::parse_accent(&v))
+        .unwrap_or(pdfexport::DEFAULT_ACCENT);
     let render = || {
         let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new(), remote: pdfexport::RemoteBudget::new(remote_ok) };
         let mut img = |u: &str| st.resolve(u);
@@ -1212,7 +1220,9 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             font_size,
             keep_headings,
             neutral_colors,
-            page_numbers,
+            mermaid: mermaid_ok,
+            mermaid_center,
+            accent,
         };
         pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
     };
@@ -1224,7 +1234,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // every path, the timeout included (pdfexport::print_via_private_tmp).
     let bytes = pdfexport::print_via_private_tmp(&std::env::temp_dir(), std::time::Duration::from_secs(35), |out, done| {
         app.run_on_main_thread(move || {
-            pdfexport::start_print_on_main(html, out, paper, landscape, margin_mm, bottom_margin, done);
+            pdfexport::start_print_on_main(html, out, paper, landscape, top_margin, margin_mm, bottom_margin, done);
         })
         .map_err(|e| e.to_string())
     })
@@ -15126,18 +15136,23 @@ mod tests {
         }
         // #187 (3477e8b, #232) replaced the "not bundled" stub `loadMermaid: () => engineOff("mermaid") || ...`
         // with the vendored loader: it must still name its switch FIRST, before any fetch, global or
-        // config, and every Mermaid entry (plugin API, __osLibs, the app's renderMermaid) is that one loader
-        let m = js.find("function loadMermaid() {").expect("loadMermaid");
-        let mb = &js[m..m + js[m..].find("\n    }\n").expect("loadMermaid end")];
-        let ask = mb.find("const off = engineOff(\"mermaid\"); if (off) return off;").expect("loadMermaid names its switch when off");
-        for later in ["loadOnce(", "mermaidReady()", "loadScript(\"mermaid/mermaid.min.js\"", "window.mermaid", "configureMermaid("] {
-            assert!(ask < mb.find(later).unwrap_or_else(|| panic!("loadMermaid: {later}")), "loadMermaid: {later} runs before the switch");
+        // config, and every Mermaid entry (plugin API, __osLibs, the app's renderMermaid) is that one
+        // gated module.
+        let m = js.find("function mermaidModule() {").expect("mermaidModule");
+        let mb = &js[m..m + js[m..].find("\n    }\n").expect("mermaidModule end")];
+        let ask = mb.find("const off = engineOff(\"mermaid\"); if (off) return off;").expect("mermaidModule names its switch when off");
+        for later in ["loadOnce(", "mermaidReady()", "loadScript(\"mermaid/mermaid.min.js\"", "window.mermaid"] {
+            assert!(ask < mb.find(later).unwrap_or_else(|| panic!("mermaidModule: {later}")), "mermaidModule: {later} runs before the switch");
         }
-        assert_eq!(js.matches("loadScript(\"mermaid/").count(), 1, "Mermaid is fetched only inside the gated loader");
-        assert_eq!(js.matches("function loadMermaid(").count(), 1, "one Mermaid loader");
+        assert_eq!(js.matches("loadScript(\"mermaid/").count(), 1, "Mermaid is fetched only inside the gated module");
+        assert_eq!(js.matches("loadOnce(\"mermaid\"").count(), 1, "one Mermaid loader");
+        assert_eq!(js.matches("function loadMermaid(").count(), 1, "one Mermaid loader export");
+        let lm = js.find("function loadMermaid() {").expect("loadMermaid");
+        let lb = &js[lm..lm + js[lm..].find("\n    }\n").expect("loadMermaid end")];
+        assert!(lb.contains("mermaidModule().then(M => configureMermaid(M))") && !lb.contains("window.mermaid") && !lb.contains("loadScript("), "loadMermaid reaches Mermaid only through the gated module");
         let r = js.find("function renderMermaid(").expect("renderMermaid");
         let rb = &js[r..r + js[r..].find("\n    }\n").expect("renderMermaid end")];
-        assert!(rb.contains("return loadMermaid().then(") && !rb.contains("window.mermaid"), "renderMermaid reaches Mermaid only through the gated loader");
+        assert!(rb.contains("return mermaidModule().then(M => configureMermaid(M, true))") && !rb.contains("window.mermaid"), "renderMermaid reaches Mermaid only through the gated module and configures once");
         let g = js.find("const GATED = {").expect("GATED");
         let gb = &js[g..g + js[g..].find("};").expect("GATED end")];
         assert!(gb.contains("\n      loadMermaid,\n") && !gb.contains("loadMermaid:"), "the plugin API exports the gated loader itself");

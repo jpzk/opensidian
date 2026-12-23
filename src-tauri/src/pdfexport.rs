@@ -2,7 +2,7 @@
 // PDF export: markdown -> standalone HTML -> WebKitGTK print to PDF.
 //
 // This module has no Tauri dependency. The command in main.rs reads the note
-// and images through vaultfs, calls `render_html` here and then prints on the
+// and images through vaultfs, calls `render_html_with` here and then prints on the
 // GTK main thread with `start_print_on_main`. Remote images are fetched only
 // for an explicit export, under `crate::net_allowed`, with timeouts, a byte
 // cap and https/http-only redirects. The page is rendered into a temporary
@@ -79,11 +79,24 @@ pub fn render_after_dialog<P, R>(ask: impl FnOnce() -> Result<Option<P>, String>
    becomes 0.8pt. The reference PDF uses 0.75pt per CSS px (96dpi), so all
    layout lengths below are the measured reference values times 15/16. */
 const K: f64 = 0.9375;
+/// Standalone print page policy: inline scripts/styles (MathJax, Mermaid,
+/// Prism) and data: images/fonts only. It allows no network, frame, object,
+/// form or base-URI target; it backs the trusted-vault gate, not replaces it.
+const EXPORT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
 const EXPORT_CSS: &str = r#"
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.5; color: #000; background: #fff; }
-.export-doc { padding: 30px; }
+.export-doc { display: flow-root; }
+.export-doc > .keep-block:first-child > h1:first-child { margin-bottom: 15.74px; }
+.export-doc > .keep-block:first-child > h1 + h1 { margin-bottom: 11.54px; }
+.export-doc > :last-child,
+.export-doc > :last-child > :last-child,
+.export-doc > :last-child > :last-child > :last-child,
+.export-doc > :last-child > :last-child > :last-child > :last-child { margin-bottom: 0 !important; }
+.math-block { margin: 1em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+.math-display { display: block; margin: 1em 0; text-align: center; }
+.export-doc mjx-assistive-mml { display: none !important; }
 p { margin: 0 0 14.0625px; orphans: 2; widows: 2; break-inside: avoid; }
 h1, h2, h3, h4, h5, h6 { color: #000; font-weight: 700; margin: 15px 0; line-height: 1.3; }
 .export-doc.keep-headings h1, .export-doc.keep-headings h2, .export-doc.keep-headings h3,
@@ -94,7 +107,8 @@ h1, h2, h3, h4, h5, h6 { color: #000; font-weight: 700; margin: 15px 0; line-hei
 .list-head { margin-bottom: 0; }
 .list-continue { margin-top: 0; }
 h1 { font-size: 1.617857rem; margin: 0 0 12.7px; }
-h2 { font-size: 1.461429rem; margin: 13.2px 0 12px; }
+h2 { font-size: 1.461429rem; margin: 16.4px 0 12px; }
+.mermaid-diagram + .keep-block > h2 { margin-top: 14.3px; }
 h3 { font-size: 1.317857rem; margin-top: 13.2px; }
 h4 { font-size: 1.187857rem; }
 h5 { font-size: 1.075714rem; }
@@ -115,17 +129,36 @@ li.task-item.checked { color: #5c5c5c; text-decoration: line-through; }
 blockquote { margin: 0 0 14.0625px; padding: 0 0 0 22.5px; border-left: 1.875px solid #8400f7; }
 blockquote p { margin: 0 0 14.0625px; }
 blockquote > :last-child { margin-bottom: 0; }
-pre { margin: 13.125px 0; padding: 11.25px 15px; background: #fafafa; border-radius: 3.75px; overflow: hidden; white-space: pre; word-wrap: normal; font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; line-height: 1.5; color: #222; }
-pre code { font-family: inherit; font-size: inherit; line-height: inherit; background: transparent; padding: 0; border-radius: 0; white-space: pre; color: #222; display: block; }
+pre { margin: 13.125px 0; padding: 11.25px 15px; background: #E2E9ED; border-radius: 0; overflow: hidden; white-space: pre; word-wrap: normal; font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; line-height: 1.5; color: #23677A; }
+pre code { font-family: inherit; font-size: inherit; line-height: inherit; background: transparent; padding: 0; border-radius: 0; white-space: pre; color: #23677A; display: block; }
+pre code span { color: inherit; }
+pre code .token.string, pre code .token.char { color: #4C626B; }
 code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; background: #fafafa; border-radius: 3.75px; padding: 1.875px 3.28125px; color: #222; }
-table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }
-th, td { border: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
-th { font-weight: 700; }
+/* The outer frame is the table's own border so all four sides are one rounded
+   stroke in the same colour; cells draw only the inner grid lines, and the
+   edge cells drop the side that would double the frame. */
+table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border: 0.9375px solid #e4e4e4; border-radius: 3.75px; }
+th, td { border: 0; border-right: 0.9375px solid #e4e4e4; border-bottom: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
+th { font-weight: 700; text-align: left; }
+tr > th:last-child, tr > td:last-child { border-right: 0; }
+tbody > tr:last-child > th, tbody > tr:last-child > td { border-bottom: 0; }
+table > :first-child > tr:first-child > :first-child { border-top-left-radius: 3.75px; }
+table > :first-child > tr:first-child > :last-child { border-top-right-radius: 3.75px; }
+table > :last-child > tr:last-child > :first-child { border-bottom-left-radius: 3.75px; }
+table > :last-child > tr:last-child > :last-child { border-bottom-right-radius: 3.75px; }
 th p, td p { margin: 0; }
 thead { display: table-header-group; }
 tfoot { display: table-footer-group; }
 tr { break-inside: avoid; }
 img { max-width: 100%; height: auto; zoom: 0.9375; }
+.mermaid-diagram { margin: 8.9px 0; text-align: left; break-inside: avoid; page-break-inside: avoid; }
+.keep-block > h1 + .mermaid-diagram, .keep-block > h2 + .mermaid-diagram,
+.keep-block > h3 + .mermaid-diagram, .keep-block > h4 + .mermaid-diagram { margin-top: -9.4px; }
+.keep-block > h1 + .mermaid-diagram { margin-top: 9.8px; }
+.mermaid-error { margin: -1.4pt 0 13.125px; padding: 0; background: transparent; color: #A83836; font-family: "DejaVu Sans Mono", monospace; font-size: 0.8125rem; line-height: 1.45; white-space: pre; }
+.mermaid-diagram svg { max-width: 100%; height: auto; display: block; zoom: 0.9375; }
+.export-doc.center-mermaid .mermaid-diagram { text-align: center; }
+.export-doc.center-mermaid .mermaid-diagram svg { display: inline-block; }
 .img-alt { color: #5c5c5c; }
 a { color: #7e00e6; text-decoration: underline; }
 .fnref { font-size: 0.832857rem; line-height: 0; vertical-align: super; }
@@ -147,6 +180,8 @@ a { color: #7e00e6; text-decoration: underline; }
 .token.operator, .token.entity, .token.url, .language-css .token.string, .style .token.string { color: #e83146; }
 .token.atrule, .token.attr-value, .token.keyword { color: #d53883; }
 .token.function, .token.class-name { color: #dfac00; }
+.export-doc pre code, .export-doc pre code .token { color: #23677A; }
+.export-doc pre code .token.string, .export-doc pre code .token.char { color: #4C626B; }
 /* Neutral palette (Matugen print rules): black/grey only, no accent colours. */
 .export-doc.neutral-colors { color: #000; background: #fff; }
 .export-doc.neutral-colors a { color: #000; }
@@ -159,6 +194,7 @@ a { color: #7e00e6; text-decoration: underline; }
   padding: 9.375px 12px 9.375px 22.5px; }
 .export-doc.neutral-colors pre, .export-doc.neutral-colors code { background: #f5f5f5; color: #000; }
 .export-doc.neutral-colors th, .export-doc.neutral-colors td { border-color: #aaaaaa; color: #000; }
+.export-doc.neutral-colors table { border-color: #aaaaaa; }
 .export-doc.neutral-colors th { background: #f0f0f0; }
 .export-doc.neutral-colors .img-alt { color: #444444; }
 .export-doc.neutral-colors .fnref a { color: #000; }
@@ -283,7 +319,7 @@ fn url_spans(s: &str) -> Vec<(usize, usize)> {
     out
 }
 
-fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
+fn push_linkified(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
     if !linkify {
         out.push_str(&esc(text));
         return;
@@ -297,6 +333,52 @@ fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
         at = b;
     }
     out.push_str(&esc(&text[at..]));
+}
+
+/// Is a wikilink embed target one of the vault image types?
+fn is_image_embed_target(target: &str) -> bool {
+    let path = target.split(['#', '?']).next().unwrap_or(target);
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg")
+}
+
+/// Obsidian wikilink image embeds `![[pic.png]]` / `![[pic.png|alt]]` render
+/// as images, like the markdown `![alt](pic.png)` form. pulldown emits the
+/// brackets as separate text events, so the caller coalesces consecutive text
+/// first. Non-image embeds stay literal text.
+fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
+    let mut at = 0usize;
+    while let Some(rel) = text[at..].find("![[") {
+        let start = at + rel;
+        let open_end = start + 3;
+        let Some(close_rel) = text[open_end..].find("]]") else { break };
+        let close = open_end + close_rel;
+        let inner = &text[open_end..close];
+        if inner.contains('\n') || inner.is_empty() {
+            push_linkified(out, &text[at..open_end], linkify, ctx);
+            at = open_end;
+            continue;
+        }
+        let (target, alt) = match inner.split_once('|') {
+            Some((t, a)) => (t, a),
+            None => (inner, ""),
+        };
+        if !is_image_embed_target(target) {
+            push_linkified(out, &text[at..close + 2], linkify, ctx);
+            at = close + 2;
+            continue;
+        }
+        push_linkified(out, &text[at..start], linkify, ctx);
+        let alt_text = if alt.is_empty() { target } else { alt };
+        match (ctx.img)(target) {
+            Some(src) => out.push_str(&format!("<img src=\"{}\" alt=\"{}\">", esc(&src), esc(alt_text))),
+            None => out.push_str(&format!("<span class=\"img-alt\">{}</span>", esc(alt_text))),
+        }
+        at = close + 2;
+    }
+    if at < text.len() {
+        push_linkified(out, &text[at..], linkify, ctx);
+    }
 }
 
 /// F2: the only URI schemes a PDF link annotation may carry (the app's
@@ -573,6 +655,18 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                 TagEnd::Image => {}
                 _ => {}
             },
+            Event::InlineMath(t) => {
+                if t.starts_with(char::is_whitespace) || t.ends_with(char::is_whitespace) {
+                    out.push('$');
+                    out.push_str(&esc(t));
+                    out.push('$');
+                } else {
+                    out.push_str(&format!("<span class=\"math math-inline\">{}</span>", esc(t)));
+                }
+            }
+            Event::DisplayMath(t) => {
+                out.push_str(&format!("<span class=\"math math-display\">{}</span>", esc(t)));
+            }
             Event::Text(t) => {
                 if let Some(lang) = code_block.as_ref() {
                     let _ = lang;
@@ -620,7 +714,6 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                     }
                 }
             }
-            _ => {}
         }
         i += 1;
     }
@@ -977,10 +1070,28 @@ fn strip_frontmatter(content: &str) -> &str {
 pub fn render_body(content: &str, include_title: bool, title: &str, img: &mut dyn FnMut(&str) -> Option<String>) -> (String, Vec<Mark>) {
     let content = strip_frontmatter(content);
     let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_TABLES);
+    opts.insert(Options::ENABLE_TABLES | Options::ENABLE_MATH);
     opts.insert(Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
     let norm = normalize_nested_ordered(content);
-    let evs: Vec<Event> = Parser::new_ext(&norm, opts).collect();
+    let raw: Vec<Event> = Parser::new_ext(&norm, opts).collect();
+    // pulldown splits `![[pic.png]]` / `[[note]]` brackets into separate text
+    // events; coalesce adjacent text so wikilink embeds stay one token.
+    let mut evs: Vec<Event> = Vec::with_capacity(raw.len());
+    let mut buf = String::new();
+    for ev in raw {
+        match ev {
+            Event::Text(t) => buf.push_str(&t),
+            other => {
+                if !buf.is_empty() {
+                    evs.push(Event::Text(std::mem::take(&mut buf).into()));
+                }
+                evs.push(other);
+            }
+        }
+    }
+    if !buf.is_empty() {
+        evs.push(Event::Text(buf.into()));
+    }
     let mut ctx = RenderCtx {
         img,
         refs: HashMap::new(),
@@ -1035,7 +1146,33 @@ pub struct RenderOptions {
     pub font_size: u32,
     pub keep_headings: bool,
     pub neutral_colors: bool,
-    pub page_numbers: bool,
+    /// Settings › Security › Mermaid effective value. Off leaves ```mermaid
+    /// fences as plain code and does not inline the vendored Mermaid script.
+    pub mermaid: bool,
+    /// Center Mermaid diagrams in the page column instead of left-aligning
+    /// them.
+    pub mermaid_center: bool,
+    /// Appearance › Accent color as RGB, for gantt bars when neutral colors
+    /// are off.
+    pub accent: [u8; 3],
+}
+
+/// The app's default accent (style.css --accent-h/-s/-l: 258, 88%, 66%).
+pub const DEFAULT_ACCENT: [u8; 3] = [0x8a, 0x5c, 0xf5];
+
+/// Parse an appearance.json accent value ("#rgb" or "#rrggbb", any case).
+pub fn parse_accent(raw: &str) -> Option<[u8; 3]> {
+    let hex = raw.trim().strip_prefix('#')?;
+    let full: String = match hex.len() {
+        3 => hex.chars().flat_map(|c| [c, c]).collect(),
+        6 => hex.to_string(),
+        _ => return None,
+    };
+    if !full.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&full[i..i + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
 impl Default for RenderOptions {
@@ -1047,17 +1184,19 @@ impl Default for RenderOptions {
             font_size: 14,
             keep_headings: true,
             neutral_colors: false,
-            page_numbers: false,
+            mermaid: true,
+            mermaid_center: false,
+            accent: DEFAULT_ACCENT,
         }
     }
 }
 
-/// Bottom space reserved for the page-number footer: the GTK page margin
-/// plus the print HTML's inner bottom padding, in millimetres. The print
-/// job also uses this as its bottom print margin, so body text stops above
-/// the footer on every page (WebKitGTK does not repeat the HTML bottom
-/// padding after a page break). WebKitGTK writes 0.8pt per layout CSS px and
-/// the padding is scaled by K.
+/// Bottom page margin, in millimetres: the GTK page margin plus the body
+/// column's bottom inset (or a small reserved strip for the page-number
+/// footer when the margin is None). The print job uses this as its bottom
+/// print margin and the document has no CSS bottom padding, so every page,
+/// the last one included, ends at the same height. WebKitGTK writes 0.8pt per
+/// layout CSS px and the inset is scaled by K.
 pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f64 {
     let pad_pt = if body_pad == 0 {
         if page_numbers { 24.0 * 0.8 } else { 0.0 }
@@ -1065,6 +1204,415 @@ pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f6
         body_pad as f64 * K * 0.8
     };
     margin_mm + pad_pt * 25.4 / 72.0
+}
+
+/// Top page margin: the GTK page margin plus the body top padding. WebKitGTK
+/// does not repeat the HTML top padding after a page break, so putting it in
+/// the page margin keeps the first line of every page at the same distance
+/// from the paper edge. Normal (27.75pt margin + 32 layout px * 0.8pt = 24pt)
+/// starts the content column at 51.75pt on every page.
+pub fn top_margin_mm(margin_mm: f64, body_pad: u32) -> f64 {
+    margin_mm + body_pad as f64 * K * 0.8 * 25.4 / 72.0
+}
+
+
+/// MathJax's CHTML output, plus the woff fonts it uses, are inlined into the
+/// print page so the hidden GTK WebView needs no base URL, file read or
+/// network. Only added when the note actually holds math.
+const MATHJAX_JS: &str = include_str!("../../ui/vendor/mathjax/tex-chtml-full.js");
+const MATH_FONTS: &[(&str, &[u8])] = &[
+    ("MathJax_AMS-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_AMS-Regular.woff")),
+    ("MathJax_Calligraphic-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Calligraphic-Bold.woff")),
+    ("MathJax_Calligraphic-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Calligraphic-Regular.woff")),
+    ("MathJax_Fraktur-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Fraktur-Bold.woff")),
+    ("MathJax_Fraktur-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Fraktur-Regular.woff")),
+    ("MathJax_Main-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Bold.woff")),
+    ("MathJax_Main-Italic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Italic.woff")),
+    ("MathJax_Main-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Regular.woff")),
+    ("MathJax_Math-BoldItalic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Math-BoldItalic.woff")),
+    ("MathJax_Math-Italic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Math-Italic.woff")),
+    ("MathJax_Math-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Math-Regular.woff")),
+    ("MathJax_SansSerif-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_SansSerif-Bold.woff")),
+    ("MathJax_SansSerif-Italic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_SansSerif-Italic.woff")),
+    ("MathJax_SansSerif-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_SansSerif-Regular.woff")),
+    ("MathJax_Script-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Script-Regular.woff")),
+    ("MathJax_Size1-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size1-Regular.woff")),
+    ("MathJax_Size2-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size2-Regular.woff")),
+    ("MathJax_Size3-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size3-Regular.woff")),
+    ("MathJax_Size4-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size4-Regular.woff")),
+    ("MathJax_Typewriter-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Typewriter-Regular.woff")),
+    ("MathJax_Vector-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Vector-Bold.woff")),
+    ("MathJax_Vector-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Vector-Regular.woff")),
+    ("MathJax_Zero.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Zero.woff")),
+];
+
+fn math_fonts_js() -> String {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let mut s = String::from("{");
+            for (i, (name, bytes)) in MATH_FONTS.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push('"');
+                s.push_str(name);
+                s.push_str("\":\"data:font/woff;base64,");
+                s.push_str(&crate::vaultfs::b64_encode(bytes));
+                s.push('"');
+            }
+            s.push('}');
+            s
+        })
+        .clone()
+}
+
+const MATH_READY_JS: &str = r#"<script>window.MathJax = { startup: { typeset: false }, options: { enableMenu: false, enableAssistiveMml: false }, tex: { packages: { "[-]": ["require"] } }, chtml: { fontURL: "MJXFONTS" } };</script><script>__MJX__</script><script>(function(){
+var FONTS=__FONTS__;
+var OKCLS=/^(mjx-|MJX-|TEX-|MathJax$)/, BADCSS=/^(position|top|left|right|bottom|inset.*|z-index|transform.*|translate|rotate|scale|perspective.*|filter|backdrop-filter|clip-path|mask.*|content|cursor|pointer-events|behavior|-webkit-.*)$/i, DROP=/^(id|href|xlink:href|src|srcset|srcdoc|action|formaction|on.*)$/i;
+/* Keep MathJax output in the same box as the page formula: the same policy
+   as ui/mathview.js (DROP attributes, allow only mjx- classes, drop layout
+   escaping style properties and external url()). */
+function clean(root){
+  var as=root.querySelectorAll('a');
+  for(var i=0;i<as.length;i++){
+    var a=as[i], par=a.parentNode;
+    if(!par) continue;
+    while(a.firstChild) par.insertBefore(a.firstChild,a);
+    par.removeChild(a);
+  }
+  var all=[root].concat(Array.prototype.slice.call(root.querySelectorAll('*')));
+  for(var j=0;j<all.length;j++){
+    var e=all[j], attrs=Array.prototype.slice.call(e.attributes||[]);
+    for(var k=0;k<attrs.length;k++){
+      var n=attrs[k].name, v=attrs[k].value;
+      if(DROP.test(n)){ e.removeAttribute(n); continue; }
+      if(/^data-/i.test(n)&&!/^data-mjx-/i.test(n)){ e.removeAttribute(n); continue; }
+      if(n==='class'){
+        var kept=[];
+        var tok=String(v).split(/\s+/);
+        for(var t=0;t<tok.length;t++) if(tok[t]&&OKCLS.test(tok[t])) kept.push(tok[t]);
+        if(kept.length) e.setAttribute('class',kept.join(' ')); else e.removeAttribute('class');
+      }
+    }
+    var st=e.style;
+    if(st&&st.length){
+      var props=[];
+      for(var p=0;p<st.length;p++) props.push(st[p]);
+      for(var q=0;q<props.length;q++){
+        if(BADCSS.test(props[q])||/url\(|expression\(|image-set\(/i.test(st.getPropertyValue(props[q]))) st.removeProperty(props[q]);
+      }
+    }
+  }
+  return root;
+}
+function unq(s){
+  s=String(s).trim();
+  if(s.length<2) return null;
+  var q=s.charAt(0);
+  if(q!=='\"'&&q!=="'") return null;
+  var out='',i=1;
+  while(i<s.length){
+    var ch=s.charAt(i);
+    if(ch===q) return out;
+    if(ch==='\\'){
+      i++;
+      var hex='';
+      while(i<s.length&&hex.length<6&&/[0-9a-fA-F]/.test(s.charAt(i))){hex+=s.charAt(i);i++;}
+      if(hex){
+        if(i<s.length&&/\s/.test(s.charAt(i))) i++;
+        var cp=parseInt(hex,16);
+        if(cp>0&&cp<=0x10FFFF) out+=String.fromCodePoint?String.fromCodePoint(cp):String.fromCharCode(cp);
+        continue;
+      }
+      if(i<s.length){out+=s.charAt(i);i++;}
+      continue;
+    }
+    out+=ch;i++;
+  }
+  return null;
+}
+var VEXT={'\u23AA':[[384,504]],'\u239C':[[291,417]],'\u239F':[[457,583]],'\u23A2':[[319,403]],'\u23A5':[[263,347]],'\u2223':[[145,188]],'\u2225':[[145,188],[367,410]],'\u23D0':[[312,355]],'\u2016':[[257,300],[478,521]],'\uE000':[[702,742]]};
+var HEXT={'\u2013':[[248,285]],'\u2212':[[230,270]],'\uE154':[[0,120]],'\u003D':[[133,173],[327,367]],'\u2261':[[36,76],[230,270],[424,464]],'\u00AF':[[544,590]]};
+function fixMath(){
+  var Z=1,S=1,page=document.querySelector('.export-doc');
+  if(page){
+    var probe=document.createElement('span');
+    probe.style.cssText='position:absolute;left:0;top:0;width:100px;height:1px;font-size:16px;padding:0;border:0;margin:0;visibility:hidden;';
+    page.appendChild(probe);
+    var rw=probe.getBoundingClientRect().width,fs16=parseFloat(getComputedStyle(probe).fontSize)||16;
+    page.removeChild(probe);
+    if(rw>0) Z=rw/100;
+    if(fs16>0) S=fs16/16;
+  }
+  var style=document.getElementById('os-mjx-fix');
+  if(!style){
+    style=document.createElement('style');
+    style.id='os-mjx-fix';
+    style.textContent='mjx-c.os-mjx-t::before{content:none!important}mjx-c.os-mjx-x::before{visibility:hidden!important}mjx-c.os-mjx-x{transform:none!important}';
+    document.head.appendChild(style);
+  }
+  var list=document.querySelectorAll('mjx-c'),work=[];
+  for(var i=0;i<list.length;i++){
+    var c=list[i];
+    if(c.classList.contains('os-mjx-t')||c.classList.contains('os-mjx-x')) continue;
+    var p=c.parentNode,pcs=getComputedStyle(c,'::before');
+    var ch=unq(pcs.content);
+    if(!ch) continue;
+    if(p&&p.tagName==='MJX-EXT'){
+      var st=p.parentNode;
+      if(!st) continue;
+      var r=p.getBoundingClientRect();
+      var pr={left:r.left/Z,top:r.top/Z,width:r.width/Z,height:r.height/Z};
+      var ccs=getComputedStyle(c);
+      var fs=(parseFloat(ccs.fontSize)||0)/S;
+      var ecs=getComputedStyle(p);
+      var bt=(parseFloat(ecs.borderTopWidth)||0)/S,bb=(parseFloat(ecs.borderBottomWidth)||0)/S,bl=(parseFloat(ecs.borderLeftWidth)||0)/S,br=(parseFloat(ecs.borderRightWidth)||0)/S;
+      if(st.tagName==='MJX-STRETCHY-V'){
+        var vm=VEXT[ch];
+        if(!vm) continue;
+        work.push({k:'v',c:c,p:p,st:st,fs:fs,vm:vm,px:pr.left+bl,py:pr.top+bt,h:pr.height-bt-bb});
+      } else if(st.tagName==='MJX-STRETCHY-H'){
+        var hm=HEXT[ch];
+        if(!hm) continue;
+        var ew=pr.width-bl-br;
+        var pt=(parseFloat(pcs.paddingTop)||0)/S;
+        var ptl=Math.floor(pt*64)/64;
+        var baseline=Math.round(pr.top+ptl);
+        var hi=-1e9,lo=1e9;
+        for(var m=0;m<hm.length;m++){ if(hm[m][1]>hi) hi=hm[m][1]; if(hm[m][0]<lo) lo=hm[m][0]; }
+        work.push({k:'h',c:c,p:p,st:st,ew:ew,px:pr.left+bl,py:pr.top+bt,baseline:baseline,top:baseline-(hi/1000)*fs,bot:baseline-(lo/1000)*fs,hm:hm,fs:fs});
+      }
+      continue;
+    }
+    work.push({k:'n',c:c,ch:ch,pl:(parseFloat(pcs.paddingLeft)||0)/S,pt:(parseFloat(pcs.paddingTop)||0)/S,pb:(parseFloat(pcs.paddingBottom)||0)/S});
+  }
+  var NS='http://www.w3.org/2000/svg';
+  function addSvg(parent, px, py, rminx, rminy, rmaxx, rmaxy, rects){
+    // integer root box in page coordinates so WebKit does not snap it
+    var rx=Math.floor(rminx), ry=Math.floor(rminy);
+    var rw=Math.max(1,Math.ceil(rmaxx)-rx), rh=Math.max(1,Math.ceil(rmaxy)-ry);
+    var s=document.createElementNS(NS,'svg');
+    s.setAttribute('viewBox','0 0 '+rw+' '+rh);
+    s.setAttribute('preserveAspectRatio','none');
+    s.style.cssText='position:absolute;display:block;overflow:visible;left:'+(rx-px)+'px;top:'+(ry-py)+'px;width:'+rw+'px;height:'+rh+'px;';
+    for(var j=0;j<rects.length;j++){
+      var r=rects[j],el=document.createElementNS(NS,'rect');
+      el.setAttribute('x',r[0]-rx);el.setAttribute('y',r[1]-ry);el.setAttribute('width',r[2]);el.setAttribute('height',r[3]);
+      el.setAttribute('fill','currentColor');
+      s.appendChild(el);
+    }
+    parent.appendChild(s);
+  }
+  for(var w=0;w<work.length;w++){
+    var it=work[w],c=it.c;
+    if(it.k==='v'){
+      it.p.style.position='relative';
+      c.classList.add('os-mjx-x');
+      if(!(it.h>0)) continue;
+      var lo=it.vm[0][0]/1000*it.fs,hi=it.vm[it.vm.length-1][1]/1000*it.fs;
+      var rects=[];
+      for(var k=0;k<it.vm.length;k++){
+        var a=it.px+it.vm[k][0]/1000*it.fs;
+        var b=it.px+it.vm[k][1]/1000*it.fs;
+        rects.push([a,it.py,b-a,it.h]);
+      }
+      addSvg(it.p,it.px,it.py,it.px+lo,it.py,it.px+hi,it.py+it.h,rects);
+    } else if(it.k==='h'){
+      c.classList.add('os-mjx-x');
+      it.p.style.position='relative';
+      if(!(it.bot-it.top>0)||!(it.ew>0)) continue;
+      var hrects=[];
+      for(var q=0;q<it.hm.length;q++){
+        var y0=it.baseline-(it.hm[q][1]/1000)*it.fs;
+        var h0=((it.hm[q][1]-it.hm[q][0])/1000)*it.fs;
+        if(h0>0) hrects.push([it.px,y0,it.ew,h0]);
+      }
+      if(!hrects.length) continue;
+      addSvg(it.p,it.px,it.py,it.px,it.top,it.px+it.ew,it.bot,hrects);
+    } else {
+      c.classList.add('os-mjx-t');
+      c.textContent=it.ch;
+      c.style.padding=it.pt+'px 0px '+it.pb+'px '+it.pl+'px';
+    }
+  }
+}
+
+function typeset(){
+  var M=window.MathJax;
+  if(!M||!M.startup||typeof M.tex2chtml!=='function'){ document.documentElement.setAttribute('data-math-ready','1'); return false; }
+  var MAX=64*1024, MAXN=5000;
+  var d=M.startup.document, todo=[];
+  var spans=document.querySelectorAll('span.math.math-inline, span.math.math-display');
+  for(var i=0;i<spans.length;i++){
+    var s=spans[i];
+    if(s.closest&&s.closest('pre, code')) continue;
+    if((s.textContent||'').length>MAX) continue;
+    if(s.classList.contains('math-display')){
+      var div=document.createElement('div');
+      div.className='math math-block';
+      div.textContent=s.textContent;
+      var p=s.parentElement, alone=false;
+      if(p&&p.tagName==='P'){
+        alone=true;
+        for(var q=0;q<p.childNodes.length;q++){
+          var n=p.childNodes[q];
+          if(n===s||n.nodeName==='BR'||(n.nodeType===3&&!n.data.trim())) continue;
+          alone=false; break;
+        }
+      }
+      if(alone&&p.parentNode) p.parentNode.replaceChild(div,p);
+      else if(s.parentNode) s.parentNode.replaceChild(div,s);
+      todo.push({el:div, display:true});
+    } else todo.push({el:s, display:false});
+  }
+  for(var t=0;t<todo.length&&t<MAXN;t++){
+    var it=todo[t];
+    if(it.el.classList.contains('is-loaded')) continue;
+    var node=null;
+    try { node=M.tex2chtml(it.el.textContent,{display:it.display}); } catch(e){ continue; }
+    if(!node) continue;
+    clean(node);
+    it.el.textContent='';
+    it.el.appendChild(node);
+    it.el.classList.add('is-loaded');
+  }
+  try { d.clear(); d.updateDocument(); } catch(e){}
+  var st=document.getElementById('MJX-CHTML-styles');
+  if(st&&st.textContent){
+    var css=st.textContent;
+    var out=css.replace(/url\("?MJXFONTS\/([^")]+)"?\)/g,function(m,name){var u=FONTS[name];return u?'url("'+u+'")':m;});
+    if(out!==css) st.textContent=out;
+  }
+  function finish(){ try { fixMath(); } finally { document.documentElement.setAttribute('data-math-ready','1'); } }
+  if(document.fonts&&document.fonts.ready){
+    document.fonts.ready.then(finish,finish);
+  } else finish();
+  return true;
+}
+function runTypeset(){ try { typeset(); } catch(e){ document.documentElement.setAttribute('data-math-ready','1'); } }
+var M=window.MathJax;
+if(M&&M.startup&&M.startup.promise){
+  M.startup.promise.then(runTypeset,runTypeset);
+} else runTypeset();
+})();</script>"#;
+
+fn math_script() -> String {
+    MATH_READY_JS
+        .replace("__MJX__", MATHJAX_JS)
+        .replace("__FONTS__", &math_fonts_js())
+}
+
+/// Mermaid is inlined only when the note has a ```mermaid fence and the
+/// effective Settings › Security › Mermaid switch is on. The same locked
+/// configuration and the shared SVG scrubber (ui/mermaid-scrub.js, also used
+/// by ui/mermaid.js in the app) keep untrusted note text from adding HTML,
+/// scripts, event handlers or external URLs to the print page.
+const MERMAID_JS: &str = include_str!("../../ui/vendor/mermaid/mermaid.min.js");
+const PDFMERMAID_JS: &str = include_str!("../../ui/pdfmermaid.js");
+const MERMAID_SCRUB_JS: &str = include_str!("../../ui/mermaid-scrub.js");
+const MERMAID_READY_JS: &str = r#"<script>__SCRUB__</script><script>__MERMAID__</script><script>__PDFMERMAID__</script><script>(function(){
+var NEUTRAL=__NEUTRAL__, ACCENT='__ACCENT__';
+function ready(){ document.documentElement.setAttribute('data-mermaid-ready','1'); }
+try {
+  var blocks=Array.prototype.slice.call(document.querySelectorAll('pre > code.language-mermaid'));
+  var M=window.mermaid;
+  if(!blocks.length||!M||typeof M.render!=='function'||typeof M.initialize!=='function'){ ready(); return; }
+  var SCRUB=window.MermaidScrub;
+  /* Print palette: the same neutral grey shapes in both modes, without node
+     borders. Without neutral colors only gantt bars (the chosen accent) and
+     pie slices get colour; ER entities follow the print table style in
+     ui/pdfmermaid.js. */
+  var page='#ffffff';
+  var txt='#333333', bg='#e5e5e5', border=bg, line='#444444', plate='#f5f5f5';
+  var bar=NEUTRAL?'#666666':(/^#[0-9a-fA-F]{6}$/.test(ACCENT)?ACCENT.toLowerCase():'#8a5cf5'), section=bg;
+  function lum(h){var m=/^#([0-9a-fA-F]{6})$/.exec(h);if(!m)return 0;var v=m[1],c=[],i,x;for(i=0;i<3;i++){x=parseInt(v.substr(i*2,2),16)/255;c[i]=x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4);}return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];}
+  function ink(h){var l=lum(h);return (1.05/(l+0.05))>=((l+0.05)/0.05)?'#ffffff':'#000000';}
+  var barText=ink(bar);
+  var pie=NEUTRAL?['#666666','#888888','#aaaaaa','#cccccc','#777777','#999999','#bbbbbb','#dddddd','#444444','#666666','#888888','#aaaaaa']:['#086DDD','#EC7500','#5f9e6e','#9b7fc4','#e0a458','#5fb3b3','#c65f6b','#8c8c8c','#7aa6c2','#d38b5d','#86b88f','#b39bcf'];
+  var font='Arial, Helvetica, sans-serif';
+  var tv={darkMode:false, background:page, mainBkg:bg, primaryColor:bg, primaryTextColor:txt,
+    primaryBorderColor:border, secondaryColor:bg, tertiaryColor:page, lineColor:line,
+    textColor:txt, nodeTextColor:txt, titleColor:txt, edgeLabelBackground:plate,
+    clusterBkg:bg, clusterBorder:border, noteBkgColor:bg, noteTextColor:txt, noteBorderColor:border,
+    actorBkg:bg, actorBorder:border, actorTextColor:txt, actorLineColor:line,
+    signalColor:line, signalTextColor:txt,
+    labelBoxBkgColor:bg, labelBoxBorderColor:border, labelTextColor:txt, loopTextColor:txt,
+    activationBkgColor:bg, activationBorderColor:border,
+    stateBkg:bg, stateBorder:border, compositeBackground:bg, compositeTitleBackground:bg,
+    sectionBkgColor:section, altSectionBkgColor:section, sectionBkgColor2:section,
+    taskBkgColor:bar, taskBorderColor:bar, taskTextColor:barText, taskTextLightColor:barText,
+    taskTextDarkColor:barText, taskTextOutsideColor:txt, activeTaskBkgColor:bar, activeTaskBorderColor:bar,
+    doneTaskBkgColor:bg, doneTaskBorderColor:border, critBkgColor:bar, critBorderColor:bar,
+    gridColor:border, todayLineColor:border, excludeBkgColor:page,
+    pieStrokeColor:page, pieOuterStrokeColor:page, pieTitleTextColor:txt,
+    pieSectionTextColor:txt, pieLegendTextColor:txt,
+    attributeBackgroundColorOdd:page, attributeBackgroundColorEven:page, fontFamily:font};
+  for(var pi=0;pi<12;pi++) tv['pie'+(pi+1)]=pie[pi];
+  M.initialize({
+    startOnLoad:false, securityLevel:'strict',
+    secure:['secure','securityLevel','startOnLoad','maxTextSize','maxEdges','suppressErrorRendering','dompurifyConfig','htmlLabels','flowchart','theme','themeVariables','themeCSS','darkMode','fontFamily','altFontFamily','arrowMarkerAbsolute','legacyMathML','forceLegacyMathML','deterministicIds','deterministicIDSeed','layout','look','elk'],
+    maxTextSize:50000, maxEdges:500, suppressErrorRendering:true,
+    htmlLabels:false, flowchart:{htmlLabels:false}, legacyMathML:false, forceLegacyMathML:false,
+    theme:'base', darkMode:false, look:'classic',
+    themeVariables:tv,
+    fontFamily:font, layout:'dagre', dompurifyConfig:{}
+  });
+  var i=0, seq=0, finished=false;
+  function finish(){ if(finished) return; finished=true; ready(); }
+  setTimeout(finish, 12000);
+  var PDFM=window.PdfMermaid;
+  function next(){
+    if(i>=blocks.length){ finish(); return; }
+    var code=blocks[i++], pre=code.parentNode, src=code.textContent;
+    var custom=null;
+    if(PDFM&&typeof PDFM.render==='function'){
+      try { custom=PDFM.render(src,NEUTRAL,ACCENT); } catch(e){ custom=null; }
+    }
+    if(custom&&typeof custom==='object'&&typeof custom.error==='string'){
+      var err=document.createElement('pre');
+      err.className='mermaid-error';
+      err.textContent=custom.error;
+      if(pre&&pre.parentNode) pre.parentNode.replaceChild(err,pre);
+      next();
+      return;
+    }
+    if(typeof custom==='string'&&custom){
+      try {
+        var cw=document.createElement('div');
+        cw.className='mermaid-diagram';
+        cw.appendChild(SCRUB.toSvg(custom));
+        if(pre&&pre.parentNode) pre.parentNode.replaceChild(cw,pre);
+        next();
+        return;
+      } catch(e) { /* fall through to Mermaid */ }
+    }
+    var id='os-pdf-mermaid-'+(++seq), p;
+    try { p=M.render(id,src); } catch(e){ next(); return; }
+    Promise.resolve(p).then(function(r){
+      if(!r||!r.svg) throw new Error('Mermaid produced no SVG');
+      var wrap=document.createElement('div');
+      wrap.className='mermaid-diagram';
+      wrap.appendChild(SCRUB.toSvg(r.svg));
+      if(pre&&pre.parentNode) pre.parentNode.replaceChild(wrap,pre);
+    }).catch(function(){
+      /* leave the original code block in the PDF */
+    }).then(function(){
+      next();
+    });
+  }
+  next();
+} catch(e){ ready(); }
+})();</script>"#;
+
+fn mermaid_script(neutral: bool, accent: [u8; 3]) -> String {
+    let accent_hex = format!("#{:02x}{:02x}{:02x}", accent[0], accent[1], accent[2]);
+    MERMAID_READY_JS
+        .replace("__NEUTRAL__", if neutral { "true" } else { "false" })
+        .replace("__ACCENT__", &accent_hex)
+        .replace("__SCRUB__", MERMAID_SCRUB_JS)
+        .replace("__PDFMERMAID__", PDFMERMAID_JS)
+        .replace("__MERMAID__", MERMAID_JS)
 }
 
 /// Full standalone HTML for the print webview, with its link marks, using the
@@ -1093,18 +1641,29 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     if opts.neutral_colors {
         doc_class.push_str(" neutral-colors");
     }
-    // The right padding is 3 layout px smaller so the inline-code line breaks
-    // match the reference despite WebKit's slightly wider inline-code run.
+    if opts.mermaid_center {
+        doc_class.push_str(" center-mermaid");
+    }
+    // Horizontal padding is equal on both sides. The page column margins are
+    // the GTK page margins plus this horizontal body padding (27.75pt + 32
+    // layout px * K * 0.8 = 51.75pt per side for Normal); the top and bottom
+    // page gaps live only in the GTK page margins (top_margin_mm /
+    // footer_margin_mm) so every page matches.
     let pad = opts.body_pad as f64 * K;
-    let pad_right = (pad - 3.0).max(0.0);
-    // A page number footer sits in the bottom margin. With no page margin the
-    // body would reach the paper edge, so reserve a small bottom strip there.
-    let pad_bottom = if opts.page_numbers && opts.body_pad == 0 { pad + 24.0 } else { pad };
-    let pad_css = format!(".export-doc {{ padding: {pad:.4}px {pad_right:.4}px {pad_bottom:.4}px {pad:.4}px; }}");
+    let pad_css = format!(".export-doc {{ padding: 0 {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
     let prism_comp = include_str!("../../ui/vendor/prism/prism-components.js");
+    let has_math = body.contains("class=\"math math-");
+    let has_mermaid = opts.mermaid && body.contains("class=\"language-mermaid\"");
+    let math = if has_math { math_script() } else { String::new() };
+    let mermaid = if has_mermaid { mermaid_script(opts.neutral_colors, opts.accent) } else { String::new() };
+    let math_ready = if has_math { "0" } else { "1" };
+    let mermaid_ready = if has_mermaid { "0" } else { "1" };
     let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div><script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script></body></html>",
+        "<!doctype html><html data-math-ready=\"{}\" data-mermaid-ready=\"{}\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{}\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div>{math}<script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script>{mermaid}</body></html>",
+        math_ready,
+        mermaid_ready,
+        EXPORT_CSP,
         esc(title),
         EXPORT_CSS,
         base_css,
@@ -1116,21 +1675,6 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
         prism_comp
     );
     Rendered { html, marks }
-}
-
-/// Full standalone HTML for the print webview, with its link marks (legacy
-/// signature: stock font size, headings kept, themed colours, no page numbers).
-pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, body_pad: u32, img: &mut dyn FnMut(&str) -> Option<String>) -> Rendered {
-    let opts = RenderOptions {
-        include_title,
-        scale,
-        body_pad,
-        font_size: 14,
-        keep_headings: true,
-        neutral_colors: false,
-        page_numbers: false,
-    };
-    render_html_with(content, title, img, &opts)
 }
 
 /// Sniff an image MIME type from bytes, then the URL extension.
@@ -1252,7 +1796,6 @@ pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
     use std::time::{Duration, Instant};
     use soup::glib::translate::IntoGlib;
     use soup::prelude::*;
-    use soup::gio::prelude::*;
     crate::net_allowed("PDF export image")?;
     let mut cur = remote_url_check(url)?;
     let sess = soup::Session::new();
@@ -1419,6 +1962,7 @@ impl PrivateTmpDir {
         Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temp directory name"))
     }
 
+    #[cfg(test)]
     pub fn path(&self) -> &std::path::Path {
         &self.dir
     }
@@ -1464,6 +2008,53 @@ pub fn print_via_private_tmp(
     // `tmp` drops here (and on every early return above): directory removed
 }
 
+/// Readiness poll state for MathJax/Mermaid in the hidden print webview. The
+/// state owns the WebView and the print starter; a timer closure holds an Rc
+/// to the state, but the state holds no closure, so there is no reference
+/// cycle and the WebView is released when printing starts or the cap fires.
+#[cfg(target_os = "linux")]
+struct ReadyPoll {
+    wv: webkit2gtk::WebView,
+    begin_print: std::cell::RefCell<Option<Box<dyn FnOnce()>>>,
+    finished: std::rc::Rc<std::cell::RefCell<bool>>,
+    ready_at: std::time::Instant,
+    wait_until: std::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+fn poll_ready(st: std::rc::Rc<ReadyPoll>) {
+    use webkit2gtk::WebViewExt;
+    let next = std::rc::Rc::clone(&st);
+    let finished = st.finished.clone();
+    #[allow(deprecated)]
+    st.wv.run_javascript(
+        "(function(){var d=document.documentElement;return !!(d&&d.getAttribute('data-math-ready')==='1'&&d.getAttribute('data-mermaid-ready')==='1');})()",
+        None::<&webkit2gtk::gio::Cancellable>,
+        move |res| {
+            if *finished.borrow() {
+                return;
+            }
+            let ready = res
+                .ok()
+                .and_then(|r| r.js_value())
+                .map(|v| {
+                    use javascriptcore::ValueExt;
+                    v.to_boolean()
+                })
+                .unwrap_or(false);
+            let now = std::time::Instant::now();
+            if (ready && now >= next.ready_at) || now >= next.wait_until {
+                if let Some(f) = next.begin_print.borrow_mut().take() {
+                    f();
+                }
+                return;
+            }
+            let again = std::rc::Rc::clone(&next);
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || poll_ready(again));
+        },
+    );
+}
+
 /// Start a WebKit print job to `out_pdf`. Must be called on the GTK main
 /// thread (Tauri's `run_on_main_thread`). `done` is called once with the
 /// result; the hidden webview is destroyed afterwards.
@@ -1473,6 +2064,7 @@ pub fn start_print_on_main(
     out_pdf: std::path::PathBuf,
     paper: &'static str,
     landscape: bool,
+    top_margin_mm: f64,
     margin_mm: f64,
     bottom_margin_mm: f64,
     done: Box<dyn FnOnce(Result<(), String>)>,
@@ -1519,43 +2111,51 @@ pub fn start_print_on_main(
     let hold: Rc<RefCell<Option<(gtk::Window, webkit2gtk::PrintOperation)>>> = Rc::new(RefCell::new(None));
     let finished_once = Rc::new(RefCell::new(false));
     let timeout_win = win.clone();
+    let timeout_hold = hold.clone();
     let timeout_done = done_slot.clone();
     let timeout_flag = finished_once.clone();
     gtk::glib::timeout_add_seconds_local_once(25, move || {
         if let Some(cb) = timeout_done.borrow_mut().take() {
             timeout_flag.replace(true);
+            let _ = timeout_hold.borrow_mut().take();
             timeout_win.close();
             cb(Err("PDF export: timed out while printing".into()));
         }
     });
 
     {
-        let wv_conn = wv.clone();
         let loaded = loaded.clone();
         let hold = hold.clone();
         let done_slot = done_slot.clone();
         let finished_once = finished_once.clone();
         let printer = printer.clone();
         let out_uri = out_uri.clone();
-        let win_conn = win.clone();
-        wv.connect_load_changed(move |_wv, ev| {
+        let win_weak = win.downgrade();
+        wv.connect_load_changed(move |wv, ev| {
             use webkit2gtk::LoadEvent;
             if ev != LoadEvent::Finished || loaded.replace(true) {
                 return;
             }
-            let wv2 = wv_conn.clone();
-            let hold = hold.clone();
-            let done_slot = done_slot.clone();
-            let finished_once = finished_once.clone();
-            let printer = printer.clone();
-            let out_uri = out_uri.clone();
-            let win2 = win_conn.clone();
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-                let op = webkit2gtk::PrintOperation::new(&wv2);
+            let Some(win_print) = win_weak.upgrade() else { return; };
+            let wv_poll = wv.clone();
+            let wv_print = wv.clone();
+            let hold_print = hold.clone();
+            let done_print = done_slot.clone();
+            let finished_print = finished_once.clone();
+            let finished_poll = finished_once.clone();
+            let printer_print = printer.clone();
+            let out_uri_print = out_uri.clone();
+            // MathJax and Mermaid finish asynchronously in the hidden webview.
+            // Wait for both readiness attributes (or the cap) before printing.
+            let begin_print: Box<dyn FnOnce()> = Box::new(move || {
+                if *finished_print.borrow() {
+                    return;
+                }
+                let op = webkit2gtk::PrintOperation::new(&wv_print);
                 let ps = gtk::PrintSettings::new();
                 ps.set("output-format", Some("pdf"));
-                ps.set("printer", Some(printer.as_str()));
-                ps.set("output-uri", Some(out_uri.as_str()));
+                ps.set("printer", Some(printer_print.as_str()));
+                ps.set("output-uri", Some(out_uri_print.as_str()));
                 if landscape {
                     ps.set("orientation", Some("landscape"));
                 }
@@ -1573,16 +2173,16 @@ pub fn start_print_on_main(
                 } else {
                     setup.set_orientation(gtk::PageOrientation::Portrait);
                 }
-                setup.set_top_margin(margin_mm, gtk::Unit::Mm);
+                setup.set_top_margin(top_margin_mm, gtk::Unit::Mm);
                 setup.set_bottom_margin(bottom_margin_mm, gtk::Unit::Mm);
                 setup.set_left_margin(margin_mm, gtk::Unit::Mm);
                 setup.set_right_margin(margin_mm, gtk::Unit::Mm);
                 op.set_page_setup(&setup);
                 {
-                    let done_slot = done_slot.clone();
-                    let finished_once = finished_once.clone();
-                    let win = win2.clone();
-                    let hold = hold.clone();
+                    let done_slot = done_print.clone();
+                    let finished_once = finished_print.clone();
+                    let win = win_print.clone();
+                    let hold = hold_print.clone();
                     op.connect_finished(move |_| {
                         if !finished_once.replace(true) {
                             win.close();
@@ -1594,10 +2194,10 @@ pub fn start_print_on_main(
                     });
                 }
                 {
-                    let done_slot = done_slot.clone();
-                    let finished_once = finished_once.clone();
-                    let win = win2.clone();
-                    let hold = hold.clone();
+                    let done_slot = done_print.clone();
+                    let finished_once = finished_print.clone();
+                    let win = win_print.clone();
+                    let hold = hold_print.clone();
                     op.connect_failed(move |_, e| {
                         if !finished_once.replace(true) {
                             win.close();
@@ -1608,18 +2208,32 @@ pub fn start_print_on_main(
                         }
                     });
                 }
-                *hold.borrow_mut() = Some((win2, op.clone()));
+                *hold_print.borrow_mut() = Some((win_print, op.clone()));
                 op.print();
             });
+            let ready_at = std::time::Instant::now() + std::time::Duration::from_millis(200);
+            let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(12);
+            let poll = Rc::new(ReadyPoll {
+                wv: wv_poll,
+                begin_print: RefCell::new(Some(begin_print)),
+                finished: finished_poll,
+                ready_at,
+                wait_until,
+            });
+            poll_ready(poll);
         });
     }
     {
         let done_slot = done_slot.clone();
         let finished_once = finished_once.clone();
-        let win = win.clone();
+        let win_failed = win.downgrade();
+        let hold_failed = hold.clone();
         wv.connect_load_failed(move |_, _ev, _uri, err| {
             if !finished_once.replace(true) {
-                win.close();
+                let _ = hold_failed.borrow_mut().take();
+                if let Some(w) = win_failed.upgrade() {
+                    w.close();
+                }
                 if let Some(cb) = done_slot.borrow_mut().take() {
                     cb(Err(format!("PDF export: webview load failed: {err}")));
                 }
@@ -1636,6 +2250,7 @@ pub fn start_print_on_main(
     _out_pdf: std::path::PathBuf,
     _paper: &'static str,
     _landscape: bool,
+    _top_margin_mm: f64,
     _margin_mm: f64,
     _bottom_margin_mm: f64,
     done: Box<dyn FnOnce(Result<(), String>)>,
@@ -1700,7 +2315,8 @@ mod tests {
         assert_eq!(margin_setup("Normal"), ("normal", 27.75 * 25.4 / 72.0, 32));
         assert_eq!(margin_setup("none"), ("none", 0.0, 0));
         let mut img = |_u: &str| None::<String>;
-        let r = render_html("x", "Titolo", true, 80, 32, &mut img);
+        let opts = RenderOptions { include_title: true, scale: 80, body_pad: 32, ..RenderOptions::default() };
+        let r = render_html_with("x", "Titolo", &mut img, &opts);
         assert!(r.html.contains("<title>Titolo</title>"));
         assert!(r.html.contains(".export-doc { zoom: 0.80; }"));
         assert!(r.html.contains("Prism.highlight"));
@@ -1717,14 +2333,16 @@ mod tests {
             font_size: 18,
             keep_headings: true,
             neutral_colors: true,
-            page_numbers: true,
+            mermaid: true,
+            mermaid_center: false,
+            accent: DEFAULT_ACCENT,
         };
         let r = render_html_with("# T\n\n[x](https://e.com)", "T", &mut img, &opts);
         assert!(r.html.contains("html { font-size: 16.875000px; }"), "font size scales the base: {}", r.html);
         assert!(r.html.contains("<div class=\"export-doc keep-headings neutral-colors\">"));
         assert!(r.html.contains(".export-doc.keep-headings h1"));
         assert!(r.html.contains(".export-doc.neutral-colors a { color: #000; }"));
-        assert!(r.html.contains("padding: 0.0000px 0.0000px 24.0000px 0.0000px"), "footer strip when margin is None");
+        assert!(r.html.contains(".export-doc { padding: 0 0.0000px; }"), "page column margins live in the GTK page margins, not CSS padding: {}", r.html);
 
         let opts = RenderOptions {
             include_title: false,
@@ -1733,13 +2351,21 @@ mod tests {
             font_size: 14,
             keep_headings: false,
             neutral_colors: false,
-            page_numbers: false,
+            mermaid: true,
+            mermaid_center: false,
+            accent: DEFAULT_ACCENT,
         };
         let r = render_html_with("hello", "T", &mut img, &opts);
         assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
         assert!(r.html.contains("<div class=\"export-doc\">"), "no optional classes when off");
         assert!(!r.html.contains("<div class=\"export-doc keep-headings") && !r.html.contains("<div class=\"export-doc neutral-colors"));
-        assert!(r.html.contains("padding: 30.0000px 27.0000px 30.0000px 30.0000px;"));
+        assert!(r.html.contains(".export-doc { padding: 0 30.0000px; }"), "top and bottom gaps come from the page margins: {}", r.html);
+        assert!(r.html.contains(".export-doc { display: flow-root;"), "first child margin does not collapse out of the document");
+        let centered = RenderOptions { mermaid_center: true, ..RenderOptions::default() };
+        let rc = render_html_with("```mermaid\ngraph TD\nA-->B\n```", "T", &mut img, &centered);
+        assert!(rc.html.contains("<div class=\"export-doc keep-headings center-mermaid\">"), "centered Mermaid adds its document class");
+        assert!(rc.html.contains(".export-doc.center-mermaid .mermaid-diagram { text-align: center; }") && rc.html.contains(".export-doc.center-mermaid .mermaid-diagram svg { display: inline-block; }"), "centered diagrams use the centered print rules");
+        assert!(r.html.contains("<div class=\"export-doc\">") && !r.html.contains("export-doc center-mermaid"), "left alignment is the default");
 
         let opts = RenderOptions { font_size: 99, ..RenderOptions::default() };
         let r = render_html_with("hello", "T", &mut img, &opts);
@@ -1819,7 +2445,22 @@ mod tests {
             r.html
         );
         assert!(r.html.contains(".table-block { break-inside: avoid; page-break-inside: avoid; }"));
-        assert!(r.html.contains("table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+        assert!(r.html.contains("table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border: 0.9375px solid #e4e4e4; border-radius: 3.75px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+        assert!(r.html.contains("tr > th:last-child, tr > td:last-child { border-right: 0; }")
+            && r.html.contains("tbody > tr:last-child > th, tbody > tr:last-child > td { border-bottom: 0; }"),
+            "edge cells drop the side that would double the table frame: {}", r.html);
+        assert!(r.html.contains("th { font-weight: 700; text-align: left; }"), "header cells reset the browser's centered th default so the reference left-aligns header text: {}", r.html);
+        assert!(r.html.contains("th, td { border: 0; border-right: 0.9375px solid #e4e4e4; border-bottom: 0.9375px solid #e4e4e4;"),
+            "every th/td keeps its bottom grid line, including the header row's border above the first body row: {}", r.html);
+        assert!(!r.html.contains("tr:last-child > th, tr:last-child > td { border-bottom: 0; }"),
+            "the last-row reset is scoped to tbody so a lone thead row keeps its border-bottom: {}", r.html);
+        assert!(!r.html.contains("border-top: 0.9375px solid #e4e4e4"), "the top edge comes from the table border, not from first-row cells, so all four sides print in one colour: {}", r.html);
+        assert!(r.html.contains("table > :first-child > tr:first-child > :first-child { border-top-left-radius: 3.75px; }")
+            && r.html.contains("table > :last-child > tr:last-child > :last-child { border-bottom-right-radius: 3.75px; }"),
+            "table corners use the 4px reference radius like the other boxes: {}", r.html);
+        let neutral = RenderOptions { neutral_colors: true, ..RenderOptions::default() };
+        let rn = render_html_with(md, "T", &mut img, &neutral);
+        assert!(rn.html.contains(".export-doc.neutral-colors table { border-color: #aaaaaa; }"), "neutral tables recolour the frame with the cell grid: {}", rn.html);
     }
 
     #[test]
@@ -1839,12 +2480,43 @@ mod tests {
     }
 
     #[test]
+    fn top_margin_repeats_body_padding_on_every_page() {
+        let normal = margin_setup("Normal").1;
+        let top = top_margin_mm(normal, 32);
+        assert!((top - (normal + 8.4667)).abs() < 0.01, "Normal top margin: {top}");
+        assert!((top * 72.0 / 25.4 - 51.75).abs() < 0.01, "Normal content starts at 51.75pt on every page: {top}");
+        let minimal = margin_setup("Minimal").1;
+        assert!((top_margin_mm(minimal, 24) - (minimal + 6.35)).abs() < 0.01, "Minimal top margin");
+        assert_eq!(top_margin_mm(0.0, 0), 0.0);
+        assert!(!EXPORT_CSS.contains("padding-top"), "page 1 must not get a different top gap from later pages");
+    }
+
+    #[test]
     fn footer_margin_covers_page_margin_and_body_padding() {
         let normal = margin_setup("Normal").1;
         let m = footer_margin_mm(normal, 32, true);
         assert!((m - (normal + 8.4667)).abs() < 0.01, "Normal footer space: {m}");
         let none = footer_margin_mm(0.0, 0, true);
         assert!((none * 72.0 / 25.4 / 2.0 - 9.6).abs() < 0.01, "reserved strip for no margin: {none}");
+    }
+
+    #[test]
+    fn trailing_math_does_not_add_bottom_padding_and_a_blank_page() {
+        // Before the fix the document had a CSS bottom padding after the last
+        // block. Content near the page bottom overflowed into an extra page,
+        // and the last line sat lower than on inner pages. The bottom gap must
+        // live only in the print bottom margin, for both page-number modes.
+        let mut img = |_u: &str| None::<String>;
+        for (pad, page_numbers) in [(32, true), (32, false), (0, true), (0, false)] {
+            let opts = RenderOptions { body_pad: pad, ..RenderOptions::default() };
+            let r = render_html_with("testo\n\n$$\nx=1\n$$", "T", &mut img, &opts);
+            assert!(r.html.contains(".export-doc { padding: 0 ") && r.html.contains("px; }"), "all page gaps come from the GTK page margins, horizontal column padding only (pad={pad}, numbers={page_numbers})");
+        }
+        let r = render_html_with("testo", "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains(".export-doc > :last-child"), "trailing block margin is dropped: {}", r.html);
+        assert!(r.html.contains(".export-doc mjx-assistive-mml"), "MathJax hidden MathML does not print an extra page: {}", r.html);
+        let normal = margin_setup("Normal").1;
+        assert_eq!(footer_margin_mm(normal, 32, true), footer_margin_mm(normal, 32, false), "page numbers do not change body spacing");
     }
 
     #[test]
@@ -2134,6 +2806,132 @@ mod tests {
     }
 
     #[test]
+    fn math_is_typeset_as_math_markup_and_inlines_mathjax_only_when_needed() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "$x^2$ and\n\n$$\\frac13$$\n\n$ a$ and `$code$`";
+        let (h, _) = render_body(md, false, "T", &mut img);
+        assert!(h.contains("<span class=\"math math-inline\">x^2</span>"), "{h}");
+        assert!(h.contains("<span class=\"math math-display\">\\frac13</span>"), "{h}");
+        assert!(h.contains("$ a$"), "whitespace-padded dollars stay text: {h}");
+        assert!(h.contains("<code>$code$</code>"), "math in code stays code: {h}");
+        let r = render_html_with("$x^2$", "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains("window.MathJax") && r.html.contains("data:font/woff;base64,"), "math page inlines MathJax and its fonts");
+        assert!(r.html.contains("enableAssistiveMml: false"), "the print page does not generate hidden MathML that is never read");
+        assert!(r.html.contains("var MAX=64*1024, MAXN=5000") && r.html.contains("length>MAX") && r.html.contains("t<todo.length&&t<MAXN"), "huge inputs follow the same formula caps as the editor");
+        assert!(r.html.contains("if(cp>0&&cp<=0x10FFFF)"), "an invalid CSS unicode escape cannot abort the math pass");
+        assert!(r.html.contains("try { fixMath(); } finally { document.documentElement.setAttribute('data-math-ready','1'); }"), "the print poll is released even if math normalization throws");
+        assert!(r.html.contains("function runTypeset(){ try { typeset(); } catch(e){ document.documentElement.setAttribute('data-math-ready','1'); } }"), "a startup or typeset failure releases the print poll");
+        assert!(r.html.contains(".math-block { margin: 1em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }"), "display math is not split across PDF pages");
+        let r2 = render_html_with("plain", "T", &mut img, &RenderOptions::default());
+        assert!(!r2.html.contains("window.MathJax"), "a note without math does not embed MathJax");
+    }
+
+    #[test]
+    fn accent_color_is_parsed_from_appearance_values() {
+        assert_eq!(parse_accent("#e04a3a"), Some([0xe0, 0x4a, 0x3a]));
+        assert_eq!(parse_accent(" #ABC "), Some([0xaa, 0xbb, 0xcc]));
+        assert_eq!(parse_accent(""), None);
+        assert_eq!(parse_accent("#12345"), None);
+        assert_eq!(parse_accent("e04a3a"), None);
+        assert_eq!(parse_accent("#zzzzzz"), None);
+    }
+
+    #[test]
+    fn mermaid_diagrams_render_only_when_enabled_and_present() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "# Diagramma\n\n```mermaid\ngraph TD\nA-->B\n```";
+        let r = render_html_with(md, "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"0\">"), "mermaid page waits for rendering");
+        assert!(r.html.contains("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'\">"), "print page carries the CSP");
+        assert!(r.html.contains("class=\"language-mermaid\""), "the fence reaches the print page");
+        assert!(r.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid is inlined from the vendored copy");
+        assert!(r.html.contains("securityLevel:'strict'") && r.html.contains("htmlLabels:false"), "strict locked configuration");
+        assert!(r.html.contains("BAD_EL={script:1,foreignobject:1") && r.html.contains("wrap.className='mermaid-diagram'"), "rendered SVG is scrubbed and wrapped");
+        assert!(r.html.contains(".mermaid-diagram svg { max-width: 100%; height: auto; display: block; zoom: 0.9375; }"), "diagrams fit the page column at the reference print scale");
+        assert!(r.html.contains("window.PdfMermaid = { render: render }") && !r.html.contains("__PDFMERMAID__"), "the reference print renderer replaces Mermaid for its core diagrams");
+        assert!(r.html.contains(".mermaid-error { margin: -1.4pt 0 13.125px;") && r.html.contains("color: #A83836;"), "parse errors keep the reference error style");
+        assert!(r.html.contains("look:'classic'"), "flat Mermaid borders, not the neo gradient stroke");
+        assert!(r.html.contains("border=bg") && r.html.contains("primaryBorderColor:border") && r.html.contains("actorBorder:border"), "nodes have no visible border, like the custom diagrams");
+        assert!(r.html.contains("var NEUTRAL=false, ACCENT='#8a5cf5'") && r.html.contains("var bar=NEUTRAL?'#666666':") && r.html.contains("taskBkgColor:bar"), "gantt bars use the chosen accent, grey when neutral");
+        assert!(r.html.contains("function ink(h)") && r.html.contains("var barText=ink(bar)") && r.html.contains("taskTextColor:barText") && !r.html.contains("taskTextColor:'#000000'"), "gantt task text follows the luminance of the bar colour");
+        assert!(r.html.contains("PDFM.render(src,NEUTRAL,ACCENT)"), "the custom renderer receives the accent colour");
+        assert!(r.html.contains("var txt='#333333', bg='#e5e5e5', border=bg, line='#444444', plate='#f5f5f5'"), "non-neutral base colours equal the neutral palette");
+        assert!(r.html.contains("'#086DDD','#EC7500'") && r.html.contains("tv['pie'+(pi+1)]=pie[pi]"), "pie slices and legend get their palette");
+        assert!(r.html.contains("sectionBkgColor:section") && r.html.contains("altSectionBkgColor:section"), "gantt section bands are explicitly filled");
+        let custom = RenderOptions { accent: [0xe0, 0x4a, 0x3a], ..RenderOptions::default() };
+        let chosen = render_html_with(md, "T", &mut img, &custom);
+        assert!(chosen.html.contains("var NEUTRAL=false, ACCENT='#e04a3a'"), "the chosen accent reaches the print script");
+        let neutral = render_html_with(md, "T", &mut img, &RenderOptions { neutral_colors: true, accent: [0xe0, 0x4a, 0x3a], ..RenderOptions::default() });
+        assert!(neutral.html.contains("var NEUTRAL=true, ACCENT='#e04a3a'") && neutral.html.contains("var bar=NEUTRAL?'#666666':"), "neutral colors keep gantt bars grey");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("bar: neutral ? '#666666' : normAccent(accent)"), "custom gantt bars follow the accent");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("function renderER2") && include_str!("../../ui/pdfmermaid.js").contains("strokeRect(q3.x, q3.y, q3.w, q3.h, RX, COL.fill, lay.stroke, 1)"), "ER entities use the print table borders");
+        assert!(r.html.contains("dedupeGantt") && r.html.contains("aria-roledescription')!=='gantt'"), "gantt duplicate date ticks are removed before the SVG is imported");
+        assert!(r.html.contains("document.importNode(dedupeGantt(scrub(r)),true)"), "the gantt tick cleanup runs on the scrubbed SVG");
+        assert!(r.html.contains("setTimeout(finish, 12000)"), "a bad diagram cannot hang the export");
+
+        let plain = render_html_with("plain", "T", &mut img, &RenderOptions::default());
+        assert!(!plain.html.contains("__esbuild_esm_mermaid_nm"), "a note without a mermaid fence does not embed Mermaid");
+        assert!(plain.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"1\">"));
+
+        let off = RenderOptions { mermaid: false, ..RenderOptions::default() };
+        let no = render_html_with(md, "T", &mut img, &off);
+        assert!(!no.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid off must not inline the engine");
+        assert!(no.html.contains("<pre class=\"language-mermaid\"><code class=\"language-mermaid\">graph TD"), "the fence stays as plain code");
+        assert!(no.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"1\">"));
+
+        let math_and_mermaid = render_html_with("$x$\n\n```mermaid\ngraph TD\nA-->B\n```", "T", &mut img, &RenderOptions::default());
+        assert!(math_and_mermaid.html.contains("<html data-math-ready=\"0\" data-mermaid-ready=\"0\">"), "both async engines hold the print job");
+    }
+
+    #[test]
+    fn stretchy_math_extensions_cover_both_sides_and_draw_svg() {
+        // MathJax draws stretchy pieces with pseudo-elements scaled up to 500x.
+        // Replace each piece in its own MJX-EXT box with SVG so it does not
+        // cross the brace cusp and keeps a small PDF text box. Both left and
+        // right delimiters need metrics.
+        let mut img = |_u: &str| None::<String>;
+        let r = render_html_with("$$\\left\\{ x \\right\\}$$", "T", &mut img, &RenderOptions::default());
+        for key in [
+            r#"'\u23AA':[[384,504]]"#,
+            r#"'\u239C':[[291,417]]"#,
+            r#"'\u239F':[[457,583]]"#,
+            r#"'\u23A2':[[319,403]]"#,
+            r#"'\u23A5':[[263,347]]"#,
+            r#"'\u2223':[[145,188]]"#,
+            r#"'\u2225':[[145,188],[367,410]]"#,
+            r#"'\u23D0':[[312,355]]"#,
+            r#"'\u2016':[[257,300],[478,521]]"#,
+            r#"'\uE000':[[702,742]]"#,
+            r#"'\u2013':[[248,285]]"#,
+            r#"'\u2212':[[230,270]]"#,
+            r#"'\uE154':[[0,120]]"#,
+            r#"'\u003D':[[133,173],[327,367]]"#,
+            r#"'\u2261':[[36,76],[230,270],[424,464]]"#,
+            r#"'\u00AF':[[544,590]]"#,
+        ] {
+            assert!(r.html.contains(key), "missing stretchy ext metric {key}");
+        }
+        assert!(r.html.contains("createElementNS(NS,'svg')"), "stretchy ext pieces use SVG");
+        assert!(r.html.contains("Math.floor(rminx)"), "SVG root box is snapped to integer CSS pixels");
+        assert!(r.html.contains("hrects.push([it.px,y0,it.ew,h0])"), "each bar of a multi-bar delimiter is drawn");
+        assert!(r.html.contains("probe.getBoundingClientRect().width") && r.html.contains("Z=rw/100") && r.html.contains("r.left/Z") && r.html.contains("fs16/16"), "stretchy geometry compensates for the export zoom so SVG pieces stay aligned at any scale");
+        assert!(!r.html.contains("os-mjx-bar"), "old full-height CSS bars must not come back");
+    }
+
+    #[test]
+    fn wikilink_image_embeds_render_like_markdown_images() {
+        let mut img = |u: &str| (u == "pic.svg" || u == "dir/pic.png").then(|| format!("data:image/png;base64,{}", u.len()));
+        let md = "![[pic.svg]] and ![[dir/pic.png|alt text]]\n\n![[missing.png]]\n\n```\n![[pic.svg]]\n```\n\n![[Note]]";
+        let (h, _) = render_body(md, false, "T", &mut img);
+        assert!(h.contains("<img src=\"data:image/png;base64,7\" alt=\"pic.svg\">"), "{h}");
+        assert!(h.contains("<img src=\"data:image/png;base64,11\" alt=\"alt text\">"), "{h}");
+        assert!(h.contains("<span class=\"img-alt\">missing.png</span>"), "missing embed falls back to alt: {h}");
+        assert_eq!(h.matches("<img ").count(), 2, "the fenced embed is not an image: {h}");
+        assert!(h.contains("![[Note]]"), "a note embed stays literal: {h}");
+        assert!(h.contains("<pre><code>![[pic.svg]]\n</code></pre>"), "code block keeps its text: {h}");
+    }
+
+    #[test]
     fn remote_images_are_fetched_only_after_the_dialog_returned_a_path() {
         let calls = std::cell::Cell::new(0usize);
         let mut fetch = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
@@ -2172,4 +2970,5 @@ mod tests {
         assert_eq!(calls.get(), 1);
         assert_eq!(*order.borrow(), vec!["dialog", "render"]);
     }
+
 }
