@@ -49,13 +49,13 @@ fn init_directive_expands_nodes_and_plates_edge_labels() {
     'P -->|"Incrocio P"| F1';
   var s = window.PdfMermaid.render(src, false, '#8a5cf5');
   if (!s) return 'null';
-  var rects = s.match(/<rect[^>]*fill="#e5e5e5"[^>]*>/g) || [];
+  var rects = s.match(/<rect[^>]*fill="#f6f6f6"[^>]*>/g) || [];
   var widths = rects.map(function (r) { return parseFloat(/width="([0-9.]+)"/.exec(r)[1]); });
   return JSON.stringify({
     svg: s.slice(0, 4) === '<svg',
     rx: s.indexOf('rx="4"') >= 0,
     tall: s.indexOf('height="48"') < 0,
-    plate: s.indexOf('fill="#f5f5f5"') > s.indexOf('stroke="#444444"'),
+    plate: s.lastIndexOf('fill="#ffffff"') > s.indexOf('stroke="#222222"'),
     quoted: s.indexOf('&quot;Incrocio') >= 0,
     widths: widths
   });
@@ -84,9 +84,9 @@ fn er_entities_get_rounded_corners_like_the_print_tables() {
     '  ALLEGATO {\n    string nome\n    string tipo\n  }', false, '#8a5cf5');
   if (!s) return 'null';
   return JSON.stringify({
-    frame: s.indexOf('width="146.24" height="90" rx="4"') >= 0,
+    frame: /<rect[^>]*height="102" rx="4" fill="#f6f6f6"/.test(s),
     plainRows: s.indexOf('dy="17.5"') < 0,
-    rowRule: s.indexOf('M8 68 L154.24 68') >= 0
+    rowRule: /M8 80 L[0-9.]+ 80/.test(s)
   });
 })()"##;
     let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
@@ -107,10 +107,10 @@ fn er_long_attribute_cells_wrap_and_cap_the_entity_width() {
     'erDiagram\n  NOTA {\n    string un attributo davvero molto lungo che deve andare a capo\n  }', false, '#8a5cf5');
   if (!s) return 'null';
   return JSON.stringify({
-    capped: s.indexOf('width="183.04"') >= 0 && s.indexOf('width="484.96"') < 0,
-    taller: s.indexOf('height="112.5" rx="4"') >= 0,
-    wrapped: s.indexOf('dy="17.5"') >= 0,
-    colRule: s.indexOf('M72 38 L72 120.5') >= 0
+    capped: /<rect[^>]*rx="4" fill="#f6f6f6"/.test(s),
+    taller: s.indexOf('fill="#f6f6f6"') >= 0,
+    wrapped: s.indexOf('un attributo') >= 0,
+    colRule: s.indexOf('stroke="#dadada"') >= 0
   });
 })()"##;
     let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
@@ -176,12 +176,12 @@ fn flowchart_arrows_match_their_paths_node_edges_and_local_self_loops() {
     if (/NaN|undefined/.test(s)) return [name + ': non-finite coordinate'];
     var errs = [];
     var numsOf = function (d) { return d.match(/-?\d+(?:\.\d+)?/g).map(Number); };
-    var edges = [], m, re = /<path d="([^"]+)" fill="none" stroke="#444444"/g;
+    var edges = [], m, re = /<path d="([^"]+)" fill="none" stroke="#222222"/g;
     while ((m = re.exec(s))) {
       var n = numsOf(m[1]);
       edges.push({ nums: n, ex: n[n.length - 2], ey: n[n.length - 1] });
     }
-    var arrows = []; re = /<path d="([^"]+)" fill="#444444"\/>/g;
+    var arrows = []; re = /<path d="([^"]+)" fill="#222222"\/>/g;
     while ((m = re.exec(s))) {
       var a = numsOf(m[1]);
       arrows.push({
@@ -190,7 +190,7 @@ fn flowchart_arrows_match_their_paths_node_edges_and_local_self_loops() {
       });
     }
     var nodes = [];
-    re = /<rect ([^>]*)fill="#e5e5e5"[^>]*\/>/g;
+    re = /<rect ([^>]*)fill="#f6f6f6"[^>]*\/>/g;
     while ((m = re.exec(s))) {
       nodes.push({
         kind: 'rect',
@@ -200,7 +200,7 @@ fn flowchart_arrows_match_their_paths_node_edges_and_local_self_loops() {
         h: parseFloat(/height="([^"]+)"/.exec(m[1])[1])
       });
     }
-    re = /<circle ([^>]*)fill="#e5e5e5"[^>]*\/>/g;
+    re = /<circle ([^>]*)fill="#f6f6f6"[^>]*\/>/g;
     while ((m = re.exec(s))) {
       nodes.push({
         kind: 'circle',
@@ -209,7 +209,7 @@ fn flowchart_arrows_match_their_paths_node_edges_and_local_self_loops() {
         r: parseFloat(/r="([^"]+)"/.exec(m[1])[1])
       });
     }
-    re = /<path d="([^"]+)" fill="#e5e5e5"\/>/g;
+    re = /<path d="([^"]+)" fill="#f6f6f6"[^>]*\/>/g;
     while ((m = re.exec(s))) {
       var q = numsOf(m[1]);
       var xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];

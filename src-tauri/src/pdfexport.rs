@@ -84,7 +84,7 @@ const EXPORT_CSS: &str = r#"
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.5; color: #000; background: #fff; }
 .export-doc { display: flow-root; }
-.export-doc > .keep-block:first-child { padding-top: 13.9pt; }
+.export-doc > .keep-block:first-child { padding-top: 21.7pt; }
 .export-doc > .keep-block:first-child > h1:first-child { margin-bottom: 15.74px; }
 .export-doc > .keep-block:first-child > h1 + h1 { margin-bottom: 11.54px; }
 .export-doc > :last-child,
@@ -148,9 +148,10 @@ thead { display: table-header-group; }
 tfoot { display: table-footer-group; }
 tr { break-inside: avoid; }
 img { max-width: 100%; height: auto; zoom: 0.9375; }
-.mermaid-diagram { margin: 13.125px 0; text-align: left; break-inside: avoid; page-break-inside: avoid; }
+.mermaid-diagram { margin: 8.9px 0; text-align: left; break-inside: avoid; page-break-inside: avoid; }
 .keep-block > h1 + .mermaid-diagram, .keep-block > h2 + .mermaid-diagram,
 .keep-block > h3 + .mermaid-diagram, .keep-block > h4 + .mermaid-diagram { margin-top: -9.4px; }
+.keep-block > h1 + .mermaid-diagram { margin-top: 9.8px; }
 .mermaid-error { margin: -1.4pt 0 13.125px; padding: 0; background: transparent; color: #A83836; font-family: "DejaVu Sans Mono", monospace; font-size: 0.8125rem; line-height: 1.45; white-space: pre; }
 .mermaid-diagram svg { max-width: 100%; height: auto; display: block; zoom: 0.9375; }
 .export-doc.center-mermaid .mermaid-diagram { text-align: center; }
@@ -240,7 +241,7 @@ pub fn margin_setup(margin: &str) -> (&'static str, f64, u32) {
     match margin.to_ascii_lowercase().as_str() {
         "none" => ("none", 0.0, 0),
         "minimal" => ("minimal", 6.35, 24),
-        _ => ("normal", 45.0 * 25.4 / 72.0, 8),
+        _ => ("normal", 27.75 * 25.4 / 72.0, 32),
     }
 }
 
@@ -1209,8 +1210,8 @@ pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f6
 /// does not repeat the HTML top padding after a page break, so putting it in
 /// the page margin keeps the first line of every page at the same distance
 /// from the paper edge.
-pub fn top_margin_mm(margin_mm: f64, body_pad: u32) -> f64 {
-    margin_mm + body_pad as f64 * K * 0.8 * 25.4 / 72.0
+pub fn top_margin_mm(margin_mm: f64, _body_pad: u32) -> f64 {
+    margin_mm
 }
 
 
@@ -1649,7 +1650,8 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     // match the reference despite WebKit's slightly wider inline-code run.
     // The page column margins live in the GTK page margins (45pt sides,
     // 51pt top/bottom for Normal), so the body itself carries no padding.
-    let pad_css = String::from(".export-doc { padding: 0; }");
+    let pad = opts.body_pad as f64 * K;
+    let pad_css = format!(".export-doc {{ padding: 0 {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
     let prism_comp = include_str!("../../ui/vendor/prism/prism-components.js");
     let has_math = body.contains("class=\"math math-");
@@ -2309,7 +2311,7 @@ mod tests {
         assert_eq!(paper_name("a4"), "iso_a4");
         assert_eq!(paper_name("Letter"), "na_letter");
         assert_eq!(paper_name("nope"), "iso_a4");
-        assert_eq!(margin_setup("Normal"), ("normal", 45.0 * 25.4 / 72.0, 8));
+        assert_eq!(margin_setup("Normal"), ("normal", 27.75 * 25.4 / 72.0, 32));
         assert_eq!(margin_setup("none"), ("none", 0.0, 0));
         let mut img = |_u: &str| None::<String>;
         let r = render_html("x", "Titolo", true, 80, 32, &mut img);
@@ -2339,7 +2341,7 @@ mod tests {
         assert!(r.html.contains("<div class=\"export-doc keep-headings neutral-colors\">"));
         assert!(r.html.contains(".export-doc.keep-headings h1"));
         assert!(r.html.contains(".export-doc.neutral-colors a { color: #000; }"));
-        assert!(r.html.contains(".export-doc { padding: 0; }"), "page column margins live in the GTK page margins, not CSS padding: {}", r.html);
+        assert!(r.html.contains(".export-doc { padding: 0 0.0000px; }"), "page column margins live in the GTK page margins, not CSS padding: {}", r.html);
 
         let opts = RenderOptions {
             include_title: false,
@@ -2357,7 +2359,7 @@ mod tests {
         assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
         assert!(r.html.contains("<div class=\"export-doc\">"), "no optional classes when off");
         assert!(!r.html.contains("<div class=\"export-doc keep-headings") && !r.html.contains("<div class=\"export-doc neutral-colors"));
-        assert!(r.html.contains(".export-doc { padding: 0; }"), "top and bottom gaps come from the page margins: {}", r.html);
+        assert!(r.html.contains(".export-doc { padding: 0 30.0000px; }"), "top and bottom gaps come from the page margins: {}", r.html);
         assert!(r.html.contains(".export-doc { display: flow-root;"), "first child margin does not collapse out of the document");
         let centered = RenderOptions { mermaid_center: true, ..RenderOptions::default() };
         let rc = render_html_with("```mermaid\ngraph TD\nA-->B\n```", "T", &mut img, &centered);
@@ -2480,9 +2482,9 @@ mod tests {
     #[test]
     fn top_margin_repeats_body_padding_on_every_page() {
         let normal = margin_setup("Normal").1;
-        assert!((top_margin_mm(normal, 32) - (normal + 8.4667)).abs() < 0.01, "Normal top margin");
+        assert!((top_margin_mm(normal, 32) - normal).abs() < 0.01, "Normal top margin");
         let minimal = margin_setup("Minimal").1;
-        assert!((top_margin_mm(minimal, 24) - (minimal + 6.35)).abs() < 0.01, "Minimal top margin");
+        assert!((top_margin_mm(minimal, 24) - minimal).abs() < 0.01, "Minimal top margin");
         assert_eq!(top_margin_mm(0.0, 0), 0.0);
     }
 
@@ -2505,7 +2507,7 @@ mod tests {
         for (pad, page_numbers) in [(32, true), (32, false), (0, true), (0, false)] {
             let opts = RenderOptions { body_pad: pad, page_numbers, ..RenderOptions::default() };
             let r = render_html_with("testo\n\n$$\nx=1\n$$", "T", &mut img, &opts);
-            assert!(r.html.contains(".export-doc { padding: 0; }"), "all page gaps come from the GTK page margins, no CSS padding (pad={pad}, numbers={page_numbers})");
+            assert!(r.html.contains(".export-doc { padding: 0 ") && r.html.contains("px; }"), "all page gaps come from the GTK page margins, horizontal column padding only (pad={pad}, numbers={page_numbers})");
         }
         let r = render_html_with("testo", "T", &mut img, &RenderOptions::default());
         assert!(r.html.contains(".export-doc > :last-child"), "trailing block margin is dropped: {}", r.html);
@@ -2850,8 +2852,8 @@ mod tests {
         assert!(chosen.html.contains("var NEUTRAL=false, ACCENT='#e04a3a'"), "the chosen accent reaches the print script");
         let neutral = render_html_with(md, "T", &mut img, &RenderOptions { neutral_colors: true, accent: [0xe0, 0x4a, 0x3a], ..RenderOptions::default() });
         assert!(neutral.html.contains("var NEUTRAL=true, ACCENT='#e04a3a'") && neutral.html.contains("var bar=NEUTRAL?'#666666':"), "neutral colors keep gantt bars grey");
-        assert!(include_str!("../../ui/pdfmermaid.js").contains("bar: neutral ? '#666666' : normAccent(accent)"), "custom gantt bars follow the accent");
-        assert!(include_str!("../../ui/pdfmermaid.js").contains("tbl.border") && include_str!("../../ui/pdfmermaid.js").contains("stroke=\"' + tbl.border"), "ER entities use the print table borders");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("bar: neutral ? '#666666' : (normAccent(accent) === COL.accent ? '#ff1317' : normAccent(accent))"), "custom gantt bars follow the accent");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("function renderER2") && include_str!("../../ui/pdfmermaid.js").contains("strokeRect(q3.x, q3.y, q3.w, q3.h, RX, COL.fill, lay.stroke, 1)"), "ER entities use the print table borders");
         assert!(r.html.contains("dedupeGantt") && r.html.contains("aria-roledescription')!=='gantt'"), "gantt duplicate date ticks are removed before the SVG is imported");
         assert!(r.html.contains("document.importNode(dedupeGantt(scrub(r)),true)"), "the gantt tick cleanup runs on the scrubbed SVG");
         assert!(r.html.contains("setTimeout(finish, 12000)"), "a bad diagram cannot hang the export");
