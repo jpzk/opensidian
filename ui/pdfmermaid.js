@@ -4,7 +4,8 @@
 // the export reference uses: left-aligned diagrams, 16px labels, pale fills
 // without strokes and edge labels on a near-white plate. Non-neutral output
 // keeps the neutral grey shapes and only adds colour to gantt bars (the
-// user's accent) and pie slices; ER entities use the print table style.
+// user's accent) and pie slices; ER entities use the print table style, with
+// rounded corners and attribute cells that wrap once they pass a fixed width.
 // Anything it does not understand returns null so the caller can fall back to
 // the vendored Mermaid.
 (function () {
@@ -174,10 +175,17 @@
     var a = anchor ? ' text-anchor="' + anchor + '"' : '';
     var s = '<text x="' + n(x) + '" y="' + n(y) + '" font-family="Arial, Helvetica, sans-serif" font-size="' + size +
       '" fill="' + color + '"' + (weight ? ' font-weight="' + weight + '"' : '') + a + '>';
+    var step = size * 1.25, brs = 0;
     for (var i = 0; i < segs.length; i++) {
       var g = segs[i];
-      if (g.br) { s += '<tspan x="' + n(x) + '" dy="' + n(size * 1.25) + '"></tspan>'; continue; }
+      if (g.br) { brs++; continue; }
       var attrs = '';
+      // A dy on an empty tspan is ignored by WebKit, so the break has to ride
+      // on the next real run; consecutive breaks add up to an empty line.
+      if (brs) {
+        attrs += ' x="' + n(x) + '" dy="' + n(step * brs) + '"';
+        brs = 0;
+      }
       if (g.b) attrs += ' font-weight="700"';
       if (g.i) attrs += ' font-style="italic"';
       s += '<tspan' + attrs + '>' + esc(g.t) + '</tspan>';
@@ -217,7 +225,7 @@
   }
   function svgWrap(w, h, body, extraStyle) {
     return '<svg xmlns="' + SVGNS + '" width="' + n(w) + '" height="' + n(h) + '" viewBox="0 0 ' + n(w) + ' ' + n(h) +
-      '" style="display:block;overflow:visible;' + (extraStyle || '') + '">' + body + '</svg>';
+      '" style="overflow:visible;' + (extraStyle || '') + '">' + body + '</svg>';
   }
 
   // ---------------------------------------------------------------- flowchart
@@ -782,17 +790,24 @@
       ? { text: '#000000', border: '#aaaaaa', headerFill: '#f0f0f0', fill: '#ffffff' }
       : { text: '#222222', border: '#e4e4e4', headerFill: '', fill: '#ffffff' };
     var ctx = { fill: lay.text, labelFill: lay.plate, platePad: 7.2 };
-    var HEADER = 30, ROW = 30, COL_GAP = 16, PADX = 8;
+    // LINE_STEP matches the wrapped-line advance of textSvg (font-size 1.25).
+    var HEADER = 30, ROW = 30, LINE_STEP = 17.5, COL_GAP = 16, PADX = 8, CELL_MAX = 150, ER_RX = 4;
     for (i = 0; i < ents.length; i++) {
       var q = ents[i];
-      var tw = 0, nw = 0, mw = layoutW(q.name, 14, 700);
+      var tw = 0, nw = 0, mw = layoutW(q.name, 14, 700), rowsH = 0;
       for (j = 0; j < q.rows.length; j++) {
-        tw = Math.max(tw, layoutW(q.rows[j].type, 14, 400));
-        nw = Math.max(nw, layoutW(q.rows[j].name, 14, 400) * 0.92);
+        // Long attribute cells wrap at CELL_MAX: the entity grows with the
+        // text and then wraps, instead of stretching over the page column.
+        q.rows[j].tsegs = wrapSegs([{ t: q.rows[j].type }], 14, CELL_MAX);
+        q.rows[j].nsegs = wrapSegs([{ t: q.rows[j].name }], 14, CELL_MAX);
+        q.rows[j].lines = Math.max(lineCount(q.rows[j].tsegs), lineCount(q.rows[j].nsegs));
+        tw = Math.max(tw, segLayoutW(q.rows[j].tsegs, 14));
+        nw = Math.max(nw, segLayoutW(q.rows[j].nsegs, 14) * 0.92);
+        rowsH += ROW + (q.rows[j].lines - 1) * LINE_STEP;
       }
       q.col2 = PADX + tw + COL_GAP;
       q.w = Math.max(2 * PADX + mw, PADX + tw + COL_GAP + nw + PADX);
-      q.h = HEADER + q.rows.length * ROW;
+      q.h = HEADER + rowsH;
     }
     var maxW = 0;
     for (i = 0; i < ents.length; i++) maxW = Math.max(maxW, ents[i].w);
@@ -823,18 +838,30 @@
     }
     for (i = 0; i < ents.length; i++) {
       var q3 = ents[i];
-      out += box(q3.x, q3.y, q3.w, q3.h, 0, tbl.fill);
-      if (tbl.headerFill) out += box(q3.x, q3.y, q3.w, HEADER, 0, tbl.headerFill);
-      var rules = '<rect x="' + n(q3.x) + '" y="' + n(q3.y) + '" width="' + n(q3.w) + '" height="' + n(q3.h) + '" fill="none" stroke="' + tbl.border + '" stroke-width="1"/>';
+      // Entity tables follow the print table look: rounded outer frame, the
+      // rules stay clear of the rounded corners, and a rounded header band
+      // (its lower half squared off) when neutral colors fill it.
+      out += box(q3.x, q3.y, q3.w, q3.h, ER_RX, tbl.fill);
+      if (tbl.headerFill) {
+        out += box(q3.x, q3.y, q3.w, HEADER, ER_RX, tbl.headerFill);
+        out += box(q3.x, q3.y + HEADER / 2, q3.w, HEADER / 2, 0, tbl.headerFill);
+      }
+      var rules = '<rect x="' + n(q3.x) + '" y="' + n(q3.y) + '" width="' + n(q3.w) + '" height="' + n(q3.h) + '" rx="' + ER_RX + '" fill="none" stroke="' + tbl.border + '" stroke-width="1"/>';
       rules += rule(q3.x, q3.y + HEADER, q3.x + q3.w, q3.y + HEADER, tbl.border);
-      for (j = 1; j < q3.rows.length; j++) rules += rule(q3.x, q3.y + HEADER + j * ROW, q3.x + q3.w, q3.y + HEADER + j * ROW, tbl.border);
+      var ry = q3.y + HEADER;
+      for (j = 0; j < q3.rows.length; j++) {
+        if (j) rules += rule(q3.x, ry, q3.x + q3.w, ry, tbl.border);
+        ry += ROW + (q3.rows[j].lines - 1) * LINE_STEP;
+      }
       rules += rule(q3.x + q3.col2 - PADX, q3.y + HEADER, q3.x + q3.col2 - PADX, q3.y + q3.h, tbl.border);
       out += rules;
       out += textSvg(cx, baseline(q3.y + 7.13, 14), q3.name, 14, tbl.text, 'middle', 700);
+      var ry2 = q3.y + HEADER;
       for (j = 0; j < q3.rows.length; j++) {
-        var top = q3.y + HEADER + j * ROW + 7.13;
-        out += textSvg(q3.x + PADX, baseline(top, 14), q3.rows[j].type, 14, tbl.text);
-        out += textSvg(q3.x + q3.col2, baseline(top, 14), q3.rows[j].name, 14, tbl.text);
+        var top = ry2 + 7.13;
+        out += textSvg(q3.x + PADX, baseline(top, 14), q3.rows[j].tsegs, 14, tbl.text);
+        out += textSvg(q3.x + q3.col2, baseline(top, 14), q3.rows[j].nsegs, 14, tbl.text);
+        ry2 += ROW + (q3.rows[j].lines - 1) * LINE_STEP;
       }
     }
     return svgWrap(totalW, totalH, out);

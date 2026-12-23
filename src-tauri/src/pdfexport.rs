@@ -131,11 +131,14 @@ pre code { font-family: inherit; font-size: inherit; line-height: inherit; backg
 pre code span { color: inherit; }
 pre code .token.string, pre code .token.char { color: #4C626B; }
 code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; background: #fafafa; border-radius: 3.75px; padding: 1.875px 3.28125px; color: #222; }
-table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border-radius: 3.75px; }
+/* The outer frame is the table's own border so all four sides are one rounded
+   stroke in the same colour; cells draw only the inner grid lines, and the
+   edge cells drop the side that would double the frame. */
+table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border: 0.9375px solid #e4e4e4; border-radius: 3.75px; }
 th, td { border: 0; border-right: 0.9375px solid #e4e4e4; border-bottom: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
-th { font-weight: 700; }
-table > :first-child > tr:first-child > th, table > :first-child > tr:first-child > td { border-top: 0.9375px solid #e4e4e4; }
-tr > th:first-child, tr > td:first-child { border-left: 0.9375px solid #e4e4e4; }
+th { font-weight: 700; text-align: left; }
+tr > th:last-child, tr > td:last-child { border-right: 0; }
+tbody > tr:last-child > th, tbody > tr:last-child > td { border-bottom: 0; }
 table > :first-child > tr:first-child > :first-child { border-top-left-radius: 3.75px; }
 table > :first-child > tr:first-child > :last-child { border-top-right-radius: 3.75px; }
 table > :last-child > tr:last-child > :first-child { border-bottom-left-radius: 3.75px; }
@@ -187,6 +190,7 @@ a { color: #7e00e6; text-decoration: underline; }
   padding: 9.375px 12px 9.375px 22.5px; }
 .export-doc.neutral-colors pre, .export-doc.neutral-colors code { background: #f5f5f5; color: #000; }
 .export-doc.neutral-colors th, .export-doc.neutral-colors td { border-color: #aaaaaa; color: #000; }
+.export-doc.neutral-colors table { border-color: #aaaaaa; }
 .export-doc.neutral-colors th { background: #f0f0f0; }
 .export-doc.neutral-colors .img-alt { color: #444444; }
 .export-doc.neutral-colors .fnref a { color: #000; }
@@ -2439,10 +2443,22 @@ mod tests {
             r.html
         );
         assert!(r.html.contains(".table-block { break-inside: avoid; page-break-inside: avoid; }"));
-        assert!(r.html.contains("table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border-radius: 3.75px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+        assert!(r.html.contains("table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border: 0.9375px solid #e4e4e4; border-radius: 3.75px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+        assert!(r.html.contains("tr > th:last-child, tr > td:last-child { border-right: 0; }")
+            && r.html.contains("tbody > tr:last-child > th, tbody > tr:last-child > td { border-bottom: 0; }"),
+            "edge cells drop the side that would double the table frame: {}", r.html);
+        assert!(r.html.contains("th { font-weight: 700; text-align: left; }"), "header cells reset the browser's centered th default so the reference left-aligns header text: {}", r.html);
+        assert!(r.html.contains("th, td { border: 0; border-right: 0.9375px solid #e4e4e4; border-bottom: 0.9375px solid #e4e4e4;"),
+            "every th/td keeps its bottom grid line, including the header row's border above the first body row: {}", r.html);
+        assert!(!r.html.contains("tr:last-child > th, tr:last-child > td { border-bottom: 0; }"),
+            "the last-row reset is scoped to tbody so a lone thead row keeps its border-bottom: {}", r.html);
+        assert!(!r.html.contains("border-top: 0.9375px solid #e4e4e4"), "the top edge comes from the table border, not from first-row cells, so all four sides print in one colour: {}", r.html);
         assert!(r.html.contains("table > :first-child > tr:first-child > :first-child { border-top-left-radius: 3.75px; }")
             && r.html.contains("table > :last-child > tr:last-child > :last-child { border-bottom-right-radius: 3.75px; }"),
             "table corners use the 4px reference radius like the other boxes: {}", r.html);
+        let neutral = RenderOptions { neutral_colors: true, ..RenderOptions::default() };
+        let rn = render_html_with(md, "T", &mut img, &neutral);
+        assert!(rn.html.contains(".export-doc.neutral-colors table { border-color: #aaaaaa; }"), "neutral tables recolour the frame with the cell grid: {}", rn.html);
     }
 
     #[test]
