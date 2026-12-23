@@ -205,6 +205,10 @@
     return '<path d="M' + n(tipX) + ' ' + n(y) + ' L' + n(tipX - 8) + ' ' + n(y - 3.34) + ' L' + n(tipX - 8) + ' ' + n(y + 3.34) +
       ' Z" fill="' + COL.line + '"/>';
   }
+  function arrowLeft(tipX, y) {
+    return '<path d="M' + n(tipX) + ' ' + n(y) + ' L' + n(tipX + 8) + ' ' + n(y - 3.34) + ' L' + n(tipX + 8) + ' ' + n(y + 3.34) +
+      ' Z" fill="' + COL.line + '"/>';
+  }
   function edgePath(d) {
     return '<path d="' + d + '" fill="none" stroke="' + COL.line + '" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>';
   }
@@ -312,12 +316,77 @@
       else if (nd.kind === 'circle') { var d = Math.max(nd.lw + 32, 48 + extra); nd.w = d; nd.h = d; }
       else { nd.w = nd.lw + 30.6; nd.h = 48 + extra; }
     }
+    // DFS marks back edges so they neither inflate ranks nor get drawn as
+    // forward arrows; they are routed around the side below.
+    var visit = {};
+    function markBack(id) {
+      visit[id] = 1;
+      for (var k = 0; k < edges.length; k++) {
+        var e = edges[k];
+        if (e.from !== id) continue;
+        if (e.to === id) { e.back = true; continue; }
+        if (visit[e.to] === 1) e.back = true;
+        else if (!visit[e.to]) markBack(e.to);
+      }
+      visit[id] = 2;
+    }
+    for (i = 0; i < order.length; i++) if (!visit[order[i]]) markBack(order[i]);
+    // Stable slots/order for spreading parallel attachments on flat sides.
+    var outSlot = {}, inSlot = {};
+    for (i = 0; i < edges.length; i++) {
+      var se = edges[i];
+      if (se.back) continue;
+      (outSlot[se.from] = outSlot[se.from] || []).push(se);
+      (inSlot[se.to] = inSlot[se.to] || []).push(se);
+    }
+    function slotOffset(list, edge, node, vertical) {
+      if (!list || list.length < 2) return 0;
+      var idx = list.indexOf(edge);
+      var span = Math.min(16 * (list.length - 1), Math.max(0, (vertical ? node.w : node.h) - 20));
+      return (idx - (list.length - 1) / 2) * (span / (list.length - 1));
+    }
+    // Back edges leaving/entering flat sides may be spread too; self-loops
+    // keep their own local lane so they never reach across neighbouring
+    // nodes to the chart edge.
+    var backOut = {}, backIn = {};
+    for (i = 0; i < edges.length; i++) {
+      var be = edges[i];
+      if (!be.back || be.from === be.to) continue;
+      (backOut[be.from] = backOut[be.from] || []).push(be);
+      (backIn[be.to] = backIn[be.to] || []).push(be);
+    }
+    function plateW(text) {
+      return layoutW(text, 14, 400) * 0.955 + 8.2;
+    }
+    function rightBoundary(node, y) {
+      if (node.kind === 'circle') {
+        var r = node.w / 2, dy = y - node.cy;
+        return node.cx + Math.sqrt(Math.max(0, r * r - dy * dy));
+      }
+      if (node.kind === 'diamond') {
+        var hh = node.h / 2;
+        return node.cx + (node.w / 2) * Math.max(0, 1 - Math.abs(y - node.cy) / hh);
+      }
+      return node.x + node.w;
+    }
+    function bottomBoundary(node, x) {
+      if (node.kind === 'circle') {
+        var r = node.w / 2, dx = x - node.cx;
+        return node.cy + Math.sqrt(Math.max(0, r * r - dx * dx));
+      }
+      if (node.kind === 'diamond') {
+        var hw = node.w / 2;
+        return node.cy + (node.h / 2) * Math.max(0, 1 - Math.abs(x - node.cx) / hw);
+      }
+      return node.y + node.h;
+    }
     // ranks (longest path from sources)
     var rank = {};
     for (i = 0; i < order.length; i++) rank[order[i]] = 0;
     for (var it = 0; it < order.length; it++) {
       var changed = false;
       for (i = 0; i < edges.length; i++) {
+        if (edges[i].back) continue;
         if (rank[edges[i].to] < rank[edges[i].from] + 1) { rank[edges[i].to] = rank[edges[i].from] + 1; changed = true; }
       }
       if (!changed) break;
@@ -340,7 +409,7 @@
       }
       for (i = 0; i <= maxRank; i++) {
         var hasLabel = false;
-        for (j = 0; j < edges.length; j++) if (rank[edges[j].to] === i && edges[j].label) hasLabel = true;
+        for (j = 0; j < edges.length; j++) if (!edges[j].back && rank[edges[j].to] === i && edges[j].label) hasLabel = true;
         if (i > 0) x0 += (hasLabel ? LABEL_GAP : RANK_GAP);
         var yy = PAD + (maxH - lh[i]) / 2;
         for (j = 0; j < layers[i].length; j++) {
@@ -351,18 +420,73 @@
         for (j = 0; j < layers[i].length; j++) mw = Math.max(mw, layers[i][j].w);
         x0 += mw;
       }
-      var totalW = x0 + PAD, totalH2 = maxH + PAD * 2;
-      var b = '';
+      var totalW = x0 + PAD, totalH2 = maxH + PAD * 2, svgH = totalH2, svgW = totalW;
+      var rankRight = [];
+      for (i = 0; i <= maxRank; i++) {
+        var rr = 0;
+        for (j = 0; j < layers[i].length; j++) rr = Math.max(rr, layers[i][j].x + layers[i][j].w);
+        rankRight.push(rr);
+      }
+      var b = '', backLane = 0, loopLane = {};
       // edges
       for (i = 0; i < edges.length; i++) {
         var e = edges[i], a = nodes[e.from], t = nodes[e.to];
-        var sx = a.x + a.w, sy = a.cy, tx = t.x, ty = t.cy;
-        b += edgePath('M' + n(sx) + ' ' + n(sy) + ' L' + n(tx - 7) + ' ' + n(ty));
-        b += arrowRight(tx, ty);
-        if (e.label) {
-          var lw = layoutW(e.label, 14, 400) + 5.2;
-          b += edgeLabel((sx + tx) / 2, sy, e.label, 14, ctx);
+        if (e.from === e.to) {
+          // Self-loops stay in the gap under their own node.
+          var lx1 = a.x + a.w * 0.35, lx2 = a.x + a.w * 0.65;
+          var ly1 = bottomBoundary(a, lx1), ly2 = bottomBoundary(a, lx2);
+          var li = loopLane[e.from] || 0;
+          var loopDepth = a.y + a.h + 24 + li * 14;
+          b += edgePath('M' + n(lx1) + ' ' + n(ly1) + ' C' + n(lx1) + ' ' + n(loopDepth) + ' ' + n(lx2) + ' ' + n(loopDepth) + ' ' + n(lx2) + ' ' + n(ly2 + 7));
+          b += arrowUp(lx2, ly2);
+          if (e.label) b += edgeLabel((lx1 + lx2) / 2, loopDepth, e.label, 14, ctx);
+          svgH = Math.max(svgH, loopDepth + 14);
+          loopLane[e.from] = li + 1;
+          continue;
         }
+        if (e.back) {
+          // Route back edges outside the chart: out of the source's right
+          // side, down through the gap after its rank, across below every
+          // node, then up the gap after the target rank into its right side.
+          var bsy = a.cy + slotOffset(backOut[e.from], e, a, false);
+          var bty = t.cy + slotOffset(backIn[e.to], e, t, false);
+          var bsx = rightBoundary(a, bsy), btxTip = rightBoundary(t, bty);
+          var lane = backLane;
+          var xA = rankRight[rank[e.from]] + 16 + (lane % 4) * 6;
+          var xB = rankRight[rank[e.to]] + 16 + (lane % 4) * 6;
+          var floorY = maxH + PAD + 16 + lane * 14;
+          var r = 8;
+          var bd = 'M' + n(bsx) + ' ' + n(bsy) + ' L' + n(xA - r) + ' ' + n(bsy) +
+            ' Q' + n(xA) + ' ' + n(bsy) + ' ' + n(xA) + ' ' + n(bsy + r) +
+            ' L' + n(xA) + ' ' + n(floorY - r) +
+            ' Q' + n(xA) + ' ' + n(floorY) + ' ' + n(xA - r) + ' ' + n(floorY) +
+            ' L' + n(xB + r) + ' ' + n(floorY) +
+            ' Q' + n(xB) + ' ' + n(floorY) + ' ' + n(xB) + ' ' + n(floorY - r) +
+            ' L' + n(xB) + ' ' + n(bty + r) +
+            ' Q' + n(xB) + ' ' + n(bty) + ' ' + n(xB - r) + ' ' + n(bty) +
+            ' L' + n(btxTip + 7) + ' ' + n(bty);
+          b += edgePath(bd);
+          b += arrowLeft(btxTip, bty);
+          if (e.label) b += edgeLabel((xA + xB) / 2, floorY, e.label, 14, ctx);
+          svgW = Math.max(svgW, xA + PAD);
+          svgH = Math.max(svgH, floorY + (e.label ? 14 : PAD));
+          backLane++;
+          continue;
+        }
+        var sFlat = a.kind !== 'diamond' && a.kind !== 'circle';
+        var tFlat = t.kind !== 'diamond' && t.kind !== 'circle';
+        var sx = a.x + a.w;
+        var sy = a.cy + (sFlat ? slotOffset(outSlot[e.from], e, a, false) : 0);
+        var tx = t.x;
+        var ty = t.cy + (tFlat ? slotOffset(inSlot[e.to], e, t, false) : 0);
+        var txEnd = tx - 7;
+        var bend = Math.min(35, Math.max(0, (txEnd - sx) / 2));
+        var d;
+        if (Math.abs(ty - sy) < 0.01) d = 'M' + n(sx) + ' ' + n(sy) + ' L' + n(txEnd) + ' ' + n(ty);
+        else d = 'M' + n(sx) + ' ' + n(sy) + ' C' + n(sx + bend) + ' ' + n(sy) + ' ' + n(txEnd - bend) + ' ' + n(ty) + ' ' + n(txEnd) + ' ' + n(ty);
+        b += edgePath(d);
+        b += arrowRight(tx, ty);
+        if (e.label) b += edgeLabel((sx + txEnd) / 2, (sy + ty) / 2, e.label, 14, ctx);
       }
       // nodes
       for (i = 0; i <= maxRank; i++) for (j = 0; j < layers[i].length; j++) {
@@ -378,7 +502,7 @@
         }
         b += textSvg(q.cx, baseline(q.cy - 7.9 - (lineCount(q.segs) - 1) * 10, 16), q.segs, 16, layout.text, 'middle');
       }
-      return svgWrap(totalW, totalH2, b);
+      return svgWrap(svgW, svgH, b);
     }
     // vertical (TD/TB)
     var layerW = [];
@@ -398,12 +522,12 @@
     }
     function avgTargets(nodeId) {
       var xs = [], k;
-      for (k = 0; k < edges.length; k++) if (edges[k].from === nodeId) xs.push(nodes[edges[k].to].cx);
+      for (k = 0; k < edges.length; k++) if (!edges[k].back && edges[k].from === nodeId) xs.push(nodes[edges[k].to].cx);
       return xs;
     }
     function avgSources(nodeId) {
       var xs = [], k;
-      for (k = 0; k < edges.length; k++) if (edges[k].to === nodeId) xs.push(nodes[edges[k].from].cx);
+      for (k = 0; k < edges.length; k++) if (!edges[k].back && edges[k].to === nodeId) xs.push(nodes[edges[k].from].cx);
       return xs;
     }
     for (i = maxRank - 1; i >= 0; i--) if (layers[i].length === 1) {
@@ -421,11 +545,11 @@
       }
     }
     // y layering
-    var y = PAD;
+    var y = PAD, layerBottom = [];
     for (i = 0; i <= maxRank; i++) {
       if (i > 0) {
         var labelled = false;
-        for (j = 0; j < edges.length; j++) if (rank[edges[j].to] === i && edges[j].label) labelled = true;
+        for (j = 0; j < edges.length; j++) if (!edges[j].back && rank[edges[j].to] === i && edges[j].label) labelled = true;
         y += labelled ? LABEL_GAP : RANK_GAP;
       }
       for (j = 0; j < layers[i].length; j++) {
@@ -434,69 +558,99 @@
       var mh = 0;
       for (j = 0; j < layers[i].length; j++) mh = Math.max(mh, layers[i][j].h);
       y += mh;
+      layerBottom.push(y);
     }
     var totalH = y + PAD;
     // right edge bound
     var right = PAD;
     for (i = 0; i <= maxRank; i++) for (j = 0; j < layers[i].length; j++) right = Math.max(right, layers[i][j].x + layers[i][j].w);
-    var svgW = right + PAD;
+    var baseRight = right, extraRight = right, loopLane = {}, svgH = totalH;
     var out = '';
     // edges first
     for (i = 0; i < edges.length; i++) {
       var ed = edges[i], a2 = nodes[ed.from], t2 = nodes[ed.to];
-      var tx2 = t2.cx, sx2 = a2.cx, startY, d;
+      if (ed.from === ed.to) {
+        // Self-loops stay in the gap next to their own node instead of
+        // stretching back from the chart edge across other nodes.
+        var loopY1 = a2.cy - a2.h * 0.15, loopY2 = a2.cy + a2.h * 0.15;
+        var r1 = rightBoundary(a2, loopY1), r2 = rightBoundary(a2, loopY2);
+        var lli = loopLane[ed.from] || 0;
+        var loopCtl = a2.x + a2.w + 24 + lli * 14;
+        var lhw = ed.label ? plateW(ed.label) / 2 : 0;
+        var labelCx = Math.max(loopCtl, a2.x + a2.w + lhw + 10);
+        out += edgePath('M' + n(r1) + ' ' + n(loopY1) + ' C' + n(loopCtl) + ' ' + n(loopY1) + ' ' + n(loopCtl) + ' ' +
+          n(loopY2) + ' ' + n(r2 + 7) + ' ' + n(loopY2));
+        out += arrowLeft(r2, loopY2);
+        if (ed.label) out += edgeLabel(labelCx, (loopY1 + loopY2) / 2, ed.label, 14, ctx);
+        extraRight = Math.max(extraRight, loopCtl, labelCx + lhw + 4);
+        loopLane[ed.from] = lli + 1;
+        continue;
+      }
+      if (ed.back) {
+        // Back edges leave the source's bottom, run down the empty corridor
+        // below its rank, up a private lane outside the chart and back along
+        // the corridor below the target rank. They enter the target's bottom
+        // edge pointing up, and never cross a node or point against the path.
+        var srcRank = rank[ed.from], dstRank = rank[ed.to];
+        var labelHalf = ed.label ? plateW(ed.label) / 2 : 0;
+        var laneX = extraRight + 16 + labelHalf;
+        extraRight = laneX + Math.max(labelHalf, 6);
+        var springY = layerBottom[srcRank] + 16;
+        var entryY = layerBottom[dstRank] + 16;
+        var sxB = a2.cx, txB = t2.cx, syB = a2.y + a2.h, tyB = t2.y + t2.h;
+        var rr = 6;
+        var bd = 'M' + n(sxB) + ' ' + n(syB) +
+          ' L' + n(sxB) + ' ' + n(springY - rr) +
+          ' Q' + n(sxB) + ' ' + n(springY) + ' ' + n(sxB + rr) + ' ' + n(springY) +
+          ' L' + n(laneX - rr) + ' ' + n(springY) +
+          ' Q' + n(laneX) + ' ' + n(springY) + ' ' + n(laneX) + ' ' + n(springY - rr) +
+          ' L' + n(laneX) + ' ' + n(entryY + rr) +
+          ' Q' + n(laneX) + ' ' + n(entryY) + ' ' + n(laneX - rr) + ' ' + n(entryY) +
+          ' L' + n(txB + rr) + ' ' + n(entryY) +
+          ' Q' + n(txB) + ' ' + n(entryY) + ' ' + n(txB) + ' ' + n(entryY - rr) +
+          ' L' + n(txB) + ' ' + n(tyB + 7);
+        out += edgePath(bd);
+        out += arrowUp(txB, tyB);
+        if (ed.label) out += edgeLabel(laneX, (springY + entryY) / 2, ed.label, 14, ctx);
+        svgH = Math.max(svgH, springY + PAD);
+        continue;
+      }
+      var sFlat = a2.kind !== 'diamond' && a2.kind !== 'circle';
+      var tFlat = t2.kind !== 'diamond' && t2.kind !== 'circle';
+      // Spread attachments on flat node edges so parallel edges neither
+      // share a line nor leave their arrowhead detached from the path.
+      var tipx = t2.cx + (tFlat ? slotOffset(inSlot[ed.to], ed, t2, true) : 0);
+      var startX = a2.cx + (sFlat ? slotOffset(outSlot[ed.from], ed, a2, true) : 0);
+      var sx2 = startX, startY, d;
       if (a2.kind === 'diamond') {
         var hw = a2.w / 2, hh = a2.h / 2;
         startY = a2.y + a2.h - 14.35;
         var frac = 1 - (startY - a2.cy) / hh;
         if (frac < 0) frac = 0;
-        sx2 = a2.cx + (tx2 >= a2.cx ? 1 : -1) * hw * frac;
-        var bend1 = startY + 17.45, bend2 = startY + 34.9;
-        d = 'M' + n(sx2) + ' ' + n(startY) + ' C' + n(sx2) + ' ' + n(bend1) + ' ' + n(tx2) + ' ' + n(bend1) + ' ' + n(tx2) + ' ' + n(bend2) +
-          ' L' + n(tx2) + ' ' + n(t2.y - 7);
-      } else if (Math.abs(tx2 - sx2) < 0.01) {
-        startY = a2.y + a2.h;
-        d = 'M' + n(sx2) + ' ' + n(startY) + ' L' + n(tx2) + ' ' + n(t2.y - 7);
+        sx2 = a2.cx + (tipx >= a2.cx ? 1 : -1) * hw * frac;
+        var bend1 = startY + 17.45, bend2 = Math.min(startY + 34.9, t2.y - 7);
+        d = 'M' + n(sx2) + ' ' + n(startY) + ' C' + n(sx2) + ' ' + n(bend1) + ' ' + n(tipx) + ' ' + n(bend1) + ' ' + n(tipx) + ' ' + n(bend2) +
+          ' L' + n(tipx) + ' ' + n(t2.y - 7);
       } else {
         startY = a2.y + a2.h;
-        d = 'M' + n(sx2) + ' ' + n(startY) + ' C' + n(sx2) + ' ' + n(startY + 17.5) + ' ' + n(tx2) + ' ' + n(startY + 17.5) + ' ' +
-          n(tx2) + ' ' + n(startY + 35) + ' L' + n(tx2) + ' ' + n(t2.y - 7);
+        if (Math.abs(tipx - sx2) < 0.01) {
+          d = 'M' + n(sx2) + ' ' + n(startY) + ' L' + n(tipx) + ' ' + n(t2.y - 7);
+        } else {
+          var c1 = Math.min(startY + 17.5, t2.y - 7);
+          var c2 = Math.min(startY + 35, t2.y - 7);
+          d = 'M' + n(sx2) + ' ' + n(startY) + ' C' + n(sx2) + ' ' + n(c1) + ' ' + n(tipx) + ' ' + n(c1) + ' ' +
+            n(tipx) + ' ' + n(c2) + ' L' + n(tipx) + ' ' + n(t2.y - 7);
+        }
       }
       out += edgePath(d);
-      if (a2.kind === 'diamond') {
-        var tipx = tx2;
-        if (t2.kind === 'rect' || t2.kind === 'stadium') {
-          // spread multiple incoming edges at the target top
-          var ins = [], k;
-          for (k = 0; k < edges.length; k++) if (edges[k].to === ed.to && nodes[edges[k].from].y < t2.y) ins.push(edges[k]);
-          if (ins.length > 1) {
-            var idx = 0; for (k = 0; k < ins.length; k++) if (ins[k] === ed) idx = k;
-            tipx = t2.cx + (idx - (ins.length - 1) / 2) * 16;
-            // redraw last segment to the spread x
-            d = d.replace(/L[^ ]+ ([^ ]+)$/, 'L' + n(tipx) + ' $1');
-            out = out.slice(0, out.length - edgePath('').length);
-            out += edgePath(d);
-          }
-        }
-        out += arrowDown(tipx, t2.y);
-      } else if (Math.abs(tx2 - sx2) > 0.01) {
-        var ins2 = [], k2, idx2 = 0;
-        for (k2 = 0; k2 < edges.length; k2++) if (edges[k2].to === ed.to && nodes[edges[k2].from].y < t2.y) ins2.push(edges[k2]);
-        var tip2 = tx2;
-        if (ins2.length > 1) {
-          for (k2 = 0; k2 < ins2.length; k2++) if (ins2[k2] === ed) idx2 = k2;
-          tip2 = t2.cx + (idx2 - (ins2.length - 1) / 2) * 16;
-        }
-        out += arrowDown(tip2, t2.y);
-      } else {
-        out += arrowDown(tx2, t2.y);
-      }
+      out += arrowDown(tipx, t2.y);
       if (ed.label) {
+        // By the label's y the curve has reached its target x and runs
+        // vertically, so center the plate on that vertical run.
         var cy;
         if (a2.kind === 'diamond') cy = a2.y + a2.h + 33;
         else cy = (a2.y + a2.h + t2.y) / 2;
-        var lx = a2.kind === 'diamond' ? tx2 : sx2;
-        out += edgeLabel(lx, cy, ed.label, 14, ctx);
+        out += edgeLabel(tipx, cy, ed.label, 14, ctx);
       }
     }
     // nodes
@@ -513,7 +667,8 @@
       }
       out += textSvg(q3.cx, baseline(q3.cy - 7.9 - (lineCount(q3.segs) - 1) * 10, 16), q3.segs, 16, layout.text, 'middle');
     }
-    return svgWrap(svgW, totalH, out);
+    var svgW = Math.max(right, extraRight) + PAD;
+    return svgWrap(svgW, svgH, out);
   }
 
   // -------------------------------------------------------------- stateDiagram

@@ -165,3 +165,136 @@ fn flowchart_label_breaks_advance_the_next_tspan_not_an_empty_one() {
     assert!(!open.contains("display:"), "the root <svg> must not pin display:block inline, or center-mermaid's stylesheet cannot apply: {open}");
     assert!(open.contains("overflow:visible"), "long labels may overflow their viewBox as before: {open}");
 }
+
+#[test]
+fn flowchart_arrows_match_their_paths_node_edges_and_local_self_loops() {
+    let c = mermaid_context();
+    let script = r##"(function () {
+  function check(name, src, loopSide) {
+    var s = window.PdfMermaid.render(src, false, '#8a5cf5');
+    if (!s) return [name + ': render returned null'];
+    if (/NaN|undefined/.test(s)) return [name + ': non-finite coordinate'];
+    var errs = [];
+    var numsOf = function (d) { return d.match(/-?\d+(?:\.\d+)?/g).map(Number); };
+    var edges = [], m, re = /<path d="([^"]+)" fill="none" stroke="#444444"/g;
+    while ((m = re.exec(s))) {
+      var n = numsOf(m[1]);
+      edges.push({ nums: n, ex: n[n.length - 2], ey: n[n.length - 1] });
+    }
+    var arrows = []; re = /<path d="([^"]+)" fill="#444444"\/>/g;
+    while ((m = re.exec(s))) {
+      var a = numsOf(m[1]);
+      arrows.push({
+        tip: { x: a[0], y: a[1] },
+        base: { x: (a[2] + a[4]) / 2, y: (a[3] + a[5]) / 2 }
+      });
+    }
+    var nodes = [];
+    re = /<rect ([^>]*)fill="#e5e5e5"[^>]*\/>/g;
+    while ((m = re.exec(s))) {
+      nodes.push({
+        kind: 'rect',
+        x: parseFloat(/x="([^"]+)"/.exec(m[1])[1]),
+        y: parseFloat(/y="([^"]+)"/.exec(m[1])[1]),
+        w: parseFloat(/width="([^"]+)"/.exec(m[1])[1]),
+        h: parseFloat(/height="([^"]+)"/.exec(m[1])[1])
+      });
+    }
+    re = /<circle ([^>]*)fill="#e5e5e5"[^>]*\/>/g;
+    while ((m = re.exec(s))) {
+      nodes.push({
+        kind: 'circle',
+        cx: parseFloat(/cx="([^"]+)"/.exec(m[1])[1]),
+        cy: parseFloat(/cy="([^"]+)"/.exec(m[1])[1]),
+        r: parseFloat(/r="([^"]+)"/.exec(m[1])[1])
+      });
+    }
+    re = /<path d="([^"]+)" fill="#e5e5e5"\/>/g;
+    while ((m = re.exec(s))) {
+      var q = numsOf(m[1]);
+      var xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+      var minx = Math.min.apply(null, xs), maxx = Math.max.apply(null, xs);
+      var miny = Math.min.apply(null, ys), maxy = Math.max.apply(null, ys);
+      nodes.push({
+        kind: 'diamond',
+        cx: (minx + maxx) / 2, cy: (miny + maxy) / 2,
+        hw: (maxx - minx) / 2, hh: (maxy - miny) / 2
+      });
+    }
+    function touches(node, p) {
+      var tol = 0.12;
+      if (node.kind === 'rect') {
+        return ((Math.abs(p.x - node.x) < tol || Math.abs(p.x - (node.x + node.w)) < tol) &&
+                p.y >= node.y - tol && p.y <= node.y + node.h + tol) ||
+               ((Math.abs(p.y - node.y) < tol || Math.abs(p.y - (node.y + node.h)) < tol) &&
+                p.x >= node.x - tol && p.x <= node.x + node.w + tol);
+      }
+      if (node.kind === 'circle') {
+        var dx = p.x - node.cx, dy = p.y - node.cy;
+        return Math.abs(Math.sqrt(dx * dx + dy * dy) - node.r) < tol;
+      }
+      return Math.abs(Math.abs((p.x - node.cx) / node.hw) + Math.abs((p.y - node.cy) / node.hh) - 1) < 0.01;
+    }
+    function nodeAt(p) {
+      for (var k = 0; k < nodes.length; k++) if (touches(nodes[k], p)) return nodes[k];
+      return null;
+    }
+    var attached = 0;
+    for (var i = 0; i < arrows.length; i++) {
+      var ar = arrows[i], vx = ar.tip.x - ar.base.x, vy = ar.tip.y - ar.base.y;
+      var vl = Math.sqrt(vx * vx + vy * vy);
+      var want = { x: ar.tip.x - 7 * (vx / vl), y: ar.tip.y - 7 * (vy / vl) };
+      var near = null, best = 1e9;
+      for (var j = 0; j < edges.length; j++) {
+        var dd = Math.hypot(edges[j].ex - want.x, edges[j].ey - want.y);
+        if (dd < best) { best = dd; near = edges[j]; }
+      }
+      if (best > 0.05) errs.push(name + ': arrow ' + i + ' points away from or is detached from its path (' + best.toFixed(2) + ')');
+      else attached++;
+      if (!nodeAt(ar.tip)) errs.push(name + ': arrow ' + i + ' tip is not on a node boundary');
+      if (near && Math.hypot(near.nums[0] - near.ex, near.nums[1] - near.ey) < 40) {
+        var node = nodeAt(ar.tip);
+        if (node) {
+          var even = near.nums.filter(function (_, k) { return k % 2 === 0; });
+          var odd = near.nums.filter(function (_, k) { return k % 2 === 1; });
+          var maxX = Math.max.apply(null, even), maxY = Math.max.apply(null, odd);
+          if (loopSide === 'right') {
+            var right = node.kind === 'circle' ? node.cx + node.r : node.x + node.w;
+            if (maxX > right + 30) errs.push(name + ': self-loop stretches to x=' + maxX + ' past node right ' + right);
+          } else {
+            var bottom = node.kind === 'circle' ? node.cy + node.r : node.y + node.h;
+            if (maxY > bottom + 30) errs.push(name + ': self-loop stretches to y=' + maxY + ' past node bottom ' + bottom);
+          }
+        }
+      }
+    }
+    if (!arrows.length || attached !== arrows.length) errs.push(name + ': attached ' + attached + '/' + arrows.length);
+    return errs;
+  }
+  var td = 'flowchart TD\n' +
+    'A((Start)) --> B{"Scelta"}\n' +
+    'A --> A\n' +
+    'B -->|"Sì"| C["Esito"]\n' +
+    'B -->|"No"| D["Riprova"]\n' +
+    'C --> E["Fine"]\n' +
+    'C --> E\n' +
+    'C --> C\n' +
+    'D -->|"Torna"| B';
+  var lr = 'flowchart LR\n' +
+    'A((Start)) --> B{"Scelta"}\n' +
+    'B -->|"Sì"| C["Esito"]\n' +
+    'B -->|"No"| D["Riprova"]\n' +
+    'C --> E["Fine"]\n' +
+    'C --> C\n' +
+    'D -->|"Torna"| B';
+  var errs = check('TD', td, 'right').concat(check('LR', lr, 'bottom'));
+  return JSON.stringify({ errors: errs });
+})()"##;
+    let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = c.exception() {
+        panic!("PdfMermaid.render failed: {}", e.to_str());
+    }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad result {out}: {e}"));
+    let errors = v["errors"].as_array().unwrap();
+    assert!(errors.is_empty(), "every arrowhead must lie on its own path and node boundary: {out}");
+}
