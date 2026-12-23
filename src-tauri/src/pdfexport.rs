@@ -2,7 +2,7 @@
 // PDF export: markdown -> standalone HTML -> WebKitGTK print to PDF.
 //
 // This module has no Tauri dependency. The command in main.rs reads the note
-// and images through vaultfs, calls `render_html` here and then prints on the
+// and images through vaultfs, calls `render_html_with` here and then prints on the
 // GTK main thread with `start_print_on_main`. Remote images are fetched only
 // for an explicit export, under `crate::net_allowed`, with timeouts, a byte
 // cap and https/http-only redirects. The page is rendered into a temporary
@@ -714,7 +714,6 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                     }
                 }
             }
-            _ => {}
         }
         i += 1;
     }
@@ -1147,7 +1146,6 @@ pub struct RenderOptions {
     pub font_size: u32,
     pub keep_headings: bool,
     pub neutral_colors: bool,
-    pub page_numbers: bool,
     /// Settings › Security › Mermaid effective value. Off leaves ```mermaid
     /// fences as plain code and does not inline the vendored Mermaid script.
     pub mermaid: bool,
@@ -1186,7 +1184,6 @@ impl Default for RenderOptions {
             font_size: 14,
             keep_headings: true,
             neutral_colors: false,
-            page_numbers: false,
             mermaid: true,
             mermaid_center: false,
             accent: DEFAULT_ACCENT,
@@ -1656,24 +1653,6 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     Rendered { html, marks }
 }
 
-/// Full standalone HTML for the print webview, with its link marks (legacy
-/// signature: stock font size, headings kept, themed colours, no page numbers).
-pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, body_pad: u32, img: &mut dyn FnMut(&str) -> Option<String>) -> Rendered {
-    let opts = RenderOptions {
-        include_title,
-        scale,
-        body_pad,
-        font_size: 14,
-        keep_headings: true,
-        neutral_colors: false,
-        page_numbers: false,
-        mermaid: true,
-        mermaid_center: false,
-        accent: DEFAULT_ACCENT,
-    };
-    render_html_with(content, title, img, &opts)
-}
-
 /// Sniff an image MIME type from bytes, then the URL extension.
 pub fn image_mime(bytes: &[u8], url: &str) -> &'static str {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -1793,7 +1772,6 @@ pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
     use std::time::{Duration, Instant};
     use soup::glib::translate::IntoGlib;
     use soup::prelude::*;
-    use soup::gio::prelude::*;
     crate::net_allowed("PDF export image")?;
     let mut cur = remote_url_check(url)?;
     let sess = soup::Session::new();
@@ -1960,6 +1938,7 @@ impl PrivateTmpDir {
         Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temp directory name"))
     }
 
+    #[cfg(test)]
     pub fn path(&self) -> &std::path::Path {
         &self.dir
     }
@@ -2108,39 +2087,40 @@ pub fn start_print_on_main(
     let hold: Rc<RefCell<Option<(gtk::Window, webkit2gtk::PrintOperation)>>> = Rc::new(RefCell::new(None));
     let finished_once = Rc::new(RefCell::new(false));
     let timeout_win = win.clone();
+    let timeout_hold = hold.clone();
     let timeout_done = done_slot.clone();
     let timeout_flag = finished_once.clone();
     gtk::glib::timeout_add_seconds_local_once(25, move || {
         if let Some(cb) = timeout_done.borrow_mut().take() {
             timeout_flag.replace(true);
+            let _ = timeout_hold.borrow_mut().take();
             timeout_win.close();
             cb(Err("PDF export: timed out while printing".into()));
         }
     });
 
     {
-        let wv_conn = wv.clone();
         let loaded = loaded.clone();
         let hold = hold.clone();
         let done_slot = done_slot.clone();
         let finished_once = finished_once.clone();
         let printer = printer.clone();
         let out_uri = out_uri.clone();
-        let win_conn = win.clone();
-        wv.connect_load_changed(move |_wv, ev| {
+        let win_weak = win.downgrade();
+        wv.connect_load_changed(move |wv, ev| {
             use webkit2gtk::LoadEvent;
             if ev != LoadEvent::Finished || loaded.replace(true) {
                 return;
             }
-            let wv_poll = wv_conn.clone();
-            let wv_print = wv_conn.clone();
+            let Some(win_print) = win_weak.upgrade() else { return; };
+            let wv_poll = wv.clone();
+            let wv_print = wv.clone();
             let hold_print = hold.clone();
             let done_print = done_slot.clone();
             let finished_print = finished_once.clone();
             let finished_poll = finished_once.clone();
             let printer_print = printer.clone();
             let out_uri_print = out_uri.clone();
-            let win_print = win_conn.clone();
             // MathJax and Mermaid finish asynchronously in the hidden webview.
             // Wait for both readiness attributes (or the cap) before printing.
             let begin_print: Box<dyn FnOnce()> = Box::new(move || {
@@ -2222,10 +2202,14 @@ pub fn start_print_on_main(
     {
         let done_slot = done_slot.clone();
         let finished_once = finished_once.clone();
-        let win = win.clone();
+        let win_failed = win.downgrade();
+        let hold_failed = hold.clone();
         wv.connect_load_failed(move |_, _ev, _uri, err| {
             if !finished_once.replace(true) {
-                win.close();
+                let _ = hold_failed.borrow_mut().take();
+                if let Some(w) = win_failed.upgrade() {
+                    w.close();
+                }
                 if let Some(cb) = done_slot.borrow_mut().take() {
                     cb(Err(format!("PDF export: webview load failed: {err}")));
                 }
@@ -2307,7 +2291,8 @@ mod tests {
         assert_eq!(margin_setup("Normal"), ("normal", 27.75 * 25.4 / 72.0, 32));
         assert_eq!(margin_setup("none"), ("none", 0.0, 0));
         let mut img = |_u: &str| None::<String>;
-        let r = render_html("x", "Titolo", true, 80, 32, &mut img);
+        let opts = RenderOptions { include_title: true, scale: 80, body_pad: 32, ..RenderOptions::default() };
+        let r = render_html_with("x", "Titolo", &mut img, &opts);
         assert!(r.html.contains("<title>Titolo</title>"));
         assert!(r.html.contains(".export-doc { zoom: 0.80; }"));
         assert!(r.html.contains("Prism.highlight"));
@@ -2324,7 +2309,6 @@ mod tests {
             font_size: 18,
             keep_headings: true,
             neutral_colors: true,
-            page_numbers: true,
             mermaid: true,
             mermaid_center: false,
             accent: DEFAULT_ACCENT,
@@ -2343,7 +2327,6 @@ mod tests {
             font_size: 14,
             keep_headings: false,
             neutral_colors: false,
-            page_numbers: false,
             mermaid: true,
             mermaid_center: false,
             accent: DEFAULT_ACCENT,
@@ -2501,7 +2484,7 @@ mod tests {
         // live only in the print bottom margin, for both page-number modes.
         let mut img = |_u: &str| None::<String>;
         for (pad, page_numbers) in [(32, true), (32, false), (0, true), (0, false)] {
-            let opts = RenderOptions { body_pad: pad, page_numbers, ..RenderOptions::default() };
+            let opts = RenderOptions { body_pad: pad, ..RenderOptions::default() };
             let r = render_html_with("testo\n\n$$\nx=1\n$$", "T", &mut img, &opts);
             assert!(r.html.contains(".export-doc { padding: 0 ") && r.html.contains("px; }"), "all page gaps come from the GTK page margins, horizontal column padding only (pad={pad}, numbers={page_numbers})");
         }

@@ -1348,6 +1348,7 @@
     if (!slices.length) return null;
     var total = 0;
     for (i = 0; i < slices.length; i++) total += slices[i].value;
+    if (!(total > 0)) return null;
     var pal = basePalette(neutral, accent), cols = pal.pie;
     var R = 114.3, cx = 133.75, cy = 162, hole = R * (donutHole || 0);
     var W = 360, H = 286, out = '';
@@ -1854,7 +1855,7 @@
       return found;
     }
     for (var r = 0; r < rows; r++) {
-      var c0 = r * 2, lastRow = r === rows - 1 && chunks % 2 === 0;
+      var c0 = r * 2, lastRow = r === rows - 1 && chunks % 2 === 1;
       if (lastRow) {
         var a0 = c0 * 16, f0 = fieldAt(a0);
         out += textSvg(X0, baseline(rowTop - 12, 8.75), String(a0), 8.75, COL.muted);
@@ -1881,8 +1882,8 @@
     if (/^railroad/.test(s.split('\n')[0].trim())) s = s.replace(/^[^\n]*\n?/, '').trim();
     var eq = /^([A-Za-z0-9_]+)\s*=\s*([\s\S]+);?\s*$/.exec(s);
     if (!eq || /railroad/i.test(s.split('\n')[0]) === false && !/terminal\s*\(/.test(s)) return null;
-    var name = eq[1], expr = eq[2], out = '';
-    // shape of the sample expression: sequence(terminal A, optional(terminal B), choice(terminal C, terminal D))
+    var name = eq[1], expr = eq[2];
+    // shape of the sample expression: sequence(terminal("A"), optional(terminal("B")), choice(terminal("C"), terminal("D")))
     var terms = [], re = /terminal\s*\(\s*"([^"]*)"\s*\)/g, m;
     while ((m = re.exec(expr))) terms.push(m[1]);
     var isOpt = /optional\s*\(/.test(expr), isChoice = /choice\s*\(/.test(expr);
@@ -1909,17 +1910,17 @@
     var xB0 = x + 22;
     if (isOpt) {
       var wB = Math.max(56, aW(tB, 14, 400) + 28);
-      var xB1 = xB0, xB2 = xB0 + wB, xMid = (x + xB2) / 2;
+      var xB2 = xB0 + wB;
       out += '<path d="M' + n(x + 4) + ' ' + n(y0 - 5) + ' C' + n(x + 10) + ' ' + n(y0 - 26) + ' ' + n(xB2 - 10) + ' ' + n(y0 - 26) + ' ' + n(xB2) + ' ' + n(y0 - 5) + '" fill="none" stroke="' + stroke + '" stroke-width="1"/>';
     }
     out += rule(x, y0, xB0, y0, stroke);
     var wB2 = boxAt(xB0, tB, true);
     var x2 = xB0 + wB2;
     // choice branches: first choice on main row, others below
-    var branchX = x2 + 22, upperW = Math.max(52, aW(choices[0], 14, 400) + 28);
+    var branchX = x2 + 22;
     var rowY = [y0];
     for (var i2 = 1; i2 < choices.length; i2++) rowY.push(y0 + 40 * i2);
-    var outR = 0, maxW = 0;
+    var maxW = 0;
     for (var c = 0; c < choices.length; c++) maxW = Math.max(maxW, Math.max(52, aW(choices[c], 14, 400) + 28));
     var endX = branchX + maxW + 22;
     // split curves
@@ -2319,7 +2320,8 @@
       if (/^after\s+/.test(String(st))) { t.after = st.replace(/^after\s+/, '').trim(); t.start = null; }
       tasks.push(t);
       if (id) byId[id] = t;
-      if (curSec) curSec.tasks.push(t);
+      if (!curSec) { curSec = { name: '', tasks: [] }; sections.push(curSec); }
+      curSec.tasks.push(t);
     }
     if (!tasks.length) return null;
     var minDay = Infinity;
@@ -2381,7 +2383,7 @@
       var sec = sections[i], firstRow2 = row, count = 0;
       for (j = 0; j < tasks.length; j++) if (sec.tasks.indexOf(tasks[j]) >= 0) count++;
       if (!count) continue;
-      out += textSvg(14.1, baseline(Y0 + (firstRow2 + count / 2) * RSTEP - (RSTEP - BARH) / 2 - 7.0, 10.67), sec.name, 10.67, COL.text);
+      if (sec.name) out += textSvg(14.1, baseline(Y0 + (firstRow2 + count / 2) * RSTEP - (RSTEP - BARH) / 2 - 7.0, 10.67), sec.name, 10.67, COL.text);
       for (j = 0; j < tasks.length; j++) {
         var t4 = tasks[j];
         if (sec.tasks.indexOf(t4) < 0) continue;

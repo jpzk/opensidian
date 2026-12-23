@@ -1220,7 +1220,6 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             font_size,
             keep_headings,
             neutral_colors,
-            page_numbers,
             mermaid: mermaid_ok,
             mermaid_center,
             accent,
@@ -15137,18 +15136,23 @@ mod tests {
         }
         // #187 (3477e8b, #232) replaced the "not bundled" stub `loadMermaid: () => engineOff("mermaid") || ...`
         // with the vendored loader: it must still name its switch FIRST, before any fetch, global or
-        // config, and every Mermaid entry (plugin API, __osLibs, the app's renderMermaid) is that one loader
-        let m = js.find("function loadMermaid() {").expect("loadMermaid");
-        let mb = &js[m..m + js[m..].find("\n    }\n").expect("loadMermaid end")];
-        let ask = mb.find("const off = engineOff(\"mermaid\"); if (off) return off;").expect("loadMermaid names its switch when off");
-        for later in ["loadOnce(", "mermaidReady()", "loadScript(\"mermaid/mermaid.min.js\"", "window.mermaid", "configureMermaid("] {
-            assert!(ask < mb.find(later).unwrap_or_else(|| panic!("loadMermaid: {later}")), "loadMermaid: {later} runs before the switch");
+        // config, and every Mermaid entry (plugin API, __osLibs, the app's renderMermaid) is that one
+        // gated module.
+        let m = js.find("function mermaidModule() {").expect("mermaidModule");
+        let mb = &js[m..m + js[m..].find("\n    }\n").expect("mermaidModule end")];
+        let ask = mb.find("const off = engineOff(\"mermaid\"); if (off) return off;").expect("mermaidModule names its switch when off");
+        for later in ["loadOnce(", "mermaidReady()", "loadScript(\"mermaid/mermaid.min.js\"", "window.mermaid"] {
+            assert!(ask < mb.find(later).unwrap_or_else(|| panic!("mermaidModule: {later}")), "mermaidModule: {later} runs before the switch");
         }
-        assert_eq!(js.matches("loadScript(\"mermaid/").count(), 1, "Mermaid is fetched only inside the gated loader");
-        assert_eq!(js.matches("function loadMermaid(").count(), 1, "one Mermaid loader");
+        assert_eq!(js.matches("loadScript(\"mermaid/").count(), 1, "Mermaid is fetched only inside the gated module");
+        assert_eq!(js.matches("loadOnce(\"mermaid\"").count(), 1, "one Mermaid loader");
+        assert_eq!(js.matches("function loadMermaid(").count(), 1, "one Mermaid loader export");
+        let lm = js.find("function loadMermaid() {").expect("loadMermaid");
+        let lb = &js[lm..lm + js[lm..].find("\n    }\n").expect("loadMermaid end")];
+        assert!(lb.contains("mermaidModule().then(M => configureMermaid(M))") && !lb.contains("window.mermaid") && !lb.contains("loadScript("), "loadMermaid reaches Mermaid only through the gated module");
         let r = js.find("function renderMermaid(").expect("renderMermaid");
         let rb = &js[r..r + js[r..].find("\n    }\n").expect("renderMermaid end")];
-        assert!(rb.contains("return loadMermaid().then(") && !rb.contains("window.mermaid"), "renderMermaid reaches Mermaid only through the gated loader");
+        assert!(rb.contains("return mermaidModule().then(M => configureMermaid(M, true))") && !rb.contains("window.mermaid"), "renderMermaid reaches Mermaid only through the gated module and configures once");
         let g = js.find("const GATED = {").expect("GATED");
         let gb = &js[g..g + js[g..].find("};").expect("GATED end")];
         assert!(gb.contains("\n      loadMermaid,\n") && !gb.contains("loadMermaid:"), "the plugin API exports the gated loader itself");

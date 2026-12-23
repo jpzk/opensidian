@@ -829,20 +829,23 @@
     }
     const mermaidReady = () => !!(window.mermaid && typeof window.mermaid.render === "function" &&
       typeof window.mermaid.initialize === "function");
-    function loadMermaid() {
+    function mermaidModule() {
       // #144 gate first: Settings › Security › Mermaid off refuses before any file is fetched
       const off = engineOff("mermaid"); if (off) return off;
       return loadOnce("mermaid", () => (mermaidReady() ? Promise.resolve() : loadScript("mermaid/mermaid.min.js", "Mermaid")).then(() => {
         if (!mermaidReady()) throw new Error("Mermaid loaded without render/initialize");
         return window.mermaid;
-      })).then(M => configureMermaid(M));
+      }));
+    }
+    function loadMermaid() {
+      return mermaidModule().then(M => configureMermaid(M));
     }
     // app renderer entry: render one diagram with the CURRENT theme (re-initializes on
     // light/dark or accent change); resolves { svg } or rejects with Mermaid's error.
     let mermaidSeq = 0;
     function renderMermaid(source) {
       // re-initialize every time: a plugin may have called mermaid.initialize() itself
-      return loadMermaid().then(M => configureMermaid(M, true)).then(M => M.render("os-mermaid-" + (++mermaidSeq), String(source)))
+      return mermaidModule().then(M => configureMermaid(M, true)).then(M => M.render("os-mermaid-" + (++mermaidSeq), String(source)))
         .then(r => ({ svg: r && r.svg || "" }));
     }
 

@@ -347,3 +347,36 @@ fn every_supported_diagram_type_renders_clean_svg() {
     let errors = v["errors"].as_array().unwrap();
     assert!(errors.is_empty(), "every supported diagram type must render clean SVG: {out}");
 }
+
+#[test]
+fn packet_keeps_both_fields_and_gantt_keeps_tasks_without_sections() {
+    let c = mermaid_context();
+    let script = r##"(function () {
+  var packet = window.PdfMermaid.render(
+    'packet-beta\n title P\n 0-15: "Source Port"\n 16-31: "Dest Port"', false, '#8a5cf5') || '';
+  var gantt = window.PdfMermaid.render(
+    'gantt\n dateFormat YYYY-MM-DD\n Task A :a1, 2026-01-01, 3d', false, '#8a5cf5') || '';
+  var pie0 = window.PdfMermaid.render('pie\n "A" : 0', false, '#8a5cf5');
+  return JSON.stringify({
+    packetSvg: packet.slice(0, 4) === '<svg',
+    packetSource: packet.indexOf('Source Port') >= 0,
+    packetDest: packet.indexOf('Dest Port') >= 0,
+    packetRects: (packet.match(/<rect[^>]*width="446"/g) || []).length,
+    ganttSvg: gantt.slice(0, 4) === '<svg',
+    ganttTask: gantt.indexOf('Task A') >= 0,
+    pieZero: pie0 === null
+  });
+})()"##;
+    let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = c.exception() {
+        panic!("PdfMermaid.render failed: {}", e.to_str());
+    }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad result {out}: {e}"));
+    assert_eq!(v["packetSvg"], true, "a two-field packet uses our renderer: {out}");
+    assert_eq!(v["packetSource"], true, "the first packet field keeps its label: {out}");
+    assert_eq!(v["packetDest"], true, "the second packet field is not dropped on the last row: {out}");
+    assert!(v["packetRects"].as_u64().unwrap() >= 2, "both packet chunks get their own box: {out}");
+    assert_eq!(v["ganttSvg"], true, "a gantt without sections still uses our renderer: {out}");
+    assert_eq!(v["ganttTask"], true, "tasks before any section are drawn with an implicit group: {out}");
+    assert_eq!(v["pieZero"], true, "a zero-total pie falls back instead of emitting NaN coordinates: {out}");
+}

@@ -52,10 +52,11 @@ function makeEl(tag) {
   }
   return el;
 }
+var attachCount = 0;
 var body = {
   classList: { contains: function (c) { return c === "theme-dark"; } },
   children: [],
-  appendChild: function (n) { n.parentNode = body; body.children.push(n); },
+  appendChild: function (n) { attachCount++; n.parentNode = body; body.children.push(n); },
   removeChild: function (n) {
     var i = body.children.indexOf(n);
     if (i >= 0) body.children.splice(i, 1);
@@ -83,6 +84,7 @@ var window = {};
     let script = r##"(function () {
   var MT = window.MermaidTheme;
   var t = MT.vars();
+  var attachFirst = attachCount;
   var first = {
     dark: t.dark,
     accentBar: t.vars.taskBkgColor,
@@ -95,12 +97,14 @@ var window = {};
   };
   css["--interactive-accent"] = "url(javascript:1)";
   var bad = MT.vars();
+  var attachSecond = attachCount - attachFirst;
   var second = {
     fallbackBar: bad.vars.taskBkgColor,
     fallbackPie6: bad.vars.pie6,
     probeGone: document.body.children.length === 0
   };
-  return JSON.stringify({ first: first, second: second, oklch: MT.cssColor("oklch(0.6 0.2 300)", "#000000") });
+  var oklch = MT.cssColor("oklch(0.6 0.2 300)", "#000000");
+  return JSON.stringify({ first: first, second: second, oklch: oklch, attachFirst: attachFirst, attachSecond: attachSecond, attachSingle: attachCount - attachFirst - attachSecond });
 })()"##;
     let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
     if let Some(e) = c.exception() {
@@ -119,4 +123,7 @@ var window = {};
     assert_eq!(v["second"]["fallbackPie6"], "#8a5cf5", "unparseable accent falls back in the pie palette too: {out}");
     assert_eq!(v["second"]["probeGone"], true, "the probe is removed on the error path too: {out}");
     assert_eq!(v["oklch"], "rgb(137, 88, 245)", "CSS Color 4 expressions resolve through the browser: {out}");
+    assert_eq!(v["attachFirst"], 1, "themeVars attaches one probe for all colours: {out}");
+    assert_eq!(v["attachSecond"], 1, "the second themeVars call also attaches one probe: {out}");
+    assert_eq!(v["attachSingle"], 1, "a direct cssColor call attaches and removes one probe: {out}");
 }
