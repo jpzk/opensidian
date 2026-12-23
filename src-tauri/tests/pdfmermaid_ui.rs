@@ -106,11 +106,15 @@ fn er_long_attribute_cells_wrap_and_cap_the_entity_width() {
   var s = window.PdfMermaid.render(
     'erDiagram\n  NOTA {\n    string un attributo davvero molto lungo che deve andare a capo\n  }', false, '#8a5cf5');
   if (!s) return 'null';
+  var rect = /<rect[^>]*rx="4" fill="#f6f6f6"/.exec(s);
+  var w = rect ? parseFloat(/width="([0-9.]+)"/.exec(rect[0])[1]) : 0;
+  var h = rect ? parseFloat(/height="([0-9.]+)"/.exec(rect[0])[1]) : 0;
+  var breaks = (s.match(/<tspan[^>]*dy="17\.5"/g) || []).length;
   return JSON.stringify({
-    capped: /<rect[^>]*rx="4" fill="#f6f6f6"/.test(s),
-    taller: s.indexOf('fill="#f6f6f6"') >= 0,
-    wrapped: s.indexOf('un attributo') >= 0,
-    colRule: s.indexOf('stroke="#dadada"') >= 0
+    w: w, h: h, breaks: breaks,
+    first: s.indexOf('>un attributo<') >= 0,
+    last: s.indexOf('>andare a capo<') >= 0,
+    headerRule: s.indexOf('M8 50 L') >= 0
   });
 })()"##;
     let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
@@ -118,10 +122,75 @@ fn er_long_attribute_cells_wrap_and_cap_the_entity_width() {
         panic!("PdfMermaid.render failed: {}", e.to_str());
     }
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad result {out}: {e}"));
-    assert_eq!(v["capped"], true, "a long attribute wraps instead of stretching the entity over the page column: {out}");
-    assert_eq!(v["taller"], true, "the wrapped row grows the entity height (30 + 3 wrapped lines) and keeps the rounded frame: {out}");
-    assert_eq!(v["wrapped"], true, "the wrapped cell draws its continuation lines: {out}");
-    assert_eq!(v["colRule"], true, "the column rule spans the taller table down to the frame: {out}");
+    let w = v["w"].as_f64().unwrap();
+    let h = v["h"].as_f64().unwrap();
+    assert!(w > 120.0 && w <= 260.0, "a long attribute wraps and caps the entity width instead of stretching it over the page column (width {w}): {out}");
+    assert!(h > 102.0, "wrapped lines grow the entity height above the two-row frame (height {h}): {out}");
+    assert!(v["breaks"].as_u64().unwrap() >= 2, "each wrapped continuation line carries its own dy advance: {out}");
+    assert_eq!(v["first"], true, "the first wrapped line is kept: {out}");
+    assert_eq!(v["last"], true, "the last wrapped line is kept: {out}");
+    assert_eq!(v["headerRule"], true, "the header rule stays at the fixed header height: {out}");
+}
+
+#[test]
+fn c4_relationship_labels_draw_each_wrapped_line_once() {
+    let c = mermaid_context();
+    let script = r##"(function () {
+  var s = window.PdfMermaid.render(
+    'C4Context\n Person(user, "User", "A user")\n System(sys, "System", "The system")\n Rel(user, sys, "Uses a very long relationship label that needs wrapping")',
+    false, '#8a5cf5');
+  if (!s) return 'null';
+  var re = /<text[^>]*font-size="9\.44"[^>]*>([\s\S]*?)<\/text>/g, m, labels = [];
+  while ((m = re.exec(s))) labels.push(m[1].replace(/<[^>]+>/g, ''));
+  return JSON.stringify({ labels: labels });
+})()"##;
+    let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = c.exception() {
+        panic!("PdfMermaid.render failed: {}", e.to_str());
+    }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad result {out}: {e}"));
+    let labels = v["labels"].as_array().unwrap();
+    assert!(labels.len() >= 2, "a long C4 relationship label wraps onto several lines: {out}");
+    let mut seen = std::collections::BTreeSet::new();
+    for l in labels {
+        let t = l.as_str().unwrap().to_string();
+        assert!(seen.insert(t.clone()), "each C4 label line is drawn exactly once, not twice: {t}");
+    }
+}
+
+#[test]
+fn pie_gantt_and_timeline_pick_readable_text_and_neutral_colours() {
+    let c = mermaid_context();
+    let script = r##"(function () {
+  var pieN = window.PdfMermaid.render('pie\n "Dogs" : 3\n "Cats" : 2', true, '#8a5cf5') || '';
+  var reP = /<text[^>]*font-size="14"[^>]*>([\s\S]*?)<\/text>/g, mP, pieText = [], pt;
+  while ((mP = reP.exec(pieN))) {
+    pt = mP[1].replace(/<[^>]+>/g, '');
+    if (/^[0-9]+%$/.test(pt)) pieText.push({ t: pt, fill: /fill="([^"]+)"/.exec(mP[0])[1] });
+  }
+  var ganttL = window.PdfMermaid.render('gantt\n dateFormat YYYY-MM-DD\n Task A :a1, 2026-01-01, 3d', false, '#ffee00') || '';
+  var reG = /<text[^>]*font-size="10\.67"[^>]*>[\s\S]*?Task A[\s\S]*?<\/text>/.exec(ganttL);
+  var ganttFill = reG ? /fill="([^"]+)"/.exec(reG[0])[1] : '';
+  var tlN = window.PdfMermaid.render('timeline\n title History\n 2020 : Event A\n 2021 : Event B', true, '#8a5cf5') || '';
+  var tlC = window.PdfMermaid.render('timeline\n title History\n 2020 : Event A\n 2021 : Event B', false, '#8a5cf5') || '';
+  return JSON.stringify({
+    pieText: pieText, ganttFill: ganttFill,
+    neutralTimeline: tlN.indexOf('#086ddd') < 0 && tlN.indexOf('#666666') >= 0,
+    colourTimeline: tlC.indexOf('#086ddd') >= 0
+  });
+})()"##;
+    let out = c.evaluate(script).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = c.exception() {
+        panic!("PdfMermaid.render failed: {}", e.to_str());
+    }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad result {out}: {e}"));
+    let pts = v["pieText"].as_array().unwrap();
+    assert_eq!(pts.len(), 2, "both pie percentages are drawn: {out}");
+    assert_eq!(pts[0]["fill"], "#ffffff", "the dark neutral slice gets white text: {out}");
+    assert_eq!(pts[1]["fill"], "#222222", "the lighter neutral slice gets dark text: {out}");
+    assert_eq!(v["ganttFill"], "#222222", "a light accent bar gets dark task text instead of white: {out}");
+    assert_eq!(v["neutralTimeline"], true, "neutral colors replace the timeline palette with greys: {out}");
+    assert_eq!(v["colourTimeline"], true, "non-neutral timeline keeps its colour palette: {out}");
 }
 
 #[test]
@@ -331,10 +400,13 @@ fn every_supported_diagram_type_renders_clean_svg() {
   var cases = __CASES__;
   var bad = [];
   for (var i = 0; i < cases.length; i++) {
-    var name = cases[i][0], src = cases[i][1], s = null;
-    try { s = window.PdfMermaid.render(src, false, '#8a5cf5'); } catch (e) { s = 'THREW ' + e; }
-    if (typeof s !== 'string' || s.slice(0, 4) !== '<svg') { bad.push(name + ': no svg (' + String(s).slice(0, 60) + ')'); continue; }
-    if (/<script|foreignObject|javascript:|onload=|onclick=/i.test(s)) bad.push(name + ': unsafe output');
+    var name = cases[i][0], src = cases[i][1];
+    for (var m = 0; m < 2; m++) {
+      var s = null;
+      try { s = window.PdfMermaid.render(src, m === 1, '#8a5cf5'); } catch (e) { s = 'THREW ' + e; }
+      if (typeof s !== 'string' || s.slice(0, 4) !== '<svg') { bad.push(name + (m ? ' (neutral)' : '') + ': no svg (' + String(s).slice(0, 60) + ')'); continue; }
+      if (/<script|foreignObject|javascript:|onload=|onclick=/i.test(s)) bad.push(name + (m ? ' (neutral)' : '') + ': unsafe output');
+    }
   }
   return JSON.stringify({ errors: bad });
 })()"##;

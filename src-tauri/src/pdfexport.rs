@@ -1526,6 +1526,9 @@ try {
   var page='#ffffff';
   var txt='#333333', bg='#e5e5e5', border=bg, line='#444444', plate='#f5f5f5';
   var bar=NEUTRAL?'#666666':(/^#[0-9a-fA-F]{6}$/.test(ACCENT)?ACCENT.toLowerCase():'#8a5cf5'), section=bg;
+  function lum(h){var m=/^#([0-9a-fA-F]{6})$/.exec(h);if(!m)return 0;var v=m[1],c=[],i,x;for(i=0;i<3;i++){x=parseInt(v.substr(i*2,2),16)/255;c[i]=x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4);}return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];}
+  function ink(h){var l=lum(h);return (1.05/(l+0.05))>=((l+0.05)/0.05)?'#ffffff':'#000000';}
+  var barText=ink(bar);
   var pie=NEUTRAL?['#666666','#888888','#aaaaaa','#cccccc','#777777','#999999','#bbbbbb','#dddddd','#444444','#666666','#888888','#aaaaaa']:['#086DDD','#EC7500','#5f9e6e','#9b7fc4','#e0a458','#5fb3b3','#c65f6b','#8c8c8c','#7aa6c2','#d38b5d','#86b88f','#b39bcf'];
   var font='Arial, Helvetica, sans-serif';
   var tv={darkMode:false, background:page, mainBkg:bg, primaryColor:bg, primaryTextColor:txt,
@@ -1538,8 +1541,8 @@ try {
     activationBkgColor:bg, activationBorderColor:border,
     stateBkg:bg, stateBorder:border, compositeBackground:bg, compositeTitleBackground:bg,
     sectionBkgColor:section, altSectionBkgColor:section, sectionBkgColor2:section,
-    taskBkgColor:bar, taskBorderColor:bar, taskTextColor:'#000000', taskTextLightColor:'#000000',
-    taskTextDarkColor:'#000000', taskTextOutsideColor:txt, activeTaskBkgColor:bar, activeTaskBorderColor:bar,
+    taskBkgColor:bar, taskBorderColor:bar, taskTextColor:barText, taskTextLightColor:barText,
+    taskTextDarkColor:barText, taskTextOutsideColor:txt, activeTaskBkgColor:bar, activeTaskBorderColor:bar,
     doneTaskBkgColor:bg, doneTaskBorderColor:border, critBkgColor:bar, critBorderColor:bar,
     gridColor:border, todayLineColor:border, excludeBkgColor:page,
     pieStrokeColor:page, pieOuterStrokeColor:page, pieTitleTextColor:txt,
@@ -1641,12 +1644,11 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     if opts.mermaid_center {
         doc_class.push_str(" center-mermaid");
     }
-    // The right padding is 3 layout px smaller so the inline-code line breaks
-    // match the reference despite WebKit's slightly wider inline-code run.
-    // The page column margins are the GTK page margins plus this horizontal
-    // body padding (27.75pt + 32 layout px * K * 0.8 = 51.75pt per side for
-    // Normal); the top and bottom page gaps live only in the GTK page margins
-    // (top_margin_mm / footer_margin_mm) so every page matches.
+    // Horizontal padding is equal on both sides. The page column margins are
+    // the GTK page margins plus this horizontal body padding (27.75pt + 32
+    // layout px * K * 0.8 = 51.75pt per side for Normal); the top and bottom
+    // page gaps live only in the GTK page margins (top_margin_mm /
+    // footer_margin_mm) so every page matches.
     let pad = opts.body_pad as f64 * K;
     let pad_css = format!(".export-doc {{ padding: 0 {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
@@ -2851,6 +2853,7 @@ mod tests {
         assert!(r.html.contains("look:'classic'"), "flat Mermaid borders, not the neo gradient stroke");
         assert!(r.html.contains("border=bg") && r.html.contains("primaryBorderColor:border") && r.html.contains("actorBorder:border"), "nodes have no visible border, like the custom diagrams");
         assert!(r.html.contains("var NEUTRAL=false, ACCENT='#8a5cf5'") && r.html.contains("var bar=NEUTRAL?'#666666':") && r.html.contains("taskBkgColor:bar"), "gantt bars use the chosen accent, grey when neutral");
+        assert!(r.html.contains("function ink(h)") && r.html.contains("var barText=ink(bar)") && r.html.contains("taskTextColor:barText") && !r.html.contains("taskTextColor:'#000000'"), "gantt task text follows the luminance of the bar colour");
         assert!(r.html.contains("PDFM.render(src,NEUTRAL,ACCENT)"), "the custom renderer receives the accent colour");
         assert!(r.html.contains("var txt='#333333', bg='#e5e5e5', border=bg, line='#444444', plate='#f5f5f5'"), "non-neutral base colours equal the neutral palette");
         assert!(r.html.contains("'#086DDD','#EC7500'") && r.html.contains("tv['pie'+(pi+1)]=pie[pi]"), "pie slices and legend get their palette");

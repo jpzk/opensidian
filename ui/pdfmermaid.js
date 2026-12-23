@@ -2,10 +2,12 @@
 // Print-only diagram renderer for the PDF export. It draws the common Mermaid
 // diagram types as plain SVG (no foreignObject, no HTML labels) in the layout
 // the export reference uses: left-aligned diagrams, 16px labels, pale fills
-// without strokes and edge labels on a near-white plate. Non-neutral output
-// keeps the neutral grey shapes and only adds colour to gantt bars (the
-// user's accent) and pie slices; ER entities use the print table style, with
-// rounded corners and attribute cells that wrap once they pass a fixed width.
+// without strokes and edge labels on a near-white plate. Neutral output uses
+// the grey shapes for every custom diagram; non-neutral output keeps the
+// neutral grey shapes and adds colour to gantt bars (the user's accent), pie
+// slices and the custom diagrams that have their own colour palette. ER
+// entities use the print table style, with rounded corners and attribute
+// cells that wrap once they pass a fixed width.
 // Anything it does not understand returns null so the caller can fall back to
 // the vendored Mermaid.
 (function () {
@@ -27,6 +29,21 @@
   function normAccent(a) {
     a = String(a || '').replace(/^\s+|\s+$/g, '');
     return /^#[0-9a-fA-F]{6}$/.test(a) ? a.toLowerCase() : COL.accent;
+  }
+  // WCAG relative luminance, used to pick readable text on coloured fills.
+  function lum(hex) {
+    var m = /^#([0-9a-fA-F]{6})$/.exec(String(hex || ''));
+    if (!m) return 0;
+    var v = m[1], c = [], i, x;
+    for (i = 0; i < 3; i++) {
+      x = parseInt(v.substr(i * 2, 2), 16) / 255;
+      c[i] = x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function onColor(bg) {
+    var l = lum(bg);
+    return (1.05 / (l + 0.05)) >= ((l + 0.05) / (lum(COL.text) + 0.05)) ? '#ffffff' : COL.text;
   }
   function basePalette(neutral, accent) {
     return {
@@ -1007,7 +1024,7 @@
   }
 
   // ----------------------------------------------------------------- mindmap
-  function renderMindmap(src) {
+  function renderMindmap(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*mindmap\s*$/.test(lines[start] || '')) return null;
@@ -1031,7 +1048,7 @@
       stack.push(node);
     }
     if (!root || !root.children.length) return null;
-    var branchCols = ['#086ddd', '#ec7500', '#08b94e', '#e93147', '#00bfbc', '#8a5cf5'];
+    var branchCols = neutral ? GREY_PIE : ['#086ddd', '#ec7500', '#08b94e', '#e93147', '#00bfbc', '#8a5cf5'];
     var text = COL.text;
     var r = Math.max(61, aW(root.text, 16, 400) / 2 + 8.5);
     var cx = 331, cy = 8 + r;
@@ -1095,7 +1112,7 @@
   }
 
   // ----------------------------------------------------------------- journey
-  function renderJourney(src) {
+  function renderJourney(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*journey\b/.test(lines[start] || '')) return null;
@@ -1113,7 +1130,7 @@
     }
     if (!sections.length) return null;
     var TW = 117, TH = 43, GAP = 10, STEP = 127, X0 = 26;
-    var out = '', colors = { dotted: '#086ddd' };
+    var out = '', colors = { dotted: neutral ? '#666666' : '#086ddd' };
     var y0 = 8;
     if (title) out += textSvg(329, baseline(y0, 13), title, 13, COL.text, 'middle', 700);
     var hdrY = LY(508.52, 486.03), boxY = LY(532.30, 486.03);
@@ -1126,7 +1143,7 @@
         var t = sec.tasks[j], bx = x + j * STEP;
         out += strokeRect(bx, boxY, TW, TH, 8, COL.fill, COL.stroke, 0.82);
         out += textSvg(bx + TW / 2, baseline(boxY + 8, 11.38), t.name, 11.38, COL.text, 'middle');
-        out += circle(bx + TW / 2, boxY + TH - 11, 4.1, '#086ddd', COL.fill, 0.82);
+        out += circle(bx + TW / 2, boxY + TH - 11, 4.1, colors.dotted, COL.fill, 0.82);
         tx.push(bx + TW / 2); ty.push(t.score);
       }
       x += sw + GAP;
@@ -1154,7 +1171,7 @@
       out += circle(fx + 2.8, fy - 2.2, 0.9, COL.line);
       out += '<path d="M' + n(fx - 4.2) + ' ' + n(fy + 2.4) + ' Q' + n(fx) + ' ' + n(fy + 6.4) + ' ' + n(fx + 4.2) + ' ' + n(fy + 2.4) + '" fill="none" stroke="' + COL.line + '" stroke-width="0.82"/>';
     }
-    out += circle(lx(291.12), LY(670, 486.03), 4.1, '#086ddd');
+    out += circle(lx(291.12), LY(670, 486.03), 4.1, colors.dotted);
     out += textSvg(lx(291.12) + 11, baseline(LY(664.4, 486.03), 11.38), 'User', 11.38, COL.text);
     return svgWrap(660, 258, out);
   }
@@ -1196,17 +1213,25 @@
     if (!ents.length) return null;
     var lay = basePalette(neutral, accent);
     var HEAD = 42, ROW = 30, PAD = 12, RX = 4;
+    // LINE_STEP matches the wrapped-line advance of textSvg (font-size * 1.25).
+    // CELL_MAX caps an attribute cell so long names wrap inside the entity
+    // instead of stretching it past the page column.
+    var LINE_STEP = 17.5, CELL_MAX = 150;
     for (i = 0; i < ents.length; i++) {
-      var q = ents[i], tw = 0, nw = 0, kw = 0;
+      var q = ents[i], tw = 0, nw = 0, kw = 0, rowsH = 0;
       for (j = 0; j < q.rows.length; j++) {
-        tw = Math.max(tw, aW(q.rows[j].type, 14, 400));
-        nw = Math.max(nw, aW(q.rows[j].name, 14, 400));
-        if (q.rows[j].key) kw = Math.max(kw, aW(q.rows[j].key, 12, 400));
+        var qr = q.rows[j];
+        qr.nsegs = wrapSegs([{ t: qr.name }], 14, CELL_MAX);
+        qr.lines = lineCount(qr.nsegs);
+        tw = Math.max(tw, aW(qr.type, 14, 400));
+        nw = Math.max(nw, segLayoutW(qr.nsegs, 14));
+        if (qr.key) kw = Math.max(kw, aW(qr.key, 12, 400));
+        rowsH += ROW + (qr.lines - 1) * LINE_STEP;
       }
       q.typeCol = PAD; q.nameCol = PAD + tw + 16; q.keyCol = q.nameCol + nw + 14;
       q.w = Math.max(120, q.keyCol + Math.max(kw, 10) + 18);
       if (!q.rows.length) q.w = Math.max(q.w, 138);
-      q.h = q.rows.length ? HEAD + q.rows.length * ROW : 48;
+      q.h = q.rows.length ? HEAD + rowsH : 48;
     }
     // ranks: longest path over entity relations
     var rank = {};
@@ -1302,13 +1327,19 @@
       out += strokeRect(q3.x, q3.y + HEAD, q3.w, q3.h - HEAD, RX, '#ffffff');
       out += strokeRect(q3.x, q3.y, q3.w, q3.h, RX, 'none', lay.stroke, 1);
       out += rule(q3.x, q3.y + HEAD, q3.x + q3.w, q3.y + HEAD, lay.stroke);
-      for (j = 1; j < q3.rows.length; j++) out += rule(q3.x, q3.y + HEAD + j * ROW, q3.x + q3.w, q3.y + HEAD + j * ROW, lay.stroke);
-      out += textSvg(q3.cx, baseline(q3.y + 12, 16), q3.name, 16, COL.text, 'middle');
+      var rowY = q3.y + HEAD;
       for (j = 0; j < q3.rows.length; j++) {
-        var ry = q3.y + HEAD + j * ROW, rw = q3.rows[j];
+        if (j) out += rule(q3.x, rowY, q3.x + q3.w, rowY, lay.stroke);
+        rowY += ROW + (q3.rows[j].lines - 1) * LINE_STEP;
+      }
+      out += textSvg(q3.cx, baseline(q3.y + 12, 16), q3.name, 16, COL.text, 'middle');
+      var ry = q3.y + HEAD;
+      for (j = 0; j < q3.rows.length; j++) {
+        var rw = q3.rows[j];
         out += textSvg(q3.x + q3.typeCol, baseline(ry + 7, 14), rw.type, 14, COL.muted);
-        out += textSvg(q3.x + q3.nameCol, baseline(ry + 7, 14), rw.name, 14, COL.text);
+        out += textSvg(q3.x + q3.nameCol, baseline(ry + 7, 14), rw.nsegs, 14, COL.text);
         if (rw.key) out += textSvg(q3.x + q3.keyCol, baseline(ry + 8, 12), rw.key, 12, COL.muted);
+        ry += ROW + (rw.lines - 1) * LINE_STEP;
       }
     }
     // relationship labels on top
@@ -1375,7 +1406,7 @@
       var frac2 = slices[i].value / total, b2 = a + frac2 * Math.PI * 2, mid = (a + b2) / 2;
       var p = pt(mid, R * (hole ? 0.72 : 0.75));
       var pct = Math.round(frac2 * 100) + '%';
-      out += textSvg(p[0], baseline(p[1] - 7, 14), pct, 14, neutral ? COL.text : '#ffffff', 'middle');
+      out += textSvg(p[0], baseline(p[1] - 7, 14), pct, 14, onColor(cols[i % cols.length]), 'middle');
       a = b2;
     }
     for (i = 0; i < slices.length && i < 12; i++) {
@@ -1387,7 +1418,7 @@
   }
 
   // ---------------------------------------------------------------- timeline
-  function renderTimeline(src) {
+  function renderTimeline(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*timeline\b/.test(lines[start] || '')) return null;
@@ -1414,7 +1445,7 @@
     // merge tab-indented continuation lines like "        : Fast export"
     // (already merged above by the second regex branch)
     if (!cols.length) return null;
-    var colors = ['#086ddd', '#ec7500', '#08b94e', '#e93147', '#00bfbc'];
+    var colors = neutral ? GREY_PIE : ['#086ddd', '#ec7500', '#08b94e', '#e93147', '#00bfbc'];
     var CW = 176, CGAP = 20, X0 = 8, out = '';
     if (title) out += textSvg(X0 + (cols.length * CW + (cols.length - 1) * CGAP) / 2, baseline(11, 16), title, 16, COL.text, 'middle', 700);
     var hdrY = LY(63.75, 33.75), hdrH = 40, itemY = LY(123.75, 33.75), itemH = 37, itemStep = 45;
@@ -1422,7 +1453,7 @@
       var c = cols[i], col = colors[i % colors.length], x = X0 + i * (CW + CGAP);
       out += rule(x + CW / 2, hdrY + hdrH, x + CW / 2, itemY + (c.events.length - 1) * itemStep, COL.stroke);
       out += strokeRect(x, hdrY, CW, hdrH, 8, col);
-      out += textSvg(x + CW / 2, baseline(hdrY + 9, 16), c.period, 16, '#ffffff', 'middle');
+      out += textSvg(x + CW / 2, baseline(hdrY + 9, 16), c.period, 16, onColor(col), 'middle');
       var dotY = LY(108.75, 33.75);
       out += circle(x + CW / 2, dotY, 4, col, '#ffffff', 1.5);
       for (var j = 0; j < c.events.length; j++) {
@@ -1529,7 +1560,7 @@
   }
 
   // --------------------------------------------------------------- quadrant
-  function renderQuadrant(src) {
+  function renderQuadrant(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*quadrantChart\b/.test(lines[start] || '')) return null;
@@ -1565,14 +1596,14 @@
     var gridW = BW * 2 + G, gridH = BH * 2 + G;
     for (i = 0; i < pts.length; i++) {
       var px = BX + pts[i].x * gridW, py = BY + (1 - pts[i].y) * gridH;
-      out += circle(px, py, 5, '#086ddd');
+      out += circle(px, py, 5, neutral ? '#666666' : '#086ddd');
       out += textSvg(px, baseline(py + 14.5, 12), pts[i].name, 12, COL.text, 'middle');
     }
     return svgWrap(BX + gridW + 8, LY(383.04, 33.83) + 21, out);
   }
 
   // ---------------------------------------------------------------- cynefin
-  function renderCynefin(src) {
+  function renderCynefin(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*cynefin/.test(lines[start] || '')) return null;
@@ -1594,10 +1625,11 @@
     if (title) out += textSvg(328, baseline(8, 16), title, 16, COL.text, 'middle', 700);
     var top = B;
     // colored regions (low opacity, rounded organic blobs)
-    out += strokeRect(8, top, 335, 230, 26, '#086ddd', null, null, 0.14);
-    out += strokeRect(317.3, top, 330.7, 236, 26, '#ec7500', null, null, 0.14);
-    out += strokeRect(8, top + 207.6, 339.2, 232.4, 26, '#e93147', null, null, 0.14);
-    out += strokeRect(299.2, top + 205.8, 348.8, 234.2, 26, '#08b94e', null, null, 0.14);
+    var blobs = neutral ? ['#666666', '#888888', '#aaaaaa', '#777777'] : ['#086ddd', '#ec7500', '#e93147', '#08b94e'];
+    out += strokeRect(8, top, 335, 230, 26, blobs[0], null, null, 0.14);
+    out += strokeRect(317.3, top, 330.7, 236, 26, blobs[1], null, null, 0.14);
+    out += strokeRect(8, top + 207.6, 339.2, 232.4, 26, blobs[2], null, null, 0.14);
+    out += strokeRect(299.2, top + 205.8, 348.8, 234.2, 26, blobs[3], null, null, 0.14);
     // wavy divider bands
     function wavePath(x1, y1, x2, y2, amp, periods) {
       var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy), ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
@@ -1657,7 +1689,7 @@
   }
 
   // ------------------------------------------------------------------ sankey
-  function renderSankey(src) {
+  function renderSankey(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*sankey/.test(lines[start] || '')) return null;
@@ -1721,7 +1753,7 @@
       for (var q = 0; q < arr.length; q++) maxBottom = Math.max(maxBottom, arr[q].y + arr[q].h);
     }
     // colors: assigned by node order
-    var cols = ['#086ddd', '#ec7500', '#08b94e', '#e93147', '#00bfbc', '#8a5cf5'];
+    var cols = neutral ? GREY_PIE : ['#086ddd', '#ec7500', '#08b94e', '#e93147', '#00bfbc', '#8a5cf5'];
     for (i = 0; i < nodes.length; i++) nodes[i].col = cols[i % cols.length];
     // link offsets at each end, in link order
     for (i = 0; i < nodes.length; i++) { nodes[i].outOff = 0; nodes[i].inOff = 0; }
@@ -1760,7 +1792,7 @@
   }
 
   // ---------------------------------------------------------------- xychart
-  function renderXychart(src) {
+  function renderXychart(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*xychart/.test(lines[start] || '')) return null;
@@ -1795,6 +1827,7 @@
     if (ymax == null) ymax = Math.max.apply(null, values.map(function (o) { return o.v; }));
     if (ymax === ymin) ymax = ymin + 1;
     var out = '', pL = 91.55, pT = LY(74.21, 35.57), pW = 558, pH = 372.6, pB = pT + pH;
+    var lineCol = neutral ? '#666666' : '#086ddd';
     if (title) out += textSvg(330, baseline(10.5, 15.01), title, 15.01, COL.text, 'middle', 700);
     // grid and axes
     out += strokeRect(pL, pT, pW, pH, 0, 'none', '#fafafa', 1);
@@ -1820,9 +1853,9 @@
     }
     var d = '';
     for (i = 0; i < pts.length; i++) d += (i ? ' L' : 'M') + n(pts[i][0]) + ' ' + n(pts[i][1]);
-    out += '<path d="' + d + '" fill="none" stroke="#086ddd" stroke-width="1.88" stroke-linejoin="round"/>';
+    out += '<path d="' + d + '" fill="none" stroke="' + lineCol + '" stroke-width="1.88" stroke-linejoin="round"/>';
     for (i = 0; i < pts.length; i++) {
-      out += circle(pts[i][0], pts[i][1], 2.8, '#086ddd');
+      out += circle(pts[i][0], pts[i][1], 2.8, lineCol);
       var lbl = values[i].label;
       if (lbl) out += textSvg(pts[i][0], baseline(pts[i][1] - 16, 11.26), lbl, 11.26, COL.text, 'middle');
     }
@@ -1941,11 +1974,11 @@
   }
 
   // --------------------------------------------------------------- gitGraph
-  function renderGitGraph(src) {
+  function renderGitGraph(src, neutral) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*gitGraph\s*$/.test(lines[start] || '')) return null;
-    var branches = [{ name: 'main', color: '#086ddd', commits: [] }], bmap = { main: 0 };
+    var branches = [{ name: 'main', color: neutral ? '#666666' : '#086ddd', commits: [] }], bmap = { main: 0 };
     var cur = 0, commits = [], i;
     for (i = start + 1; i < lines.length; i++) {
       var line = lines[i].trim();
@@ -1959,7 +1992,7 @@
       if ((m = /^branch\s+([A-Za-z0-9_-]+)/.exec(line))) {
         var bn = m[1];
         if (!(bn in bmap)) {
-          var cols = ['#ec7500', '#08b94e', '#e93147', '#00bfbc', '#8a5cf5'];
+          var cols = neutral ? GREY_PIE : ['#ec7500', '#08b94e', '#e93147', '#00bfbc', '#8a5cf5'];
           bmap[bn] = branches.length;
           var par = branches[cur].commits.length ? branches[cur].commits[branches[cur].commits.length - 1] : null;
           branches.push({ name: bn, color: cols[(branches.length - 1) % cols.length], commits: [], from: cur, at: commits.length });
@@ -1991,7 +2024,7 @@
     for (var b = 0; b < branches.length; b++) {
       var br = branches[b], pw = aW(br.name, 14, 400) + 18, px = startX - 20 - pw, py = laneOf(b) - 12.5;
       out += strokeRect(px, Math.max(8, py), pw, 25, 8, br.color);
-      out += textSvg(px + pw / 2, baseline(Math.max(8, py) + 5, 14), br.name, 14, '#ffffff', 'middle');
+      out += textSvg(px + pw / 2, baseline(Math.max(8, py) + 5, 14), br.name, 14, onColor(br.color), 'middle');
     }
     // horizontal lane lines (dashed after the last commit)
     for (var b2 = 0; b2 < branches.length; b2++) {
@@ -2085,15 +2118,9 @@
       var segs = wrapSegs([{ t: r.label }], 9.44, 58);
       var lw = segLayoutW(segs, 9.44);
       out += '<rect x="' + n((ax + bx2) / 2 - lw / 2 - 4) + '" y="' + n(yMid - 12 - (lineCount(segs) - 1) * 11) + '" width="' + n(lw + 8) + '" height="' + n(lineCount(segs) * 11 + 4) + '" fill="#ffffff"/>';
-      for (var li = 0; li < segs.length; li++) {
-        if (segs[li].br) continue;
-        out += textSvg((ax + bx2) / 2, baseline(yMid - 18 - (lineCount(segs) - 1) * 11 + 0, 9.44), segs[li].t, 9.44, COL.text, 'middle');
-        break;
-      }
-      var ly = yMid - 18;
-      var lineIdx = 0;
+      var ly = yMid - 18 - (lineCount(segs) - 1) * 11;
       for (var si = 0; si < segs.length; si++) {
-        if (segs[si].br) { lineIdx++; ly += 11; continue; }
+        if (segs[si].br) { ly += 11; continue; }
         out += textSvg((ax + bx2) / 2, baseline(ly, 9.44), segs[si].t, 9.44, COL.text, 'middle');
       }
     }
@@ -2167,8 +2194,7 @@
           if (fill === '#996699') tcol = '#ffffff';
         }
         if (sm) stroke = sm[1].trim();
-        if (wm) sw = parseFloat(wm[1]) * 0.75; // CSS px to pt-equivalent SVG (reference used 2.71pt for 4px at zoom)
-        if (wm) sw = 3.6;
+        if (wm) sw = parseFloat(wm[1]) * 0.75; // CSS px to pt in the print SVG
       }
       out += strokeRect(bx, by, bw, bh, 8, fill, stroke, sw);
       out += textSvg(bx + bw / 2, baseline(by + 10.5, 14.45), lab.text, 14.45, tcol, 'middle');
@@ -2402,7 +2428,7 @@
           else out += textSvg(bx + bw + 10, baseline(by + 4.2, 10.67), t4.name, 10.67, COL.text);
         } else {
           out += strokeRect(bx, by, bw, BARH, 6, pal.bar, pal.bar, 0.83);
-          if (fits) out += textSvg(bx + bw / 2, baseline(by + 4.2, 10.67), t4.name, 10.67, '#ffffff', 'middle');
+          if (fits) out += textSvg(bx + bw / 2, baseline(by + 4.2, 10.67), t4.name, 10.67, onColor(pal.bar), 'middle');
           else out += textSvg(bx + bw + 10, baseline(by + 4.2, 10.67), t4.name, 10.67, COL.text);
         }
         row++;
@@ -2447,17 +2473,17 @@
       else if (/^gantt\b/.test(s)) r = renderGantt2(s, neutral, accent);
       else if (/^pie\b/.test(s)) r = renderPie2(s, neutral, accent, donutHole);
       else if (/^sequenceDiagram\b/.test(s)) r = renderSequence(s);
-      else if (/^mindmap\b/.test(s)) r = renderMindmap(s);
-      else if (/^journey\b/.test(s)) r = renderJourney(s);
-      else if (/^timeline\b/.test(s)) r = renderTimeline(s);
+      else if (/^mindmap\b/.test(s)) r = renderMindmap(s, neutral);
+      else if (/^journey\b/.test(s)) r = renderJourney(s, neutral);
+      else if (/^timeline\b/.test(s)) r = renderTimeline(s, neutral);
       else if (/^requirementDiagram\b/.test(s)) r = renderRequirement(s);
-      else if (/^quadrantChart\b/.test(s)) r = renderQuadrant(s);
-      else if (/^cynefin/.test(s)) r = renderCynefin(s);
-      else if (/^sankey/.test(s)) r = renderSankey(s);
-      else if (/^xychart/.test(s)) r = renderXychart(s);
+      else if (/^quadrantChart\b/.test(s)) r = renderQuadrant(s, neutral);
+      else if (/^cynefin/.test(s)) r = renderCynefin(s, neutral);
+      else if (/^sankey/.test(s)) r = renderSankey(s, neutral);
+      else if (/^xychart/.test(s)) r = renderXychart(s, neutral);
       else if (/^packet/.test(s)) r = renderPacket(s);
       else if (/^railroad/.test(s)) r = renderRailroad(s);
-      else if (/^gitGraph\b/.test(s)) r = renderGitGraph(s);
+      else if (/^gitGraph\b/.test(s)) r = renderGitGraph(s, neutral);
       else if (/^C4/.test(s)) r = renderC4(s);
       else if (/^block\b/.test(s)) r = renderBlock(s, neutral, accent);
       else if (/^architecture/.test(s)) r = renderArchitecture(s);
