@@ -32,7 +32,7 @@
     return {
       text: COL.text, muted: COL.muted, line: COL.line, fill: COL.fill, stroke: COL.stroke,
       plate: COL.plate,
-      bar: neutral ? '#666666' : (normAccent(accent) === COL.accent ? '#ff1317' : normAccent(accent)),
+      bar: neutral ? '#666666' : normAccent(accent),
       barText: COL.barText,
       pie: neutral ? GREY_PIE : COL.pie
     };
@@ -252,10 +252,8 @@
     if ((m = /^([A-Za-z0-9_][A-Za-z0-9_.-]*)$/.exec(tok))) return { id: m[1], kind: 'rect', raw: null };
     return null;
   }
-  function flowError(src, lineNo, line) {
+  function flowError(lineNo, line) {
     var out = 'Parse error on line ' + lineNo + ':\n' + line + '\n';
-    var k = 0;
-    while (k < line.length && /\s/.test(line.charAt(k))) k++;
     var dashes = '';
     for (var i = 0; i < line.length; i++) dashes += '-';
     out += dashes + '^\n' + "Expecting 'NODE_STRING', got 'EOF'";
@@ -298,7 +296,7 @@
       }
       parts.push(line.slice(last));
       if (!parts[parts.length - 1].trim()) {
-        return { error: flowError(src, li + 1, rawLine) };
+        return { error: flowError(li + 1, rawLine) };
       }
       var prev = null;
       for (var pi = 0; pi < parts.length; pi++) {
@@ -917,124 +915,7 @@
     return svgWrap(totalW, totalH, out);
   }
 
-  // ---------------------------------------------------------------- erDiagram
-  function renderER(src, neutral, accent) {
-    var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
-    while (start < lines.length && !lines[start].trim()) start++;
-    if (!/^\s*erDiagram\s*$/.test(lines[start] || '')) return null;
-    var ents = [], eidx = {}, edges = [], i, j;
-    function ensure(name) {
-      if (!eidx[name]) { eidx[name] = { name: name, rows: [], order: ents.length }; ents.push(eidx[name]); }
-      return eidx[name];
-    }
-    for (i = start + 1; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (!line || /^%%/.test(line)) continue;
-      var bm = /^([A-Za-z0-9_-]+)\s*\{$/.exec(line);
-      if (bm) {
-        var en = ensure(bm[1]), closed = false;
-        for (i++; i < lines.length; i++) {
-          if (lines[i].trim() === '}') { closed = true; break; }
-          var row = lines[i].trim();
-          if (!row) continue;
-          var parts = row.split(/\s+/);
-          if (parts.length >= 2) en.rows.push({ type: parts[0], name: parts.slice(1).join(' ') });
-        }
-        if (!closed) return null;
-        continue;
-      }
-      var rm = /^([A-Za-z0-9_-]+)\s+([|o}{]+)--([|o}{]+)\s+([A-Za-z0-9_-]+)\s*(?::\s*(.*))?$/.exec(line);
-      if (rm) {
-        ensure(rm[1]); ensure(rm[4]);
-        edges.push({ from: rm[1], to: rm[4], left: rm[2], right: rm[3], label: rm[5] || '' });
-        continue;
-      }
-      return null;
-    }
-    if (!ents.length) return null;
-    var lay = basePalette(neutral, accent);
-    var tbl = neutral
-      ? { text: '#000000', border: '#aaaaaa', headerFill: '#f0f0f0', fill: '#ffffff' }
-      : { text: '#222222', border: '#e4e4e4', headerFill: '', fill: '#ffffff' };
-    var ctx = { fill: lay.text, labelFill: lay.plate, platePad: 7.2 };
-    // LINE_STEP matches the wrapped-line advance of textSvg (font-size 1.25).
-    var HEADER = 30, ROW = 30, LINE_STEP = 17.5, COL_GAP = 16, PADX = 8, CELL_MAX = 150, ER_RX = 4;
-    for (i = 0; i < ents.length; i++) {
-      var q = ents[i];
-      var tw = 0, nw = 0, mw = layoutW(q.name, 14, 700), rowsH = 0;
-      for (j = 0; j < q.rows.length; j++) {
-        // Long attribute cells wrap at CELL_MAX: the entity grows with the
-        // text and then wraps, instead of stretching over the page column.
-        q.rows[j].tsegs = wrapSegs([{ t: q.rows[j].type }], 14, CELL_MAX);
-        q.rows[j].nsegs = wrapSegs([{ t: q.rows[j].name }], 14, CELL_MAX);
-        q.rows[j].lines = Math.max(lineCount(q.rows[j].tsegs), lineCount(q.rows[j].nsegs));
-        tw = Math.max(tw, segLayoutW(q.rows[j].tsegs, 14));
-        nw = Math.max(nw, segLayoutW(q.rows[j].nsegs, 14) * 0.92);
-        rowsH += ROW + (q.rows[j].lines - 1) * LINE_STEP;
-      }
-      q.col2 = PADX + tw + COL_GAP;
-      q.w = Math.max(2 * PADX + mw, PADX + tw + COL_GAP + nw + PADX);
-      q.h = HEADER + rowsH;
-    }
-    var maxW = 0;
-    for (i = 0; i < ents.length; i++) maxW = Math.max(maxW, ents[i].w);
-    var totalW = maxW + 16, cx = 8 + maxW / 2;
-    var y = 8;
-    for (i = 0; i < ents.length; i++) {
-      var q2 = ents[i], hasLab = false;
-      if (i > 0) { for (j = 0; j < edges.length; j++) if (edges[j].to === q2.name && edges[j].label) hasLab = true; y += hasLab ? 89 : 48; }
-      q2.x = cx - q2.w / 2; q2.y = y; y += q2.h;
-    }
-    var totalH = y + 8, out = '';
-    // edges
-    for (i = 0; i < edges.length; i++) {
-      var e = edges[i], a = eidx[e.from], b = eidx[e.to];
-      var x = cx, y0 = a.y + a.h, y1 = b.y;
-      if (b.y <= a.y) { y0 = a.y; y1 = b.y + b.h; }
-      out += edgePath('M' + n(x) + ' ' + n(y0) + ' L' + n(x) + ' ' + n(y1));
-      // markers: near source top bars, near target crow's foot / circle
-      if (e.left.indexOf('|') >= 0 || e.left.indexOf('o') >= 0) {
-        out += edgePath('M' + n(x - 5) + ' ' + n(y0 + 6) + ' L' + n(x + 5) + ' ' + n(y0 + 6));
-        out += edgePath('M' + n(x - 5) + ' ' + n(y0 + 10) + ' L' + n(x + 5) + ' ' + n(y0 + 10));
-      }
-      if (e.right.indexOf('{') >= 0 || e.right.indexOf('}') >= 0) {
-        out += '<circle cx="' + n(x) + '" cy="' + n(y1 - 14) + '" r="3.5" fill="' + lay.plate + '" stroke="' + (lay.line || COL.line) + '" stroke-width="1"/>';
-        out += edgePath('M' + n(x + 6) + ' ' + n(y1) + ' L' + n(x) + ' ' + n(y1 - 10) + ' L' + n(x - 6) + ' ' + n(y1));
-      }
-      if (e.label) out += edgeLabel(cx, (y0 + y1) / 2, e.label, 14, ctx);
-    }
-    for (i = 0; i < ents.length; i++) {
-      var q3 = ents[i];
-      // Entity tables follow the print table look: rounded outer frame, the
-      // rules stay clear of the rounded corners, and a rounded header band
-      // (its lower half squared off) when neutral colors fill it.
-      out += box(q3.x, q3.y, q3.w, q3.h, ER_RX, tbl.fill);
-      if (tbl.headerFill) {
-        out += box(q3.x, q3.y, q3.w, HEADER, ER_RX, tbl.headerFill);
-        out += box(q3.x, q3.y + HEADER / 2, q3.w, HEADER / 2, 0, tbl.headerFill);
-      }
-      var rules = '<rect x="' + n(q3.x) + '" y="' + n(q3.y) + '" width="' + n(q3.w) + '" height="' + n(q3.h) + '" rx="' + ER_RX + '" fill="none" stroke="' + tbl.border + '" stroke-width="1"/>';
-      rules += rule(q3.x, q3.y + HEADER, q3.x + q3.w, q3.y + HEADER, tbl.border);
-      var ry = q3.y + HEADER;
-      for (j = 0; j < q3.rows.length; j++) {
-        if (j) rules += rule(q3.x, ry, q3.x + q3.w, ry, tbl.border);
-        ry += ROW + (q3.rows[j].lines - 1) * LINE_STEP;
-      }
-      rules += rule(q3.x + q3.col2 - PADX, q3.y + HEADER, q3.x + q3.col2 - PADX, q3.y + q3.h, tbl.border);
-      out += rules;
-      out += textSvg(cx, baseline(q3.y + 7.13, 14), q3.name, 14, tbl.text, 'middle', 700);
-      var ry2 = q3.y + HEADER;
-      for (j = 0; j < q3.rows.length; j++) {
-        var top = ry2 + 7.13;
-        out += textSvg(q3.x + PADX, baseline(top, 14), q3.rows[j].tsegs, 14, tbl.text);
-        out += textSvg(q3.x + q3.col2, baseline(top, 14), q3.rows[j].nsegs, 14, tbl.text);
-        ry2 += ROW + (q3.rows[j].lines - 1) * LINE_STEP;
-      }
-    }
-    return svgWrap(totalW, totalH, out);
-  }
-
-  // -------------------------------------------------------------------- gantt
+  // --------------------------------------------------------- gantt date helpers
   function parseDay(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
     if (!m) return null;
@@ -1045,158 +926,14 @@
     function p(v) { return (v < 10 ? '0' : '') + v; }
     return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
   }
-  function renderGantt(src, neutral, accent) {
-    var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
-    while (start < lines.length && !lines[start].trim()) start++;
-    if (!/^\s*gantt\s*$/.test(lines[start] || '')) return null;
-    var title = '', sections = [], tasks = [], byId = {}, curSec = null, dateFmt = /^\s*dateFormat\s+YYYY-MM-DD\s*$/;
-    var i, j;
-    for (i = start + 1; i < lines.length; i++) {
-      var raw = lines[i], line = raw.trim();
-      if (!line || /^%%/.test(line)) continue;
-      if (dateFmt.test(raw)) continue;
-      if (/^\s*(axisFormat|excludes|todayMarker|tickInterval|weekday|weekend|inclusiveEndDates|topAxis)\b/.test(raw)) continue;
-      var tm = /^\s*title\s+(.+)$/.exec(raw);
-      if (tm) { title = tm[1].trim(); continue; }
-      var sm = /^\s*section\s+(.+)$/.exec(raw);
-      if (sm) { curSec = { name: sm[1].trim(), tasks: [] }; sections.push(curSec); continue; }
-      var cm = /^\s*([^:]+?)\s*:\s*(.+)$/.exec(raw);
-      if (!cm) return null;
-      var name = cm[1].trim(), spec = cm[2].split(','), id = '', st = null, du = '', k;
-      for (k = 0; k < spec.length; k++) {
-        var p = spec[k].trim(), d = parseDay(p);
-        if (!p) continue;
-        if (d != null) st = p;
-        else if (/^\d+d$/.test(p)) du = parseInt(p, 10);
-        else if (/^after\s+/.test(p)) st = p;
-        else if (!id) id = p;
-      }
-      var t = { name: name, id: id, start: st, dur: du || 1, raw: st, after: null };
-      if (/^after\s+/.test(String(st))) { t.after = st.replace(/^after\s+/, '').trim(); t.start = null; }
-      tasks.push(t);
-      if (id) byId[id] = t;
-      if (curSec) curSec.tasks.push(t);
-    }
-    if (!tasks.length) return null;
-    // resolve dates in order
-    var minDay = Infinity, maxDay = -Infinity;
-    for (i = 0; i < tasks.length; i++) {
-      var t2 = tasks[i];
-      if (t2.start) t2.day = parseDay(t2.start);
-      else if (t2.after && byId[t2.after]) t2.day = byId[t2.after].day + byId[t2.after].dur;
-      else t2.day = 0;
-      var ds = t2.day, de = ds + t2.dur;
-      if (ds < minDay) minDay = ds;
-      if (de > maxDay) maxDay = de;
-    }
-    for (i = 0; i < tasks.length; i++) tasks[i].day -= minDay;
-    maxDay -= minDay;
-    var ticks = maxDay + 1;
-    var X0 = 71.98, SPAN = 685.44;
-    var dayW = ticks > 1 ? SPAN / (ticks - 1) : SPAN;
-    var rowTop0 = 51, rowStep = 30, barH = 24, DY = 2.8;
-    var rowTop0y = rowTop0 + DY;
-    var totalH = 169.0;
-    var lay = basePalette(neutral, accent);
-    var out = '';
-    if (title) out += textSvg(400, baseline(11.21 + DY, 16), title, 16, lay.text, 'middle', 700);
-    // one background per section spanning its rows (+ padding)
-    var row = 0;
-    for (i = 0; i < sections.length; i++) {
-      var sec = sections[i], first = row, count = 0;
-      for (j = 0; j < tasks.length; j++) if (sec.tasks.indexOf(tasks[j]) >= 0) count++;
-      if (!count) continue;
-      var sy = rowTop0y + first * rowStep - 3, sh = count * rowStep + 3;
-      if (first === 0 && count === 3) { sy = 48 + DY; sh = 90; }
-      out += box(0, sy, 800, sh, 0, lay.fill);
-      out += textSvg(17.21, baseline(85.85 + DY - 0.5, 13), sec.name, 13, lay.text);
-      for (j = 0; j < tasks.length; j++) {
-        var t3 = tasks[j];
-        if (sec.tasks.indexOf(t3) < 0) continue;
-        var bx = X0 + t3.day * dayW, bw = t3.dur * dayW, by = rowTop0y + row * rowStep;
-        out += box(bx, by, bw, barH, 4, lay.bar);
-        var label = t3.name, fs = 13;
-        var tw = measure(label, fs, 400, 'Arial, Helvetica, sans-serif');
-        out += textSvg(bx + bw / 2, baseline(by + barH / 2 - 6.9, fs), label, fs, lay.barText, 'middle');
-        row++;
-      }
-    }
-    // date axis
-    if (!sections.length) { /* still draw rows */ }
-    for (i = 0; i < ticks; i++) {
-      var tx = X0 + i * dayW;
-      out += textSvg(tx, baseline(143.94 + DY, 12), fmtDay(minDay + i), 12, lay.text, 'middle');
-    }
-    return svgWrap(800, totalH, out);
-  }
-
-  // ---------------------------------------------------------------------- pie
-  function renderPie(src, neutral, accent) {
-    var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
-    while (start < lines.length && !lines[start].trim()) start++;
-    if (!/^\s*pie\b/.test(lines[start] || '')) return null;
-    var title = '', showData = true, slices = [], i;
-    var hm = /^\s*pie\s+(showData\s+)?(?:title\s+)?(.*)$/.exec(lines[start]);
-    if (hm) {
-      if (!hm[1] && /^showData\b/.test(hm[2] || '')) showData = false;
-      title = (hm[2] || '').replace(/^showData\s+/, '').trim();
-    }
-    for (i = start + 1; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (!line || /^%%/.test(line)) continue;
-      var m = /^"([^"]*)"\s*:\s*([0-9]+(?:\.[0-9]+)?)$/.exec(line);
-      if (!m) return null;
-      slices.push({ name: m[1], value: parseFloat(m[2]) });
-    }
-    if (!slices.length) return null;
-    var total = 0;
-    for (i = 0; i < slices.length; i++) total += slices[i].value;
-    var pal = basePalette(neutral, accent);
-    var cols = pal.pie;
-    var lay = { text: pal.text, plate: '#ffffff' };
-    var R = 120, cx = 128, cy = 168.97, W = 356, H = 295.9;
-    var out = '';
-    if (title) out += textSvg(178, baseline(12.2, 16), title, 16, lay.text, 'middle', 700);
-    var a = -Math.PI / 2;
-    function pt(ang, r) { return [cx + r * Math.cos(ang), cy + r * Math.sin(ang)]; }
-    for (i = 0; i < slices.length; i++) {
-      var frac = slices[i].value / total, b = a + frac * Math.PI * 2, large = frac > 0.5 ? 1 : 0;
-      var p0 = pt(a, R), p1 = pt(b, R), col = cols[i % cols.length];
-      var d;
-      if (frac >= 0.9999) {
-        d = 'M' + n(cx - R) + ' ' + n(cy) + ' A' + R + ' ' + R + ' 0 1 0 ' + n(cx + R) + ' ' + n(cy) +
-          ' A' + R + ' ' + R + ' 0 1 0 ' + n(cx - R) + ' ' + n(cy) + ' Z';
-      } else {
-        d = 'M' + n(cx) + ' ' + n(cy) + ' L' + n(p0[0]) + ' ' + n(p0[1]) + ' A' + R + ' ' + R + ' 0 ' + large + ' 1 ' +
-          n(p1[0]) + ' ' + n(p1[1]) + ' Z';
-      }
-      out += '<path d="' + d + '" fill="' + col + '" stroke="' + lay.plate + '" stroke-width="1"/>';
-      a = b;
-    }
-    // percentage labels on the 0.75 radius along each bisector
-    a = -Math.PI / 2;
-    for (i = 0; i < slices.length; i++) {
-      var frac2 = slices[i].value / total, b2 = a + frac2 * Math.PI * 2, mid = (a + b2) / 2;
-      var p = pt(mid, R * 0.75);
-      var pct = Math.round(frac2 * 100) + '%';
-      out += textSvg(p[0], baseline(p[1] - 7.8, 14), pct, 14, lay.text, 'middle');
-      a = b2;
-    }
-    // legend at x = 280, rows centred on the pie
-    var lx = 279.95, rowY = [155.47, 181.47];
-    for (i = 0; i < slices.length && i < 12; i++) {
-      var yy = rowY[i] !== undefined ? rowY[i] : 155.47 + i * 26;
-      out += box(lx, yy - 6, 12, 12, 2, cols[i % cols.length]);
-      out += textSvg(300.6, baseline(yy - 7.17, 14), slices[i].name, 14, lay.text);
-    }
-    return svgWrap(W, H, out);
-  }
-
   // ---------------------------------------------------- reference-style helpers
-  // Coordinates below come from the print reference (unit: pt, A4 content
-  // starts at 51.75pt). lx maps that x to SVG px; 1 SVG px = 0.75pt.
-  function lx(pt) { return (pt - 51.75) / 0.75; }
-  function LY(pt, top) { return (pt - top) / 0.75 + 8; }
+  // Coordinates below come from the print reference (unit: pt). A4 content
+  // starts at REF_CONTENT_X_PT = 51.75pt: the Normal page margin (27.75pt)
+  // plus 32 layout px of body padding (32 * K * 0.8 = 24pt), the same on every
+  // page. 1 SVG px = 0.75pt (the reference 96dpi layout).
+  var REF_CONTENT_X_PT = 51.75, REF_PT_PER_PX = 0.75, REF_TOP_GAP = 8;
+  function lx(pt) { return (pt - REF_CONTENT_X_PT) / REF_PT_PER_PX; }
+  function LY(pt, top) { return (pt - top) / REF_PT_PER_PX + REF_TOP_GAP; }
   function aW(s, size, weight) { return layoutW(s, size, weight) * 0.92; }
   function strokeRect(x, y, w, h, rx, fill, stroke, sw, opacity) {
     return box(x, y, w, h, rx, fill, stroke, sw || 1, opacity);

@@ -298,3 +298,52 @@ fn flowchart_arrows_match_their_paths_node_edges_and_local_self_loops() {
     let errors = v["errors"].as_array().unwrap();
     assert!(errors.is_empty(), "every arrowhead must lie on its own path and node boundary: {out}");
 }
+
+#[test]
+fn every_supported_diagram_type_renders_clean_svg() {
+    let c = mermaid_context();
+    let cases: Vec<(&str, &str)> = vec![
+        ("flowchart", "flowchart TD\nA[\"Start\"] --> B[\"Fine\"]"),
+        ("state", "stateDiagram-v2\n[*] --> Idle\nIdle --> Run: start\nRun --> [*]"),
+        ("class", "classDiagram\nclass A {\n  +x: int\n}\nclass B\nA --> B"),
+        ("er", "erDiagram\nNOTA ||--o{ ALLEGATO : contiene\nNOTA {\n  string titolo\n}\nALLEGATO {\n  string nome\n}"),
+        ("gantt", "gantt\n dateFormat YYYY-MM-DD\n title Plan\n section Work\n Task A :a1, 2026-01-01, 3d\n Task B :after a1, 2d"),
+        ("pie", "pie title Pets\n \"Dogs\" : 3\n \"Cats\" : 2"),
+        ("sequence", "sequenceDiagram\n Alice->>Bob: Hello\n Bob-->>Alice: Hi"),
+        ("mindmap", "mindmap\n root((Root))\n  Child A\n  Child B"),
+        ("journey", "journey\n title Day\n section Work\n Task: 5: Me"),
+        ("timeline", "timeline\n title History\n 2020 : Event A\n 2021 : Event B"),
+        ("requirement", "requirementDiagram\n requirement R1 {\n id: 1\n text: Must work\n }\n element E1 {\n type: node\n }\n R1 - satisfies -> E1"),
+        ("quadrant", "quadrantChart\n title Q\n x-axis Low --> High\n y-axis Low --> High\n quadrant-1 Top\n A: [0.3, 0.8]"),
+        ("cynefin", "cynefin\n title C\n clear\n \"Known\"\n"),
+        ("sankey", "sankey-beta\n A,B,10\n B,C,5"),
+        ("xychart", "xychart-beta\n title \"Sales\"\n x-axis [jan, feb]\n y-axis \"S\" 0 --> 10\n line [2, 6]"),
+        ("packet", "packet-beta\n title P\n 0-15: \"Source Port\""),
+        ("railroad", "railroad\nA = sequence(terminal(\"A\"), choice(terminal(\"B\"), terminal(\"C\")))"),
+        ("gitGraph", "gitGraph\n commit id: \"a\"\n branch dev\n commit\n checkout main\n merge dev"),
+        ("C4", "C4Context\n Person(user, \"User\", \"A user\")\n System(sys, \"System\", \"The system\")\n Rel(user, sys, \"Uses\")"),
+        ("block", "block-beta\n columns 2\n a[\"A\"] b[\"B\"]\n a --> b"),
+        ("architecture", "architecture-beta\n group api(cloud)[API]\n service db(database)[DB] in api\n service web(server)[Web] in api\n web:R --> L:db"),
+        ("treeView", "treeView\nroot\n  child"),
+    ];
+    let js_cases = serde_json::to_string(&cases).unwrap();
+    let template = r##"(function () {
+  var cases = __CASES__;
+  var bad = [];
+  for (var i = 0; i < cases.length; i++) {
+    var name = cases[i][0], src = cases[i][1], s = null;
+    try { s = window.PdfMermaid.render(src, false, '#8a5cf5'); } catch (e) { s = 'THREW ' + e; }
+    if (typeof s !== 'string' || s.slice(0, 4) !== '<svg') { bad.push(name + ': no svg (' + String(s).slice(0, 60) + ')'); continue; }
+    if (/<script|foreignObject|javascript:|onload=|onclick=/i.test(s)) bad.push(name + ': unsafe output');
+  }
+  return JSON.stringify({ errors: bad });
+})()"##;
+    let script = template.replace("__CASES__", &js_cases);
+    let out = c.evaluate(&script).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = c.exception() {
+        panic!("PdfMermaid.render failed: {}", e.to_str());
+    }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad result {out}: {e}"));
+    let errors = v["errors"].as_array().unwrap();
+    assert!(errors.is_empty(), "every supported diagram type must render clean SVG: {out}");
+}

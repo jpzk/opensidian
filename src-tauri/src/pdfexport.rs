@@ -79,12 +79,15 @@ pub fn render_after_dialog<P, R>(ask: impl FnOnce() -> Result<Option<P>, String>
    becomes 0.8pt. The reference PDF uses 0.75pt per CSS px (96dpi), so all
    layout lengths below are the measured reference values times 15/16. */
 const K: f64 = 0.9375;
+/// Standalone print page policy: inline scripts/styles (MathJax, Mermaid,
+/// Prism) and data: images/fonts only. It allows no network, frame, object,
+/// form or base-URI target; it backs the trusted-vault gate, not replaces it.
+const EXPORT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
 const EXPORT_CSS: &str = r#"
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.5; color: #000; background: #fff; }
 .export-doc { display: flow-root; }
-.export-doc > .keep-block:first-child { padding-top: 21.7pt; }
 .export-doc > .keep-block:first-child > h1:first-child { margin-bottom: 15.74px; }
 .export-doc > .keep-block:first-child > h1 + h1 { margin-bottom: 11.54px; }
 .export-doc > :last-child,
@@ -1209,9 +1212,10 @@ pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f6
 /// Top page margin: the GTK page margin plus the body top padding. WebKitGTK
 /// does not repeat the HTML top padding after a page break, so putting it in
 /// the page margin keeps the first line of every page at the same distance
-/// from the paper edge.
-pub fn top_margin_mm(margin_mm: f64, _body_pad: u32) -> f64 {
-    margin_mm
+/// from the paper edge. Normal (27.75pt margin + 32 layout px * 0.8pt = 24pt)
+/// starts the content column at 51.75pt on every page.
+pub fn top_margin_mm(margin_mm: f64, body_pad: u32) -> f64 {
+    margin_mm + body_pad as f64 * K * 0.8 * 25.4 / 72.0
 }
 
 
@@ -1268,6 +1272,10 @@ fn math_fonts_js() -> String {
 
 const MATH_READY_JS: &str = r#"<script>window.MathJax = { startup: { typeset: false }, options: { enableMenu: false }, tex: { packages: { "[-]": ["require"] } }, chtml: { fontURL: "MJXFONTS" } };</script><script>__MJX__</script><script>(function(){
 var FONTS=__FONTS__;
+var OKCLS=/^(mjx-|MJX-|TEX-|MathJax$)/, BADCSS=/^(position|top|left|right|bottom|inset.*|z-index|transform.*|translate|rotate|scale|perspective.*|filter|backdrop-filter|clip-path|mask.*|content|cursor|pointer-events|behavior|-webkit-.*)$/i, DROP=/^(id|href|xlink:href|src|srcset|srcdoc|action|formaction|on.*)$/i;
+/* Keep MathJax output in the same box as the page formula: the same policy
+   as ui/mathview.js (DROP attributes, allow only mjx- classes, drop layout
+   escaping style properties and external url()). */
 function clean(root){
   var as=root.querySelectorAll('a');
   for(var i=0;i<as.length;i++){
@@ -1280,10 +1288,26 @@ function clean(root){
   for(var j=0;j<all.length;j++){
     var e=all[j], attrs=Array.prototype.slice.call(e.attributes||[]);
     for(var k=0;k<attrs.length;k++){
-      var n=attrs[k].name;
-      if(/^(id|href|src|srcset|on.*)$/i.test(n)) e.removeAttribute(n);
+      var n=attrs[k].name, v=attrs[k].value;
+      if(DROP.test(n)){ e.removeAttribute(n); continue; }
+      if(/^data-/i.test(n)&&!/^data-mjx-/i.test(n)){ e.removeAttribute(n); continue; }
+      if(n==='class'){
+        var kept=[];
+        var tok=String(v).split(/\s+/);
+        for(var t=0;t<tok.length;t++) if(tok[t]&&OKCLS.test(tok[t])) kept.push(tok[t]);
+        if(kept.length) e.setAttribute('class',kept.join(' ')); else e.removeAttribute('class');
+      }
+    }
+    var st=e.style;
+    if(st&&st.length){
+      var props=[];
+      for(var p=0;p<st.length;p++) props.push(st[p]);
+      for(var q=0;q<props.length;q++){
+        if(BADCSS.test(props[q])||/url\(|expression\(|image-set\(/i.test(st.getPropertyValue(props[q]))) st.removeProperty(props[q]);
+      }
     }
   }
+  return root;
 }
 function unq(s){
   s=String(s).trim();
@@ -1462,69 +1486,20 @@ fn math_script() -> String {
 
 /// Mermaid is inlined only when the note has a ```mermaid fence and the
 /// effective Settings › Security › Mermaid switch is on. The same locked
-/// configuration and SVG scrubber as ui/plugins/api-functions.js and
-/// ui/mermaid.js keep untrusted note text from adding HTML, scripts, event
-/// handlers or external URLs to the print page.
+/// configuration and the shared SVG scrubber (ui/mermaid-scrub.js, also used
+/// by ui/mermaid.js in the app) keep untrusted note text from adding HTML,
+/// scripts, event handlers or external URLs to the print page.
 const MERMAID_JS: &str = include_str!("../../ui/vendor/mermaid/mermaid.min.js");
 const PDFMERMAID_JS: &str = include_str!("../../ui/pdfmermaid.js");
-const MERMAID_READY_JS: &str = r#"<script>__MERMAID__</script><script>__PDFMERMAID__</script><script>(function(){
+const MERMAID_SCRUB_JS: &str = include_str!("../../ui/mermaid-scrub.js");
+const MERMAID_READY_JS: &str = r#"<script>__SCRUB__</script><script>__MERMAID__</script><script>__PDFMERMAID__</script><script>(function(){
 var NEUTRAL=__NEUTRAL__, ACCENT='__ACCENT__';
 function ready(){ document.documentElement.setAttribute('data-mermaid-ready','1'); }
 try {
   var blocks=Array.prototype.slice.call(document.querySelectorAll('pre > code.language-mermaid'));
   var M=window.mermaid;
   if(!blocks.length||!M||typeof M.render!=='function'||typeof M.initialize!=='function'){ ready(); return; }
-  var SVGNS='http://www.w3.org/2000/svg';
-  var BAD_EL={script:1,foreignobject:1,iframe:1,object:1,embed:1,link:1,meta:1,image:1,animate:1,set:1,animatemotion:1,animatetransform:1,handler:1,listener:1};
-  var EXT_URL=/url\s*\(\s*(?!['"]?\s*#)[^)]*\)/gi;
-  function cleanStyle(t){ return String(t).replace(/@import[^;]*;?/gi,'').replace(EXT_URL,'none').replace(/expression\s*\(|javascript:/gi,''); }
-  function scrub(n){
-    var kids=Array.prototype.slice.call(n.children);
-    for(var i=0;i<kids.length;i++){
-      var c=kids[i];
-      if(BAD_EL[c.localName.toLowerCase()]||(c.namespaceURI!==SVGNS&&c.localName.toLowerCase()!=='style')){ c.remove(); continue; }
-      var attrs=Array.prototype.slice.call(c.attributes);
-      for(var j=0;j<attrs.length;j++){
-        var a=attrs[j],k=a.name.toLowerCase(),v=a.value;
-        if(k.indexOf('on')===0) c.removeAttribute(a.name);
-        else if((k==='href'||k==='xlink:href'||k.slice(-5)===':href'||k==='src'||k==='action'||k==='formaction')&&!/^#/.test(v.trim())) c.removeAttribute(a.name);
-        else if(k==='style'||/url\s*\(/i.test(v)) c.setAttribute(a.name,cleanStyle(v));
-      }
-      if(c.localName.toLowerCase()==='style') c.textContent=cleanStyle(c.textContent);
-      else scrub(c);
-    }
-    return n;
-  }
-  /* Mermaid 12 labels both the day and the half-day tick with the same date in a
-     gantt header, so every date prints twice on top of itself. Keep one tick per
-     distinct date; a day-based axis then spaces its labels like the reference. */
-  function dedupeGantt(r){
-    if(!r||r.getAttribute('aria-roledescription')!=='gantt') return r;
-    var grids=r.querySelectorAll('g.grid');
-    for(var g=0;g<grids.length;g++){
-      var ticks=Array.prototype.slice.call(grids[g].querySelectorAll('g.tick'));
-      var last=null;
-      for(var i=0;i<ticks.length;i++){
-        var tx=ticks[i].querySelector('text');
-        var lb=tx?String(tx.textContent||'').trim():'';
-        if(lb&&lb===last){ if(ticks[i].parentNode) ticks[i].parentNode.removeChild(ticks[i]); continue; }
-        last=lb;
-      }
-    }
-    return r;
-  }
-  function toSvg(text){
-    var doc=new DOMParser().parseFromString(String(text||''),'image/svg+xml');
-    var r=doc.documentElement;
-    if(!r||r.localName!=='svg'||r.namespaceURI!==SVGNS||doc.querySelector('parsererror')) throw new Error('Mermaid produced no SVG');
-    var attrs=Array.prototype.slice.call(r.attributes);
-    for(var i=0;i<attrs.length;i++){
-      var a=attrs[i],k=a.name.toLowerCase();
-      if(k.indexOf('on')===0||k.slice(-5)===':href'||k==='href') r.removeAttribute(a.name);
-      else if(k==='style') r.setAttribute(a.name,cleanStyle(a.value));
-    }
-    return document.importNode(dedupeGantt(scrub(r)),true);
-  }
+  var SCRUB=window.MermaidScrub;
   /* Print palette: the same neutral grey shapes in both modes, without node
      borders. Without neutral colors only gantt bars (the chosen accent) and
      pie slices get colour; ER entities follow the print table style in
@@ -1584,7 +1559,7 @@ try {
       try {
         var cw=document.createElement('div');
         cw.className='mermaid-diagram';
-        cw.appendChild(toSvg(custom));
+        cw.appendChild(SCRUB.toSvg(custom));
         if(pre&&pre.parentNode) pre.parentNode.replaceChild(cw,pre);
         next();
         return;
@@ -1596,7 +1571,7 @@ try {
       if(!r||!r.svg) throw new Error('Mermaid produced no SVG');
       var wrap=document.createElement('div');
       wrap.className='mermaid-diagram';
-      wrap.appendChild(toSvg(r.svg));
+      wrap.appendChild(SCRUB.toSvg(r.svg));
       if(pre&&pre.parentNode) pre.parentNode.replaceChild(wrap,pre);
     }).catch(function(){
       /* leave the original code block in the PDF */
@@ -1613,6 +1588,7 @@ fn mermaid_script(neutral: bool, accent: [u8; 3]) -> String {
     MERMAID_READY_JS
         .replace("__NEUTRAL__", if neutral { "true" } else { "false" })
         .replace("__ACCENT__", &accent_hex)
+        .replace("__SCRUB__", MERMAID_SCRUB_JS)
         .replace("__PDFMERMAID__", PDFMERMAID_JS)
         .replace("__MERMAID__", MERMAID_JS)
 }
@@ -1648,8 +1624,10 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     }
     // The right padding is 3 layout px smaller so the inline-code line breaks
     // match the reference despite WebKit's slightly wider inline-code run.
-    // The page column margins live in the GTK page margins (45pt sides,
-    // 51pt top/bottom for Normal), so the body itself carries no padding.
+    // The page column margins are the GTK page margins plus this horizontal
+    // body padding (27.75pt + 32 layout px * K * 0.8 = 51.75pt per side for
+    // Normal); the top and bottom page gaps live only in the GTK page margins
+    // (top_margin_mm / footer_margin_mm) so every page matches.
     let pad = opts.body_pad as f64 * K;
     let pad_css = format!(".export-doc {{ padding: 0 {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
@@ -1661,9 +1639,10 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     let math_ready = if has_math { "0" } else { "1" };
     let mermaid_ready = if has_mermaid { "0" } else { "1" };
     let html = format!(
-        "<!doctype html><html data-math-ready=\"{}\" data-mermaid-ready=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div>{math}<script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script>{mermaid}</body></html>",
+        "<!doctype html><html data-math-ready=\"{}\" data-mermaid-ready=\"{}\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{}\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div>{math}<script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script>{mermaid}</body></html>",
         math_ready,
         mermaid_ready,
+        EXPORT_CSP,
         esc(title),
         EXPORT_CSS,
         base_css,
@@ -2026,6 +2005,53 @@ pub fn print_via_private_tmp(
     // `tmp` drops here (and on every early return above): directory removed
 }
 
+/// Readiness poll state for MathJax/Mermaid in the hidden print webview. The
+/// state owns the WebView and the print starter; a timer closure holds an Rc
+/// to the state, but the state holds no closure, so there is no reference
+/// cycle and the WebView is released when printing starts or the cap fires.
+#[cfg(target_os = "linux")]
+struct ReadyPoll {
+    wv: webkit2gtk::WebView,
+    begin_print: std::cell::RefCell<Option<Box<dyn FnOnce()>>>,
+    finished: std::rc::Rc<std::cell::RefCell<bool>>,
+    ready_at: std::time::Instant,
+    wait_until: std::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+fn poll_ready(st: std::rc::Rc<ReadyPoll>) {
+    use webkit2gtk::WebViewExt;
+    let next = std::rc::Rc::clone(&st);
+    let finished = st.finished.clone();
+    #[allow(deprecated)]
+    st.wv.run_javascript(
+        "(function(){var d=document.documentElement;return !!(d&&d.getAttribute('data-math-ready')==='1'&&d.getAttribute('data-mermaid-ready')==='1');})()",
+        None::<&webkit2gtk::gio::Cancellable>,
+        move |res| {
+            if *finished.borrow() {
+                return;
+            }
+            let ready = res
+                .ok()
+                .and_then(|r| r.js_value())
+                .map(|v| {
+                    use javascriptcore::ValueExt;
+                    v.to_boolean()
+                })
+                .unwrap_or(false);
+            let now = std::time::Instant::now();
+            if (ready && now >= next.ready_at) || now >= next.wait_until {
+                if let Some(f) = next.begin_print.borrow_mut().take() {
+                    f();
+                }
+                return;
+            }
+            let again = std::rc::Rc::clone(&next);
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || poll_ready(again));
+        },
+    );
+}
+
 /// Start a WebKit print job to `out_pdf`. Must be called on the GTK main
 /// thread (Tauri's `run_on_main_thread`). `done` is called once with the
 /// result; the hidden webview is destroyed afterwards.
@@ -2117,7 +2143,7 @@ pub fn start_print_on_main(
             let win_print = win_conn.clone();
             // MathJax and Mermaid finish asynchronously in the hidden webview.
             // Wait for both readiness attributes (or the cap) before printing.
-            let begin_print: Rc<RefCell<Option<Box<dyn FnOnce()>>>> = Rc::new(RefCell::new(Some(Box::new(move || {
+            let begin_print: Box<dyn FnOnce()> = Box::new(move || {
                 if *finished_print.borrow() {
                     return;
                 }
@@ -2180,50 +2206,17 @@ pub fn start_print_on_main(
                 }
                 *hold_print.borrow_mut() = Some((win_print, op.clone()));
                 op.print();
-            }))));
-            let poll: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-            let poll_rc = poll.clone();
+            });
             let ready_at = std::time::Instant::now() + std::time::Duration::from_millis(200);
             let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(12);
-            *poll.borrow_mut() = Some(Box::new(move || {
-                let wv_poll = wv_poll.clone();
-                let begin_print = begin_print.clone();
-                let next = poll_rc.clone();
-                let finished_cb = finished_poll.clone();
-                #[allow(deprecated)]
-                wv_poll.run_javascript(
-                    "(function(){var d=document.documentElement;return !!(d&&d.getAttribute('data-math-ready')==='1'&&d.getAttribute('data-mermaid-ready')==='1');})()",
-                    None::<&webkit2gtk::gio::Cancellable>,
-                    move |res| {
-                        if *finished_cb.borrow() {
-                            return;
-                        }
-                        let ready = res
-                            .ok()
-                            .and_then(|r| r.js_value())
-                            .map(|v| {
-                                use javascriptcore::ValueExt;
-                                v.to_boolean()
-                            })
-                            .unwrap_or(false);
-                        let now = std::time::Instant::now();
-                        if (ready && now >= ready_at) || now >= wait_until {
-                            if let Some(f) = begin_print.borrow_mut().take() {
-                                f();
-                            }
-                            return;
-                        }
-                        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
-                            if let Some(f) = next.borrow().as_ref() {
-                                f();
-                            }
-                        });
-                    },
-                );
-            }));
-            if let Some(f) = poll.borrow().as_ref() {
-                f();
-            };
+            let poll = Rc::new(ReadyPoll {
+                wv: wv_poll,
+                begin_print: RefCell::new(Some(begin_print)),
+                finished: finished_poll,
+                ready_at,
+                wait_until,
+            });
+            poll_ready(poll);
         });
     }
     {
@@ -2482,10 +2475,13 @@ mod tests {
     #[test]
     fn top_margin_repeats_body_padding_on_every_page() {
         let normal = margin_setup("Normal").1;
-        assert!((top_margin_mm(normal, 32) - normal).abs() < 0.01, "Normal top margin");
+        let top = top_margin_mm(normal, 32);
+        assert!((top - (normal + 8.4667)).abs() < 0.01, "Normal top margin: {top}");
+        assert!((top * 72.0 / 25.4 - 51.75).abs() < 0.01, "Normal content starts at 51.75pt on every page: {top}");
         let minimal = margin_setup("Minimal").1;
-        assert!((top_margin_mm(minimal, 24) - minimal).abs() < 0.01, "Minimal top margin");
+        assert!((top_margin_mm(minimal, 24) - (minimal + 6.35)).abs() < 0.01, "Minimal top margin");
         assert_eq!(top_margin_mm(0.0, 0), 0.0);
+        assert!(!EXPORT_CSS.contains("padding-top"), "page 1 must not get a different top gap from later pages");
     }
 
     #[test]
@@ -2833,6 +2829,7 @@ mod tests {
         let md = "# Diagramma\n\n```mermaid\ngraph TD\nA-->B\n```";
         let r = render_html_with(md, "T", &mut img, &RenderOptions::default());
         assert!(r.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"0\">"), "mermaid page waits for rendering");
+        assert!(r.html.contains("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'\">"), "print page carries the CSP");
         assert!(r.html.contains("class=\"language-mermaid\""), "the fence reaches the print page");
         assert!(r.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid is inlined from the vendored copy");
         assert!(r.html.contains("securityLevel:'strict'") && r.html.contains("htmlLabels:false"), "strict locked configuration");
@@ -2852,7 +2849,7 @@ mod tests {
         assert!(chosen.html.contains("var NEUTRAL=false, ACCENT='#e04a3a'"), "the chosen accent reaches the print script");
         let neutral = render_html_with(md, "T", &mut img, &RenderOptions { neutral_colors: true, accent: [0xe0, 0x4a, 0x3a], ..RenderOptions::default() });
         assert!(neutral.html.contains("var NEUTRAL=true, ACCENT='#e04a3a'") && neutral.html.contains("var bar=NEUTRAL?'#666666':"), "neutral colors keep gantt bars grey");
-        assert!(include_str!("../../ui/pdfmermaid.js").contains("bar: neutral ? '#666666' : (normAccent(accent) === COL.accent ? '#ff1317' : normAccent(accent))"), "custom gantt bars follow the accent");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("bar: neutral ? '#666666' : normAccent(accent)"), "custom gantt bars follow the accent");
         assert!(include_str!("../../ui/pdfmermaid.js").contains("function renderER2") && include_str!("../../ui/pdfmermaid.js").contains("strokeRect(q3.x, q3.y, q3.w, q3.h, RX, COL.fill, lay.stroke, 1)"), "ER entities use the print table borders");
         assert!(r.html.contains("dedupeGantt") && r.html.contains("aria-roledescription')!=='gantt'"), "gantt duplicate date ticks are removed before the SVG is imported");
         assert!(r.html.contains("document.importNode(dedupeGantt(scrub(r)),true)"), "the gantt tick cleanup runs on the scrubbed SVG");

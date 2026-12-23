@@ -15160,22 +15160,6 @@ mod tests {
         assert!(ui.contains("T.event.listen(\"security-changed\"") && ui.contains("if (engineStale().length) cspAgree();"), "an engine that went off is unloaded");
     }
 
-    /// #187 Mermaid used to hand raw theme CSS variables (Minimal ships a
-    /// `hsl(... calc(...))` colour) to Mermaid's sRGB-only colour parser, so every
-    /// diagram failed to render; it also kept Mermaid 12's gradient borders and
-    /// duplicate gantt tick labels. Lock the resolved colour path and flat look.
-    #[test]
-    fn mermaid_theme_colors_are_resolved_and_gantt_ticks_deduplicated() {
-        let js = include_str!("../../ui/plugins/api-functions.js");
-        assert!(js.contains("function mermaidCssColor(raw, dflt)"), "theme colours go through the browser resolver");
-        assert!(js.contains("const color = (name, dflt) => mermaidCssColor(raw(name, \"\"), dflt);"));
-        assert!(js.contains("color(\"--background-secondary\""), "CSS variables are resolved before Mermaid sees them");
-        assert!(js.contains("vars[\"pie\" + (i + 1)] = pie[i]"), "pie slices and legend get a palette in the app too");
-        assert!(js.contains("look: \"classic\""), "app diagrams use the flat classic look");
-        let merm = include_str!("../../ui/mermaid.js");
-        assert!(merm.contains("function dedupeGantt(r)") && merm.contains("document.importNode(dedupeGantt(scrub(r)), true)"), "app gantt dates drop duplicate ticks");
-    }
-
     /// #144 toggles 8 + 9: every clip_* command asks the gate before any GTK call; the plugin
     /// scheme handler taints the realm before the body leaves; only a main-frame page load
     /// (not page_csp, which iframes reach too) clears it; the native gate is wired with the window

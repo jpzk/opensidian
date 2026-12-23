@@ -30,45 +30,8 @@
     for (const w of document.querySelectorAll(".mermaid-wrapper.is-guarded")) if (w._mmSrc != null) show(w);
   }
 
-  const SVGNS = "http://www.w3.org/2000/svg";
-  const BAD_EL = new Set(["script", "foreignobject", "iframe", "object", "embed", "link", "meta", "image", "animate", "set", "animatemotion", "animatetransform", "handler", "listener"]);
-  const EXT_URL = /url\s*\(\s*(?!['"]?\s*#)[^)]*\)/gi;   // url(...) that is not a same-document fragment
-  function cleanStyle(t) { return String(t).replace(/@import[^;]*;?/gi, "").replace(EXT_URL, "none").replace(/expression\s*\(|javascript:/gi, ""); }
-  function scrub(n) {
-    for (const c of Array.from(n.children)) {
-      if (BAD_EL.has(c.localName.toLowerCase()) || (c.namespaceURI !== SVGNS && c.localName.toLowerCase() !== "style")) { c.remove(); continue; }
-      for (const a of Array.from(c.attributes)) {
-        const k = a.name.toLowerCase(), v = a.value;
-        if (k.startsWith("on")) c.removeAttribute(a.name);
-        else if ((k === "href" || k === "xlink:href" || k.endsWith(":href") || k === "src" || k === "action" || k === "formaction") && !/^#/.test(v.trim())) c.removeAttribute(a.name);
-        else if (k === "style" || /url\s*\(/i.test(v)) c.setAttribute(a.name, cleanStyle(v));
-      }
-      if (c.localName.toLowerCase() === "style") c.textContent = cleanStyle(c.textContent);
-      else scrub(c);
-    }
-    return n;
-  }
-  // Mermaid 12 labels day and half-day gantt ticks with the same date, printing each
-  // date twice on top of itself; keep one tick per distinct date like stock 1.13.7.
-  function dedupeGantt(r) {
-    if (!r || r.getAttribute("aria-roledescription") !== "gantt") return r;
-    for (const grid of Array.from(r.querySelectorAll("g.grid"))) {
-      let last = null;
-      for (const tick of Array.from(grid.querySelectorAll("g.tick"))) {
-        const tx = tick.querySelector("text"), lb = tx ? String(tx.textContent || "").trim() : "";
-        if (lb && lb === last) { tick.remove(); continue; }
-        last = lb;
-      }
-    }
-    return r;
-  }
-  function toSvg(text) {
-    const doc = new DOMParser().parseFromString(String(text || ""), "image/svg+xml");
-    const r = doc.documentElement;
-    if (!r || r.localName !== "svg" || r.namespaceURI !== SVGNS || doc.querySelector("parsererror")) throw new Error("Mermaid produced no SVG");
-    for (const a of Array.from(r.attributes)) { const k = a.name.toLowerCase(); if (k.startsWith("on") || k.endsWith("href")) r.removeAttribute(a.name); else if (k === "style") r.setAttribute(a.name, cleanStyle(a.value)); }
-    return document.importNode(dedupeGantt(scrub(r)), true);
-  }
+  // shared with the PDF print page (ui/mermaid-scrub.js, loaded before this file)
+  const toSvg = window.MermaidScrub.toSvg;
 
   function sourceBlock(src) {
     const pre = el("pre", "language-mermaid"), code = el("code", "language-mermaid", src);
