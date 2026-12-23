@@ -94,7 +94,7 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 
 .export-doc > :last-child > :last-child,
 .export-doc > :last-child > :last-child > :last-child,
 .export-doc > :last-child > :last-child > :last-child > :last-child { margin-bottom: 0 !important; }
-.math-block { margin: 1em 0; text-align: center; }
+.math-block { margin: 1em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
 .math-display { display: block; margin: 1em 0; text-align: center; }
 .export-doc mjx-assistive-mml { display: none !important; }
 p { margin: 0 0 14.0625px; orphans: 2; widows: 2; break-inside: avoid; }
@@ -1267,7 +1267,7 @@ fn math_fonts_js() -> String {
         .clone()
 }
 
-const MATH_READY_JS: &str = r#"<script>window.MathJax = { startup: { typeset: false }, options: { enableMenu: false }, tex: { packages: { "[-]": ["require"] } }, chtml: { fontURL: "MJXFONTS" } };</script><script>__MJX__</script><script>(function(){
+const MATH_READY_JS: &str = r#"<script>window.MathJax = { startup: { typeset: false }, options: { enableMenu: false, enableAssistiveMml: false }, tex: { packages: { "[-]": ["require"] } }, chtml: { fontURL: "MJXFONTS" } };</script><script>__MJX__</script><script>(function(){
 var FONTS=__FONTS__;
 var OKCLS=/^(mjx-|MJX-|TEX-|MathJax$)/, BADCSS=/^(position|top|left|right|bottom|inset.*|z-index|transform.*|translate|rotate|scale|perspective.*|filter|backdrop-filter|clip-path|mask.*|content|cursor|pointer-events|behavior|-webkit-.*)$/i, DROP=/^(id|href|xlink:href|src|srcset|srcdoc|action|formaction|on.*)$/i;
 /* Keep MathJax output in the same box as the page formula: the same policy
@@ -1322,7 +1322,7 @@ function unq(s){
       if(hex){
         if(i<s.length&&/\s/.test(s.charAt(i))) i++;
         var cp=parseInt(hex,16);
-        out+=String.fromCodePoint?String.fromCodePoint(cp):String.fromCharCode(cp);
+        if(cp>0&&cp<=0x10FFFF) out+=String.fromCodePoint?String.fromCodePoint(cp):String.fromCharCode(cp);
         continue;
       }
       if(i<s.length){out+=s.charAt(i);i++;}
@@ -1332,9 +1332,19 @@ function unq(s){
   }
   return null;
 }
-var VEXT={'\u23AA':[[384,504]],'\u239C':[[291,417]],'\u239F':[[457,583]],'\u23A2':[[319,403]],'\u23A5':[[263,347]],'\u2223':[[145,188]],'\u2225':[[145,188],[367,410]],'\u23D0':[[312,355]]};
-var HEXT={'\u2013':[248,285],'\u2212':[230,270],'\uE154':[0,120]};
+var VEXT={'\u23AA':[[384,504]],'\u239C':[[291,417]],'\u239F':[[457,583]],'\u23A2':[[319,403]],'\u23A5':[[263,347]],'\u2223':[[145,188]],'\u2225':[[145,188],[367,410]],'\u23D0':[[312,355]],'\u2016':[[257,300],[478,521]],'\uE000':[[702,742]]};
+var HEXT={'\u2013':[[248,285]],'\u2212':[[230,270]],'\uE154':[[0,120]],'\u003D':[[133,173],[327,367]],'\u2261':[[36,76],[230,270],[424,464]],'\u00AF':[[544,590]]};
 function fixMath(){
+  var Z=1,S=1,page=document.querySelector('.export-doc');
+  if(page){
+    var probe=document.createElement('span');
+    probe.style.cssText='position:absolute;left:0;top:0;width:100px;height:1px;font-size:16px;padding:0;border:0;margin:0;visibility:hidden;';
+    page.appendChild(probe);
+    var rw=probe.getBoundingClientRect().width,fs16=parseFloat(getComputedStyle(probe).fontSize)||16;
+    page.removeChild(probe);
+    if(rw>0) Z=rw/100;
+    if(fs16>0) S=fs16/16;
+  }
   var style=document.getElementById('os-mjx-fix');
   if(!style){
     style=document.createElement('style');
@@ -1352,11 +1362,12 @@ function fixMath(){
     if(p&&p.tagName==='MJX-EXT'){
       var st=p.parentNode;
       if(!st) continue;
+      var r=p.getBoundingClientRect();
+      var pr={left:r.left/Z,top:r.top/Z,width:r.width/Z,height:r.height/Z};
       var ccs=getComputedStyle(c);
-      var fs=parseFloat(ccs.fontSize)||0;
+      var fs=(parseFloat(ccs.fontSize)||0)/S;
       var ecs=getComputedStyle(p);
-      var pr=p.getBoundingClientRect();
-      var bt=parseFloat(ecs.borderTopWidth)||0,bb=parseFloat(ecs.borderBottomWidth)||0,bl=parseFloat(ecs.borderLeftWidth)||0,br=parseFloat(ecs.borderRightWidth)||0;
+      var bt=(parseFloat(ecs.borderTopWidth)||0)/S,bb=(parseFloat(ecs.borderBottomWidth)||0)/S,bl=(parseFloat(ecs.borderLeftWidth)||0)/S,br=(parseFloat(ecs.borderRightWidth)||0)/S;
       if(st.tagName==='MJX-STRETCHY-V'){
         var vm=VEXT[ch];
         if(!vm) continue;
@@ -1364,15 +1375,17 @@ function fixMath(){
       } else if(st.tagName==='MJX-STRETCHY-H'){
         var hm=HEXT[ch];
         if(!hm) continue;
-        var ew=pr.width;
-        var pt=parseFloat(pcs.paddingTop)||0;
+        var ew=pr.width-bl-br;
+        var pt=(parseFloat(pcs.paddingTop)||0)/S;
         var ptl=Math.floor(pt*64)/64;
         var baseline=Math.round(pr.top+ptl);
-        work.push({k:'h',c:c,p:p,st:st,ew:ew,px:pr.left,py:pr.top,top:baseline-(hm[1]/1000)*fs,ymin:hm[0]/1000,ymax:hm[1]/1000,fs:fs});
+        var hi=-1e9,lo=1e9;
+        for(var m=0;m<hm.length;m++){ if(hm[m][1]>hi) hi=hm[m][1]; if(hm[m][0]<lo) lo=hm[m][0]; }
+        work.push({k:'h',c:c,p:p,st:st,ew:ew,px:pr.left+bl,py:pr.top+bt,baseline:baseline,top:baseline-(hi/1000)*fs,bot:baseline-(lo/1000)*fs,hm:hm,fs:fs});
       }
       continue;
     }
-    work.push({k:'n',c:c,ch:ch,pl:parseFloat(pcs.paddingLeft)||0,pt:parseFloat(pcs.paddingTop)||0,pb:parseFloat(pcs.paddingBottom)||0});
+    work.push({k:'n',c:c,ch:ch,pl:(parseFloat(pcs.paddingLeft)||0)/S,pt:(parseFloat(pcs.paddingTop)||0)/S,pb:(parseFloat(pcs.paddingBottom)||0)/S});
   }
   var NS='http://www.w3.org/2000/svg';
   function addSvg(parent, px, py, rminx, rminy, rmaxx, rmaxy, rects){
@@ -1408,9 +1421,15 @@ function fixMath(){
     } else if(it.k==='h'){
       c.classList.add('os-mjx-x');
       it.p.style.position='relative';
-      var hh=(it.ymax-it.ymin)*it.fs;
-      if(!(hh>0)||!(it.ew>0)) continue;
-      addSvg(it.p,it.px,it.py,it.px,it.top,it.px+it.ew,it.top+hh,[[it.px,it.top,it.ew,hh]]);
+      if(!(it.bot-it.top>0)||!(it.ew>0)) continue;
+      var hrects=[];
+      for(var q=0;q<it.hm.length;q++){
+        var y0=it.baseline-(it.hm[q][1]/1000)*it.fs;
+        var h0=((it.hm[q][1]-it.hm[q][0])/1000)*it.fs;
+        if(h0>0) hrects.push([it.px,y0,it.ew,h0]);
+      }
+      if(!hrects.length) continue;
+      addSvg(it.p,it.px,it.py,it.px,it.top,it.px+it.ew,it.bot,hrects);
     } else {
       c.classList.add('os-mjx-t');
       c.textContent=it.ch;
@@ -1422,11 +1441,13 @@ function fixMath(){
 function typeset(){
   var M=window.MathJax;
   if(!M||!M.startup||typeof M.tex2chtml!=='function'){ document.documentElement.setAttribute('data-math-ready','1'); return false; }
+  var MAX=64*1024, MAXN=5000;
   var d=M.startup.document, todo=[];
   var spans=document.querySelectorAll('span.math.math-inline, span.math.math-display');
   for(var i=0;i<spans.length;i++){
     var s=spans[i];
     if(s.closest&&s.closest('pre, code')) continue;
+    if((s.textContent||'').length>MAX) continue;
     if(s.classList.contains('math-display')){
       var div=document.createElement('div');
       div.className='math math-block';
@@ -1445,7 +1466,7 @@ function typeset(){
       todo.push({el:div, display:true});
     } else todo.push({el:s, display:false});
   }
-  for(var t=0;t<todo.length;t++){
+  for(var t=0;t<todo.length&&t<MAXN;t++){
     var it=todo[t];
     if(it.el.classList.contains('is-loaded')) continue;
     var node=null;
@@ -1463,16 +1484,17 @@ function typeset(){
     var out=css.replace(/url\("?MJXFONTS\/([^")]+)"?\)/g,function(m,name){var u=FONTS[name];return u?'url("'+u+'")':m;});
     if(out!==css) st.textContent=out;
   }
-  function finish(){ fixMath(); document.documentElement.setAttribute('data-math-ready','1'); }
+  function finish(){ try { fixMath(); } finally { document.documentElement.setAttribute('data-math-ready','1'); } }
   if(document.fonts&&document.fonts.ready){
     document.fonts.ready.then(finish,finish);
   } else finish();
   return true;
 }
+function runTypeset(){ try { typeset(); } catch(e){ document.documentElement.setAttribute('data-math-ready','1'); } }
 var M=window.MathJax;
 if(M&&M.startup&&M.startup.promise){
-  M.startup.promise.then(typeset,function(){typeset();});
-} else typeset();
+  M.startup.promise.then(runTypeset,runTypeset);
+} else runTypeset();
 })();</script>"#;
 
 fn math_script() -> String {
@@ -2792,6 +2814,12 @@ mod tests {
         assert!(h.contains("<code>$code$</code>"), "math in code stays code: {h}");
         let r = render_html_with("$x^2$", "T", &mut img, &RenderOptions::default());
         assert!(r.html.contains("window.MathJax") && r.html.contains("data:font/woff;base64,"), "math page inlines MathJax and its fonts");
+        assert!(r.html.contains("enableAssistiveMml: false"), "the print page does not generate hidden MathML that is never read");
+        assert!(r.html.contains("var MAX=64*1024, MAXN=5000") && r.html.contains("length>MAX") && r.html.contains("t<todo.length&&t<MAXN"), "huge inputs follow the same formula caps as the editor");
+        assert!(r.html.contains("if(cp>0&&cp<=0x10FFFF)"), "an invalid CSS unicode escape cannot abort the math pass");
+        assert!(r.html.contains("try { fixMath(); } finally { document.documentElement.setAttribute('data-math-ready','1'); }"), "the print poll is released even if math normalization throws");
+        assert!(r.html.contains("function runTypeset(){ try { typeset(); } catch(e){ document.documentElement.setAttribute('data-math-ready','1'); } }"), "a startup or typeset failure releases the print poll");
+        assert!(r.html.contains(".math-block { margin: 1em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }"), "display math is not split across PDF pages");
         let r2 = render_html_with("plain", "T", &mut img, &RenderOptions::default());
         assert!(!r2.html.contains("window.MathJax"), "a note without math does not embed MathJax");
     }
@@ -2869,11 +2897,21 @@ mod tests {
             r#"'\u2223':[[145,188]]"#,
             r#"'\u2225':[[145,188],[367,410]]"#,
             r#"'\u23D0':[[312,355]]"#,
+            r#"'\u2016':[[257,300],[478,521]]"#,
+            r#"'\uE000':[[702,742]]"#,
+            r#"'\u2013':[[248,285]]"#,
+            r#"'\u2212':[[230,270]]"#,
+            r#"'\uE154':[[0,120]]"#,
+            r#"'\u003D':[[133,173],[327,367]]"#,
+            r#"'\u2261':[[36,76],[230,270],[424,464]]"#,
+            r#"'\u00AF':[[544,590]]"#,
         ] {
             assert!(r.html.contains(key), "missing stretchy ext metric {key}");
         }
         assert!(r.html.contains("createElementNS(NS,'svg')"), "stretchy ext pieces use SVG");
         assert!(r.html.contains("Math.floor(rminx)"), "SVG root box is snapped to integer CSS pixels");
+        assert!(r.html.contains("hrects.push([it.px,y0,it.ew,h0])"), "each bar of a multi-bar delimiter is drawn");
+        assert!(r.html.contains("probe.getBoundingClientRect().width") && r.html.contains("Z=rw/100") && r.html.contains("r.left/Z") && r.html.contains("fs16/16"), "stretchy geometry compensates for the export zoom so SVG pieces stay aligned at any scale");
         assert!(!r.html.contains("os-mjx-bar"), "old full-height CSS bars must not come back");
     }
 
