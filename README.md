@@ -24,11 +24,15 @@ Download one from the [0.9.9 release](https://github.com/jpzk/opensidian/release
 [RPM](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64.rpm),
 [DEB](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64.deb).
 
+**Arch Linux / Omarchy:** `opensidian-<ver>-x86_64.pkg.tar.zst`, a pacman package from the next
+release on — see [Arch Linux & Omarchy](#arch-linux--omarchy).
+
 Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS),
 [SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
 
-**glibc ≥ 2.43, current distros only:** the AppImages, DEB and RPM are built on Ubuntu 26 and need glibc 2.43 or newer,
-so they do not start on older distros such as Ubuntu 24.04 LTS or Debian 12. On an older distro, use the Flatpak, which brings its own runtime.
+**glibc ≥ 2.43, current distros only:** the AppImages, DEB, RPM and the pacman package are built on Ubuntu 26 / current
+Arch and need glibc 2.43 or newer, so they do not start on older distros such as Ubuntu 24.04 LTS or Debian 12. On an
+older distro, use the Flatpak, which brings its own runtime.
 
 **RPM on rpm 6 (e.g. Fedora 44):** the RPM itself is not GPG-signed (as in v0.9.2), and rpm 6 rejects unsigned
 packages by default (`does not verify: no signature`). [Verify the file](#verify-your-download) first. Then install the dependencies from your
@@ -100,7 +104,19 @@ For the portable exe, use `.\opensidian-0.9.9-windows-x86_64-unsigned.exe` and t
 
 ### Arch Linux & Omarchy
 
-[`opensidian`](https://aur.archlinux.org/packages/opensidian) on the AUR builds from the tagged source with `cargo --locked`. On Omarchy, `yay` comes preinstalled:
+**Release package (pacman, x86_64).** Releases after v0.9.8 ship `opensidian-<ver>-x86_64.pkg.tar.zst`,
+built in CI from the same binary as the AppImages, with the menu entry and icon; `pacman` pulls
+WebKitGTK 4.1 and `gst-plugins-good` (webm/opus recordings) for you. v0.9.8 and earlier have no such
+file — use the AUR below or an AppImage. There is no aarch64 package: Arch Linux ARM builds from the
+tag with the AUR `PKGBUILD` below. The package carries no GPG signature (like the RPM), so
+[verify it](#verify-your-download) against the signed `SHA256SUMS` first, then install the file you
+checked:
+
+```sh
+sudo pacman -U ./opensidian-<ver>-x86_64.pkg.tar.zst
+```
+
+**AUR (builds from the tagged source).** [`opensidian`](https://aur.archlinux.org/packages/opensidian) builds from the tagged source with `cargo --locked`. On Omarchy, `yay` comes preinstalled:
 
 ```sh
 yay -S opensidian

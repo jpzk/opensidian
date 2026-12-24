@@ -19,12 +19,14 @@ one matrix leg per arch, natively (no cross-compiling): x86_64 on
 `ubuntu-26.04`, aarch64 on `ubuntu-26.04-arm`. Per arch:
 
 - `appimage`: one cargo build, slim + portable AppImage
-- `wrap` (rpm, deb): wraps the same binary (same-binary gate per arch)
+- `wrap` (rpm, deb, arch): wraps the same binary (same-binary gate per arch; `arch` writes the
+  pacman package `opensidian-<ver>-x86_64.pkg.tar.zst` from `packaging/arch/PKGINFO.in`, x86_64
+  only — there is no official arm64 Arch image to build and check it in)
 - `flatpak`: builds in its own sandbox (`--arch=<arch>`)
 
 Then:
 
-- `sums`: `SHA256SUMS` over the ten files
+- `sums`: `SHA256SUMS` over every release file, the eleven Linux packages first
 - `draft-release`: creates the **draft** release for the tag
 
 Every artifact gets a build provenance attestation.
@@ -33,11 +35,11 @@ Every artifact gets a build provenance attestation.
 
     gh workflow run release.yml --repo jpzk/opensidian --ref <branch> -f dry_run=true
 
-builds, attests and uploads all ten artifacts plus `SHA256SUMS` as workflow
+builds, attests and uploads the eleven Linux packages plus `SHA256SUMS` as workflow
 artifacts only. `draft-release` is skipped (`dry_run` defaults to true), and it
 never runs for a ref that is not a `v*` tag or a `v<ver>-release` branch anyway.
 
-## 3. Draft with 15 assets
+## 3. Draft with 16 Linux assets
 
 The draft `opensidian <ver>` for tag `v<ver>` has these assets, for
 `<arch>` = `x86_64` and `aarch64`:
@@ -47,7 +49,9 @@ The draft `opensidian <ver>` for tag `v<ver>` has these assets, for
 - `opensidian-<ver>-<arch>.flatpak`
 - `opensidian-<ver>-<arch>.rpm`
 - `opensidian-<ver>-<arch>.deb`
-- `SHA256SUMS` (the x86_64 five first, then the aarch64 five)
+- `opensidian-<ver>-x86_64.pkg.tar.zst` (pacman: `pacman -U`, no signature — verify against
+  SHA256SUMS; x86_64 only, Arch Linux ARM builds with the AUR PKGBUILD)
+- `SHA256SUMS` (the x86_64 six first, then the aarch64 five)
 
 The body is the SHA256SUMS content plus a "NOT SIGNED YET" note.
 
@@ -56,10 +60,11 @@ re-uploaded (`--clobber`). If the release for the tag is already published,
 the job fails and does not touch it.
 
 The draft also carries the **SBOM**, one per arch: `opensidian-<ver>-<arch>.cdx.json` +
-`opensidian-<ver>-<arch>.cdx.json.sha256` (15 assets in total). Every remaining supply-chain gate
-(cargo audit / deny / vet, pin-check, vendored JS, glib vendor, VEX, gate self-tests) and the
-appimage job's SBOM, license-policy and WebKit bundle CVE gates must be green, or `draft-release`
-does not run.
+`opensidian-<ver>-<arch>.cdx.json.sha256` (16 Linux assets; the draft as a whole also carries the
+macOS and Windows files, 31 assets — release.yml's `draft-release` checks all of them). Every
+remaining supply-chain gate (cargo audit / deny / vet, pin-check, vendored JS, glib vendor, VEX,
+gate self-tests) and the appimage job's SBOM, license-policy and WebKit bundle CVE gates must be
+green, or `draft-release` does not run.
 
 ## 3b. SBOM — where it comes from
 

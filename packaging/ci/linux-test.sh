@@ -20,7 +20,8 @@
 #        Defaults = the coordinator box count for develop 3b46919 (2026-11-23): 669 total / 592 lib.
 #        MCORE_MIN default = the box count of mcp-core on the Agent access integrity branch.
 # Output: $OUT (default <tree>/dist/linux-test) cargo-test.log, mcp-core-test.log, cargo-build.log, rpm.log,
-#         pkgset.tsv, summary.txt. Nothing is cached: the cargo home lives in $OUT/cargo-home
+#         pkgset.tsv, summary.txt, opensidian-devfast (the devfast binary, for the `arch` job).
+#         Nothing is cached: the cargo home lives in $OUT/cargo-home
 #         (fresh per run, never restored from or saved to any cache).
 set -euo pipefail
 T=$(readlink -f "${1:?tree}")
@@ -95,7 +96,11 @@ podman run --rm --network=host -e ARCH="$ARCH" -e TGT="$TGT" -e RUST="$RUST" -e 
   brc=0; cargo build --locked --profile devfast > /out/cargo-build.log 2>&1 || brc=$?
   echo "$brc" > /out/build.rc; say "cargo build rc=$brc"; tail -3 /out/cargo-build.log
   [ "$brc" = 0 ] && ls -l /out/target/devfast/opensidian && sha256sum /out/target/devfast/opensidian || true
-  rm -rf /out/target /out/cargo-home   # nothing of this run survives it
+  # kept for the `arch` job (linux.yml): it packages THIS binary with packaging/ci/arch-build.sh to
+  # exercise the pacman recipe on every push. A devfast build is enough there — the release wrap
+  # always packages src-tauri/target/release/opensidian (the AppImage binary, one sha).
+  [ "$brc" = 0 ] && cp /out/target/devfast/opensidian /out/opensidian-devfast || true
+  rm -rf /out/target /out/cargo-home   # nothing else of this run survives it
 ' || rc=$?
 [ "$rc" = 0 ] || die "container stage rc=$rc"
 L=$OUT/cargo-test.log; [ -s "$L" ] || die "no cargo test log"

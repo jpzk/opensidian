@@ -4,8 +4,9 @@
 # release's assets are exactly that set. Used by .github/workflows/release.yml; fails closed.
 #
 #   make <dir> <ver>          write <dir>/SHA256SUMS over every regular file in <dir> except
-#                             SHA256SUMS: the ten Linux packages first in scripts/release.sh order
-#                             (x86_64 then aarch64; each must exist), then every other file in
+#                             SHA256SUMS: the eleven Linux packages first in scripts/release.sh order
+#                             (x86_64 then aarch64; each must exist; the pacman package is x86_64
+#                             only), then every other file in
 #                             LC_ALL=C name order. Prints the file.
 #   check <SHA256SUMS> <assets.txt>
 #                             assets.txt: one "<name> <digest>" line per release asset, digest
@@ -26,6 +27,12 @@ case "$cmd" in
       for K in -slim.AppImage -portable.AppImage .flatpak .rpm .deb; do
         f="opensidian-$V-$A$K"; [ -f "$f" ] || die "missing $f"; F+=("$f")
       done
+      # pacman package: x86_64 only. The official Arch image has no arm64 manifest, so an
+      # aarch64 .pkg.tar.zst could be neither built nor checked in CI (Arch Linux ARM uses the
+      # AUR PKGBUILD, which builds from the tag).
+      if [ "$A" = x86_64 ]; then
+        f="opensidian-$V-$A.pkg.tar.zst"; [ -f "$f" ] || die "missing $f"; F+=("$f")
+      fi
     done
     while IFS= read -r f; do
       [ -f "$f" ] || die "not a regular file: $f"
