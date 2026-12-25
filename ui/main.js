@@ -6904,8 +6904,9 @@ function openTitleEdit(g, host, x, y) {
    a box (hidden by a theme or snippet) does not open (titleBox) and the body keeps the caret loadActive gave it. */
 function openNewNoteTitle(g, name) {
   if (g !== fg() || curOf(g) !== name || Ed.edited(g)) return false;
-  // "Create note to the right": the editor of the pane it was called from still has the focus, and that is no prompt
-  if (typingElsewhere(g) && !groups().some(h => h.content.contains(document.activeElement))) return false;
+  // "Create note to the right": a field of the pane it was called from still has the focus, and that is no prompt; the
+  // find bar over the new note is one
+  if (typingElsewhere(g) && !groups().some(h => h !== g && h.content.contains(document.activeElement))) return false;
   return openTitleEdit(g, Ed.sc(g));
 }
 

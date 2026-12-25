@@ -243,6 +243,7 @@ fn the_title_takes_the_keyboard_only_if_the_user_is_still_on_the_new_note() {
         ("another tab was picked", "g.tabs.push(mkTab('Alpha')); g.active = g.tabs.length - 1", "body"),
         ("another pane was picked", "state.focused = H; H.lp.focus()", "other"),
         ("the quick switcher is open", "var i = BODY.appendChild(new El()); i.tag = 'input'; i.focus()", "other"),
+        ("the find bar is open over the new note", "var i = g.content.appendChild(new El()); i.tag = 'input'; i.focus()", "other"),
         ("the body was already typed into, saved or not", "g.cm.state.edits = 1", "body"),
         ("the inline title is hidden by CSS", "HIDDEN = true", "body"),
     ] {
@@ -255,12 +256,15 @@ fn the_title_takes_the_keyboard_only_if_the_user_is_still_on_the_new_note() {
 
 #[test]
 fn a_note_created_to_the_right_takes_the_keyboard_from_the_pane_it_was_called_in() {
-    // Ctrl+Shift+N: the new pane is the focused one, the old pane's editor still has the DOM focus
-    let c = ctx();
-    ev(&c, r#"H.lp.tag = "[contenteditable='true']"; H.lp.focus(); loadActive = async g => { g.lp.dataset.title = titleOf(curOf(g)); }"#);
-    assert_eq!(ev(&c, "typingElsewhere(G)"), "true", "the case under test: a text field outside the new pane has the focus");
-    let n = new_note(&c);
-    assert_eq!((ev(&c, "where()"), ev(&c, "picked()")), ("title".into(), n));
+    // Ctrl+Shift+N: the new pane is the focused one, the old pane's editor (or a field beside it, a canvas card) still
+    // has the DOM focus
+    for field in ["H.lp", "H.content.appendChild(new El())"] {
+        let c = ctx();
+        ev(&c, &format!(r#"var F = {field}; F.tag = "[contenteditable='true']"; F.focus(); loadActive = async g => {{ g.lp.dataset.title = titleOf(curOf(g)); }}"#));
+        assert_eq!(ev(&c, "typingElsewhere(G)"), "true", "the case under test: a text field outside the new pane has the focus");
+        let n = new_note(&c);
+        assert_eq!((ev(&c, "where()"), ev(&c, "picked()")), ("title".into(), n), "{field}");
+    }
 }
 
 #[test]
