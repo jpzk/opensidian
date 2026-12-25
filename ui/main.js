@@ -6885,7 +6885,7 @@ function openTitleEdit(g, host, x, y) {
   const sel = window.getSelection();
   if (sel) {
     const r = rng && el.contains(rng.startContainer) ? rng : document.createRange();
-    if (!(rng && el.contains(rng.startContainer))) r.selectNodeContents(el), r.collapse(false);
+    if (r !== rng) { r.selectNodeContents(el); if (typeof x === "number") r.collapse(false); }   // #623: no click point = the whole name selected
     sel.removeAllRanges(); sel.addRange(r);
   }
   el.addEventListener("keydown", onTitleKey);
@@ -6894,6 +6894,19 @@ function openTitleEdit(g, host, x, y) {
   host.addEventListener("scroll", onTitleScroll);
   updateTitle();
   return true;
+}
+
+/* #623: a note the user just made (New note: Ctrl+N, the explorer, a strip's "+", the empty tab; a note from a
+   template) opens its title with the whole name selected: type = rename, Tab / Enter = into the body, Escape = keep it.
+   The create roads call this after their loadActive; loadActive itself never does, so opening, restoring or switching
+   to a note leaves the title alone. That load awaits IPC: the title takes the keyboard only if the user is still where
+   the create put them (this pane, this note, nothing typed into its body, no prompt opened meanwhile). A title without
+   a box (hidden by a theme or snippet) does not open (titleBox) and the body keeps the caret loadActive gave it. */
+function openNewNoteTitle(g, name) {
+  if (g !== fg() || curOf(g) !== name || Ed.edited(g)) return false;
+  // "Create note to the right": the editor of the pane it was called from still has the focus, and that is no prompt
+  if (typingElsewhere(g) && !groups().some(h => h.content.contains(document.activeElement))) return false;
+  return openTitleEdit(g, Ed.sc(g));
 }
 
 /* Scrolling the note away from under an absolutely-positioned overlay would
@@ -6919,7 +6932,10 @@ function onTitleKey(e) {
     closeTitleEdit();
     return;
   }
-  if (e.key === "Enter") {
+  // #623: a plain Tab goes to the body by Enter's road (same checks, same rename). Shift+Tab, the Tab chords and a
+  // Tab the IME still composes with stay the browser's
+  const tab = e.key === "Tab" && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing);
+  if (e.key === "Enter" || tab) {
     e.preventDefault(); e.stopPropagation();
     commitTitleEdit();
     return;
@@ -9818,6 +9834,7 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
   g.tabs.push(mkTab(name));
   g.active = g.tabs.length - 1;
   await loadActive(g);
+  openNewNoteTitle(g, name);                 // #623
 }
 async function cmdSave() {                   // force save, no debounce
   if (!state) return;
@@ -12003,6 +12020,7 @@ function folderMenuFull(item, sep, f) {
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
     await loadActive(g);
+    openNewNoteTitle(g, name);   // #623
   }, null, "newNote");
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
   if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too

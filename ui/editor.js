@@ -3050,7 +3050,7 @@ Object.assign(Ed, {
     const ln = g.view.cm.state.doc.lineAt(o); return { l: ln.number - 1, c: o - ln.from }; },
   offOf(g, l, c) { return Ed.off(g, l, c); },
   offsetOf(g, p) { return Ed.off(g, p.l, p.c); },
-  placeOffset(g, o) { const p = Ed.lc(g, Math.max(0, Math.min(o, g.view.cm.state.doc.length))); Ed.place(g, p.l, p.c); },
+  placeOffset(g, o, focus) { const p = Ed.lc(g, Math.max(0, Math.min(o, g.view.cm.state.doc.length))); Ed.place(g, p.l, p.c, focus); },
   /* a model-level caller mutated the Ed.lines array in place: dispatch the
      difference as ONE minimal change (common prefix/suffix), its own undo step */
   commit(g) {
@@ -3171,6 +3171,7 @@ Object.assign(Ed, {
   // (find bar Ctrl+Z hands focus back to the text, R26.20) — CM6 history does not focus
   undo(g) { const cm = Ed.cm(g); if (cm) { CMc.undo(cm); if (!cm.hasFocus) cm.focus(); } },
   redo(g) { const cm = Ed.cm(g); if (cm) { CMc.redo(cm); if (!cm.hasFocus) cm.focus(); } },
+  edited(g) { const cm = Ed.cm(g); return !!cm && CMc.undoDepth(cm.state) > 0; },   // changed since it was loaded; unlike bufDirty an autosave does not clear it
   focus(g) { const cm = Ed.cm(g); if (cm) cm.focus(); },
   pos(g, node, off) {                                  // DOM position -> {l, c}
     const cm = Ed.cm(g); if (!cm || !node || !cm.contentDOM.contains(node)) return null;
