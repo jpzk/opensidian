@@ -54,7 +54,7 @@ fn func(src: &str, name: &str) -> String {
 
 /// A #tree whose rows sit at y = top0 + 24 * k - scroll (k = index among LAID-OUT rows); a row with hidden=true is
 /// out of layout (collapsed folder). READS counts every getClientRects / getBoundingClientRect on a row.
-const DOM: &str = r#"
+const DOM: &str = r##"
 var READS = 0, SCROLL = 0, TOP0 = 40, RH = 24, TREE = { top: 40, bottom: 640, left: 0, right: 300 };
 function Row(file, hidden) { this.dataset = { file: file }; this.hidden = !!hidden; this.k = -1; }
 Row.prototype.getClientRects = function () { READS++; return this.hidden ? [] : [1]; };
@@ -75,7 +75,7 @@ function pad(n) { return ("0000" + n).slice(-5); }
 function imgs(n) { var a = []; for (var i = 0; i < n; i++) a.push(new Row("img/i" + pad(i) + ".png")); return a; }
 function run(tok) { READS = 0; var t = tok(); return JSON.stringify({ reads: READS, len: t.length, t: t.length > 400 ? t.slice(0, 400) : t,
   n: (t.match(/@/g) || []).length }); }
-"#;
+"##;
 
 #[derive(serde::Deserialize, Debug)]
 struct Out { reads: usize, len: usize, t: String, n: usize }
