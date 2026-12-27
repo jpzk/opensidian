@@ -11451,35 +11451,33 @@ function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns
   const all = [...document.querySelectorAll("audio")].slice(0, 4).map(x => x.readyState + "." + x.networkState + "." + (x.paused ? "p" : "P") + (x.isConnected ? "" : "d")).join(";");
   return " [audv:" + esc(v.path) + "|" + st + "|" + [b.x, b.y, b.width, b.height].map(Math.round).join(",") + "|" + m + "|all=" + all + "]";
 }
-/* goal canvas-core: "Create new canvas" (command) and "New canvas" (explorer menus). The file is made
-   through canvas_io create (O_EXCL: an existing name is never overwritten — the next free
-   "Untitled N.canvas" is taken instead), holds an empty JSON Canvas document, and opens in a canvas tab.
-   `folder` = vault-relative folder ("" = the vault root). Off (view type unregistered) -> nothing created. */
+/* goal canvas-core: "Create new canvas" (command) and "New canvas" (explorer menus). CVR-B-128: canvas_io new picks
+   the first free "Untitled.canvas", "Untitled 1.canvas", ... and claims it O_EXCL in one call — a taken name (or
+   one made by another writer meanwhile) is skipped, never overwritten. The file holds an empty JSON Canvas
+   document and opens in a canvas tab. `folder` = vault-relative folder ("" = the vault root). Off (view type
+   unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
   if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
-  const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
+  const dir = folder ? String(folder).replace(/\/+$/, "") : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
-  for (let i = 0; i < 100; i++) {
-    const p = dir + "Untitled" + (i ? " " + i : "") + ".canvas";
-    try { await inv("canvas_io", { op: "create", path: p, data: body }); }
-    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "canvas"); return null; }
-    await refreshTree();
-    /* goal cvf-create CVR-A-002: the new board takes the CURRENT tab (the active note / board goes), unless that
-       tab is pinned. The leaf shim opens a typed view beside its tab, so the old tab is saved first and closed
-       after the board is up. CVR-A-005: then its header title is focused and selected for a rename. */
-    const g = fg(), t0 = g && g.active >= 0 ? g.tabs[g.active] : null;
-    if (t0 && !t0.pinned) { try { await flushSave(g); } catch (_) {} }
-    const leaf = await openCanvas(p);
-    if (t0 && !t0.pinned && leaf) {
-      const i = g.tabs.indexOf(t0);
-      if (i >= 0 && g.tabs[g.active] !== t0) { try { await closeTab(g, i, "user-close", "canvas-new", true); } catch (e) { console.error("[canvas] replace tab:", e); } }
-    }
-    try { const v = leaf && leaf.view; if (v && v.editTitle) v.editTitle(); } catch (_) {}
-    return p;
+  let p;
+  try { p = await inv("canvas_io", { op: "new", path: dir, data: body }); }
+  catch (e) { say(String(e && e.message || e), "canvas"); return null; }
+  if (typeof p !== "string" || !p) return null;
+  await refreshTree();
+  /* goal cvf-create CVR-A-002: the new board takes the CURRENT tab (the active note / board goes), unless that
+     tab is pinned. The leaf shim opens a typed view beside its tab, so the old tab is saved first and closed
+     after the board is up. CVR-A-005: then its header title is focused and selected for a rename. */
+  const g = fg(), t0 = g && g.active >= 0 ? g.tabs[g.active] : null;
+  if (t0 && !t0.pinned) { try { await flushSave(g); } catch (_) {} }
+  const leaf = await openCanvas(p);
+  if (t0 && !t0.pinned && leaf) {
+    const i = g.tabs.indexOf(t0);
+    if (i >= 0 && g.tabs[g.active] !== t0) { try { await closeTab(g, i, "user-close", "canvas-new", true); } catch (e) { console.error("[canvas] replace tab:", e); } }
   }
-  say("Could not find a free name for the new canvas", "canvas");
-  return null;
+  try { const v = leaf && leaf.view; if (v && v.editTitle) v.editTitle(); } catch (_) {}
+  return p;
 }
 /* CVR-A-083 Make a copy: "<name> 1.canvas" (the next free number) beside the original, the same bytes,
    created O_EXCL through canvas_io, then opened. */
@@ -11918,6 +11916,8 @@ function canvasTok() {
   const a = v.containerEl.querySelector(".canvas-control.mod-add-text");
   if (vis(a)) t += " [cvadd:" + c(a) + "]";
   if (vis(v.canvas.wrapperEl)) t += " [cvw:" + rc(v.canvas.wrapperEl) + "]";
+  // CVR-B-128 / CVR-A-040: the usage hint of an empty, editable board, while it shows
+  if (vis(v.canvas.hintEl)) t += " [cvhint:canvas-empty-hint@" + rc(v.canvas.hintEl) + "]";
   // cv-history tokens: [cvh:u=<undo depth>|r=<redo depth>] once the board has a history, [cvundo:x,y] [cvredo:x,y] its
   // control buttons, [cvhsel:<id>,...] the selected cards in selection order (at most 16)
   const hs = window.CanvasHistory ? window.CanvasHistory.state(v.canvas) : null;
