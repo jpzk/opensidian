@@ -253,7 +253,7 @@
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
       /* #578: Excalidraw's tooltip appears on a React pointerenter (no onChange), so a hover alone never republished
          [xth:] tt. Census builds only (the shipped title has no tokens): republish on hover in/out, same debounce */
-      if (/*#census*/window.__OS_CENSUS === true && /*#/census*/false) for (const ty of ["pointerover", "pointerout"]) window.addEventListener(ty, rep, true);
+      if (/*#census*/window.__OS_CENSUS === true || /*#/census*/false) for (const ty of ["pointerover", "pointerout"]) window.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
       /* per-step page errors (je=count:last message, 48 chars, [],| stripped): a throw inside an Excalidraw handler
          (e.g. the font registry) aborts the action silently; [jserr:] latches only the session's FIRST error */
@@ -264,9 +264,9 @@
     const stp0 = () => ({ pv: null, pdS: "-", pu: 0, puS: "-", paS: "-", pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0, je: 0, jm: "-" });
     let stp = stp0();
     const stpTok = () => /*#census*/" [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
-      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + ",je=" + stp.je + ":" + stp.jm + "]"/*#/census*/"";
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + ",je=" + stp.je + ":" + stp.jm + "]" + /*#/census*/"";
     const inpTok = () => /*#census*/" [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
-      ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]"/*#/census*/"";
+      ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]" + /*#/census*/"";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
 
     /* the props that keep the editor offline (see header). Network-on props are added in ONE place

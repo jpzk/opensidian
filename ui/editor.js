@@ -3817,7 +3817,7 @@ window.addEventListener("keydown", e => {
   m.pos = p + e.key.length; m.doc = m.cm.state.doc; Ed.kro.n++;
 }, true);
 }
-Ed.kroTok = function () { return /*#census*/" [kro:" + Ed.kro.n + "/" + Ed.kro.lag + "/" + Ed.kro.st + "]"/*#/census*/""; };
+Ed.kroTok = function () { return /*#census*/" [kro:" + Ed.kro.n + "/" + Ed.kro.lag + "/" + Ed.kro.st + "]" + /*#/census*/""; };
 Ed.caretXY = function (g) {               // caret rect relative to the pane box
   const cm = Ed.cm(g), pr = g.pane.getBoundingClientRect();
   const c = cm && cm.coordsAtPos(cm.state.selection.main.head);

@@ -6098,11 +6098,11 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
       mswp.seq++;
       mswp.tok = /*#census*/" [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
                  (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
-                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "")/*#/census*/"";
+                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "") + /*#/census*/"";
       if (t && t.mode === "reading") {   // fingerprint, outside the measured window
         const h = g.preview.innerHTML; let x = 0x811c9dc5;
         for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
-        mswp.pvh = /*#census*/" [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]"/*#/census*/"";
+        mswp.pvh = /*#census*/" [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]" + /*#/census*/"";
       } else mswp.pvh = "";
       updateTitle();
     };
@@ -18064,7 +18064,7 @@ function renderHk() {
     row.append(nm, keys, rs, add);
     list.appendChild(row);
   }
-  hkInfo = /*#census*/" [hk:" + rows.length + "]" + (hkRec ? " [hkrec:" + hkRec + "]" : "") + (confIds.size ? " [hkc:" + confIds.size + "]" : "")/*#/census*/"";
+  hkInfo = /*#census*/" [hk:" + rows.length + "]" + (hkRec ? " [hkrec:" + hkRec + "]" : "") + (confIds.size ? " [hkc:" + confIds.size + "]" : "") + /*#/census*/"";
   updateTitle();
 }
 function hkKey(e) {                          // keyboard while settings is open

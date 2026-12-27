@@ -447,7 +447,7 @@
     return g;
   }
   // [pseal:<__TAURI__ still visible 0|1>,<public host keys>] — after the seal only
-  const sealTok = () => /*#census*/" [pseal:" + (window.__TAURI__ ? 1 : 0) + "," + Object.keys(window.__osPluginHost || {}).length + "]"/*#/census*/"";
+  const sealTok = () => /*#census*/" [pseal:" + (window.__TAURI__ ? 1 : 0) + "," + Object.keys(window.__osPluginHost || {}).length + "]" + /*#/census*/"";
 
   function fail(id, err) {
     const msg = (err && err.message) || String(err);

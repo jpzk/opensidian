@@ -9,7 +9,9 @@
 //! ui/ has no bundler, so the "define + dead-code elimination" is done here,
 //! on three source markers (all plain comments: a census build runs ui/ as is):
 //! - `/*#census*/ ... /*#/census*/` — the text between (inline or over lines)
-//!   is removed, markers included.
+//!   is removed, markers included. Inline, the release value follows the close
+//!   marker joined by an operator so the census build stays valid JS:
+//!   `EXPR + /*#/census*/""`, `X || /*#/census*/false` (checked).
 //! - a line holding only `/*#census-fn*/` stubs the function declared on the
 //!   NEXT line: that header must end in `{`; every line up to the first line
 //!   that starts with the header's own indentation followed by `}` is replaced
@@ -77,6 +79,16 @@ fn cut_regions(src: &str) -> Result<String, String> {
             return Err("nested /*#census*/ regions".into());
         }
         out.push_str(&rest[..a]);
+        // the census build runs the source as is: an inline region whose close marker is
+        // followed by its release value (`""`, `false`) must join it with an operator,
+        // `EXPR + /*#/census*/""` / `X || /*#/census*/false`, or the unstripped JS is invalid
+        let tail = &after[b + CLOSE.len()..];
+        if tail.starts_with('"') || tail.starts_with('\'') || tail.starts_with("false") {
+            let head = after[..b].trim_end();
+            if !(head.ends_with('+') || head.ends_with("||")) {
+                return Err(format!("an inline census region not joined to its release value: ...{}", &head[head.char_indices().rev().nth(39).map_or(0, |(i, _)| i)..]));
+            }
+        }
         rest = &after[b + CLOSE.len()..];
     }
     if rest.contains(CLOSE) {
@@ -307,7 +319,10 @@ mod tests {
 
     #[test]
     fn census_strip_cuts_regions_inline_and_over_lines() {
-        assert_eq!(strip_js("a = /*#census*/\" [x:\" + 1/*#/census*/\"\";").unwrap(), "a = \"\";");
+        assert_eq!(strip_js("a = /*#census*/\" [x:\" + 1 + /*#/census*/\"\";").unwrap(), "a = \"\";");
+        assert_eq!(strip_js("f = /*#census*/w.c === true || /*#/census*/false;").unwrap(), "f = false;");
+        assert!(strip_js("a = /*#census*/\" [x:\" + 1/*#/census*/\"\";").is_err(), "adjacent literals in the census build");
+        assert!(strip_js("if (/*#census*/w.c === true && /*#/census*/false) g();").is_err(), "census build would never run g");
         assert_eq!(strip_js("k();\n/*#census*/CENSUS.push(1);\n/*#/census*/m();\n").unwrap(), "k();\nm();\n");
         assert!(strip_js("/*#census*/ a").is_err(), "unterminated");
         assert!(strip_js("/*#census*/ /*#census*/ /*#/census*/").is_err(), "nested");
