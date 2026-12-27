@@ -9,9 +9,9 @@ a clean-room implementation. Parsing, evaluation and every query run in Rust
 
 ## On / off
 
-- Settings > Core plugins > **Bases**. It is **off by default**, set per vault through
-  `<vault>/.obsidian/core-plugins.json` `"os-bases": true`. A stock vault's own `"bases": true`
-  does not turn it on.
+- Settings > Core plugins > **Bases**. It is **on by default** and set per vault through
+  `<vault>/.obsidian/core-plugins.json`: no `"os-bases"` key = on, `"os-bases": false` = off (the
+  switch writes that key). A stock vault's own `"bases"` key is not read.
 - While it is off, the plugin registers no view type and no `.base` extension. `.base` files are
   then plain files, and `base` code blocks render as code.
 

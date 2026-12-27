@@ -56,7 +56,7 @@
      pane id or null). order: the Core plugins pane rows, a-z by name. group: the Core plugins nav group =
      the enabled ones that have a pane, a-z. hit: the pane's search, name OR description, case-insensitive,
      blank = every row. vaultOn: a per-vault core-plugins.json switch - a boolean is respected, no key (or a
-     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON; goal defaults-off: Templater, Bases default OFF). */
+     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON; goal dfon: Templater and Bases default ON too; plugin trust and MCP agent access stay OFF). */
   const coreByName = (a, b) => String(a.name).localeCompare(String(b.name));
   const CORE_SPLIT = Object.freeze({
     order: list => list.slice().sort(coreByName),
@@ -620,7 +620,7 @@
      core-plugins.json write ({"<id>": bool}, foreign keys merged by settings.rs) */
   let coreGen = 0;   // #139: a core switch flipped while the boot read is in flight wins over that (stale) read
   /* goal bases-p2: the core-plugins.json key of a core plugin when it is not its id. Bases = "os-bases": stock writes
-     "bases": true by default, which must not turn on our UI before the operator does (feature flag until P5) */
+     "bases": true by default; our switch is read from "os-bases" only (goal dfon: no key = ON, "os-bases": false = OFF) */
   const CORE_KEY = { bases: "os-bases" };
   async function setCoreOn(cid, on) {
     coreGen++;
@@ -663,9 +663,9 @@
       if (xp && coreGen === g0 && !!xp.enabled !== xOn) {
         try { await (xOn ? xp.enable() : xp.disable()); } catch (e) { console.error("[excalidraw] core-plugins.json:", e); }
       }
-      // goal bases-p2: Bases is per vault and OFF by default (feature flag until P5) - only OUR key "os-bases": true turns it
-      // on (a stock vault's own "bases": true is its default, not a choice made here)
-      const bp = basesPlugin(), bOn = CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, false);
+      // goal bases-p2 + dfon (operator 2026-12-27): Bases is per vault and ON by default - no "os-bases" key => on, OUR key
+      // "os-bases": false turns it off (the Core plugins switch writes it: setCoreOn). A stock vault's own "bases" key is not read
+      const bp = basesPlugin(), bOn = CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, true);
       if (bp && coreGen === g0 && !!bp.enabled !== bOn) {
         try { await (bOn ? bp.enable() : bp.disable()); } catch (e) { console.error("[bases] core-plugins.json:", e); }
       }

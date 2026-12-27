@@ -9,8 +9,8 @@
    This file runs NO code at load beyond defining one factory, window.__osBasesFactory(deps),
    which main.js calls ONCE and then deletes.
 
-   OFF BY DEFAULT (common rules, feature flag): enabled only by Settings > Core plugins "Bases"
-   (core-plugins.json "os-bases": true, per vault; a stock vault's own "bases": true does not count). While off: no view type, no .base extension.
+   ON BY DEFAULT (goal dfon, operator 2026-12-27): Settings > Core plugins "Bases" switches it per vault
+   (core-plugins.json "os-bases": no key = on, false = off; a stock vault's own "bases" key is not read). While off: no view type, no .base extension.
 
    DATA: everything comes from Rust (basescmd.rs): bases_open (parse, handle), bases_query (one
    window of cell models), bases_close. The page never reads a vault file itself.
@@ -850,10 +850,10 @@
     const pref = deps.pref || { get: () => null, set() {} };
     const plugin = {
       id: "bases",
-      enabled: false,                         // OFF by default; settings.js boot read: core-plugins.json "os-bases": true turns it on
+      enabled: false,                         // until the boot read: settings.js turns it on unless core-plugins.json says "os-bases": false (goal dfon: default ON)
       _on: false,
       get _loaded() { return this._on && registered; },
-      instance: { id: "bases", name: "Bases", description: "Open .base files as a table of your notes and files (read-only).", defaultOn: false },
+      instance: { id: "bases", name: "Bases", description: "Open .base files as a table of your notes and files (read-only).", defaultOn: true },
       views: { [VIEW]: coreTag(leaf => new BasesView(leaf)) },
       net,
       async load() { this._on = true; if (this.enabled) { register(); net.refresh(); warmSoon(false, 800); } },
