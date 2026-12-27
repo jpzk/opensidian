@@ -500,6 +500,7 @@
   // ---- census ----
   const safe = s => String(s == null ? "" : s).replace(/[\[\]|,=\s:@]+/g, "_").slice(0, 24);
   const ctr = e => { const r = e.getBoundingClientRect(); return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2); };
+  /*#census-fn*/
   Props.tok = function () {
     const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
     if (!P) return "";
@@ -755,6 +756,7 @@
     else { m.style.left = ev.clientX + "px"; m.style.top = ev.clientY + "px"; document.body.appendChild(m); }
   }
   // census [pview:<key>=<type>/<count>@x,y|...] the rows of a showing Properties view
+  /*#census-fn*/
   Props.viewTok = function () {
     const b = document.getElementById("propslist");
     if (!b || !b.getClientRects().length) return "";

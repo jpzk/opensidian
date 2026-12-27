@@ -253,7 +253,7 @@
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
       /* #578: Excalidraw's tooltip appears on a React pointerenter (no onChange), so a hover alone never republished
          [xth:] tt. Census builds only (the shipped title has no tokens): republish on hover in/out, same debounce */
-      if (window.__OS_CENSUS === true) for (const ty of ["pointerover", "pointerout"]) window.addEventListener(ty, rep, true);
+      if (/*#census*/window.__OS_CENSUS === true || /*#/census*/false) for (const ty of ["pointerover", "pointerout"]) window.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
       /* per-step page errors (je=count:last message, 48 chars, [],| stripped): a throw inside an Excalidraw handler
          (e.g. the font registry) aborts the action silently; [jserr:] latches only the session's FIRST error */
@@ -263,10 +263,10 @@
     }
     const stp0 = () => ({ pv: null, pdS: "-", pu: 0, puS: "-", paS: "-", pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0, je: 0, jm: "-" });
     let stp = stp0();
-    const stpTok = () => " [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
-      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + ",je=" + stp.je + ":" + stp.jm + "]";
-    const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
-      ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
+    const stpTok = () => /*#census*/" [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + ",je=" + stp.je + ":" + stp.jm + "]" + /*#/census*/"";
+    const inpTok = () => /*#census*/" [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
+      ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]" + /*#/census*/"";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
 
     /* the props that keep the editor offline (see header). Network-on props are added in ONE place
@@ -905,6 +905,7 @@
         try { return a.getSceneElements().length; } catch (_) { return 0; }
       }
       /* census [exc:<path>|fmt=|el=|img=|th=|dirty=|saves=|net=|err=|x,y,w,h] (harness 999-excore contract) */
+      /*#census-fn*/
       census() {
         if (!this.path || this.containerEl.hidden) return "";
         const r = this.hostEl.getBoundingClientRect();
@@ -922,6 +923,7 @@
       /* goal excal-settings census [exopt:zen=|view=|pen=|emb=|scale=|bg=|dark=|zoom=|fit=|ctx=|ws=] (harness excalset):
          the live editor's mode / pen / export presets, its zoom, zoom-to-fit and blocked context menus so far, and
          whether the welcome screen is shown */
+      /*#census-fn*/
       optTok() {
         let s = null; try { s = this.api ? this.api.getAppState() : null; } catch (_) { s = null; }
         if (!s) return "";
@@ -934,6 +936,7 @@
           "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
           "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "|wsd=" + wsd + "]";
       }
+      /*#census-fn*/
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
         const b = this.libEl.getBoundingClientRect();
@@ -941,6 +944,7 @@
       }
       /* goal excal-export census [exdlg:png@x,y|svg@x,y|clip@x,y] while this view's Export image dialog is open: the
          centres of its buttons in upstream order (PNG, SVG, then Copy to clipboard when the webview offers it) */
+      /*#census-fn*/
       expTok() {
         if (!expOpen(this)) return "";
         let m = null; try { m = document.querySelector(".excalidraw-modal-container .ImageExportModal"); } catch (_) { m = null; }
@@ -1087,6 +1091,7 @@
     const sync = () => { if (deps.config) deps.config.excalidraw = plugin.enabled; };
     sync();
     /* [exc:..] per open view (+ [exlib:x,y]), and [xnet:<n>|<kind>] while the plugin is on (the probe) */
+    /*#census-fn*/
     const censusTok = () => {
       let t = "";
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }

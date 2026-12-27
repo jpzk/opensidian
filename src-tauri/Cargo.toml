@@ -18,6 +18,10 @@ path = "src/lib.rs"
 # devui::MARKER. No dependency: it uses only std + tauri, already linked.
 [features]
 default = []
+# census-rel: the window-title census + test-only probes, compiled into debug builds
+# always (dev/devfast profiles, incl. devui) and into a release build ONLY with this feature
+# (never shipped: the release check refuses a bundle carrying census tokens).
+census = []
 devui = []
 
 [build-dependencies]

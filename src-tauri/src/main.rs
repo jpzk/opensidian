@@ -31,6 +31,9 @@ mod consent; // spawn-consent: native GTK prompts before trusting a vault and be
 mod clip; // #37 C3-3: the editor menu clipboard rows (GTK CLIPBOARD, text only)
 mod mdtable; // #37 C3-7: the LP table menu (Row/Column/Sort/Align) as text transforms
 mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_CENSUS=1 / devui)
+#[cfg(test)]
+#[path = "../census_strip.rs"]
+mod census_strip; // census-rel: the release ui/ strip of build.rs, unit-tested on the real ui/
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
@@ -4737,7 +4740,7 @@ fn graph_renderer_pref() -> serde_json::Value {
 /// same bytes it judged before.
 #[tauri::command]
 fn type_probe() -> bool {
-    std::env::var("OPENSIDIAN_TYPEPROBE").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_TYPEPROBE").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 
 /// #409 test-only hook, OFF unless OPENSIDIAN_MAC_CHROME=1: the UI then takes the macOS window-chrome path
@@ -4746,7 +4749,7 @@ fn type_probe() -> bool {
 /// never sets it; it changes the CLASS only (the Cmd keymap stays the platform's). Precedent: type_probe.
 #[tauri::command]
 fn mac_chrome_probe() -> bool {
-    std::env::var("OPENSIDIAN_MAC_CHROME").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_MAC_CHROME").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 
 /// themecsp RIG APPLICATOR — a test-only hook, OFF unless OPENSIDIAN_SMOKE_CSS=<path>.
@@ -4762,6 +4765,9 @@ fn mac_chrome_probe() -> bool {
 ///   rule won a pixel (crit 5). Precedent: type_probe (OPENSIDIAN_TYPEPROBE), main.rs.
 #[tauri::command]
 fn smoke_css() -> Option<String> {
+    if !census::COMPILED {
+        return None; // census-rel: test-only rig hook, inert in a release build
+    }
     let path = std::env::var("OPENSIDIAN_SMOKE_CSS").ok()?;
     std::fs::read_to_string(&path).ok()
 }
@@ -7753,6 +7759,7 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     let cj = comp_init_js(screen_composited());
     let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
     // census-gate: the title census exists only when opted in (census.rs); off = no script, no flag
+    #[cfg(any(debug_assertions, feature = "census"))] // census-rel: release builds carry no census script at all
     let b = if census::on() { b.initialization_script(census::INIT_JS) } else { b };
     #[cfg(feature = "devui")]
     let b = if devui::root().is_some() { b.initialization_script(devui::INIT_JS) } else { b };
@@ -12779,6 +12786,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// census-rel: every test-only probe command is inert in a build without the census
+    /// (release, no `census` feature) — SOURCE SHAPE: its body opens with census::COMPILED,
+    /// and the census init script is injected only under the same cfg as census.rs compiles it.
+    #[test]
+    fn census_test_probes_are_inert_without_the_census() {
+        let src = include_str!("main.rs");
+        for p in ["type_probe", "mac_chrome_probe", "smoke_css", "vb_probe", "nob_probe", "psg_probe"] {
+            let a = src.find(&format!("\nfn {p}() -> ")).unwrap_or_else(|| panic!("probe {p} not found"));
+            let body = &src[a..a + src[a..].find("\n}\n").expect("end of probe")];
+            let head: String = body.lines().take(4).collect::<Vec<_>>().join("\n");
+            assert!(head.contains("census::COMPILED"), "{p} must check census::COMPILED first (inert in a release build)");
+        }
+        let i = src.find("b.initialization_script(census::INIT_JS)").expect("census init script injection");
+        let ls = src[..i].rfind('\n').expect("line start");
+        let prev = &src[src[..ls].rfind('\n').expect("previous line")..ls];
+        assert!(prev.contains("#[cfg(any(debug_assertions, feature = \"census\"))]"), "the line before the census init script must be the census cfg");
+    }
 
     /// F1a/F1d wiring: export_pdf_core renders (and so fetches) only inside
     /// render_after_dialog, after the save dialog; remote images go through the
@@ -20254,7 +20279,7 @@ mod tests {
 /// OPENSIDIAN_LANDLOCK=1 a confined window must answer 13 (EACCES).
 #[tauri::command]
 fn vb_probe() -> Option<String> {
-    if std::env::var("OPENSIDIAN_VBPROBE").as_deref() != Ok("1") {
+    if !census::COMPILED || std::env::var("OPENSIDIAN_VBPROBE").as_deref() != Ok("1") { // census-rel: inert in a release build
         return None;
     }
     let Some(dir) = std::env::var_os("OPENSIDIAN_VBPROBE_PEEK").filter(|d| !d.is_empty()) else {
@@ -20300,14 +20325,14 @@ fn vb_probe() -> Option<String> {
 /// string changes and a shipped build never walks its DOM for the word.
 #[tauri::command]
 fn nob_probe() -> bool {
-    std::env::var("OPENSIDIAN_NOBPROBE").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_NOBPROBE").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 /// startscr — the [psg:] opening-screen geometry census (ui/main.js psgTok) is
 /// a test-only instrument, OFF unless OPENSIDIAN_PSGPROBE=1 (same contract as
 /// nob_probe): with it off the boot picker keeps its bare "opensidian" title.
 #[tauri::command]
 fn psg_probe() -> bool {
-    std::env::var("OPENSIDIAN_PSGPROBE").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_PSGPROBE").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 
 /// #293 (audit F-7): no bind without the fail-closed decision — SOURCE SHAPE, since the
