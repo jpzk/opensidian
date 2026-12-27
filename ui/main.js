@@ -11253,11 +11253,39 @@ async function openPdf(path, ev, how) {   // how: undefined = by the event (plai
   await leaf.setViewState({ type: "pdf", state: { file: path }, active: true });
   return leaf;
 }
-function pdfvTok() {           // issue #44: [pdfrow:] explorer PDF rows, [pdfv:] the PDF view on screen
+/* editordos (#10 images fixture: an expanded 20000-file folder): the explorer FILE rows on screen whose path passes
+   ok(), in tree order. The path test runs first, so a row of another kind costs no layout read; a candidate counts when
+   it is laid out (getClientRects) and its box meets #tree's box. Laid-out rows stack top to bottom in document order,
+   so a binary search finds the first one reaching the tree's top and the walk stops at the first one below its bottom:
+   O(log n + on screen) rect reads per census publish, where every row used to be read and listed (a ~500 KB title). */
+function treeRowsOnScreen(ok) {
+  const t = $("tree");
+  if (!t || !t.getClientRects().length) return [];
+  const C = t.getBoundingClientRect(), a = [];
+  for (const r of t.querySelectorAll(".trow.file")) if (ok(r.dataset.file || "")) a.push(r);
+  const box = r => (r.getClientRects().length ? r.getBoundingClientRect() : null);   // null: out of layout (collapsed, hidden)
+  let lo = 0, hi = a.length;
+  while (lo < hi) {                                 // the first laid-out row whose bottom reaches the tree's top
+    const m = (lo + hi) >> 1;
+    let j = m, b = null;
+    while (j < hi && !(b = box(a[j]))) j++;         // step over rows out of layout
+    if (!b || b.bottom > C.top) hi = m;
+    else lo = j + 1;
+  }
+  const out = [];
+  for (let i = lo; i < a.length; i++) {
+    const b = box(a[i]);
+    if (!b) continue;
+    if (b.top >= C.bottom) break;                   // below the tree: so is every later row
+    if (b.bottom > C.top) out.push(a[i]);
+  }
+  return out;
+}
+function pdfvTok() {           // issue #44: [pdfrow:] explorer PDF rows on screen, [pdfv:] the PDF view on screen
   const esc = s => String(s).replace(/[[\]|@]/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   let t = "";
-  const rows = [...document.querySelectorAll("#tree .trow.file")].filter(r => vis(r) && Ed.isPdf(r.dataset.file || ""));
+  const rows = treeRowsOnScreen(p => Ed.isPdf(p));
   if (rows.length) t += " [pdfrow:" + rows.map(r => esc(r.dataset.file) + "@" + c(r)).join("|") + "]";
   let v = null;
   try { v = PLG && PLG.app.workspace.getLeavesOfType("pdf").map(l => l.view).find(x => x && vis(x.containerEl)) || null; } catch (_) {}
@@ -11324,11 +11352,11 @@ async function openImage(path, ev, how) {   // how: as openPdf — undefined = b
   await leaf.setViewState({ type: "image", state: { file: path }, active: true });
   return leaf;
 }
-function imgvTok() {           // issue #102: [imgrow:] explorer image rows, [imgv:] the image view on screen
+function imgvTok() {           // issue #102: [imgrow:] explorer image rows on screen, [imgv:] the image view on screen
   const esc = s => String(s).replace(/[[\]|@]/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   let t = "";
-  const rows = [...document.querySelectorAll("#tree .trow.file")].filter(r => vis(r) && Ed.isImg(r.dataset.file || ""));
+  const rows = treeRowsOnScreen(p => Ed.isImg(p));
   if (rows.length) t += " [imgrow:" + rows.map(r => esc(r.dataset.file) + "@" + c(r)).join("|") + "]";
   let v = null;
   try { v = PLG && PLG.app.workspace.getLeavesOfType("image").map(l => l.view).find(x => x && vis(x.containerEl)) || null; } catch (_) {}
