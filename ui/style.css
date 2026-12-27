@@ -566,6 +566,92 @@ body:where(.theme-light, :root[data-theme="light"] > :not(.theme-dark)) {
   --callout-todo: var(--color-blue, #086ddd);
   --callout-warning: var(--color-orange, #ec7500);
 }
+/* ======================= LITERALS MOVED IN FROM THE RULES BELOW ===========
+   Each value here was typed into a rule further down this sheet; the rule now reads
+   it through var(). Same value, same element, same light/dark condition as before;
+   nothing new is themed on purpose. :root, not body, where the consumer is html
+   itself (the boot cover is html::after, which does not see body's tokens). */
+:root {
+  /* html.os-boot::after boot cover, fallback when main.js has not set --os-bootbg */
+  --os-boot-bg-dark: #1e1e1e;
+  --os-boot-bg-light: #ffffff;
+}
+body {
+  /* #picker + the html.pk-on window controls: OUR base light/dark palette written out, NO THEMES
+     (vault theme + snippet sheets are off while it shows, main.js pickerCssGate). Was on #picker. */
+  --pk-bg: #1c1c1c;
+  --pk-card: #282828;
+  --pk-line: #333333;
+  --pk-ink: #dadada;
+  --pk-muted: #b3b3b3;
+  --pk-faint: #8a8a8a;
+  --pk-btn: #333333;
+  --pk-btn-hover: #3d3d3d;
+  --pk-field: #282828;
+  --pk-hover: rgba(255, 255, 255, .067);
+  --pk-menu: #2a2a2a;
+  --pk-shadow: rgba(0, 0, 0, .5);
+  --pk-accent: hsl(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%));
+  --pk-on-accent: #ffffff;
+  --pk-danger: #e93147;
+  /* fallbacks of var() chains whose first name a theme may leave unset */
+  --os-fb-red: #e5484d;
+  --os-fb-tab-container: #333333;
+  --os-fb-warning: #e9973f;
+  --os-fb-shadow-popover: rgba(0,0,0,.2);
+  --os-fb-error: #e93147;
+  --os-fb-pick-hover: rgba(127,127,127,.18);
+  --os-fb-tpl-warning: rgb(236, 117, 0);
+  /* accent picker: the hue axis is the spectrum itself; the knob ring */
+  --os-accpk-hue: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  --os-accpk-knob: #fff;
+  --os-accpk-knob-ring: rgba(0, 0, 0, .5);
+  /* a PDF page is paper */
+  --os-pdf-page-bg: #fff;
+  /* file recovery diff: removed / added line and word */
+  --os-diff-del: rgba(233, 49, 71, .18);
+  --os-diff-ins: rgba(8, 185, 78, .18);
+  --os-diff-del-word: rgba(233, 49, 71, .35);
+  --os-diff-ins-word: rgba(8, 185, 78, .35);
+  /* Templater 2.26.0's computed <% %> colours, light / dark (the dark rules key off body.theme-dark) */
+  --os-tpl-interp: rgb(0, 191, 188);
+  --os-tpl-exec: rgb(224, 172, 0);
+  --os-tpl-string: rgb(8, 185, 78);
+  --os-tpl-operator: rgb(233, 49, 71);
+  --os-tpl-interp-dark: rgb(83, 223, 221);
+  --os-tpl-exec-dark: rgb(224, 222, 113);
+  /* #641 deco greys (the rest of that block stays below): ribbon and strip mixes */
+  --os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black);
+  --os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));
+}
+:root[data-theme="light"] > body {
+  --pk-bg: #f6f6f6;
+  --pk-card: #ffffff;
+  --pk-line: #e4e4e4;
+  --pk-ink: #222222;
+  --pk-muted: #5c5c5c;
+  --pk-faint: #8a8a8a;
+  --pk-btn: #e5e5e5;
+  --pk-btn-hover: #dadada;
+  --pk-field: #ebebeb;
+  --pk-hover: rgba(0, 0, 0, .045);
+  --pk-menu: #ffffff;
+  --pk-shadow: rgba(0, 0, 0, .16);
+}
+/* #641 FLAT THEMES step (body.os-deco-flat, explained at that block below) */
+body.os-deco-flat {
+  --os-deco-window: color-mix(in srgb, var(--bg-sidebar) var(--os-deco-flat-mix), black);
+  --os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black);
+}
+/* #642 Solarized deco palette (explained at the #641/#642 block below) */
+:root[data-vtheme$=":Solarized"] > body {
+  --os-sol-deco-ribbon: #00222b;
+  --os-sol-deco-window: #002630;
+}
+:root[data-vtheme$=":Solarized"] > body.theme-light {
+  --os-sol-deco-ribbon: #e6dfce;
+  --os-sol-deco-window: #efe8d6;
+}
 /* THEME TOKENS END */
 /* #59: graph canvas colours main.js palette() reads (PAL_VAR): a CSS consumer per stock graph token; fallbacks = what the canvas painted before
    (tag/attachment = their token defaults, unresolved = the plain node colour, text "" = label in its node colour) */
@@ -613,8 +699,8 @@ html { overflow: hidden; height: 100%; display: flex; flex-direction: column }
    the workspace in, ONE solid cover hides the boot (layout, tree, tabs arriving), so the workspace
    still appears in one step (#281). Above everything, never hit-tested. */
 html.os-boot::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
-                      border-radius: var(--os-wr, 0px); background: var(--os-bootbg, #1e1e1e) }
-html.os-boot[data-theme="light"]::after { background: var(--os-bootbg, #ffffff) }
+                      border-radius: var(--os-wr, 0px); background: var(--os-bootbg, var(--os-boot-bg-dark)) }
+html.os-boot[data-theme="light"]::after { background: var(--os-bootbg, var(--os-boot-bg-light)) }
 body { overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 0 }
 body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */
@@ -1128,18 +1214,12 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    as literals (light block / dark block of this sheet: background-secondary, background-primary,
    modifier-border, text-normal/muted/faint, secondary-alt), keyed only off :root[data-theme]; vault
    theme + snippet sheets are switched off while it shows (main.js pickerCssGate). Accent = ours. */
-#picker { --pk-bg: #1c1c1c; --pk-card: #282828; --pk-line: #333333; --pk-ink: #dadada; --pk-muted: #b3b3b3;
-          --pk-faint: #8a8a8a; --pk-btn: #333333; --pk-btn-hover: #3d3d3d; --pk-field: #282828;
-          --pk-hover: rgba(255, 255, 255, .067); --pk-menu: #2a2a2a; --pk-shadow: rgba(0, 0, 0, .5);
-          --pk-accent: hsl(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%));
+#picker { /* --pk-* palette: THEME TOKENS block (body / :root[data-theme="light"] > body), was declared here */
           --pk-focus: var(--pk-accent);
           position: fixed; inset: 0; z-index: 10; margin: 0; overflow: auto;
           background: var(--pk-bg); color: var(--pk-ink);
           font: 14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: normal; text-align: start;
           display: flex; align-items: safe center; justify-content: center }
-:root[data-theme="light"] #picker { --pk-bg: #f6f6f6; --pk-card: #ffffff; --pk-line: #e4e4e4; --pk-ink: #222222;
-          --pk-muted: #5c5c5c; --pk-faint: #8a8a8a; --pk-btn: #e5e5e5; --pk-btn-hover: #dadada; --pk-field: #ebebeb;
-          --pk-hover: rgba(0, 0, 0, .045); --pk-menu: #ffffff; --pk-shadow: rgba(0, 0, 0, .16) }
 #picker[hidden] { display: none }
 #picker :is(button, input) { font: inherit; color: inherit; letter-spacing: normal; text-transform: none; box-shadow: none }
 #picker :focus { outline: none }
@@ -1161,7 +1241,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
                  border-radius: 18px; font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap;
                  background: var(--pk-btn); color: var(--pk-ink) }
 #p-main button:hover { background: var(--pk-btn-hover) }
-#p-main #p-create { background: var(--pk-accent); color: #ffffff }
+#p-main #p-create { background: var(--pk-accent); color: var(--pk-on-accent) }
 #p-main #p-create:hover { filter: brightness(1.08) }
 #p-main svg { flex-shrink: 0; display: block }
 #p-rhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; flex: 0 0 auto }
@@ -1196,7 +1276,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-none { margin: 0; padding: 18px; text-align: center; color: var(--pk-muted); font-size: 13px;
           background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px }
 #p-none[hidden] { display: none }
-#p-note { min-height: 0; margin: 8px 0 0; color: var(--accent-red, #e5484d); font-size: 12px; text-align: center; flex: 0 0 auto }
+#p-note { min-height: 0; margin: 8px 0 0; color: var(--accent-red, var(--os-fb-red)); font-size: 12px; text-align: center; flex: 0 0 auto }
 #p-note:empty { display: none }
 #p-note[data-kind="info"] { color: var(--pk-muted) }
 /* the row menu (main.js pRowMenu): fixed at the ⋮ button / the pointer, the screen's colours */
@@ -1210,7 +1290,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-menu .os-menu-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 #p-menu [role="menuitem"]:is(:hover, :focus) { background: var(--pk-hover) }
 #p-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: -2px }
-#p-menu [data-act="forget"] { color: var(--accent-red, #e5484d) }
+#p-menu [data-act="forget"] { color: var(--accent-red, var(--os-fb-red)) }
 #p-menu [data-act="forget"] .os-menu-icon { color: inherit }   /* the trash glyph takes the row's red ink */
 #p-menu kbd { font: inherit; font-size: 11.5px; color: var(--pk-faint); background: none; border: 0; padding: 0; box-shadow: none }
 #p-menu .p-msep { height: 1px; margin: 4px 6px; background: var(--pk-line) }
@@ -1222,7 +1302,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-sub { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 26px;
          background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px; padding: 16px }
 #p-sub[hidden] { display: none }
-#p-go, #p-gonew { background: var(--pk-accent); color: #ffffff; border: 0; border-radius: 5px; padding: 8px 6px; cursor: pointer }
+#p-go, #p-gonew { background: var(--pk-accent); color: var(--pk-on-accent); border: 0; border-radius: 5px; padding: 8px 6px; cursor: pointer }
 #p-btns button { width: 132px; flex: 0 0 132px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #p-back, #p-browse { background: var(--pk-btn); color: var(--pk-ink); border: 0; border-radius: 5px;
           padding: 8px 6px; cursor: pointer }
@@ -1234,7 +1314,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
           border: 1px solid var(--pk-line); border-radius: 5px; margin: 6px 0 }
 #p-dirs li { padding: 4px 10px; cursor: pointer; font-size: 13px }
 #p-dirs li:hover { background: var(--pk-hover) }
-#p-err { color: var(--accent-red, #e5484d); font-size: 12px; min-height: 18px }
+#p-err { color: var(--accent-red, var(--os-fb-red)); font-size: 12px; min-height: 18px }
 /* the close X (only when the screen was opened from an open vault): top corner, under the window controls */
 #picker #p-close { position: absolute; top: 42px; inset-inline-end: 13px; width: 24px; height: 17px; padding: 0; border-radius: 4px;   /* bug-ui #14 (#picker-scoped: the #picker :is(button, input) reset, specificity 1,0,1, would otherwise force color: inherit = ink): #sclose's metrics, 10 px under the 32 px window-controls strip */
            background: none; border: 0; color: var(--pk-muted); cursor: pointer;
@@ -1540,8 +1620,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    { ... var(--titlebar-background-focused) }`, whose body default is --background-secondary-alt). .mod-top is set by
    placeRToggle (markTop) on every group whose tabbar touches the window top; our focus marker is body.window-focused.
    Whole selector in :where() = specificity 0, so any theme rule on the group or its strip still wins. */
-:where(:root[data-vthemecompat] .workspace-tabs.mod-top) { --tab-container-background: var(--titlebar-background, var(--background-secondary, #333333)) }
-:where(:root[data-vthemecompat] body.window-focused .workspace-tabs.mod-top) { --tab-container-background: var(--titlebar-background-focused, var(--background-secondary-alt, var(--background-secondary, #333333))) }
+:where(:root[data-vthemecompat] .workspace-tabs.mod-top) { --tab-container-background: var(--titlebar-background, var(--background-secondary, var(--os-fb-tab-container))) }
+:where(:root[data-vthemecompat] body.window-focused .workspace-tabs.mod-top) { --tab-container-background: var(--titlebar-background-focused, var(--background-secondary-alt, var(--background-secondary, var(--os-fb-tab-container)))) }
 /* stock app.css's focused active title ink, same selector: with body.is-focused on (compatBody, while a vault theme paints) a
    theme rule like AnuPpuccin's `.is-focused .mod-active .workspace-tab-header.is-active .workspace-tab-header-inner-title
    { color: accent }` (0,5,0) must lose to it, as it does in stock (0,6,1). */
@@ -1835,9 +1915,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
          box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover)); }
 .accpk .accsv { position: relative; width: 200px; height: 140px; border-radius: 4px; cursor: crosshair }
 .accpk .acchue { position: relative; width: 200px; height: 14px; border-radius: 7px; cursor: pointer;
-                 background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-.accpk .acck { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid #fff; border-radius: 50%;
-               box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; box-sizing: border-box }
+                 background: var(--os-accpk-hue); }
+.accpk .acck { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid var(--os-accpk-knob); border-radius: 50%;
+               box-shadow: 0 0 0 1px var(--os-accpk-knob-ring); pointer-events: none; box-sizing: border-box }
 .accpk .acchue .acck { top: 50% }
 .sctl.nav { color: var(--text-chrome-faint) }
 /* goal fontset: the three live font rows (whole row opens the chooser), the
@@ -2628,7 +2708,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 }
 .pdf-embed .pdf-page { display: block; flex: 0 0 auto; width: 100%; height: auto; max-width: none;
-  margin: 0 auto; background: #fff }
+  margin: 0 auto; background: var(--os-pdf-page-bg) }
 .pdf-embed.mod-broken .pdf-container::before {
   content: "This PDF could not be rendered."; margin: auto; color: var(--text-chrome-muted); font-size: 14px }
 /* stock's missing-file banner is 37 px tall; the R29.4 banner shrunk to match */
@@ -2656,15 +2736,15 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .audio-embed[data-c2p] > .audio-c2p::after { content: "Play audio (restricted vault: read on click)" }
 /* #116 the Audio recorder's indicator while the mic is open (main.js AREC): ribbon button is-active + a
    status item bottom-right, red dot + "Recording" */
-#arribbonbtn.is-active { color: var(--color-red, #e5484d) }
+#arribbonbtn.is-active { color: var(--color-red, var(--os-fb-red)) }
 #arstatus { position: fixed; inset-inline-end: 12px; bottom: 8px; z-index: 50; display: flex; align-items: center; gap: 6px;
   padding: 2px 10px; border-radius: 10px; background: var(--bg-surface); color: var(--text-normal, inherit); font-size: 12px;
-  border: 1px solid var(--color-red, #e5484d); pointer-events: auto; cursor: pointer }
-#arstatus::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-red, #e5484d) }
+  border: 1px solid var(--color-red, var(--os-fb-red)); pointer-events: auto; cursor: pointer }
+#arstatus::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-red, var(--os-fb-red)) }
 #arstatus[hidden] { display: none }
 /* agent access: the status badge and its activity feed are drawn inside a closed shadow root
    (ui/agent.js SHADOW_CSS), out of reach of themes and CSS snippets; the settings pane keeps these */
-.agentwarn { color: var(--text-warning, #e9973f) }
+.agentwarn { color: var(--text-warning, var(--os-fb-warning)) }
 .agenttoken { font-family: var(--font-monospace, monospace) }
 /* bot review #575: the Connected clients heading takes the focus when the focused client row is gone */
 [data-agent="clients-head"]:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 2px }
@@ -2675,7 +2755,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
    (the #delbox shape again, above the settings modal) */
 #seclock { position: fixed; inset-inline-start: 12px; bottom: 8px; z-index: 50; padding: 2px 10px; border-radius: 10px;
   background: var(--bg-surface); color: var(--text-normal, inherit); font-size: 12px; font-weight: 600;
-  border: 1px solid var(--text-banner-error, #e5484d); pointer-events: auto }
+  border: 1px solid var(--text-banner-error, var(--os-fb-red)); pointer-events: auto }
 #seclock[hidden] { display: none }
 /* PR #193 review: the marker is its own row of the left sidebar (#side is a flex column), right
    above the vault bar: never painted over the vault name, and the name keeps its full width */
@@ -2974,7 +3054,7 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .metadata-add-button:hover { background: var(--border); }
 .metadata-container.is-readonly input { pointer-events: none; }
 .props-suggest { position: fixed; z-index: var(--layer-menu, 60); background: var(--suggestion-background, var(--bg-elevated, var(--bg-base)));
-  border: 1px solid var(--border); border-radius: 6px; padding: 4px 0; max-height: 260px; overflow: auto; min-width: 140px; box-shadow: 0 4px 14px var(--shadow-popover, rgba(0,0,0,.2)); }
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 0; max-height: 260px; overflow: auto; min-width: 140px; box-shadow: 0 4px 14px var(--shadow-popover, var(--os-fb-shadow-popover)); }
 .props-suggest .suggestion-item { padding: 4px 10px; cursor: pointer; white-space: nowrap; font-size: 13px; }
 .props-suggest .suggestion-item.is-selected, .props-suggest .suggestion-item:hover { background: var(--border); }
 /* #119 the Properties view (right sidebar) */
@@ -2998,8 +3078,8 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .mermaid-wrapper.is-guarded > pre { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
 .mermaid-wrapper .mermaid { display: flex; justify-content: center; overflow-x: auto; }
 .mermaid-wrapper .mermaid svg { max-width: 100%; height: auto; }
-.mermaid-error { padding: 8px 12px; border: 1px solid var(--text-error, #e93147); border-radius: 6px;
-  color: var(--text-error, #e93147); background: var(--background-secondary); }
+.mermaid-error { padding: 8px 12px; border: 1px solid var(--text-error, var(--os-fb-error)); border-radius: 6px;
+  color: var(--text-error, var(--os-fb-error)); background: var(--background-secondary); }
 .mermaid-error-detail { margin: 6px 0 0; white-space: pre-wrap; font-size: 0.85em; }
 
 /* macOS port: the window keeps AppKit's own chrome — traffic lights overlaid on the top-left
@@ -3042,7 +3122,7 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
                    box-shadow: 0 4px 14px var(--shadow-modal) }
 #frcard .fr-pick[hidden] { display: none }
 #frcard .fr-pickrow { flex-shrink: 0; padding: 5px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#frcard .fr-pickrow.is-selected { background: var(--bg-hover, rgba(127,127,127,.18)) }
+#frcard .fr-pickrow.is-selected { background: var(--bg-hover, var(--os-fb-pick-hover)) }
 #frcard .fr-list { flex: 1; overflow-y: auto; margin-top: 8px }
 #frcard .file-recovery-list-item-header { padding: 6px 8px; border-radius: 5px; cursor: pointer; margin-bottom: 2px }
 #frcard .file-recovery-list-item-header .fr-date { font-size: 13px }
@@ -3069,12 +3149,12 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
                    background: transparent; color: var(--text-chrome); white-space: pre-wrap }
 #frcard .file-recovery-diff { flex: 1; display: flex; min-width: 0 }
 #frcard .diff-view { flex: 1; padding: 16px 24px; font: 14px/1.6 var(--font-text, inherit); white-space: pre-wrap; word-break: break-word }
-#frcard .diff-line.mod-left { background: rgba(233, 49, 71, .18); color: var(--accent-red) }
-#frcard .diff-line.mod-right { background: rgba(8, 185, 78, .18); color: var(--accent-green) }
+#frcard .diff-line.mod-left { background: var(--os-diff-del); color: var(--accent-red) }
+#frcard .diff-line.mod-right { background: var(--os-diff-ins); color: var(--accent-green) }
 #frcard .file-recovery-list-item-header:focus { outline: none; box-shadow: inset 0 0 0 2px var(--border-focus-ring) }
 #frcard .diff-line .diff-word { border-radius: 2px }
-#frcard .diff-line.mod-left .diff-word { background: rgba(233, 49, 71, .35) }
-#frcard .diff-line.mod-right .diff-word { background: rgba(8, 185, 78, .35) }
+#frcard .diff-line.mod-left .diff-word { background: var(--os-diff-del-word) }
+#frcard .diff-line.mod-right .diff-word { background: var(--os-diff-ins-word) }
 #frcard .fr-empty { padding: 48px 48px; font-size: 14px }
 #frcard .fr-empty[hidden] { display: none }
 #frconf .modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated));
@@ -3196,7 +3276,7 @@ textarea.templater-prompt-input { min-height: 0 }
 .ostpl-field .setting-item-description { font-size: 12px; color: var(--text-muted, var(--text-chrome-muted)) }
 .ostpl-field .ostpl-input { width: 214px; flex: 0 0 auto; margin-top: 0 }
 .ostpl-modal p { margin: 0 0 14px; font-size: 15px; line-height: 1.45 }
-.ostpl-warn, .ostpl-modal .mod-warning { color: var(--text-warning, rgb(236, 117, 0)) }
+.ostpl-warn, .ostpl-modal .mod-warning { color: var(--text-warning, var(--os-fb-tpl-warning)) }
 .ostpl-trigfoot { align-items: center }
 .ostpl-trigfoot .ostpl-ack { margin-inline-end: auto; font-size: 15px; display: flex; align-items: center; gap: 8px }
 .ostpl-modal button:disabled { opacity: .5; cursor: default }
@@ -3222,13 +3302,13 @@ textarea.templater-prompt-input { min-height: 0 }
    punctuation = the text colour; the command in the monospace stack on the editor background */
 .cm-templater-command { font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); background-color: var(--background-primary, transparent) }
 .cm-templater-tag { font-weight: 700 }
-.cm-templater-interp-tag { color: rgb(0, 191, 188) }
-.cm-templater-exec-tag { color: rgb(224, 172, 0) }
-.cm-templater-property { color: rgb(224, 172, 0) }
-.cm-templater-string { color: rgb(8, 185, 78) }
-.cm-templater-operator { color: rgb(233, 49, 71) }
-body.theme-dark .cm-templater-interp-tag { color: rgb(83, 223, 221) }
-body.theme-dark .cm-templater-exec-tag, body.theme-dark .cm-templater-property { color: rgb(224, 222, 113) }
+.cm-templater-interp-tag { color: var(--os-tpl-interp) }
+.cm-templater-exec-tag { color: var(--os-tpl-exec) }
+.cm-templater-property { color: var(--os-tpl-exec) }
+.cm-templater-string { color: var(--os-tpl-string) }
+.cm-templater-operator { color: var(--os-tpl-operator) }
+body.theme-dark .cm-templater-interp-tag { color: var(--os-tpl-interp-dark) }
+body.theme-dark .cm-templater-exec-tag, body.theme-dark .cm-templater-property { color: var(--os-tpl-exec-dark) }
 .oscal-preview { position: fixed; z-index: 65; pointer-events: none; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
   background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
 .oscal-preview-title { font-weight: 600; margin-bottom: 6px }
@@ -3270,14 +3350,14 @@ body.theme-dark .cm-templater-exec-tag, body.theme-dark .cm-templater-property {
 /* #577 intro screen: the window-controls strip sits on the screen's own background (no titlebar box),
    colours = the picker's literal light/dark palette, never a theme var (html.pk-on set by main.js pickerCssGate) */
 html.pk-on #wframe { background: transparent; z-index: 210 }
-html.pk-on #wframe button { color: #b3b3b3 }
-html.pk-on #wframe button:hover { background: rgba(255, 255, 255, .067); color: #dadada }
-html.pk-on #wframe button:focus-visible, html.pk-on #wframe button:focus { outline-color: hsl(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%)); color: #dadada }
-html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
-:root[data-theme="light"].pk-on #wframe button { color: #5c5c5c }
-:root[data-theme="light"].pk-on #wframe button:hover { background: rgba(0, 0, 0, .045); color: #222222 }
-:root[data-theme="light"].pk-on #wframe button:focus-visible, :root[data-theme="light"].pk-on #wframe button:focus { color: #222222 }
-:root[data-theme="light"].pk-on #wf-close:hover { background: #e93147; color: #ffffff }
+html.pk-on #wframe button { color: var(--pk-muted) }
+html.pk-on #wframe button:hover { background: var(--pk-hover); color: var(--pk-ink) }
+html.pk-on #wframe button:focus-visible, html.pk-on #wframe button:focus { outline-color: var(--pk-accent); color: var(--pk-ink) }
+html.pk-on #wf-close:hover { background: var(--pk-danger); color: var(--pk-on-accent) }
+:root[data-theme="light"].pk-on #wframe button { color: var(--pk-muted) }
+:root[data-theme="light"].pk-on #wframe button:hover { background: var(--pk-hover); color: var(--pk-ink) }
+:root[data-theme="light"].pk-on #wframe button:focus-visible, :root[data-theme="light"].pk-on #wframe button:focus { color: var(--pk-ink) }
+:root[data-theme="light"].pk-on #wf-close:hover { background: var(--pk-danger); color: var(--pk-on-accent) }
 
 /* PDF export modal (ui/pdfexport.js). Same card shape as the other dialogs,
    with one row per option and a violet primary action. Colours follow stock's
@@ -3397,10 +3477,9 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
 /* #642 SOLARIZED DECORATION SURFACES — the operator's exact colours ("A – softer", about 45% less contrast
    than the generic flat step): ribbon = the darker value, window / file browser / right sidebar = the lighter one.
    Solarized's own theme.css is the pinned upstream file (byte-for-byte, sha256 in builtins.rs), so the palette
-   lives here, ahead of the #641 block, which stays free of colour literals and only consumes these variables.
+   lives in this sheet (THEME TOKENS block); the #641 block stays free of colour literals and only consumes these variables.
    The card keeps the theme's note surface (base03 / base3); borders and text are untouched. */
-:root[data-vtheme$=":Solarized"] > body { --os-sol-deco-ribbon: #00222b; --os-sol-deco-window: #002630 }
-:root[data-vtheme$=":Solarized"] > body.theme-light { --os-sol-deco-ribbon: #e6dfce; --os-sol-deco-window: #efe8d6 }
+/* (the two Solarized rules -- --os-sol-deco-ribbon / --os-sol-deco-window, dark and light -- live in the THEME TOKENS block) */
 /* #642 light: the sidebar chips (file-browser toolbar buttons, the active sidebar tab, row hover) paint the theme's
    base2, which the light window #efe8d6 swallows (CIEDE2000 0.71: bare icons). They take the theme's note surface
    (base3) instead: lighter than the sidebar as before, CIEDE2000 2.94 >= the 2.42 they had. Backgrounds only, no literal. */
@@ -3433,12 +3512,11 @@ body {
   --os-deco-radius: 12px;
   --os-deco-tab-radius: 8px;
   --os-deco-ribbon-mix: 82%;                                  /* dark: ribbon = the darkest chrome grey */
-  --os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black);
+  /* --os-deco-ribbon and --os-deco-strip (the two mixes): THEME TOKENS block */
   --os-deco-window: var(--bg-sidebar);
   --os-deco-card: var(--bg-base);
   --os-deco-flat-mix: 80%;                                    /* flat themes only (body.os-deco-flat, below): window step toward black */
   --os-deco-strip-mix: 55%;                                   /* strip = card tinted toward the window, so the card top reads */
-  --os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));
 }
 body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-deco-ribbon-mix: 94%; --os-deco-flat-mix: 90% }  /* same match as the light palette block, other text: that selector stays unique */
 /* FLAT THEMES (Solarized and any theme whose note surface and sidebar surface are ONE colour, e.g.
@@ -3448,10 +3526,7 @@ body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-d
    and the ribbon step down toward black while the card keeps the theme's note surface. Dark mixes
    further (80%) than light (90%): the same luminance step reads as less contrast on a dark surface.
    Themes with distinct surfaces never get the class, so they paint exactly as before. */
-body.os-deco-flat {
-  --os-deco-window: color-mix(in srgb, var(--bg-sidebar) var(--os-deco-flat-mix), black);
-  --os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black);
-}
+/* body.os-deco-flat (--os-deco-window / --os-deco-ribbon stepped toward black): THEME TOKENS block */
 body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
 /* the window controls block (#wframe, 140x32 top right) continues the tab strip, which on a flat theme is the
    pre-step window colour: follow the stepped window instead, or it reads as a lighter patch. A bridged --titlebar-bg still wins. */
