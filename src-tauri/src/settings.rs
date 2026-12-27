@@ -554,9 +554,8 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // goal excal-core: the Excalidraw core plugin switch (off unless true). Its "Allow network access" is NOT a
         // vault key here: a vault file is attacker-shippable, so the network grant needs the app-side consent too
         ("core-plugins", "excalidraw") => v.is_boolean(),
-        // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (off unless true; feature flag until P5): a
-        // stock vault carries "bases": true by default, which must not turn the unfinished UI on. Its remote-content
-        // grant is NOT a vault key (D-1, app-side basesnet.rs)
+        // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (goal dfon: no key = on, false = off; the UI
+        // never reads stock's own "bases" key). Its remote-content grant is NOT a vault key (D-1, app-side basesnet.rs)
         ("core-plugins", "os-bases") => v.is_boolean(),
         // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
         // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
@@ -658,10 +657,13 @@ fn core_from_array(a: &[serde_json::Value]) -> serde_json::Value {
     serde_json::Value::Object(o)
 }
 
-/// goal defaults-off: a core plugin switch as the vault states it — on ONLY when core-plugins.json says true (an
-/// absent file / key, a legacy array without the id, an unreadable file = off). Used where Rust acts on its own.
-pub fn core_switch_on(root: &std::path::Path, key: &str) -> bool {
-    vcfg_load(root, CORE_REL).ok().and_then(|v| v.get(key).and_then(serde_json::Value::as_bool)) == Some(true)
+/// goal dfon (operator 2026-12-27, partly reverting defaults-off): a core plugin switch read with the SAME rule as
+/// the UI's boot read (CORE_SPLIT.vaultOn / templates.js): a boolean in core-plugins.json is respected (a legacy
+/// array = listed on, a legacy id not listed = off), anything else — no file, no key, a non-boolean, an unreadable
+/// file (the UI's vinv(...).catch(() => ({}))) — is the plugin's default. Used where Rust acts on its own, so Rust
+/// and the Core plugins switch never disagree. It is NOT a consent gate: what runs on its own keeps its own gate.
+pub fn core_switch(root: &std::path::Path, key: &str, default_on: bool) -> bool {
+    vcfg_load(root, CORE_REL).ok().and_then(|v| v.get(key).and_then(serde_json::Value::as_bool)).unwrap_or(default_on)
 }
 
 /// the whole file as an object; absent / empty = {}; a legacy core-plugins.json array = core_from_array;

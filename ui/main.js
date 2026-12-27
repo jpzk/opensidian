@@ -10392,9 +10392,9 @@ let EXCAL = null;
   }
 }
 /* goal bases-p2: the Bases core plugin (ui/plugins/bases.js + bases-table.js), a .base as a READ-ONLY table with
-   virtual scrolling and live updates. Factory taken ONCE here and removed from window. OFF by default (feature
-   flag until P5): core-plugins.json "os-bases": true (our key, not stock's default "bases") turns it on (settings.js boot read,
-   CORE_SPLIT.vaultOn(..., "os-bases", false)). All data comes from Rust (bases_open / bases_query / bases_close,
+   virtual scrolling and live updates. Factory taken ONCE here and removed from window. ON by default (goal
+   dfon): core-plugins.json "os-bases": false (our key, not stock's "bases") turns it off (settings.js boot read,
+   CORE_SPLIT.vaultOn(..., "os-bases", true)). All data comes from Rust (bases_open / bases_query / bases_close,
    basescmd.rs, vaultfs only); remote images only with the app-side grant (bases_net_get / bases_net_set, D-1). */
 let BASES = null;
 {
