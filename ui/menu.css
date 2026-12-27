@@ -40,15 +40,27 @@
 .menu[data-om] .menu-item.is-disabled { color: var(--text-faint, var(--text-chrome-muted)); cursor: default }
 .menu[data-om] .menu-item.is-warning { color: var(--text-error, var(--accent-red)) }
 .menu[data-om] .menu-item-title { flex: 1 1 auto }
+/* #639 BACKSTOP: no row can blow the menu up. Labels that embed user text are clipped in JS
+   (OMenu.clip); whatever still does not fit (a wide script, a theme's bigger font) ends in an
+   ellipsis inside a row capped at --os-menu-row-max. */
+.menu[data-om] .menu-item { max-width: var(--os-menu-row-max, 440px) }
+.menu[data-om] .menu-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* ONE icon box for every menu row: the 16 px icon token, the shared Lucide
+   stroke, the same alignment. The glyph's own size comes from the shared
+   wrapper (ui/icons.js), so no row scales its icon on its own. */
 .menu[data-om] .menu-item-icon {
   flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
-  width: var(--icon-s, 16px); height: var(--icon-s, 16px);
+  width: var(--icon-m, 16px); height: var(--icon-m, 16px);
   color: var(--icon-color, var(--text-muted, var(--text-chrome-muted)));
 }
-.menu[data-om] .menu-item-icon svg { width: var(--icon-s, 14px); height: var(--icon-s, 14px); display: block }
+.menu[data-om] .menu-item-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 .menu[data-om] .menu-item.is-disabled .menu-item-icon { color: var(--text-faint, var(--text-chrome-muted)) }
-.menu[data-om] .menu-item-icon.mod-submenu { margin-inline-start: auto; width: 12px }
-.menu[data-om] .menu-item-icon.mod-submenu svg { width: 12px; height: 12px }
+/* the destructive row's GLYPH takes the row's ink: the trash is red wherever it
+   is drawn, not the muted grey every other row's icon wears. This rule must stay
+   AFTER the disabled-icon rule: a disabled Delete row is still a warning row, so
+   its glyph takes the row's warning ink too. */
+.menu[data-om] .menu-item.is-warning .menu-item-icon { color: inherit }
+.menu[data-om] .menu-item-icon.mod-submenu { margin-inline-start: auto }
 .menu[data-om] .menu-item-icon.mod-checked { margin-inline-start: auto }   /* #214: the radio mark sits at the row's right end */
 .menu[data-om] .menu-separator {
   height: 0; margin: var(--size-2-3, 4px) calc(var(--size-2-3, 4px) * -1);

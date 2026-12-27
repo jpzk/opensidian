@@ -1,0 +1,18 @@
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dbl: num * 2
+summaries:
+  mysum: values.length
+views:
+  - type: table
+    name: Q
+    order:
+      - file.name
+      - day
+    sort:
+      - property: file.name
+        direction: ASC
+    summaries:
+      day: Range

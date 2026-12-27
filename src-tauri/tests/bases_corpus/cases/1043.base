@@ -1,0 +1,34 @@
+# batch f 0214
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02557: '(/l+/g).toFixed()'
+  f02558: '(/l+/g).toFixed(1.005)'
+  f02559: '(/l+/g).toFixed("list")'
+  f02560: '(/l+/g).toFixed(-2, -1)'
+  f02561: '({"k": 1}).toFixed()'
+  f02562: '({"k": 1}).toFixed("number")'
+  f02563: '({"k": 1}).toFixed(101)'
+  f02564: '({"k": 1}).toFixed(acc + value, 0)'
+  f02565: 'file.toFixed()'
+  f02566: 'file.toFixed(0, 2)'
+  f02567: 'file.toFixed(0)'
+  f02568: 'file.toFixed("")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02557
+      - formula.f02558
+      - formula.f02559
+      - formula.f02560
+      - formula.f02561
+      - formula.f02562
+      - formula.f02563
+      - formula.f02564
+      - formula.f02565
+      - formula.f02566
+      - formula.f02567
+      - formula.f02568

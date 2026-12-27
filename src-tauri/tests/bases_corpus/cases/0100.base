@@ -1,0 +1,12 @@
+# corpus case 100. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ll: 'lst.length'
+views:
+  - type: table
+    name: Case 100
+    order:
+      - file.name
+      - formula.ll

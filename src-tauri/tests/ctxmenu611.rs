@@ -70,6 +70,7 @@ fn ctx() -> javascriptcore::Context {
                  isImg: function (p) { return /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(p); },
                  isAudio: function (p) { return /\.(webm|mp3|wav|m4a|ogg|flac)$/i.test(p); } };
       var EXCAL_ON = true; function excalOn() { return EXCAL_ON; }
+      function bsOpens(p) { return false; } function openBase() {}   // goal bases-p2: the .base opener, Bases off (core plugin default)
       function openPdf() {} function openImage() {} function openAudio() {} function openExcal() {} function openCanvas() {}
       function closeMenu() {} function splitWith() {} function mkTab() {} function fg() {} function openNewTab() {}
       function cvCopy() {} function openMoveModal() {} function toggleBm() {} function toggleBmPath() {}
@@ -82,7 +83,7 @@ fn ctx() -> javascriptcore::Context {
       function rows(p, where, fr, bm) {
         FR_ON = fr; bmCache = bm ? [wsPathIn(p)] : []; BM = bm ? [p] : [];
         var out = [];
-        var R = { item: function (l, fn, why, warn) { out.push(l + (why != null ? "{d}" : "") + (warn ? "{w}" : "") + (why == null && typeof fn !== "function" ? "{nofn}" : "")); },
+        var R = { item: function (l, fn, why, icon, warn) { out.push(l + (why != null ? "{d}" : "") + ((warn || icon === "delete" || icon === "remove") ? "{w}" : "") + (why == null && typeof fn !== "function" ? "{nofn}" : "")); },
                   sep: function () { out.push("|"); },
                   plugin: function (src) { out.push("<plugin:" + src + ">"); } };
         fileMenuRows(R, p, where, { hdr: false });
@@ -262,9 +263,9 @@ fn i611_negative_folder_multi_and_bookmark_menus_stay_their_own() {
 fn i611_folder_and_selection_delete_is_danger_too() {
     // stock 1.13.7 (RECON.md §2b): the folder menu and the multi-selection menu end in a danger Delete as well
     let src = ui("main.js");
-    assert!(func(&src, "treeMultiMenu").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete(sel), null, true);"),
+    assert!(func(&src, "treeMultiMenu").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete(sel), null, \"delete\");"),
         "#611: the selection menu's Delete is not the danger row");
-    assert!(func(&src, "folderMenuFull").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete([dir]), null, true);"),
+    assert!(func(&src, "folderMenuFull").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete([dir]), null, \"delete\");"),
         "#611: the folder menu's Delete is not the danger row");
 }
 #[test]

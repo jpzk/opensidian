@@ -1,0 +1,2 @@
+file name	g00913	g00914	g00915	g00916	g00917	g00918	g00919	g00920	g00921	g00922	g00923	g00924
+fx01	Invalid operator between Boolean and Number	fx01		Type error in "min", parameter "inputs". Expected Number, given Boolean.		[ ]	Cannot call function "toFixed", not enough arguments.	10	[x]	Unable to negate false	[ ]	a b

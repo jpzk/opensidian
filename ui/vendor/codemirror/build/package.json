@@ -2,7 +2,7 @@
   "name": "opensidian-cm6-vendor",
   "private": true,
   "version": "0.0.0",
-  "description": "Recipe for ui/vendor/codemirror/cm6.js. Pins = newest release published at least 7 days before 2026-12-04 (operator waiver of the 6-week rule, 2026-12-04).",
+  "description": "Recipe for ui/vendor/codemirror/cm6.js. Pins = newest release published at least 7 days before 2026-12-04 (operator waiver of the 6-week rule, 2026-12-04); @replit/codemirror-vim 6.4.0 + -core 0.1.0 (#657) = newest published at least 6 weeks before 2026-12-21.",
   "license": "MIT",
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -25,6 +25,8 @@
     "@lezer/lr": "1.4.13",
     "@lezer/markdown": "1.8.2",
     "@marijn/find-cluster-break": "1.0.4",
+    "@replit/codemirror-vim": "6.4.0",
+    "@replit/codemirror-vim-core": "0.1.0",
     "crelt": "1.0.7",
     "style-mod": "4.1.5",
     "w3c-keyname": "2.2.8"

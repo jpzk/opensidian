@@ -1,0 +1,34 @@
+# batch g 0006
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00061: '(file.name || ''x'').round("abc".isTruthy())'
+  g00062: '[7 >= 0.2, "abc" || ''x''][0]'
+  g00063: '0.2 % true'
+  g00064: '((7 / [10, 3] || lst * -3)).isType()'
+  g00065: 'max("Hello" - str, list(10))'
+  g00066: '[(0.filter().toFixed() == 3.contains("abc")), max((false != 1234567.891 + 1234567.891 || day), min("" <= false, 7 && [2, 0]))][0] != ("true".flat([3, 3]) || if("10", "10", "a b")) != [1, 3] % 0.25 - -3'
+  g00067: '"true"'
+  g00068: '(if("abc" * "A", 0.5 % true, -3 == null)).reverse(str <= [7, 7] - -3 >= false)'
+  g00069: '(-num / if(null * 007, 0.2.sort("0")))'
+  g00070: '([(0.round(2) % 100 - 1), !("-1" || false)][0] / list(if(min(true, lst), 0 <= "a b", [null, 7][1])))'
+  g00071: '(((min("a", null)).map("Hello" && 1.5) >= -0.2) < (if(null / null, [flt, 0.25], -(ok))).replace((3 <= -3).isEmpty()))'
+  g00072: 'list((2.5 / num == if([1, 10], file.name, file.name)))'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00061
+      - formula.g00062
+      - formula.g00063
+      - formula.g00064
+      - formula.g00065
+      - formula.g00066
+      - formula.g00067
+      - formula.g00068
+      - formula.g00069
+      - formula.g00070
+      - formula.g00071
+      - formula.g00072

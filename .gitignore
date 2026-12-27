@@ -32,3 +32,5 @@ build.ps1
 /old
 deploy.ps1
 release.ps1
+# bases-p1-core: the Bases corpus fixture vault has one generated 1x1 png (mkvault.sh)
+!src-tauri/tests/bases_corpus/vault/Archive/pixel.png

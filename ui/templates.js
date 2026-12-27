@@ -7,7 +7,7 @@
    Compatible with the Templater plugin by SilentVoid13 (independent implementation): written from Templater's public
    documentation and black-box behaviour (harness recon/templater-ui/PARITY.md); no Templater source code is used.
    No eval anywhere: the template language is interpreted in Rust.
-   - On / off: app.internalPlugins.plugins.templates, the vault's core-plugins.json "templates" (no key = ON). While
+   - On / off: app.internalPlugins.plugins.templates, the vault's core-plugins.json "templates" (no key = OFF: a fresh vault starts with it off). While
      the community Templater is enabled in the vault this plugin stays OFF (no commands, ribbon, trigger, highlighting)
      and its settings tab says so: Templater owns <% %> there.
    - Options: <vault>/.obsidian/templater.json, Templater 2.26.0's data.json keys (templates_folder,
@@ -60,7 +60,7 @@ var TPL = null;
     id: "templates",
     enabled: false,
     _loaded: false,
-    instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: true, options },
+    instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: false, options },
     async load() { this._loaded = true; sync(); },
     async unload() { this._loaded = false; sync(); },
     async enable() { return setOn(true); },
@@ -81,7 +81,7 @@ var TPL = null;
     if (!rib) {
       rib = document.createElement("button");
       rib.id = "tplribbonbtn"; rib.type = "button";
-      rib.innerHTML = '<svg class="templater-icon" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M30 18 4 50l26 32 6-6-21-26 21-26z"/><circle cx="54" cy="30" r="8"/><circle cx="86" cy="70" r="8"/><path d="M90 22 50 82l-7-5 40-60z"/></svg>';
+      rib.innerHTML = '<svg class="templater-icon" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M30 18 4 50l26 32 6-6-21-26 21-26z"/><circle cx="54" cy="30" r="8"/><circle cx="86" cy="70" r="8"/><path d="M90 22 50 82l-7-5 40-60z"/></svg>';   // BESPOKE glyph (not Lucide): the Templater plugin mark, 100-grid
       rib.addEventListener("click", () => { insertTemplate().catch(e => console.error("[templater] ribbon:", e)); });
     }
     const label = tk("tpl-ribbon", "Templater");
@@ -176,7 +176,7 @@ var TPL = null;
       syncOpts();
     }
     const c = core && typeof core === "object" ? core.templates : undefined;
-    if (onGen === g0) plugin.enabled = typeof c === "boolean" ? c : true;
+    if (onGen === g0) plugin.enabled = typeof c === "boolean" ? c : false;   // goal defaults-off: no key = OFF
     await plugin.load();
     regHotkeys();
     sync();

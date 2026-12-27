@@ -602,6 +602,13 @@ thread_local! {
     pub(crate) static ENTRY_CLONES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// #474 autosave (harness phase autosave, counter `fh_cloned`): running total of
+/// journal entries cloned out of the store by [`Store::versions`], process-wide.
+/// The save path anchors its interval on `filehist::newest_visible` and clones
+/// nothing, so this stays flat while typing; `write_note` reports it on its span
+/// so the phase can tell "none per save" apart from "not instrumented".
+pub static ENTRIES_CLONED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The history store of one vault.
 pub struct Store {
     root: PathBuf,
@@ -748,6 +755,7 @@ impl Store {
     /// Stored versions of `path` (records with bytes), newest first.
     pub fn versions(&self, path: &str) -> Vec<Entry> {
         let v: Vec<Entry> = self.entries.iter().rev().filter(|e| e.path == path && e.sha.is_some()).cloned().collect();
+        ENTRIES_CLONED.fetch_add(v.len() as u64, std::sync::atomic::Ordering::Relaxed);
         #[cfg(test)]
         ENTRY_CLONES.with(|c| c.set(c.get() + v.len() as u64));
         v

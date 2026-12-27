@@ -1,0 +1,11 @@
+filters:
+  and:
+    - num <= 5
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+

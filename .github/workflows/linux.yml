@@ -124,6 +124,7 @@ jobs:
           {
             echo '```'
             cat "$OUT/summary.txt" 2>/dev/null || echo "no summary (stage failed before the tests)"
+            cat "$OUT/bases-dchecks.txt" 2>/dev/null || true
             grep -hE '^test result:|^     Running' "$OUT/cargo-test.log" "$OUT/mcp-core-test.log" 2>/dev/null | head -100 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

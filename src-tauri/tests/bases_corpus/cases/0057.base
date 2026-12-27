@@ -1,0 +1,12 @@
+# corpus case 057. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  rv: 'str.reverse()'
+views:
+  - type: table
+    name: Case 057
+    order:
+      - file.name
+      - formula.rv

@@ -517,8 +517,8 @@
     ST.hooked = app;
     app.workspace.on("canvas:node-menu", (menu, node) => {
       if (!menu || !node || !node.data || node.data.type !== "link" || (node.canvas && node.canvas.readonly)) return;
-      menu.addItem(i => i.setTitle("Copy URL").onClick(() => { copyText(String(node.data.url || "")); refocus(node); }));
-      menu.addItem(i => i.setTitle("Change URL").onClick(() => changeUrl(node)));
+      menu.addItem(i => i.setTitle("Copy URL").setIcon(MENU_ICON.copyUrl).onClick(() => { copyText(String(node.data.url || "")); refocus(node); }));
+      menu.addItem(i => i.setTitle("Change URL").setIcon(MENU_ICON.changeUrl).onClick(() => changeUrl(node)));
     });
   }
 

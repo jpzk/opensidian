@@ -1,0 +1,13 @@
+file name	ok	str	lst
+fx01	[x]	Hello World	[3,1,2]
+fx02	[ ]		
+fx03	[ ]		
+fx04	true	Ünïcode 日本語 🚀	["x","y",3,true]
+fx05	1	padded	solo
+fx06	[ ]	a,b,,c	[[1,2],[3]]
+fx07	[ ]	MiXeD CaSe	["b","a","B","A",10,9]
+fx08	[ ]	line1 line2	
+fx09	[ ]	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	
+fx10	[ ]		
+fx11	[ ]	in subfolder	
+#S Summary	Checked\n2	Empty\n2	Filled\n6

@@ -1,0 +1,16 @@
+# corpus case 001. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  sq: '''it\''s'''
+  dq: '"say \"hi\""'
+  esc: '"a\tb\\c"'
+views:
+  - type: table
+    name: Case 001
+    order:
+      - file.name
+      - formula.sq
+      - formula.dq
+      - formula.esc

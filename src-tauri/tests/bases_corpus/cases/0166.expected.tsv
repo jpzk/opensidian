@@ -1,0 +1,13 @@
+file name	ok	num
+fx01	[x]	10
+fx02	[ ]	0
+fx03	[ ]	
+fx04	true	-7
+fx05	1	42
+fx06	[ ]	1e+21
+fx07	[ ]	9007199254740992
+fx08	[ ]	3
+fx09	[ ]	5
+fx10	[ ]	
+fx11	[ ]	11
+#S Summary	Unchecked\n1	Unique\n10

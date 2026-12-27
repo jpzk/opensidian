@@ -40,8 +40,27 @@
                        datetime: "Date & time", tags: "Tags", aliases: "Aliases" };
   // the Property type menu: stock offers tags / aliases only on their reserved keys
   const MENU_TYPES = ["text", "multitext", "number", "checkbox", "date", "datetime"];
-  const ICON = { text: "≡", multitext: "☰", number: "#", checkbox: "☑", date: "\u{1F4C5}",
-                 datetime: "\u{1F552}", tags: "\u{1F3F7}", aliases: "↪" };
+  /* the property type glyphs: the ONE shared Lucide wrapper (ui/icons.js) — the
+     same 16 px box and 1.75 stroke as every menu row's icon. The tags type
+     carries the shared "tags" glyph, the one the menus use. */
+  const TYPE_ICON = { text: "propText", multitext: "propList", number: "propNumber", checkbox: "propCheckbox",
+                      date: "propDate", datetime: "propDateTime", tags: "propTags", aliases: "propAliases" };
+  /* a property row's type glyph: the shared wrapper, in the row's own slot */
+  const propIcon = type => {
+    const s = document.createElement("span");
+    s.className = "metadata-property-icon";
+    const key = TYPE_ICON[type];
+    if (key) s.innerHTML = menuIcon(key);
+    else s.textContent = "?";
+    return s;
+  };
+  /* a tag pill's glyph: the shared "tags" Lucide, the same glyph the menus use */
+  const tagIcon = () => {
+    const s = document.createElement("span");
+    s.className = "multi-select-pill-icon";
+    s.innerHTML = menuIcon("tags");
+    return s;
+  };
   const inv0 = (c, a) => (typeof inv === "function" ? inv(c, a) : Promise.reject(new Error("no backend")));
   const notice = m => { if (typeof say === "function") say(m); else console.warn(m); };
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -178,14 +197,24 @@
   function keyMenu(cm, row, anchor, wrap) {
     if (typeof closeMenu === "function") closeMenu();
     const m = el("div", "ctxmenu props-menu"); m.dataset.menu = "props";
-    const item = (txt, on) => { const it = el("div", null, txt); it.onmousedown = e => e.stopPropagation(); it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); }; m.appendChild(it); };
+    const item = (txt, on, icon) => {
+      const it = el("div");
+      if (icon) it.appendChild(menuIconEl(icon));
+      /* a destructive row (the trash rows): --text-error ink for the text AND
+         the glyph (style.css .ctxmenu div.is-warning) */
+      if (menuIsDanger(icon)) it.className = "is-warning";
+      it.appendChild(document.createTextNode(txt));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); };
+      m.appendChild(it);
+    };
     const sep = () => m.appendChild(el("div", "sep"));
     const M = PM(), lc = row.key.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
-    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); });
+    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); }, TYPE_ICON[t]);
     sep();
-    item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } });
-    item(I18N.m("Delete"), () => remove(cm, row.key));
+    item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } }, "rename");
+    item(I18N.m("Delete"), () => remove(cm, row.key), "delete");
     const r = anchor.getBoundingClientRect();
     if (typeof placeMenu === "function") placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
     else { m.style.left = r.left + "px"; m.style.top = r.bottom + "px"; document.body.appendChild(m); }
@@ -209,6 +238,7 @@
       const ms = el("div", "multi-select-container");
       for (const [i, x] of (v || []).entries()) {
         const pill = el("div", "multi-select-pill");
+        if (row.type === "tags") pill.appendChild(tagIcon());   // the shared "tags" glyph, like the menu's
         pill.appendChild(el("span", "multi-select-pill-content", row.type === "tags" ? String(x).replace(/^#?/, "#") : String(x)));
         if (!ro) {
           const rm = el("span", "multi-select-pill-remove-button", "×");
@@ -284,7 +314,7 @@
     const w = el("div", "metadata-property" + (row.ok ? "" : " is-readonly"));
     w.dataset.propertyKey = row.key; w.dataset.propertyType = row.type;
     const kc = el("div", "metadata-property-key");
-    const ic = el("span", "metadata-property-icon", ICON[row.type] || "?");
+    const ic = propIcon(row.type);          // the shared Lucide type glyph (the tags type carries "tags")
     kc.appendChild(ic);
     const ki = el("input", "metadata-property-key-input");
     ki.type = "text"; ki.value = row.key; ki.readOnly = !!ro;
@@ -304,7 +334,7 @@
   // the draft "add property" row: a key input; Enter / blur with a name adds it, Escape drops it
   function draftRow(cm, list, rows) {
     const w = el("div", "metadata-property is-draft"), kc = el("div", "metadata-property-key");
-    kc.appendChild(el("span", "metadata-property-icon", ICON.text));
+    kc.appendChild(propIcon("text"));
     const ki = el("input", "metadata-property-key-input");
     ki.type = "text"; ki.placeholder = "Property name";
     kc.appendChild(ki); w.appendChild(kc); w.appendChild(el("div", "metadata-property-value"));
@@ -511,6 +541,109 @@
     if (a && c.contains(a)) { const r = a.closest(".metadata-property"); xy.push("focus=" + (r ? safe(r.dataset.propertyKey || "draft") : "-") + "/" + (a.classList.contains("metadata-property-key-input") ? "key" : "value")); }
     return out + " [propsxy:" + xy.join("|") + "]";
   };
+  /* ---- goal bases-p4: the Bases table's per-type cell editor (BASES-UI-43, SPEC §5 P4) ----
+     The Properties block's own widgets (classes, List pills with the tags glyph, the value suggester, the
+     key guard), but NOTHING is written here: hooks.commit(raw, via) gets the typed text (lists: the item
+     array) with via = "enter" | "tab" | "blur", hooks.cancel() = Escape (leave, 0 bytes, BASES-SEM-39),
+     hooks.undo() = Ctrl+Z with nothing typed (the cell's last write is undone). The write, its checks and
+     the inline error belong to the caller (ui/plugins/bases-cells.js, PropsModel.input / commit).
+     Every typed input is a TEXT input: a native number / date input turns a bad or partial entry into ""
+     (= a clear), which is exactly the stock data loss BASES-SEM-34 / 35 forbid.
+     type "file": the file-name cell (BASES-UI-59) — the whole name selected, typing replaces it. */
+  Props.cellEditor = function (type, host, value, hooks) {
+    const M = PM(), h = hooks || {};
+    const box = el("div", "metadata-property-value bases-cell-editor");
+    box.dataset.type = type;
+    const err = el("div", "bases-cell-editor-error");
+    err.hidden = true;
+    let inp, current = () => inp.value;
+    const send = (raw, via) => { if (typeof h.commit === "function") h.commit(raw, via); };
+    const ctrlZ = e => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "z" || e.key === "Z");
+    if (M.LISTY[type]) {
+      const cur = Array.isArray(value) ? value.map(String) : value == null ? [] : [String(value)];
+      const ms = el("div", "multi-select-container");
+      inp = el("input", "multi-select-input");
+      inp.type = "text";
+      const draw = () => {
+        for (const p of [...ms.children]) if (p !== inp) p.remove();
+        cur.forEach((x, i) => {
+          const pill = el("div", "multi-select-pill");
+          if (type === "tags") pill.appendChild(tagIcon());
+          pill.appendChild(el("span", "multi-select-pill-content", type === "tags" ? String(x).replace(/^#?/, "#") : String(x)));
+          const rm = el("span", "multi-select-pill-remove-button", "×");
+          rm.addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); });   // the input keeps the focus (no blur commit)
+          rm.addEventListener("click", e => { e.stopPropagation(); cur.splice(i, 1); draw(); });
+          pill.appendChild(rm);
+          ms.insertBefore(pill, inp);
+        });
+        inp.placeholder = cur.length ? "" : (h.placeholder || "Empty");
+      };
+      // BASES-SEM-33: a (multi-line) paste becomes one item per non-empty line, in THIS list only
+      const push = s => {
+        for (let t of M.pasteItems(s)) { if (type === "tags") t = t.replace(/^#/, ""); if (t && cur.indexOf(t) < 0) cur.push(t); }
+        draw();
+      };
+      const pending = () => { if (inp.value.trim()) { const s = inp.value; inp.value = ""; push(s); } return cur.slice(); };
+      current = pending;
+      ms.appendChild(inp);
+      draw();
+      guardKeys(inp);
+      const sugNow = async () => { const st = statOf(await index(), h.key || ""); suggest(inp, st ? st.values.filter(x => cur.indexOf(x) < 0) : [], s => { push(s); inp.focus(); }); };
+      inp.addEventListener("input", sugNow);
+      inp.addEventListener("paste", e => {
+        const t = e.clipboardData && e.clipboardData.getData ? e.clipboardData.getData("text/plain") : "";
+        if (!/[\r\n]/.test(t)) return;                        // one line: the input's own paste
+        e.preventDefault(); inp.value = ""; push(t);
+      });
+      inp.addEventListener("keydown", e => {
+        if (sugKey(e, inp, s => push(s))) return;
+        if (e.key === "Enter") { e.preventDefault(); if (inp.value.trim()) { const s = inp.value; inp.value = ""; closeSug(); push(s); } else { closeSug(); send(cur.slice(), "enter"); } }
+        else if (e.key === "Tab") { e.preventDefault(); closeSug(); send(pending(), "tab"); }
+        else if (e.key === "Backspace" && !inp.value && cur.length) { e.preventDefault(); cur.pop(); draw(); }
+        else if (e.key === "Escape") { e.preventDefault(); closeSug(); if (typeof h.cancel === "function") h.cancel(); }
+        else if (ctrlZ(e) && !inp.value && typeof h.undo === "function") { e.preventDefault(); h.undo(); }
+      });
+      inp.addEventListener("blur", () => { setTimeout(closeSug, 0); send(pending(), "blur"); });
+      box.appendChild(ms);
+    } else {
+      const kind = type === "number" ? "number" : type === "date" || type === "datetime" ? type : "text";
+      inp = el("input", "metadata-input metadata-input-" + kind);
+      inp.type = "text";
+      const was = value == null ? "" : String(value);
+      inp.value = was;
+      if (type === "number") inp.inputMode = "decimal";
+      inp.placeholder = type === "date" ? "YYYY-MM-DD" : type === "datetime" ? "YYYY-MM-DDTHH:MM" : type === "file" ? "" : (h.placeholder || "Empty");
+      guardKeys(inp);
+      // the suggester never picks on Enter unless an item was walked to with the arrows (BASES-SEM-36: Enter = the TYPED text)
+      const pick = s => { inp.value = s; send(inp.value, "enter"); };
+      if (type === "text") {
+        const sugNow = async () => { const st = statOf(await index(), h.key || ""); suggest(inp, st ? st.values : [], pick); };
+        inp.addEventListener("input", sugNow);
+      }
+      inp.addEventListener("keydown", e => {
+        if (type === "text" && sugKey(e, inp, pick)) return;
+        if (e.key === "Enter") { e.preventDefault(); closeSug(); send(inp.value, "enter"); }
+        else if (e.key === "Tab") { e.preventDefault(); closeSug(); send(inp.value, "tab"); }
+        else if (e.key === "Escape") { e.preventDefault(); closeSug(); if (typeof h.cancel === "function") h.cancel(); }
+        else if (ctrlZ(e) && inp.value === was && typeof h.undo === "function") { e.preventDefault(); h.undo(); }
+      });
+      inp.addEventListener("input", () => { if (!err.hidden) { err.hidden = true; box.classList.remove("has-error"); inp.removeAttribute("aria-invalid"); } });
+      inp.addEventListener("blur", () => { setTimeout(closeSug, 0); send(inp.value, "blur"); });
+      box.appendChild(inp);
+    }
+    box.appendChild(err);
+    host.appendChild(box);
+    return {
+      el: box, input: inp,
+      focus() { inp.focus(); if (type === "file") inp.select(); },   // UI-59: the whole name selected
+      setError(msg) { err.textContent = msg; err.hidden = !msg; box.classList.toggle("has-error", !!msg); if (msg) inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid"); },
+      error: () => (err.hidden ? "" : err.textContent),
+      // the value as it would commit now (a list folds a half-typed item in, as its blur does)
+      value: () => current(),
+    };
+  };
+  Props.closeSuggest = () => closeSug();
+
   // ---- app.metadataTypeManager widgets: render(containerEl, value, ctx) builds the value widget
   // of the in-document block; edits go to ctx.onChange(value) (the plugin owns the write) ----
   const API_TYPE = { file: "text", folder: "text", property: "text" };
@@ -571,7 +704,7 @@
       const ty = guessType(p);
       const row = el("div", "props-vrow");
       row.dataset.key = p.name; row.dataset.type = ty; row.title = p.name;
-      const ic = el("span", "metadata-property-icon", ICON[ty] || "?"); ic.title = TYPE_LABEL[ty] || ty;
+      const ic = propIcon(ty); ic.title = TYPE_LABEL[ty] || ty;
       row.appendChild(ic);
       const nm = el("span", "props-vname", p.name);
       row.appendChild(nm);
@@ -584,14 +717,24 @@
   function viewMenu(p, ty, row, nm, ev, hooks) {
     if (typeof closeMenu === "function") closeMenu();
     const m = el("div", "ctxmenu props-menu"); m.dataset.menu = "propsview";
-    const item = (txt, on) => { const it = el("div", null, txt); it.onmousedown = e => e.stopPropagation(); it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); }; m.appendChild(it); };
+    const item = (txt, on, icon) => {
+      const it = el("div");
+      if (icon) it.appendChild(menuIconEl(icon));
+      /* a destructive row (the trash rows): --text-error ink for the text AND
+         the glyph (style.css .ctxmenu div.is-warning) */
+      if (menuIsDanger(icon)) it.className = "is-warning";
+      it.appendChild(document.createTextNode(txt));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); };
+      m.appendChild(it);
+    };
     const M = PM(), lc = p.name.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
     for (const t of types) item((t === ty ? "✓ " : "") + TYPE_LABEL[t], async () => {
       if (t === ty) return;
       try { await Props.setType(p.name, t); } catch (e) { notice("Properties: " + String(e && e.message || e)); }
       hooks.refresh();
-    });
+    }, TYPE_ICON[t]);
     m.appendChild(el("div", "sep"));
     item(I18N.m("Rename"), () => {
       const ki = el("input", "props-vrename"); ki.type = "text"; ki.value = p.name;
@@ -607,7 +750,7 @@
       ki.addEventListener("blur", () => end(true));
       ki.addEventListener("mousedown", e => e.stopPropagation());
       ki.addEventListener("click", e => e.stopPropagation());
-    });
+    }, "rename");
     if (typeof placeMenu === "function") placeMenu(m, ev.clientX, ev.clientY);
     else { m.style.left = ev.clientX + "px"; m.style.top = ev.clientY + "px"; document.body.appendChild(m); }
   }

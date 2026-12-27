@@ -1,0 +1,7 @@
+file name	num	ok	str
+fx01	10	[x]	Hello World
+fx04	-7	true	Ünïcode 日本語 🚀
+fx05	42	1	padded
+fx06	1e+21	[ ]	a,b,,c
+fx07	9007199254740992	[ ]	MiXeD CaSe
+fx11	11	[ ]	in subfolder

@@ -21,7 +21,8 @@
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
-use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
 
 /// HRESULT_FROM_WIN32(ERROR_CANCELLED): the user closed the dialog
 const CANCELLED: i32 = 0x800704C7u32 as i32;
@@ -76,4 +77,60 @@ unsafe fn show(owner: isize, title: &str, start: Option<&str>) -> Result<Option<
     let path = PCWSTR(name.0).to_string();
     CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
     path.map(Some).map_err(|_| "folder dialog: the chosen path is not valid UTF-16".to_string())
+}
+
+/// The native "Save PDF" dialog (IFileSaveDialog), modal to `owner`. Same COM
+/// thread rule as pick_folder: a thread of its own, never the UI thread.
+/// Ok(None) = cancelled. The dialog only proposes a path; nothing is written here.
+pub fn save_pdf(owner: isize, title: String, name: String, start: Option<String>) -> Result<Option<String>, String> {
+    std::thread::Builder::new()
+        .name("save-dialog".into())
+        .spawn(move || {
+            // SAFETY: COM is initialised and released on this thread only, and
+            // every interface pointer below lives and dies between the two calls
+            unsafe {
+                let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+                if hr.is_err() {
+                    return Err(format!("save dialog: COM: {hr:?}"));
+                }
+                let r = show_save(owner, &title, &name, start.as_deref());
+                CoUninitialize();
+                r
+            }
+        })
+        .map_err(|e| format!("save dialog: {e}"))?
+        .join()
+        .map_err(|_| "save dialog: the dialog thread panicked".to_string())?
+}
+
+/// SAFETY: call with COM initialised (STA) on the current thread
+unsafe fn show_save(owner: isize, title: &str, name: &str, start: Option<&str>) -> Result<Option<String>, String> {
+    let e = |what: &str, x: windows::core::Error| format!("save dialog: {what}: {x}");
+    let dlg: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).map_err(|x| e("create", x))?;
+    let opts = dlg.GetOptions().map_err(|x| e("options", x))?;
+    dlg.SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST)
+        .map_err(|x| e("options", x))?;
+    let _ = dlg.SetTitle(&HSTRING::from(title));
+    let _ = dlg.SetFileName(&HSTRING::from(name));
+    let _ = dlg.SetDefaultExtension(&HSTRING::from("pdf"));
+    let label = HSTRING::from("PDF");
+    let pattern = HSTRING::from("*.pdf");
+    let filters = [COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }];
+    let _ = dlg.SetFileTypes(&filters);
+    if let Some(s) = start.filter(|s| crate::pick_start_lexical(s)) {
+        if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(s), None) {
+            let _ = dlg.SetFolder(&item);
+        }
+    }
+    let owner = (owner != 0).then_some(HWND(owner as *mut core::ffi::c_void));
+    match dlg.Show(owner) {
+        Ok(()) => {}
+        Err(x) if x.code().0 == CANCELLED => return Ok(None),
+        Err(x) => return Err(e("show", x)),
+    }
+    let item = dlg.GetResult().map_err(|x| e("result", x))?;
+    let name = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|x| e("path", x))?;
+    let path = PCWSTR(name.0).to_string();
+    CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+    path.map(Some).map_err(|_| "save dialog: the chosen path is not valid UTF-16".to_string())
 }

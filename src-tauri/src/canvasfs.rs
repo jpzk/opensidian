@@ -1144,6 +1144,7 @@ mod tests {
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     }
 
+    // BESPOKE test fixture (not an icon, not Lucide).
     // goal excal-export (#606): the shape upstream's exportToSvg writes (fonts inlined as data: URLs, the scene
     // payload in comments, an image as a data: URL, a fragment <use>)
     const SVG_OK: &str = r##"<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" width="10" height="10"><!-- svg-source:excalidraw --><metadata><!-- payload-type:application/vnd.excalidraw+json --><!-- payload-start -->eyJ2ZXJzaW9uIjoiMSJ9<!-- payload-end --></metadata><defs><style class="style-fonts">

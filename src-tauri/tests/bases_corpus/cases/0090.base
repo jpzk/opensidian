@@ -1,0 +1,14 @@
+# corpus case 090. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  pday: 'day'
+  pts: 'ts'
+views:
+  - type: table
+    name: Case 090
+    order:
+      - file.name
+      - formula.pday
+      - formula.pts

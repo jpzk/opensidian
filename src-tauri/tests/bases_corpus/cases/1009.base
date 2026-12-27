@@ -1,0 +1,34 @@
+# batch g 0003
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00025: '!null'
+  g00026: '!((!"0").round()) * !(if(-3, 0 && 0.1, 100 <= "-1"))'
+  g00027: '(if(-false, [3, 7] % 1.5, (-2.5).split(007)) + number("true") > [''x'', 0.1][1] == if(0, 007, [2, 1]))'
+  g00028: '-(null)'
+  g00029: '((((''x'' || "" - 1.5) < (-(007)).startsWith("Hello" <= 10)) % (false * 0).slice(ok.round()))).round()'
+  g00030: 'true - "0"'
+  g00031: '(((if(str, 100, note.num)).reverse() || (if(null, 100, true) && 42))).replace(-(if([10, 2], 2.5) >= ok))'
+  g00032: 'if("0", 1234567.891)'
+  g00033: '-2'
+  g00034: '-3'
+  g00035: '0.25'
+  g00036: '([number(1.isTruthy(1)).floor("true" || 0.1 + note["str"] || "abc"), if(100.abs([1, 10]) != "a b", if(7.trim(), 3 != ''x'', -(note.num)), ("0" != true % [true, 1234567.891][1]))]).endsWith([-((flt + note.num).map()), if(-day, "Hello" / ''x'' % 0.25)][1])'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00025
+      - formula.g00026
+      - formula.g00027
+      - formula.g00028
+      - formula.g00029
+      - formula.g00030
+      - formula.g00031
+      - formula.g00032
+      - formula.g00033
+      - formula.g00034
+      - formula.g00035
+      - formula.g00036

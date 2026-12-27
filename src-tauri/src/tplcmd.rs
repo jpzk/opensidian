@@ -655,7 +655,16 @@ fn vault_record(root: &Path) -> Option<Value> {
 #[tauri::command(async)]
 pub(crate) fn tpl_trigger(v: State<Vault>, note: String, templater_live: bool) -> Result<Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    Ok(trigger_for(vault_record(&root).as_ref(), &templater_cfg(&root), templater_live, &note))
+    Ok(trigger_gated(&root, vault_record(&root).as_ref(), templater_live, &note))
+}
+
+/// goal defaults-off: defense in depth — the trigger never fires while the Templates core plugin is off (a fresh
+/// vault has no "templates" key = off), whatever the app record says
+fn trigger_gated(root: &Path, rec: Option<&Value>, templater_live: bool, note: &str) -> Value {
+    if !crate::settings::core_switch_on(root, "templates") {
+        return json!({"mode": "off", "why": "templates off"});
+    }
+    trigger_for(rec, &templater_cfg(root), templater_live, note)
 }
 
 #[cfg(test)]
@@ -993,5 +1002,52 @@ mod tests {
         // what the UI then writes passes settings_model's own validation
         assert!(crate::settings::vcfg_in(&root, &crate::settings::VaultCfg { file: "templater".into(), patch: Some(s.clone()) }).is_ok());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /* goal defaults-off (operator 2026-12-21 17:13Z: "agent and bases and templater should not be default on"):
+       a fresh vault (no core-plugins.json, no "templates" key) never fires the trigger, even with an armed app record;
+       an explicit "templates": true (object or legacy array) keeps it, an explicit false keeps it off */
+    #[test]
+    fn defaults_off_trigger_needs_the_templates_core_switch() {
+        let root = vault("dflt-off");
+        let armed = json!({"trigger": true});
+        assert_eq!(trigger_gated(&root, Some(&armed), false, "Notes/N.md")["why"], "templates off", "fresh vault: no core-plugins.json");
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        let core = root.join(".obsidian/core-plugins.json");
+        for (body, on) in [
+            ("{}", false),
+            (r#"{"canvas": true}"#, false),
+            (r#"{"templates": false}"#, false),
+            (r#"{"templates": "true"}"#, false),
+            (r#"["file-explorer"]"#, false),
+            (r#"["templates"]"#, true),
+            (r#"{"templates": true}"#, true),
+        ] {
+            fs::write(&core, body).unwrap();
+            assert_eq!(crate::settings::core_switch_on(&root, "templates"), on, "{body}");
+            let m = trigger_gated(&root, Some(&armed), false, "Notes/N.md");
+            assert_eq!(m["mode"], if on { "self" } else { "off" }, "{body}: {m}");
+            // the switch alone never arms the trigger: the app record still decides
+            assert_eq!(trigger_gated(&root, None, false, "Notes/N.md")["mode"], "off", "{body}");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* goal defaults-off: the UI defaults the order is about, pinned in the shipped source (the same include_str! pin
+       style as i18n.rs). Templater: no key = OFF; Bases: only "os-bases": true; their commands are not registered
+       while off (Hotkeys, app.commands, a bound chord), incl. Templates' Insert current date / time. */
+    #[test]
+    fn defaults_off_ui_sources_start_templater_and_bases_off() {
+        let tpl = include_str!("../../ui/templates.js");
+        let main = include_str!("../../ui/main.js");
+        let set = include_str!("../../ui/plugins/settings.js");
+        assert!(tpl.contains(r#"plugin.enabled = typeof c === "boolean" ? c : false;"#), "templates.js: no core-plugins key must mean OFF");
+        assert!(!tpl.contains(r#"typeof c === "boolean" ? c : true"#), "templates.js: a missing key must not mean ON");
+        assert!(tpl.contains("defaultOn: false, options"), "templates.js: instance.defaultOn must be false");
+        assert!(set.contains("CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, false)"), "settings.js: Bases default must stay OFF");
+        assert!(main.contains(r#"if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();"#), "main.js: bases: commands unregistered while off");
+        assert!(main.contains(r#"c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();"#), "main.js: insert current date/time follow the Templates switch");
+        assert!(main.contains(r#"() => edInsertNow("date"), () => tplCoreOn() && edInsertable()]"#));
+        assert!(main.contains(r#"() => edInsertNow("time"), () => tplCoreOn() && edInsertable()]"#));
     }
 }

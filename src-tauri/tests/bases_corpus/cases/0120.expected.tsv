@@ -1,0 +1,12 @@
+file name	af	lt	lto
+fx01	fx02	fx02	Cannot find function "linksTo" on type File
+fx02	fx01	fx01	Cannot find function "linksTo" on type File
+fx03			Cannot find function "linksTo" on type File
+fx04			Cannot find function "linksTo" on type File
+fx05	Cannot find function "asFile" on type URL	Cannot find function "asFile" on type URL	Cannot find function "linksTo" on type File
+fx06	Cannot find function "asFile" on type List	Cannot find function "asFile" on type List	Cannot find function "linksTo" on type File
+fx07			Cannot find function "linksTo" on type File
+fx08			Cannot find function "linksTo" on type File
+fx09			Cannot find function "linksTo" on type File
+fx10			Cannot find function "linksTo" on type File
+fx11			Cannot find function "linksTo" on type File

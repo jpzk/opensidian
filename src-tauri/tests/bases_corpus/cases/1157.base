@@ -1,0 +1,17 @@
+filters:
+  and:
+    - file.name == "fx01"
+formulas:
+  dbl: num * 2
+properties:
+  note.str:
+    displayName: DN-note.str
+views:
+  - type: table
+    name: Q
+    order:
+      - file.name
+      - note.num
+      - formula.dbl
+      - file.ext
+      - str

@@ -1,0 +1,14 @@
+# corpus case 020. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  eh: 'escapeHTML("<b>x</b> & \"q\"")'
+  ehp: 'escapeHTML(str)'
+views:
+  - type: table
+    name: Case 020
+    order:
+      - file.name
+      - formula.eh
+      - formula.ehp

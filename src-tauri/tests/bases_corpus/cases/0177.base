@@ -1,0 +1,17 @@
+# corpus case 177: sort key + two views (first is default)
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: table
+    name: Case 177 by num desc
+    order:
+      - file.name
+      - num
+    sort:
+      - property: num
+        direction: DESC
+  - type: list
+    name: Case 177 list
+    order:
+      - file.name

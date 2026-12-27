@@ -1,0 +1,16 @@
+x_unknown:
+  keep: me
+filters:
+  and:
+    - file.name == "fx01"
+formulas:
+  dbl: num * 2
+views:
+  - type: table
+    name: V
+    order:
+      - file.name
+      - formula.dbl
+    sort:
+      - property: file.name
+        direction: ASC

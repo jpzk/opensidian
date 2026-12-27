@@ -394,6 +394,21 @@ const Ed = {
           Ed.tok(em, emk, "img");
           i += wl[0].length; continue;
         }
+        // goal bases-p5 BASES-UI-34 `![[x.base]]` / `![[x.base#View]]`: a live base (bases.js embeds), mounted by the
+        // Leaf widget (a clone would lose it); Bases off -> the link branch below, as before
+        if (wl[1] === "!" && /\.base$/i.test(hash >= 0 ? target.slice(0, hash) : target) && Ed.basesEmbOn()) {
+          const em = [], emk = [];
+          const eadd = (el, isMk) => { em.push(el); if (isMk) emk.push(el); box.appendChild(el); };
+          eadd(Ed.mk("![["), true);
+          eadd(Ed.mk(raw, "img"), true);
+          eadd(Ed.mk("]]"), true);
+          const bs = Ed.el("span", "bases-embed-slot");
+          bs.dataset.basesEmbed = hash >= 0 ? target.slice(0, hash) : target;
+          if (hash >= 0) bs.dataset.view = target.slice(hash + 1);
+          eadd(bs, false);
+          Ed.tok(em, emk, "img");
+          i += wl[0].length; continue;
+        }
         // cvf-links CVR-A-095 `![[Board.canvas]]`: a canvas preview (shapes only, no text node), painted and
         // wired by main.js cvEmbedPaint; Canvas off / no painter -> the link branch below, as before
         if (wl[1] === "!" && hash < 0 && /\.canvas$/i.test(target) && typeof cvEmbedPaint === "function" &&
@@ -2032,6 +2047,19 @@ const Ed = {
         doc = tr.state.doc;
       }
       if (carried < 400) fail("blk:carried=" + carried);   // the neutral path must actually be taken
+      // #474: a key on a blank line (flatkeys types on line 2 of "## h\n\n...") carries the fence cache;
+      // one after a list item whose indented fence it would detach must not (and both = a fresh scan)
+      for (const [lines, ln, want] of [[["## h", "", "p", "```js", "a", "```"], 2, true],
+                                       [["- item", "", "  ```js", "  a", "  ```"], 2, false],
+                                       [["- item", "", "  ```js", "  a", "  ```", "", "x"], 6, false],
+                                       [["- item", "  ", "  ```js", "  a", "  ```"], 2, true]]) {
+        const d0 = CMs.EditorState.create({ doc: lines.join("\n") }).doc;
+        Ed._cbDoc = null; Ed.cbFences(d0);
+        const tr = CMs.EditorState.create({ doc: d0 }).update({ changes: { from: d0.line(ln).to, insert: "x" } });
+        Ed.blkAdvance(tr);
+        if ((Ed._cbDoc === tr.state.doc) !== want) fail("blk:li474 " + lines[0] + "@" + ln + " carried=" + !want);
+        if (Ed._cbDoc === tr.state.doc) { const got = J(Ed._cbOut); Ed._cbDoc = null; if (J(Ed.cbFences(tr.state.doc)) !== got) fail("blk:li474 " + ln + " differs"); }
+      }
     } catch (e) { fail("blk:throw " + (e && e.message)); }
     finally { Object.assign(N, n0); if (!mm) delete window.Merm; }   // the test's own scans do not count in [blk:]
     return bad;
@@ -2559,6 +2587,65 @@ Ed.setCaretStyle = function (n) {
   Ed.CSTYLE = n;
   for (const view of Ed._csViews) view.dispatch({ effects: Ed.CS_COMP.reconfigure(Ed.csExt(n)) });
 };
+/* ---- #657 Vim key bindings: Settings > Editor > Advanced, the vault's app.json "vimMode" (default off,
+   main.rs vim_mode; ui/main.js vimRead/vimCtl call Ed.setVim). Engine = @replit/codemirror-vim, vendored
+   in cm6.js (window.__osModules). Every mounted view carries ONE compartment Ed.VIMC (empty while off);
+   Ed.setVim swaps it on every view (split panes, background tabs) without a reload. Prec.highest: vim
+   must see a keydown before our own keymap (Ed.onKey) and the plugin keymaps, so i / Esc / dd never
+   reach them in normal mode. */
+Ed.VIM_ON = false;
+Ed.VIMC = null;
+Ed.vimMod = () => (window.__osModules && window.__osModules["@replit/codemirror-vim"]) || null;
+Ed.vimExt = function () {
+  const m = Ed.vimMod();
+  if (!Ed.VIM_ON || !m) return [];
+  return Ed._vimExt || (Ed._vimExt = CMs.Prec.highest([Ed.vimGuard(), m.vim({ status: false })]));
+};
+/* ahead of vim (same precedence, earlier in the array = earlier keydown handler), per stock (RECON C4):
+   - our [[ link suggester open: its keys (arrows / Enter / Tab / Escape) go to it, so the first Escape
+     closes only the popup and the editor stays in insert mode (main.js Ed.vimPopupKey -> acKeydown);
+   - an APP hotkey chord (Ctrl/Cmd/Alt + key bound in the app keymap: Ctrl+P palette, Ctrl+O switcher,
+     Ctrl+E reading view, Ctrl+B bold...) wins over vim's own binding for it: returning true stops vim
+     (and the lower editor keymaps) for this key; the document keymap handler (main.js) still runs the
+     command on bubble. Unbound chords (Ctrl+R redo, Ctrl+[ escape, Ctrl+V block) stay vim's.
+   A plugin EditorSuggest needs nothing here: its keydown sits in the plugin compartment, mounted before
+   this one. */
+Ed.vimGuard = () => CMv.EditorView.domEventHandlers({
+  keydown(e) {
+    // vim's mode switch (i / Esc / v) moves no doc or selection, so nothing else refreshes the title census:
+    // after vim has handled this key, refresh it once when [vim:] changed
+    setTimeout(() => { const t = Ed.vimTok(); if (t !== Ed._vimTokLast) { Ed._vimTokLast = t; if (typeof updateTitle === "function") updateTitle(); } }, 0);
+    if (typeof Ed.vimPopupKey === "function" && Ed.vimPopupKey(e)) return true;
+    if ((e.ctrlKey || e.metaKey || e.altKey) && typeof Ed.vimAppChord === "function" && Ed.vimAppChord(e)) return true;
+    return false;
+  },
+});
+Ed.vimMountExt = function () {               // -> the compartment every Ed.mount view carries (and every fresh state)
+  if (!Ed.VIMC) Ed.VIMC = new CMs.Compartment();
+  return Ed.VIMC.of(Ed.vimExt());
+};
+Ed.setVim = function (on) {
+  on = on === true;
+  if (on === Ed.VIM_ON) return;
+  Ed.VIM_ON = on;
+  document.body.classList.toggle("os-vim", on);
+  if (!Ed.VIMC) return;
+  for (const view of Ed._csViews) view.dispatch({ effects: Ed.VIMC.reconfigure(Ed.vimExt()) });
+};
+/* census [vim:<on>,<mode>,<views>] — on = the setting, mode = the FOCUSED editor's vim mode
+   (normal / insert / visual / replace, "-" when no vim editor is focused), views = mounted views
+   that carry the vim plugin. The harness vim phase reads it. */
+Ed.vimTok = function () {
+  const m = Ed.vimMod();
+  let mode = "-", n = 0;
+  for (const view of Ed._csViews) {
+    const cm = m && m.getCM(view), st = cm && cm.state && cm.state.vim;
+    if (!st) continue;
+    n++;
+    if (view.hasFocus) mode = st.insertMode ? "insert" : st.visualMode ? (st.visualLine ? "vline" : st.visualBlock ? "vblock" : "visual") : st.mode === "replace" ? "replace" : "normal";
+  }
+  return " [vim:" + (Ed.VIM_ON ? 1 : 0) + "," + mode + "," + n + "]" + (typeof Ed.vimConfTok === "function" ? Ed.vimConfTok() : "");
+};
 /* census [cst:<setting>,<kind>,<w>,<h>,<blink>,<cw>,<lh>,<nat>,<on>/<views>] for the FOCUSED editor (none
    focused = no token): kind/w/h/blink read off the drawn cursor element's COMPUTED style (native, 0,0,0 when
    none is drawn); cw/lh = a DOM Range over the grapheme at the head (independent of the layer's
@@ -2744,9 +2831,15 @@ Ed.flexMove = function (cm, down, extend) {
    top-level child element's border boxes, then the text rects inside it — so
    the first child that paints anything owns rect 0. The whole-row read built
    one rect per pill and per text run: on a 50000-#tag line that is ~100k
-   rects on every census, i.e. on every keystroke (audit #11). */
+   rects on every census, i.e. on every keystroke (audit #11).
+   Two children paint nothing of the row's TEXT and are skipped: the #610
+   fold-heading arrow (button.hfold, positioned out of flow in the gutter
+   left of a heading) and the zero-width img.cm-widgetBuffer CM6 pads such
+   a widget with. Counting them put [erx:] of every heading row on the
+   arrow, 22px left of the heading text. */
 Ed.firstRect = function (row, r) {
   for (const n of row.childNodes) {
+    if (n.nodeType === 1 && (n.classList.contains("hfold") || n.classList.contains("cm-widgetBuffer"))) continue;
     let rc = null;
     if (n.nodeType === 1) rc = n.getClientRects();
     if (!rc || !rc.length) { r.selectNodeContents(n); rc = r.getClientRects(); }   // text / display:contents
@@ -2994,6 +3087,7 @@ Object.assign(Ed, {
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
     if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
+    if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();       // #657: and the CURRENT Vim key bindings setting
     if (v._tplI != null) v._ext[v._tplI] = Ed.TPLC.of(Ed.tplHlExt());   // goal tpl-parity: and the CURRENT Templater highlighting
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
@@ -3385,6 +3479,7 @@ Object.assign(Ed, {
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
     v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
+    v._vimI = v._ext.length; v._ext.push(Ed.vimMountExt());   // #657 Vim key bindings: compartment (Prec.highest inside), Ed.setVim swaps it live
     if (Ed.TPLC) { v._tplI = v._ext.length; v._ext.push(Ed.TPLC.of(Ed.tplHlExt())); }   // goal tpl-parity: <% %> highlighting (ui/templates.js), swapped live by Ed.tplHlSync
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
@@ -4199,6 +4294,13 @@ Ed.lpExt = function (v, G) {
         if (f) return f;
       }
       if (!this.el) return document.createElement("span");
+      // goal bases-p5 BASES-UI-34: a base embed renders fresh (a live view with its own handle); destroy() disposes it
+      if (this.el.dataset && this.el.dataset.basesEmbed != null && Ed.basesEmbOn()) {
+        const s = Ed.el("span", "bases-embed");
+        s.contentEditable = "false";
+        try { s._cbOff = Ed.basesEmb.file(s, { target: this.el.dataset.basesEmbed, view: this.el.dataset.view == null ? null : this.el.dataset.view, cm: view }); } catch (e) { console.error("[bases] embed:", e); }
+        return s;
+      }
       // cloneNode drops listeners, and ignoreEvent() keeps CM6's domEventHandlers off
       // widget events — so the task checkbox clone gets its own toggle (R8.6)
       const c = this.el.cloneNode(true);
@@ -4217,6 +4319,7 @@ Ed.lpExt = function (v, G) {
       if (cb) Ed.taskBox(cb);
       return c;
     }
+    destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }   // goal bases-p5: a base embed
     ignoreEvent() { return true; }
   }
   const lineDeco = new Map();
@@ -4566,26 +4669,51 @@ Ed.cbRebuild = function (v) {
   v._cbRb = (v._cbRb || 0) + 1;
   try { v.cm.dispatch({ effects: Ed.cbFx.of(null) }); } catch (e) { console.error(e); }
 };
-// a doc that can hold a mermaid fence (native substring search over the rope chunks; cached per doc)
+// goal bases-p5: Bases embeds (main.js sets Ed.basesEmb while the Bases core plugin is on; off = fences stay code)
+Ed.basesEmb = null;
+Ed.basesEmbOn = () => { try { return !!(Ed.basesEmb && Ed.basesEmb.on()); } catch (_) { return false; } };
+// a doc that can hold a mermaid fence, or a ```base fence while Bases is on (native substring search over the rope
+// chunks; cached per doc and Bases state)
 Ed.cbMm = doc => {
-  if (!window.Merm) return false;
-  if (Ed._cbMmDoc === doc) return Ed._cbMmOut;
+  const bs = Ed.basesEmbOn();
+  if (!window.Merm && !bs) return false;
+  if (Ed._cbMmDoc === doc && Ed._cbMmBs === bs) return Ed._cbMmOut;
   Ed.blkN.mm++;
   let hit = false;
-  for (const it = doc.iter(); !it.next().done;) if (it.value.indexOf("mermaid") >= 0) { hit = true; break; }
-  Ed._cbMmDoc = doc; Ed._cbMmOut = hit;
+  for (const it = doc.iter(); !it.next().done;) { const s = it.value; if ((window.Merm && s.indexOf("mermaid") >= 0) || (bs && s.indexOf("base") >= 0)) { hit = true; break; } }
+  Ed._cbMmDoc = doc; Ed._cbMmBs = bs; Ed._cbMmOut = hit;
   return hit;
 };
-// #187: languages the app renders itself in Live Preview (a plugin processor for the same language wins)
-Ed.cbOwn = lang => lang === "mermaid" && !!window.Merm && !(Ed.cbHook && Ed.cbHook.has(lang));
+// #187: languages the app renders itself in Live Preview (a plugin processor for the same language wins);
+// goal bases-p5 BASES-UI-32: "base" while Bases is on
+Ed.cbOwn = lang => (lang === "mermaid" ? !!window.Merm : lang === "base" && Ed.basesEmbOn()) && !(Ed.cbHook && Ed.cbHook.has(lang));
+// goal bases-p5 BASES-UI-33: "Edit this block" (</>) on a base fence in Live Preview: the caret goes to the start of
+// the fence's first inner line, so the fence shows its source until the caret leaves it (cbField build)
+Ed.cbEditBlock = function (view, w) {
+  if (!view || !w || !w.isConnected) return;
+  let pos; try { pos = view.posAtDOM(w); } catch (_) { return; }
+  const doc = view.state.doc, ln = doc.lineAt(pos);
+  const at = ln.number < doc.lines ? doc.line(ln.number + 1).from : ln.to;
+  view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+  view.focus();
+};
 Ed.cbField = function (v, G, bust) {
   const { Decoration, WidgetType, EditorView } = CMv;
   if (!Ed.cbFx) Ed.cbFx = CMs.StateEffect.define();
   class CB extends WidgetType {
-    constructor(lang, src, path, gen) { super(); this.lang = lang; this.src = src; this.path = path; this.gen = gen; }
-    eq(o) { return o.lang === this.lang && o.src === this.src && o.path === this.path && o.gen === this.gen; }
-    toDOM() {
+    constructor(lang, src, path, gen, nth) { super(); this.lang = lang; this.src = src; this.path = path; this.gen = gen; this.nth = nth; }
+    eq(o) { return o.lang === this.lang && o.src === this.src && o.path === this.path && o.gen === this.gen && o.nth === this.nth; }
+    toDOM(view) {
       const w = Ed.el("div", "cm-preview-code-block cm-embed-block markdown-rendered cm-lang-" + this.lang);
+      // goal bases-p5 BASES-UI-32/33, FMT-43: a ```base fence = a live base (bases.js embeds); its edits write back
+      // into this fence (the note's nth, as Rust counts them); "Edit this block" puts the caret into the fence
+      if (this.lang === "base" && Ed.cbOwn("base")) {
+        if (this.nth == null) { w.appendChild(Ed.el("div", "block-language-base")); return w; }   // a fence Rust does not count (cannot write back): nothing
+        try {
+          w._cbOff = Ed.basesEmb.fence(w, { host: this.path, nth: this.nth, scroller: view && view.scrollDOM, editBlock: () => Ed.cbEditBlock(view, w) });
+        } catch (e) { console.error("[bases] embed:", e); }
+        return w;
+      }
       // #187: the app's own mermaid renderer (ui/mermaid.js) when no plugin processes the language:
       // the stock shape is div.cm-preview-code-block > div.mermaid-wrapper (guard or diagram)
       if (Ed.cbOwn(this.lang)) { try { w.appendChild(Merm.block(this.src)); } catch (e) { console.error("[mermaid]", e); } return w; }
@@ -4611,7 +4739,7 @@ Ed.cbField = function (v, G, bust) {
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;   // goal mt-fix: the lp a reading view keeps laid out renders none
     if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
     const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note;
-    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0);
+    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0) + (Ed.basesEmbOn() ? "b" : "");
   };
   let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
   const build = st => {
@@ -4620,10 +4748,17 @@ Ed.cbField = function (v, G, bust) {
     last = { doc: st.doc, ctx: c, blocks };
     if (!blocks || !blocks.length) return Decoration.none;
     const h = Ed.cbHook, [path, gen] = c.split("\n"), out = [];
+    let bf = null;   // goal bases-p5: the ```base fences as Rust counts them (line -> nth), only when a base block is rendered
     for (const b of blocks) {
       if (!(h && h.has(b.lang)) && !Ed.cbOwn(b.lang)) continue;
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the fence: its source shows
-      out.push(Decoration.replace({ widget: new CB(b.lang, b.src, path, gen), block: true }).range(b.from, b.to));
+      let nth = null;
+      if (b.lang === "base" && !(h && h.has("base"))) {
+        if (!bf) bf = new Map(Ed.basesEmb.fences(st.doc.toString()).map((f, i) => [f.line, i]));
+        nth = bf.get(st.doc.lineAt(b.from).number - 1);
+        if (nth == null || !path) continue;   // not a fence Rust can write back to (or no note): the source stays
+      }
+      out.push(Decoration.replace({ widget: new CB(b.lang, b.src, path, gen, nth), block: true }).range(b.from, b.to));
     }
     return Decoration.set(out, true);
   };
@@ -5120,6 +5255,32 @@ Ed.blkLiSig = function (ts) {
   }
   return li === null ? "m" + m : "l" + (m < li ? -1 : li);
 };
+// #474: Ed.cbFences' li after the fence-free lines ts, entering with li (its exact per-line step)
+Ed.blkLiRun = function (ts, li) {
+  for (const t of ts) {
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) { li = lm[1].length + lm[2].length + lm[3].length; continue; }
+    if (t.trim() && li >= 0 && /^[ \t]*/.exec(t)[0].length < li) li = -1;
+  }
+  return li;
+};
+/* #474: the li Ed.cbFences enters line n of doc with, read upwards over at most 64 lines: the nearest
+   non-blank line above is a list item (its li: blank lines keep it) or a non-list line at column 0
+   (li -1: it resets any li, all >= 2), the top of the note is -1. A fence-marker line, an indented
+   line or a longer walk: undefined (unknown). Inside a fence body the answer is meaningless but
+   harmless: there no fence-free line steps li, so carrying the cache is right whatever it says. */
+Ed.blkLiIn = function (doc, n) {
+  for (let i = n - 1, k = 0; k < 64; i--, k++) {
+    if (i < 1) return -1;
+    const t = doc.line(i).text;
+    if (!Ed.blkFe(t)) return undefined;
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) return lm[1].length + lm[2].length + lm[3].length;
+    if (!t.trim()) continue;
+    return /^[ \t]*/.exec(t)[0].length === 0 ? -1 : undefined;
+  }
+  return undefined;
+};
 // blocks ending before the first change stay as they are; the others are copies moved through ch
 // (fn: per-block fix-up). res._prev = the list it came from (one link: the older one is dropped).
 Ed.blkMove = function (out, ch, fn) {
@@ -5169,7 +5330,15 @@ Ed.blkAdvance = function (tr) {
     Ed._tbDoc = b;
   }
   if (!all(Ed.blkFe)) return;
-  if (cb && T.every(c => Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n))) {
+  // #474: equal signatures = the same li step for ANY entering li; else (a blank line typed into, the
+  // flatkeys key on line 2) compare the step for the li actually entering the one change
+  const liSame = c => {
+    if (Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n)) return true;
+    if (T.length !== 1) return false;
+    const li = Ed.blkLiIn(a, c.la);
+    return li !== undefined && Ed.blkLiRun(c.o, li) === Ed.blkLiRun(c.n, li);
+  };
+  if (cb && T.every(liSame)) {
     Ed._cbOut = Ed.blkMove(Ed._cbOut, ch, x => T.some(c => c.fb <= x.to && c.tb >= x.from) ? Ed.blkCbSrc(b, x) : x);
     Ed._cbDoc = b;
   }

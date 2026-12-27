@@ -1,0 +1,34 @@
+# batch d 0082
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d00973: 'date("2024-03-31 01:30") + "1d"'
+  d00974: '(date("2024-03-31 01:30") + "-1d").format("YYYY-MM-DD HH:mm:ss")'
+  d00975: 'date("2024-03-31 01:30") + "-1d"'
+  d00976: '(date("2024-03-31 01:30") + "90m").format("YYYY-MM-DD HH:mm:ss")'
+  d00977: 'date("2024-03-31 01:30") + "90m"'
+  d00978: '(date("2024-03-31 01:30") + "1440m").format("YYYY-MM-DD HH:mm:ss")'
+  d00979: 'date("2024-03-31 01:30") + "1440m"'
+  d00980: '(date("2024-03-31 01:30") + "86400s").format("YYYY-MM-DD HH:mm:ss")'
+  d00981: 'date("2024-03-31 01:30") + "86400s"'
+  d00982: '(date("2024-03-31 01:30") + "1w").format("YYYY-MM-DD HH:mm:ss")'
+  d00983: 'date("2024-03-31 01:30") + "1w"'
+  d00984: '(date("2024-03-31 01:30") + "25h").format("YYYY-MM-DD HH:mm:ss")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d00973
+      - formula.d00974
+      - formula.d00975
+      - formula.d00976
+      - formula.d00977
+      - formula.d00978
+      - formula.d00979
+      - formula.d00980
+      - formula.d00981
+      - formula.d00982
+      - formula.d00983
+      - formula.d00984

@@ -1,0 +1,34 @@
+# batch g 0109
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g01297: '/a+/i + /a+/i'
+  g01298: '/a+/i + {"a": 1}'
+  g01299: '/a+/i + ok'
+  g01300: '{"a": 1} + -3'
+  g01301: '{"a": 1} + "a"'
+  g01302: '{"a": 1} + "10"'
+  g01303: '{"a": 1} + false'
+  g01304: '{"a": 1} + null'
+  g01305: '{"a": 1} + [1, 2]'
+  g01306: '{"a": 1} + nope'
+  g01307: '{"a": 1} + date("2024-01-31")'
+  g01308: '{"a": 1} + /a+/i'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g01297
+      - formula.g01298
+      - formula.g01299
+      - formula.g01300
+      - formula.g01301
+      - formula.g01302
+      - formula.g01303
+      - formula.g01304
+      - formula.g01305
+      - formula.g01306
+      - formula.g01307
+      - formula.g01308

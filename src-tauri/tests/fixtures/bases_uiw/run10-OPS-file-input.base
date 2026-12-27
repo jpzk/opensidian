@@ -1,0 +1,11 @@
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+

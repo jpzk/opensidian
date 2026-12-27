@@ -1,0 +1,12 @@
+file name	wa	wb	wc
+fx01	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx02	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx03			
+fx04	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx05	Type error in "repeat", parameter "count". Expected Number, given String.	42	Cannot call function "slice", not enough arguments.
+fx06	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx07	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx08	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx09	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
+fx10			
+fx11	Type error in "repeat", parameter "count". Expected Number, given String.	Cannot find function "lower" on type Number	Cannot call function "slice", not enough arguments.
