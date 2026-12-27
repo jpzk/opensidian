@@ -8316,10 +8316,13 @@ fn agent_sync(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
     let key = mcp::cfg::Key::of(&root);
-    let mut access = mcp::cfg::Access::from_cfg(&cfg_value());
+    let cfg = cfg_value();
+    let mut access = mcp::cfg::Access::from_cfg(&cfg);
     // a config from before the per-vault switch (#563): store what the old master switch
-    // gave each vault (never more) and the marker, once, under the config lock
-    if !access.per_vault {
+    // gave each vault (never more) and the marker, once, under the config lock. A config
+    // without an agent key has nothing to migrate and is not written (vaultarg: a VAULT_DIR
+    // boot persists nothing).
+    if mcp::cfg::needs_migration(&cfg) {
         match cfg_try_update(&[cfgstore::Op::Agent(mcp::cfg::Change::Migrate)]) {
             Ok(()) => access = mcp::cfg::Access::from_cfg(&cfg_value()),
             Err(e) => eprintln!("[agent] storing the per-vault switches: {e}"),
