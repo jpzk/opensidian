@@ -1003,7 +1003,7 @@ var TPL = null;
     }
     return t;
   }
-  if (typeof CENSUS !== "undefined" && Array.isArray(CENSUS)) CENSUS.push(() => (TPL ? TPL.tok() : ""));
+  /*#census*/if (typeof CENSUS !== "undefined" && Array.isArray(CENSUS)) CENSUS.push(() => (TPL ? TPL.tok() : ""));/*#/census*/
   if (ip && ip.plugins) ip.plugins.templates = plugin;
   TPL = Object.freeze({ plugin, cfg, tget, tset, boot, on, insertTemplate, createFromTemplate, replaceInFile, jumpToNextCursor, markers, onCreated, buildSettings, templaterLive, tok,
     hlExt, hlSync, noEditor, rec: () => cleanRec(rec), isModal: () => !!modal });

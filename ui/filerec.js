@@ -534,7 +534,7 @@ var FR = null;
         (mo.body.querySelector("div.file-recovery-diff > div.diff-view > div.diff-line") ? 1 : 0) + "]"; }
     return t;
   }
-  if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());
+  /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
   FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, commitField, pairWords, wordMarks, pickHits };

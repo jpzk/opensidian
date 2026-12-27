@@ -100,10 +100,14 @@ fn cut_regions(src: &str) -> Result<String, String> {
 
 /// census token literals left in a text: a quote, an optional space, then
 /// `[name:` with a lower-case name and NOT the search syntax `[name:]`
-/// (e.g. `" [nmw:"`, `"[bases:"`). Returns (1-based line, the token).
+/// (e.g. `" [nmw:"`, `"[bases:"`), plus any `CENSUS.push(` registration.
+/// Returns (1-based line, the token).
 pub fn token_hits(text: &str) -> Vec<(usize, String)> {
     let mut hits = Vec::new();
     for (n, line) in text.lines().enumerate() {
+        if line.contains("CENSUS.push(") {
+            hits.push((n + 1, "CENSUS.push(".to_string()));
+        }
         let b = line.as_bytes();
         let mut i = 0;
         while i < b.len() {
@@ -336,7 +340,7 @@ mod tests {
         assert_eq!(strip_js(js).unwrap(), "x();\n  function tok() { return \"\";\n  }\ny();\n");
         let m = "/*#census-fn*/\nEd.aTok = () => {\n  if (q) {\n  }\n  return \" [a:\";\n};\n";
         assert_eq!(strip_js(m).unwrap(), "Ed.aTok = () => { return \"\";\n};\n", "the close is the header's own indentation, not a deeper one");
-        assert!(strip_js("/*#census-fn*/\nfunction t() { // c\n}\n").is_err(), "header must end in {");
+        assert!(strip_js("/*#census-fn*/\nfunction t() { // c\n}\n").is_err(), "header must end in {{");
         assert!(strip_js("/*#census-fn*/\n  function t() {\n").is_err(), "no close");
     }
 
@@ -347,6 +351,7 @@ mod tests {
         assert_eq!(h("return \"[bases:\" + p; x = ' [erx:'; y = `[cvw:`"), vec!["[bases:", "[erx:", "[cvw:"]);
         assert_eq!(h("s = \" [gcv:\""), vec!["[gcv:"], "a token at the end of the line");
         assert!(h("search \"[key:]\"; \"[Function: \" + n; \"[a-z]\"; [buf:] in prose").is_empty());
+        assert_eq!(h("if (typeof CENSUS !== \"undefined\") CENSUS.push(() => tok());"), vec!["CENSUS.push("], "a token registration left behind");
     }
 
     /// the REAL ui/ (tauri.conf.json build.frontendDist): the release strip must succeed, ship the
