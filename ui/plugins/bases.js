@@ -283,6 +283,10 @@
         if (!p) return;
         if (p === this.path && (vn === null || vn === this.viewName)) return;
         if (vn !== null) this.viewName = vn;
+        // File recovery (FR-TYPES-11, stock: a .base gets history): opening a base in its view is its baseline snapshot,
+        // as a note in an editor (main.js FR.opened) and a board (canvas.js). Without it, Bases ON (#682) left an
+        // opened .base with no history at all, so the File recovery picker never offered it.
+        if (p !== this.path) { try { if (typeof FR !== "undefined" && FR) await FR.opened(p); } catch (_) {} }
         await this.load(p);
       }
       buildToolbar() {

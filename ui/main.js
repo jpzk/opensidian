@@ -7474,18 +7474,11 @@ function showEmptyLeaf(g) {
     g.emptyEl.append(box);
     g.content.append(g.emptyEl);
   }
-  /* goal bases-p2 BASES-UI-54: "New base" right after the new-note action, only while Bases is on (built or
-     dropped on every show: an absent action is not in the DOM, so the [escur:] census and drivers see what is painted) */
-  const box = g.emptyEl.querySelector(".empty-state-container"), nb = box && box.querySelector('[data-act="newbase"]');
-  if (box && basesOn() && !nb) {
-    const a = document.createElement("div");
-    a.className = "empty-state-action";
-    a.dataset.act = "newbase";
-    a.textContent = I18N.m("New base");
-    a.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewBase().catch(err => console.error("[bases] new:", err)); };
-    const first = box.querySelector('[data-act="new"]');
-    if (first) first.after(a); else box.prepend(a);
-  } else if (nb && !basesOn()) nb.remove();
+  /* goal bases-p2 BASES-UI-54 ("New base" in the empty tab) is a stock 1.15.0 addition. The T2 spec is stock 1.13.7,
+     whose empty "New tab" leaf shows exactly Create new note | Go to file | Close WITH Bases on (black box: goal notabs
+     png/stock-1137-2, ribbon ends in "Create new base"; phases notabs + excalux K3). Since #682 turned Bases on by
+     default, the extra action showed on every fresh vault, so it is not built: New base stays in the palette, ribbon,
+     folder menu and editor Insert menu, as in stock 1.13.7. */
   g.emptyEl.hidden = false;
 }
 /* #242: closing the empty leaf (its close glyph, Ctrl+W, the empty state's Close). Stock leaves the
@@ -19191,8 +19184,12 @@ function nobTok() {
 }
 /* [nobnav:] is read off the census, and nothing republished it when #snav
    scrolled (the other settings phases find nav entries by OCR, not by token),
-   so an entry below the fold stayed "-" however far the driver wheeled. Probe-only. */
-document.addEventListener("scroll", e => { if (nobProbe && e.target && e.target.id === "snav") updateTitle(); }, true);
+   so an entry below the fold stayed "-" however far the driver wheeled.
+   The same holds for settings.js [cpn=<pane>:x,y]: since #682 (Bases + Templater default ON, 2 more core entries)
+   a community plugin's tab starts below the fold of the 800px test window, and a driver that wheels #snav to reach
+   it needs the moved centre (T2 plgi18n / plgsettings). Census builds only (CENSUS_ON = test builds): a shipped
+   build publishes no census, so it never rebuilds the title on a nav scroll. */
+document.addEventListener("scroll", e => { if ((nobProbe || CENSUS_ON) && e.target && e.target.id === "snav") updateTitle(); }, true);
 /* perfhunt: scroll smoothness probe. Scrolling has no action to wrap, so a
    burst of scroll events (any scroller, capture phase) arms a rAF loop that
    records frame intervals until 250 ms pass without a scroll event, then emits
