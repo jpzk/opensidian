@@ -967,6 +967,7 @@ const Ed = {
     });
   },
   // census [aud:<n>|<path>:<state>:<readyState>:<duration s>@x,y|...] the painted audio embeds (lp + reading view)
+  /*#census-fn*/
   audTok() {
     // #139: [audrd:<media_read calls by audio embeds>|play=<embeds playing>|pre=<preload of each painted player>]
     const all = [...document.querySelectorAll("#main span.audio-embed audio")];
@@ -1280,6 +1281,7 @@ const Ed = {
     }, 0));
   },
   // [cm:<last>/<max>/<avg>/<n>] — ms to first paint, over the run so far
+  /*#census-fn*/
   cmTok() {
     if (Ed.cmMs < 0) return "";
     return " [cm:" + Ed.cmMs + "/" + Ed.cmMax + "/" +
@@ -2380,6 +2382,7 @@ Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every 
    [hfold:on=<0|1>|ed=<line><E|C>@x,y;...|eh=<folded ranges>|rv=<line><E|C>@x,y;...|rh=<hidden blocks>]
    line = 0-based source line of the heading, E = expanded, C = collapsed, x,y = painted arrow centre
    (client px). Read off the DOM of the focused pane only; numbers only, never note text. */
+/*#census-fn*/
 Ed.hfTok = function () {
   const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
   if (!P) return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "]";
@@ -2635,6 +2638,7 @@ Ed.setVim = function (on) {
 /* census [vim:<on>,<mode>,<views>] — on = the setting, mode = the FOCUSED editor's vim mode
    (normal / insert / visual / replace, "-" when no vim editor is focused), views = mounted views
    that carry the vim plugin. The harness vim phase reads it. */
+/*#census-fn*/
 Ed.vimTok = function () {
   const m = Ed.vimMod();
   let mode = "-", n = 0;
@@ -2651,6 +2655,7 @@ Ed.vimTok = function () {
    none is drawn); cw/lh = a DOM Range over the grapheme at the head (independent of the layer's
    coordsAtPos maths; line end = a space cell); nat = the content's computed caret-color is not transparent;
    on/views = connected views drawing a cursor layer / all connected editor views. */
+/*#census-fn*/
 Ed.cstTok = function () {
   let views = 0, on = 0, f = null;
   for (const v of Ed._csViews) {
@@ -2847,7 +2852,9 @@ Ed.firstRect = function (row, r) {
   }
   return null;
 };
-Ed.selTok = function (g) {                // [sel:<l>.<c>-<l>.<c>] model range
+// [sel:<l>.<c>-<l>.<c>] model range
+/*#census-fn*/
+Ed.selTok = function (g) {
   const s = Ed.sel(g);
   return s ? " [sel:" + s.a.l + "." + s.a.c + "-" + s.b.l + "." + s.b.c + "]" : "";
 };
@@ -2877,7 +2884,7 @@ document.addEventListener("click", e => {
   });
 });
 
-/* rvtask R5 census -> " [rvtask:<boxes>/<checked>] [rvtaskxy:<line>:<x>,<y>|...] [rvtaskst:<scrollTop>]"
+/* rvtask R5 census -> [rvtask:<boxes>/<checked>] [rvtaskxy:<line>:<x>,<y>|...] [rvtaskst:<scrollTop>]
    for the FOCUSED group's reading view (both absent otherwise). rvtask counts
    every reading-view task box of the note; rvtaskxy is the painted CENTRE of
    each box that is inside the pane's viewport, keyed by its data-line (source
@@ -2885,6 +2892,7 @@ document.addEventListener("click", e => {
    for exactly the line it means (duplicates differ by line), never a literal.
    Viewport pixels, same frame as [rvlb:]. rvtaskst = the reading pane scrollTop, so
    a phase proves a toggle did not move the view (R4, +-2px). Registered by ONE ui/census.js line. */
+/*#census-fn*/
 Ed.rvTaskTok = () => {
   const g = typeof fg === "function" ? fg() : null;
   if (!g || typeof isReading !== "function") return "";
@@ -2923,11 +2931,12 @@ Ed.rvTaskTok = () => {
   }
   return " [rvtask:" + bs.length + "/" + bs.filter(b => b.checked).length + "] [rvtaskxy:" + (xy.join("|") || "-") + "] [rvtaskst:" + Math.round(g.preview.scrollTop) + "]";
 };
-/* #128 census -> " [lptaskxy:<line>:<x>,<y>|...] [lpst:<scrollTop>]" for the FOCUSED group's Live Preview:
+/* #128 census -> [lptaskxy:<line>:<x>,<y>|...] [lpst:<scrollTop>] for the FOCUSED group's Live Preview:
    the painted centre of every LP task checkbox inside the editor viewport, keyed by its 0-based source
    line, first 40 (Ed.geom's [ecb:] stops at 40-row notes; the task_toggle phase clicks boxes of a
    5000-line note). lpst = scrollTop of the note scroller Ed.scOf(g.lp) = cm.scrollDOM since #148 (.lp.cmown is a
    layout box that never scrolls, so g.lp.scrollTop read 0 in every view) (a toggle must not move the view). Census only. */
+/*#census-fn*/
 Ed.lpTaskTok = () => {
   const g = typeof fg === "function" ? fg() : null, cm = Ed.cm(g);
   if (!cm || !g.lp || !g.lp.isConnected || (typeof isReading === "function" && isReading(g))) return "";
@@ -3192,6 +3201,7 @@ Object.assign(Ed, {
   wakeView() {},                                       // CM6 renders its own viewport
   reveal() {},                                         // LP reveal = decorations (selection-driven)
   /* ---------- census readers on CM6 geometry ---------- */
+  /*#census-fn*/
   rvTok(g) {
     if (!g.lp) return "";
     if (g.lp.classList.contains("src")) return " [rv:src]";
@@ -3734,6 +3744,7 @@ Ed.lineBox = function (g, l) {
   const top = cm.documentTop + b.top;
   return { top, bottom: top + b.height, height: b.height, left: c.left, right: c.right, width: c.width };
 };
+/*#census-fn*/
 Ed.geom = function (g) {
   const cm = Ed.cm(g);
   if (!cm || !g.lp || !g.lp.isConnected) return "";
@@ -3806,7 +3817,7 @@ window.addEventListener("keydown", e => {
   m.pos = p + e.key.length; m.doc = m.cm.state.doc; Ed.kro.n++;
 }, true);
 }
-Ed.kroTok = function () { return " [kro:" + Ed.kro.n + "/" + Ed.kro.lag + "/" + Ed.kro.st + "]"; };
+Ed.kroTok = function () { return /*#census*/" [kro:" + Ed.kro.n + "/" + Ed.kro.lag + "/" + Ed.kro.st + "]" + /*#/census*/""; };
 Ed.caretXY = function (g) {               // caret rect relative to the pane box
   const cm = Ed.cm(g), pr = g.pane.getBoundingClientRect();
   const c = cm && cm.coordsAtPos(cm.state.selection.main.head);
@@ -3838,6 +3849,7 @@ Ed.caretRect = function (n, o) {
   for (let i = o - 1; i >= 0; i--) { const c = box(k[i]); if (c) return { left: c.right, top: c.top, height: c.height, right: c.right }; }
   return b;
 };
+/*#census-fn*/
 Ed.crtTok = function () {
   const g = typeof fg === "function" ? fg() : null, lp = g && g.lp, cm = Ed.cm(g), sc = cm && cm.scrollDOM;
   if (!lp || !cm || !lp.isConnected || !lp.getClientRects().length) return "";
@@ -4902,6 +4914,7 @@ Ed.coField = function (v, G, bust) {
 // [cofold:type@rect] the first foldable callout's title (the phase clicks it);
 // [corc:] / [bqrc:] the first visible callout's and plain blockquote's client rect + computed
 // background composited to the first opaque ancestor (r.g.b) — the phase samples pixels inside them.
+/*#census-fn*/
 Ed.coTok = function () {
   const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
   if (!P) return "";
@@ -4930,7 +4943,9 @@ Ed.coTok = function () {
   return " [co:" + all.length + "|" + all.slice(0, 12).map(row).join(",") + "] [coxss:" + xss + "] [corc:" + rc(all[0]) + ":" + bg(all[0]) + "]" +
          (bq ? " [bqrc:" + rc(bq) + ":" + bg(bq) + "]" : "") + (ft && vis(ft) ? " [cofold:" + safe(fo.dataset.callout) + "@" + rc(ft) + "]" : "");
 };
-Ed.cbCensus = function () {   // [lpcb:N] rendered plugin code blocks in live-preview editors (only once one exists)
+// [lpcb:N] rendered plugin code blocks in live-preview editors (only once one exists)
+/*#census-fn*/
+Ed.cbCensus = function () {
   const n = document.querySelectorAll(".cm-editor .cm-preview-code-block").length;
   return n ? " [lpcb:" + n + "]" : "";
 };
@@ -5080,6 +5095,7 @@ Ed.tblField = function (v, G, bust) {
 // [tbl:RxC|RxC...] the rendered Live Preview tables of the FOCUSED editor (rows incl. the header row x columns),
 // each with its alignment string (l c r -), the header's first cell text and @x,y = the first body cell's
 // centre; absent when none is rendered
+/*#census-fn*/
 Ed.tblCensus = function () {
   const g = typeof fg === "function" ? fg() : null, root = g && g.pane ? g.pane : document;
   // only LAID-OUT tables: a background tab in the same pane keeps its widget in the DOM at 0x0 (@0,0)
@@ -5096,6 +5112,7 @@ Ed.tblCensus = function () {
 /* #37 [rvth:<border px>,<padding-left px>@<x>,<y>] — the FIRST reading-view th of the focused
    pane: its COMPUTED top border width and left padding (ui/tables.css) and its centre. Stock
    themes border their tables; 0 here is the unstyled browser table (origin/develop). */
+/*#census-fn*/
 Ed.rvthCensus = function () {
   const g = typeof fg === "function" ? fg() : null;
   const th = g && g.preview ? g.preview.querySelector("table th") : null;
@@ -5378,4 +5395,4 @@ Ed.blkKeep = function (d, tr, last, ctx, scan) {
   return { d: tr.docChanged ? d.map(tr.changes) : d, last: nl };
 };
 // [blk:co,tb,cb,mm,fr|build,keep] full doc scans per scanner, block-field builds and keeps since start
-Ed.blkTok = () => { const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; };
+Ed.blkTok = () => { /*#census*/const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; /*#/census*/return ""; };

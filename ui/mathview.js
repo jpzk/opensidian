@@ -292,6 +292,7 @@
     if (s && s.length) for (const p of s) if (BADCSS.test(p)) return true;
     return false;
   }
+  /*#census-fn*/
   function tok() {
     const Pn = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
     if (!Pn) return "";

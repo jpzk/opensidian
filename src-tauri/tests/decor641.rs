@@ -57,6 +57,27 @@ fn deco() -> String {
     let i = css.find("/* ===== #641 NEW DECORATION").expect("#641 block not in ui/style.css");
     css[i..].to_string()
 }
+/// The THEME TOKENS block of ui/style.css (lint-themes: every colour literal / colour-mix lives there).
+/// #678 moved the #641 ribbon/strip mixes and the body.os-deco-flat step into it verbatim.
+fn tokens() -> String {
+    let css = ui("style.css");
+    let i = css.find("/* THEME TOKENS BEGIN */").expect("THEME TOKENS block not in ui/style.css");
+    let j = css[i..].find("/* THEME TOKENS END */").expect("THEME TOKENS block not closed") + i;
+    css[i..j].to_string()
+}
+/// Declarations of EVERY rule in `src` whose selector is exactly `sel`, joined.
+fn rules(src: &str, sel: &str) -> String {
+    let head = format!("\n{sel} {{");
+    let mut out = String::new();
+    let mut k = 0;
+    while let Some(o) = src[k..].find(&head) {
+        let i = k + o + head.len();
+        let j = src[i..].find('}').unwrap() + i;
+        out.push_str(&src[i..j]);
+        k = j;
+    }
+    out
+}
 /// Declarations of the FIRST rule in `src` whose selector is exactly `sel`.
 fn rule(src: &str, sel: &str) -> String {
     let head = format!("\n{sel} {{");
@@ -70,12 +91,19 @@ fn i641_card_variables_exist_with_the_mockup_values() {
     let d = deco();
     let b = rule(&d, "body");
     for v in ["--os-deco-gap: 8px;", "--os-deco-radius: 12px;",
-              "--os-deco-window: var(--bg-sidebar);", "--os-deco-card: var(--bg-base);",
-              "--os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));"] {
+              "--os-deco-window: var(--bg-sidebar);", "--os-deco-card: var(--bg-base);"] {
         assert!(b.contains(v), "#641: body must define `{v}`; got {b}");
     }
-    assert!(b.contains("--os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black)"),
-            "#641: the ribbon grey is derived from the theme ribbon, not a literal: {b}");
+    // the two mixes live in the THEME TOKENS block (#678, lint-themes), once, and the #641 body does not redefine them
+    let tb = rules(&tokens(), "body");
+    assert!(tb.contains("--os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));"),
+            "#641: THEME TOKENS body must define the strip mix; got {tb}");
+    assert!(tb.contains("--os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black)"),
+            "#641: the ribbon grey is derived from the theme ribbon, not a literal: {tb}");
+    for p in ["--os-deco-strip:", "--os-deco-ribbon:"] {
+        assert!(!b.contains(p), "#641: body redefines {p} after the THEME TOKENS block: {b}");
+        assert_eq!(tb.matches(p).count(), 1, "#641: {p} defined once in THEME TOKENS body");
+    }
 }
 
 #[test]
@@ -190,7 +218,9 @@ fn i641_flat_theme_window_steps_off_the_card() {
     // Solarized (and any theme with --background-secondary = --background-primary) paints card == window:
     // main.js decoFlatCheck measures the two and sets body.os-deco-flat; the window then steps toward black.
     let d = deco();
-    let f = rule(&d, "body.os-deco-flat");
+    // the step itself (two colour mixes) lives in the THEME TOKENS block (#678, lint-themes); the #641 block only consumes it
+    let f = rule(&tokens(), "body.os-deco-flat");
+    assert!(!d.contains("\nbody.os-deco-flat {"), "#641 flat: a second body.os-deco-flat step in the #641 block");
     assert!(f.contains("--os-deco-window: color-mix(in srgb, var(--bg-sidebar) var(--os-deco-flat-mix), black)"),
             "#641 flat: the window is the theme sidebar surface stepped toward black: {f}");
     assert!(f.contains("--os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black)"),

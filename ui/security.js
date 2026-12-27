@@ -220,6 +220,7 @@
     r.appendChild(v);
     card.appendChild(r);
   }
+  /*#census-fn*/
   function sbTok() {
     if (!R || !R.sandbox || typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "security") return "";
     const v = document.getElementById("ssecsb");
@@ -296,6 +297,7 @@
     if (typeof updateTitle === "function") updateTitle();
     sandboxRow(pg);
   }
+  /*#census-fn*/
   function tok() {
     if (!R) return "";
     let ld = " [secl:" + (R.lockdown ? 1 : 0) + "/" + (R.stored.lockdown ? 1 : 0) + "/" + (ldOpen ? 1 : 0) + "]";
@@ -434,6 +436,7 @@
     na.appendChild(ni);
     card.appendChild(na);
   }
+  /*#census-fn*/
   function devTok() {
     const D = R && R.device;
     if (!D || !Array.isArray(D.rows) || !document.getElementById("ssecmic")) return "";
@@ -445,6 +448,7 @@
     const na = document.querySelector("#spage [data-secdevna]");
     return " [secdev:" + rows.join(";") + "] [secdevna:" + (na ? na.dataset.secdevna : "-") + "]";
   }
+  /*#census-fn*/
   function micTok() {
     const M = R && R.microphone, seg = document.getElementById("ssecmic");
     if (!M || !seg) return "";
@@ -457,6 +461,7 @@
      the painted chrome of the Security tab, read with getComputedStyle — the T3 phase compares it to
      stock 1.13.7's settings tab (goal/sec144 logs it2d) and to the neighbouring nav entry (same=1:
      the Security entry paints exactly like Community plugins). Instrument only. */
+  /*#census-fn*/
   function geo() {
     const pg = document.getElementById("spage"), nv = document.getElementById("snav");
     if (!pg || !nv) return "";

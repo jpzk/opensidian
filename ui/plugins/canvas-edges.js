@@ -593,6 +593,7 @@
   /* ------------------------------------------------------------ census
      main.js canvasTok -> census(view): this goal's tokens, client px, read off
      the geometry this file keeps and the DOM it paints. */
+  /*#census-fn*/
   function census(v) {
     const c = v && v.canvas, S = c && c._cve;
     if (!S) return "";

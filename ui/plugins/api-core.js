@@ -831,6 +831,7 @@
       if (K.st.modelOn) focusTick();
       if (EA) EA.tick();
     }
+    /*#census-fn*/
     function censusTok() {
       if (K.st.modelOn) focusTick();   // file-open / active-leaf-change detection (workspace section)
       if (!be || (!K.st.trusted && !host.status.size)) return K.st.trusted ? "" : " [plg:R]";

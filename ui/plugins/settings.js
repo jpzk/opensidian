@@ -842,6 +842,7 @@
     const st = pg.scrollTop; pg.innerHTML = ""; buildDailyPage(pg); pg.scrollTop = st;
     if (typeof updateTitle === "function") updateTitle();
   }
+  /*#census-fn*/
   function dailyTok() {
     let t = "";
     const esc = v => String(v).replace(/[\]|]/g, "");
@@ -975,6 +976,7 @@
     const s = (String(exGet("drawingFilenamePrefix")) + tail).replace(/[\\/:*?"<>|#^[\]\x00-\x1f]/g, "-").trim();
     return s && !s.startsWith(".") ? s : "Drawing " + id;
   }
+  /*#census-fn*/
   function exTok() {
     let t = "";
     const esc = v => String(v).replace(/[\]|]/g, "");
@@ -1103,6 +1105,7 @@
   }
   /* ---- census ---- */
   const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
+  /*#census-fn*/
   function tok() {
     if (typeof settingsOpen === "undefined" || !settingsOpen) return "";
     let t = "";

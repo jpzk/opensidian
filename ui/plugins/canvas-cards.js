@@ -786,6 +786,7 @@
 
   /* census: one token per painted card of the visible canvas view, the board's pan,
      the last external open. Read off the DOM, not off node state, where it can be. */
+  /*#census-fn*/
   function census(v) {
     if (!v || !v.canvas) return "";
     const esc = x => String(x == null ? "" : x).replace(/[[\]|@]/g, "_").replace(/\s+/g, " ").trim();
