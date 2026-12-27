@@ -19184,8 +19184,12 @@ function nobTok() {
 }
 /* [nobnav:] is read off the census, and nothing republished it when #snav
    scrolled (the other settings phases find nav entries by OCR, not by token),
-   so an entry below the fold stayed "-" however far the driver wheeled. Probe-only. */
-document.addEventListener("scroll", e => { if (nobProbe && e.target && e.target.id === "snav") updateTitle(); }, true);
+   so an entry below the fold stayed "-" however far the driver wheeled.
+   The same holds for settings.js [cpn=<pane>:x,y]: since #682 (Bases + Templater default ON, 2 more core entries)
+   a community plugin's tab starts below the fold of the 800px test window, and a driver that wheels #snav to reach
+   it needs the moved centre (T2 plgi18n / plgsettings). Census builds only (CENSUS_ON = test builds): a shipped
+   build publishes no census, so it never rebuilds the title on a nav scroll. */
+document.addEventListener("scroll", e => { if ((nobProbe || CENSUS_ON) && e.target && e.target.id === "snav") updateTitle(); }, true);
 /* perfhunt: scroll smoothness probe. Scrolling has no action to wrap, so a
    burst of scroll events (any scroller, capture phase) arms a rAF loop that
    records frame intervals until 250 ms pass without a scroll event, then emits
