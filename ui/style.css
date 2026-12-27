@@ -138,7 +138,8 @@ body {
   --tab-outline-color: var(--background-modifier-border);   /* #322: stock outlines the active tab in the divider ink (= table/divider border colour) */
   --prompt-border-color: var(--color-base-40, var(--background-modifier-border-focus));   /* #326: stock frames the palette/switcher in --color-base-40 (Solarized stock = its base-40 base00/base0, NOT its accent focus border); our default theme sets no base ramp, so the stock default base-40 #bdbdbd light / #555555 dark comes from the focus-border defaults */
   --nav-item-background-active: var(--background-modifier-hover);
-  --tab-container-background: #333333;
+  --tab-container-background: var(--os-deco-strip);   /* d2: OUR default tab strip = the #642 mix (--os-deco-strip, #641 block; mode-neutral, so no light row). The strip reads this var, so a theme or snippet that sets it wins */
+  --os-wframe-bg: #333333;   /* d2: the window controls block (#wframe) keeps the grey this var used to pin; it is not the deco strip */
   --tab-background-active: var(--background-primary);
   --text-highlight-bg: rgba(255, 208, 0, .4);   /* issue #47: stock 1.x ==marker== tint (light #ffec99 = the same rgba over white) */
   /* ============ LAYER 2 — OUR NAMES, RESOLVED FROM LAYER 1 ================
@@ -520,7 +521,7 @@ body:where(.theme-light, :root[data-theme="light"] > :not(.theme-dark)) {
   --background-modifier-form-field: #ffffff;
   --background-modifier-hover: rgba(0, 0, 0, .067);
   --background-modifier-border-focus: #bdbdbd;
-  --tab-container-background: #fcfcfc;
+  --os-wframe-bg: #fcfcfc;   /* d2: light #wframe grey (the strip = the mode-neutral mix from the dark row) */
   /* ---- layer 2 in light: only the one row whose fallback is mode-specific ---- */
   --accent-red: var(--color-red, #e93147);
   /* ---- layer 3: ours alone ---- */
@@ -1528,11 +1529,12 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 :root[data-vthemecompat] #delsay.mod-warning { color: var(--text-warning, var(--text-quiet)) }
 /* #59 slice 2 (tabs) stock derivation, same SCOPE as the dialog rules above: stock app.css derives the tab strip
    and the active tab ink on body (--tab-container-background: var(--background-secondary); --tab-text-color-focused-
-   active: var(--text-muted); -current: var(--text-normal)). Ours pins #333333 / #fcfcfc and leaves the ink to
+   active: var(--text-muted); -current: var(--text-normal)). Ours defaults the strip to the #642 mix and leaves the ink to
    --text-chrome, so a theme that only sets --background-secondary / --text-muted (Minimal, AnuPpuccin) kept OUR strip
    and ink (themecompat: minimal strip, anuppuccin strip + actink). :where() keeps this at body's specificity, so any
-   theme declaration (injected after style.css) still wins, and with no theme painting nothing moves. */
-:where(:root[data-vthemecompat]) body { --tab-container-background: var(--background-secondary); --tab-text-color-focused-active: var(--text-muted); --tab-text-color-focused-active-current: var(--text-normal) }
+   theme declaration (injected after style.css) still wins, and with no theme painting nothing moves. d2: #wframe follows
+   this derived value through --os-wframe-bg, as it did when it read --tab-container-background directly. */
+:where(:root[data-vthemecompat]) body { --tab-container-background: var(--background-secondary); --os-wframe-bg: var(--tab-container-background); --tab-text-color-focused-active: var(--text-muted); --tab-text-color-focused-active-current: var(--text-normal) }
 /* #59 slice 2 strip, the part stock derives on the TOP tab groups (app.css: `.workspace-tabs.mod-top
    { --tab-container-background: var(--titlebar-background) }` and, focused window, `body.is-focused .workspace-tabs.mod-top
    { ... var(--titlebar-background-focused) }`, whose body default is --background-secondary-alt). .mod-top is set by
@@ -2471,7 +2473,7 @@ body.floorrelayout #main { padding-right: 1px }
           /* --titlebar-bg is DEFINED only by the item-8 R4 bridge (a vault
              theme declaring --titlebar-background-focused); without a bridge
              the var is undefined and the fallback keeps the theme's ribbon */
-          z-index: 200; background: var(--titlebar-bg, var(--tab-container-background)); user-select: none }   /* themematch: the title area continues the tab strip */
+          z-index: 200; background: var(--titlebar-bg, var(--os-wframe-bg)); user-select: none }   /* themematch: the title area continues the tab strip */
 #wframe button { position: absolute; top: 0; width: 44px; height: 32px; padding: 0;
                  background: none; border: 0; color: var(--text-chrome-muted); cursor: pointer;
                  display: flex; align-items: center; justify-content: center }
@@ -3479,15 +3481,20 @@ html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 
 .pane { background-color: var(--os-deco-card); border-radius: var(--os-deco-radius); overflow: hidden }
 .divider { flex-basis: max(var(--os-deco-gap), 6px) }
 .divider:not(:hover):not(:active) { background-color: transparent }
-.tabbar { background-color: var(--os-deco-strip) }
-/* themevars (R2 theme compat): the deco strip and the hidden tab dividers above are OUR look, not a stock one. A
-   vault theme or snippet that itself DECLARES --tab-container-background / --tab-divider-color in a rule that applies
-   to the tab strip gets its value back, as in stock: main.js decoThemeVarsCheck sets body.os-thm-tabbg /
-   body.os-thm-tabdiv only then (and only while a vault theme paints, [data-vthemecompat]). Our own palette and
-   #59 compat derivations of those names never set the classes, so a theme that does not declare them (the
-   bundled themes in their default options, Solarized) keeps the #642 strip and dividerless tabs. :where() keeps
-   both rules at the specificity of the ones they refine. */
-:where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }
+/* d2 (theme variable = single source of truth): the strip reads the stock theme variable, and OUR default themes
+   define it as the #642 mix (palette rows: --tab-container-background: var(--os-deco-strip)), so with no vault
+   theme the strip is the #642 strip, and a theme or snippet that sets --tab-container-background paints it. */
+.tabbar { background-color: var(--tab-container-background) }
+/* themevars (R2 theme compat): while a vault theme paints ([data-vthemecompat]) OUR #59 compat derivations also set
+   --tab-container-background (body: --background-secondary; .workspace-tabs.mod-top: --titlebar-background(-focused);
+   #vault-derivdef: --background-secondary-alt), so pure CSS cannot tell a theme that DECLARES the var from one that
+   does not. main.js decoThemeVarsCheck sets body.os-thm-tabbg (and .os-thm-tabdiv for --tab-divider-color) only when
+   a vault theme or snippet sheet itself declares it in a rule that applies to the strip; an undeclaring theme (the
+   bundled themes in their default options, Solarized) keeps the #642 strip and dividerless tabs, a declaring one
+   gets its value, as in stock. Background only, the variable is not re-set, so theme rules reading
+   --tab-container-background inside the strip still see the derived value. :where() keeps the rule at .tabbar's
+   specificity, later in the sheet. */
+:where(:root[data-vthemecompat] body:not(.os-thm-tabbg)) .tabbar { background-color: var(--os-deco-strip) }
 .tabbar > .tabs { padding-top: 4px; box-sizing: border-box; align-items: stretch }
 /* the #397 wrap, raised for the card: the "+" lives inside .tabs and the gap narrows each pane, so at the 48px
    threshold two side-by-side cards (m1, 233px) kept one row and squeezed each title to one letter. The view-header

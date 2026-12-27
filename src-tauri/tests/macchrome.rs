@@ -45,7 +45,7 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
     let css = repo("ui/style.css");
     let w = rule(&css, "#wframe");
     for d in ["position: fixed", "top: 0", "right: 0", "width: 140px", "height: 32px",
-              "background: var(--titlebar-bg, var(--tab-container-background))"] {
+              "background: var(--titlebar-bg, var(--os-wframe-bg))"] {
         assert!(w.contains(d), "#wframe lost `{d}`: {w}");
     }
     // #580: the right sidebar tab row WRAPS; only its FIRST row is beside the 140x32 strip, so the

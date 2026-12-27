@@ -14838,17 +14838,34 @@ mod tests {
         assert!(ed.contains("  off(g, l, c) {                                       // (line,col) -> doc offset, clamped"), "Ed.off must clamp a stale caret");
     }
 
-    /// themevars (R2): since #642 the tab strip paints --os-deco-strip and the tab dividers are transparent, which
-    /// silenced a theme's own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
+    /// themevars (R2) + d2: the tab strip paints var(--tab-container-background), which OUR default theme defines as the
+    /// #642 mix (--os-deco-strip); since #642 the tab dividers are transparent. Under theme compat our derivations also set the var, which
+    /// would hide whether a theme sets its own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
     /// them in a rule applying to the strip gets them back (body.os-thm-tabbg / .os-thm-tabdiv, set by main.js
     /// decoThemeVarsCheck from the theme/snippet sheets only, while a vault theme paints); every other theme keeps
     /// the #642 look. The bundled themes declare them only behind option classes, so their default look is unchanged.
     #[test]
     fn theme_declared_tab_strip_vars_win_over_the_deco_strip() {
         let css = include_str!("../../ui/style.css");
-        let strip = css.find(".tabbar { background-color: var(--os-deco-strip) }").expect("#642 strip rule");
-        let win = css.find(":where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }").expect("theme strip rule");
-        assert!(win > strip, "the theme strip rule must come after (and so beat) the deco strip at equal specificity");
+        // d2: the strip reads the stock theme variable; OUR default theme defines it as the #642 mix (dark row, mode-neutral:
+        // the light row must not override it), so with no vault theme the strip is the #642 strip
+        let strip = css.find("\n.tabbar { background-color: var(--tab-container-background) }\n").expect("d2: the strip must read var(--tab-container-background)");
+        let pal = &css[css.find("\nbody {\n").expect("dark palette")..];
+        let pal = &pal[..pal.find("\n}\n").expect("end")];
+        assert!(pal.contains("\n  --tab-container-background: var(--os-deco-strip);"), "d2: the default theme must define the strip var as the #642 mix");
+        assert!(css.contains("--os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));"), "the #642 mix");
+        let lt = &css[css.find("\nbody:where(.theme-light, :root[data-theme=\"light\"] > :not(.theme-dark)) {\n").expect("light palette")..];
+        let lt = &lt[..lt.find("\n}\n").expect("end")];
+        assert!(!lt.contains("--tab-container-background:"), "d2: the light palette must not pin the strip var away from the mix");
+        // #wframe keeps its own pre-d2 grey (not the deco strip): pinned per mode, theme-derived under compat as before
+        assert!(pal.contains("\n  --os-wframe-bg: #333333;") && lt.contains("\n  --os-wframe-bg: #fcfcfc;"), "d2: #wframe greys must stay pinned");
+        assert!(css.contains("background: var(--titlebar-bg, var(--os-wframe-bg))"), "d2: #wframe must read its pinned grey");
+        assert!(css.contains(":where(:root[data-vthemecompat]) body { --tab-container-background: var(--background-secondary); --os-wframe-bg: var(--tab-container-background);"),
+                "d2: under theme compat #wframe must follow the theme's --tab-container-background as before");
+        // under theme compat OUR derivations also set the var; an undeclaring theme keeps the #642 strip, a declaring one wins
+        let keep = css.find("\n:where(:root[data-vthemecompat] body:not(.os-thm-tabbg)) .tabbar { background-color: var(--os-deco-strip) }\n").expect("undeclaring-theme strip rule");
+        assert!(keep > strip, "the #642 keep rule must come after (and so beat) the var strip at equal specificity");
+        assert!(!css.contains(".tabbar { background-color: var(--os-deco-strip) }\n:where(body.os-thm-tabbg)"), "the old gated rule pair is gone");
         assert!(css.contains(".tab { background-color: transparent }\n:where(body:not(.os-thm-tabdiv)) .tab { border-inline-end-color: transparent }"),
                 "the #642 divider hiding must be skipped exactly when the theme declares --tab-divider-color");
         assert!(css.contains("border-inline-end: 2px solid var(--tab-divider-color, var(--bg-ribbon))"), "the .tab divider no longer reads --tab-divider-color");
