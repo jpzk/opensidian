@@ -128,8 +128,9 @@ jobs:
       - id: ver
         name: version from tauri.conf.json
         run: |
-          V=$(jq -r .version src-tauri/tauri.conf.json); V=${V%.0}
-          printf '%s' "$V" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "::error::bad version '$V'"; exit 1; }
+          F=$(jq -r .version src-tauri/tauri.conf.json)   # semver X.Y.Z; V = release label (X.Y.0 -> X.Y, as release.yml)
+          printf '%s' "$F" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "::error::bad version '$F'"; exit 1; }
+          V=${F%.0}
           echo "version=$V" >> "$GITHUB_OUTPUT"; echo "version $V ($(jq --version))"
       - name: build-info (exe imports via dumpbin, MSVC tools, Inno Setup version + sha256)
         env:

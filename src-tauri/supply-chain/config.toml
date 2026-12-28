@@ -378,8 +378,9 @@ criteria = "safe-to-deploy"
 notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.field-offset]]
-version = "0.3.6"
+version = "0.3.8"
 criteria = "safe-to-deploy"
+notes = "0.3.6 yanked upstream (cargo deny/audit release gates); operator decision 2026-12-28 for the v1.0 release: 0.3.8 (2026-12-27, 1 day old) allowed; diff 0.3.6..0.3.8 reviewed: soundness fix (FieldOffset invariant in T and U, alignment assert in apply/apply_mut), build.rs and rustc_version build-dep removed, no new deps, no I/O; temporary, revisit by 2027-03-04"
 
 [[exemptions.find-msvc-tools]]
 version = "0.1.16"
