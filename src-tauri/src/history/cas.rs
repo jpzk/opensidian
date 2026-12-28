@@ -53,14 +53,15 @@ impl Cas {
     /// written - the same order as the immediate path, one sync for many puts.
     pub(crate) fn put_with(&self, data: &[u8], mut defer: Option<&mut Vec<PathBuf>>) -> Result<String, HistoryError> {
         let deferred = defer.is_some();
-        let mut sync = |p: &Path, dir: bool| -> std::io::Result<()> {
+        // deferred: remember the path (file or dir) for commit_batch; immediate:
+        // only directories come here (the blob is synced on its own handle)
+        let mut sync = |p: &Path| -> std::io::Result<()> {
             match defer.as_deref_mut() {
                 Some(v) => {
                     v.push(p.to_path_buf());
                     Ok(())
                 }
-                None if dir => fsx::sync_dir(p),
-                None => fs::File::open(p)?.sync_all(),
+                None => fsx::sync_dir(p),
             }
         };
         let sha = sha_hex(data);
@@ -72,15 +73,15 @@ impl Cas {
         if dst.is_file() && matches!(fs::read(&dst), Ok(old) if sha_hex(&old) == sha) {
             // a verified hit is durable only once its entries are: an earlier
             // put may have failed after the rename, before the dir syncs
-            sync(&self.dir, true)?;
-            sync(&shard, true)?;
+            sync(&self.dir)?;
+            sync(&shard)?;
             return Ok(sha);
         }
         fsx::mkdir_private(&shard)?;
         // the shard's entry in objects/ must be durable before any journal
         // record names a blob inside it; synced on every put so a failed
         // sync for a fresh shard is retried, not assumed
-        sync(&self.dir, true)?;
+        sync(&self.dir)?;
         let n = TMP_CTR.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join("tmp").join(format!("{}.{}.{}", sha, std::process::id(), n));
         {
@@ -93,9 +94,9 @@ impl Cas {
         fs::rename(&tmp, &dst)?;
         if deferred {
             // the blob's bytes, under its final name (the rename keeps the inode)
-            sync(&dst, false)?;
+            sync(&dst)?;
         }
-        sync(&shard, true)?;
+        sync(&shard)?;
         Ok(sha)
     }
 
