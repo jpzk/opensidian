@@ -1036,6 +1036,7 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)] // plants vault symlinks with std::os::unix::fs::symlink (the Windows CI compiles these tests)
     #[test]
     fn bases_dataset_no_symlinks_and_encodings() {
         let _iso = crate::basescmd::test_iso();
@@ -1131,6 +1132,7 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)] // squats a name with std::os::unix::fs::symlink (the Windows CI compiles these tests)
     #[test]
     fn bases_create_is_empty_exclusive_and_listed() {
         let _iso = crate::basescmd::test_iso();

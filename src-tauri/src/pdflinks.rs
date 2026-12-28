@@ -1465,6 +1465,7 @@ mod tests {
         assert_eq!(page_label("{n}/{total}", 1, 1), "1/1");
     }
 
+    #[cfg(target_os = "linux")] // PDF page numbers are Linux-only by design: shape_footers errs elsewhere
     #[test]
     fn page_numbers_append_selectable_footer_and_keep_content() {
         let original = pdf_with("0 0 0 rg 0 0 10 10 re f");
@@ -1514,6 +1515,7 @@ mod tests {
         assert_eq!(add_page_numbers(&original, "Page {n} of {total}", 10.0).unwrap().len(), out.len(), "deterministic");
     }
 
+    #[cfg(target_os = "linux")] // PDF page numbers are Linux-only by design: shape_footers errs elsewhere
     #[test]
     fn page_number_text_exists_for_other_scripts() {
         for label in ["Pagina 1 di 4", "Страница 1 из 4", "ページ 1 / 4", "الصفحة 1 من 4", "पृष्ठ 1 में से 4"] {
@@ -1526,6 +1528,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")] // PDF page numbers are Linux-only by design: shape_footers errs elsewhere
     #[test]
     fn rtl_page_number_footer_has_no_isolation_marks() {
         let iso = |s: &str| s.chars().any(|c| matches!(c, '\u{2066}'..='\u{2069}'));
