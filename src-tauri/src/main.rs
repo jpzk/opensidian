@@ -2872,8 +2872,9 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
 fn update_links_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> usize {
     let okey = safe_rel(old).map(|p| vaultfs::rel_slash(&p)).unwrap_or_default();
     let nkey = safe_rel(new).map(|p| vaultfs::rel_slash(&p)).unwrap_or_default();
-    let mut wrote = 0;
     let Ok(vfs) = vaultfs::Vault::open(root) else { return 0 };
+    let mut bodies = std::collections::HashMap::new();
+    let mut rels = Vec::new();
     for (n, c) in ix.rewrite_to(&okey, &nkey) {
         // audit #1: no path re-resolution between check and write. Only an
         // EXISTING regular note is rewritten (a symlinked leaf, a symlinked or
@@ -2883,13 +2884,59 @@ fn update_links_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> usize {
         if !vfs.is_file(&frel) {
             continue;
         }
-        FILEHIST.pre_write(root, &hist_locate, &frel);
-        if vfs.write_atomic(&frel, c.as_bytes(), false).is_ok() {
-            FILEHIST.own_save(root, &hist_locate, &frel);
-            wrote += 1;
+        bodies.insert(frel.clone(), c);
+        rels.push(frel);
+    }
+    // #701: per note pre_write -> write -> own_save as before, the own-save
+    // history rows group-committed (one sync, not ~4 fsyncs per note)
+    hist_rewrite_many(&FILEHIST, root, &hist_locate, &rels, |frel| {
+        bodies.get(frel).is_some_and(|c| vfs.write_atomic(frel, c.as_bytes(), false).is_ok())
+    })
+}
+
+/* A bulk app rewrite of many notes (update_links, #701): for each of
+   `rels` the same hooks as a single save - FileHist::pre_write, then
+   `write(rel)` (true = written), then FileHist::own_save - with the
+   own-save rows group-committed (one sync for all blobs, one journal
+   sync) instead of ~4 fsyncs per note. The pre-write captures stay
+   immediate: they guard bytes the write is about to replace. The history
+   lock is held for the whole rewrite, so a watcher echo of these writes is
+   judged after the own-save rows exist, as with one save. History off:
+   the writes still run. Returns how many `write` calls returned true. */
+fn hist_rewrite_many(fh: &filehist::FileHist, vault: &Path, locate: filehist::Locate, rels: &[PathBuf], mut write: impl FnMut(&Path) -> bool) -> usize {
+    let mut done: Vec<&PathBuf> = Vec::new();
+    let ran = fh.with(vault, locate, |h| {
+        for rel in rels {
+            if let Some(k) = filehist::key(rel) {
+                if let Err(e) = h.pre_write(&k, filehist::now_ms()) {
+                    eprintln!("[history] pre-write {k:?}: {e}");
+                }
+            }
+            if write(rel) {
+                done.push(rel);
+            }
+        }
+        h.store.begin_batch();
+        for rel in &done {
+            if let Some(k) = filehist::key(rel) {
+                if let Err(e) = h.own_save(&k, filehist::now_ms()) {
+                    eprintln!("[history] own-save {k:?}: {e}");
+                }
+            }
+        }
+        if let Err(e) = h.store.commit_batch() {
+            eprintln!("[history] own-save group commit ({} notes): {e}", done.len());
+        }
+    });
+    if ran.is_none() {
+        done.clear();
+        for rel in rels {
+            if write(rel) {
+                done.push(rel);
+            }
         }
     }
-    wrote
+    done.len()
 }
 
 /// R34.3: what the Update links modal states — "This will affect {links}
@@ -13397,6 +13444,73 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// #701: update_links' bulk rewrite (hist_rewrite_many). Same rows as one save per note (pre-write
+    /// guard immediate, own-save row per written note when due), the own-save rows group-
+    /// committed: held back from index.log until every blob is synced, all there
+    /// after, and a reopened store lists them. History off: the writes still run.
+    #[test]
+    fn rewrite_many_group_commits_the_own_save_rows_701() {
+        let v = tmp_vault("rwmany701");
+        let data = std::env::temp_dir().join(format!("opensidian-rwmany701-data-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        fs::create_dir_all(&data).unwrap();
+        let put = |k: &str, s: &str| fs::write(v.join(k), s).unwrap();
+        let rows = |h: &filehist::Hist, k: &str| -> Vec<String> {
+            filehist::visible_versions(&h.store, k).iter().map(|e| String::from_utf8(h.store.read_version(e.seq).unwrap()).unwrap()).collect()
+        };
+        let n = 40;
+        for i in 0..n {
+            put(&format!("N{i}.md"), &format!("old {i}\n"));
+        }
+        put("Ext.md", "mine\n");
+        let loc = |_: &Path| Some((data.clone(), "rw".to_string()));
+        let fh = filehist::FileHist::new();
+        // Ext.md: an opened row, then an external edit still waiting for its interval
+        fh.opened(&v, &loc, Path::new("Ext.md"));
+        put("Ext.md", "theirs\n");
+        fh.external(&v, &loc, Path::new("Ext.md"));
+        let log = || fs::read_to_string(data.join("history/rw/index.log")).unwrap_or_default();
+        let lines0 = log().lines().count();
+        let mut rels: Vec<PathBuf> = (0..n).map(|i| PathBuf::from(format!("N{i}.md"))).collect();
+        rels.push(PathBuf::from("Ext.md"));
+        rels.push(PathBuf::from("Gone.md")); // write fails: no row
+        let mut in_write = Vec::new();
+        let wrote = hist_rewrite_many(&fh, &v, &loc, &rels, |rel| {
+            in_write.push(log().lines().count());
+            if rel == Path::new("Gone.md") {
+                return false;
+            }
+            fs::write(v.join(rel), format!("new {}\n", rel.display())).is_ok()
+        });
+        assert_eq!(wrote, n + 1);
+        // the external edit was snapshotted BEFORE its overwrite (immediate pre-write)
+        assert_eq!(*in_write.last().unwrap(), lines0 + 1, "pre-write row not journaled before the write");
+        assert!(in_write.iter().all(|&c| c == lines0 || c == lines0 + 1), "an own-save row was journaled mid-rewrite: {in_write:?}");
+        let check = |fh: &filehist::FileHist| {
+            fh.with(&v, &loc, |h| {
+                for i in 0..n {
+                    assert_eq!(rows(h, &format!("N{i}.md")), vec![format!("new N{i}.md\n")], "N{i}");
+                }
+                // its own save falls inside the interval of the pre-write row: deferred, as one save
+                assert_eq!(rows(h, "Ext.md"), vec!["theirs\n", "mine\n"]);
+                assert!(rows(h, "Gone.md").is_empty());
+            })
+            .unwrap()
+        };
+        check(&fh);
+        assert_eq!(log().lines().count(), lines0 + 1 + n);
+        // durable and consistent: a fresh store (new process) reads the same rows
+        check(&filehist::FileHist::new());
+        // history OFF: no store, the notes are still written
+        let off = |_: &Path| None;
+        let fh2 = filehist::FileHist::new();
+        let w = hist_rewrite_many(&fh2, &v, &off, &rels[..3], |rel| fs::write(v.join(rel), "off\n").is_ok());
+        assert_eq!(w, 3);
+        assert_eq!(fs::read_to_string(v.join("N0.md")).unwrap(), "off\n");
+        let _ = fs::remove_dir_all(&v);
+        let _ = fs::remove_dir_all(&data);
+    }
+
     /* File recovery wiring: the real note writers feed the history with the
        stock-visible policy (interval 0 = every save is a row), a delete adds
        no row (A9), a rename does not carry history (A11), the watcher's
@@ -21685,6 +21799,7 @@ mod read250_tests {
             ("history/mod.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(vault_root).ok()?", "Windows vault_fingerprint: a DIRECTORY handle of the vault root for its file id, no content read (as plugins.rs)"),
             ("history/mod.rs", "let rd = match fs::read_dir(&parent) {", "lists <app data>/history/ (store dirs of every vault id), not a vault"),
             ("history/mod.rs", "match File::open(&log_p) {", "the store's index.log journal (app data)"),
+            ("history/mod.rs", "let d = File::open(root)?;", "sync_paths (#701 group commit): a fd of the store ROOT dir (app data) for syncfs(2); no content read"),
             ("history/origins.rs", "let raw = match fs::read(&p) {", "the store's origin.log (app data)"),
             ("history/vfs.rs", "let Ok(rd) = fs::read_dir(dir) else { return name.to_string() };", "spelled(): entry NAMES only (no content) of a vault dir anchored() just checked is a real dir, for the stored Unicode spelling; vaultfs::Vault::entry_names is unix-only (no Windows twin yet)"),
             ("history/vfs.rs", "if let Ok(d) = File::open(&dir) {", "write_atomic: fsync of the anchored vault dir after the rename; no content read"),
