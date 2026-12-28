@@ -118,6 +118,7 @@
   if (document.body) watch(); else document.addEventListener("DOMContentLoaded", watch);
   // the title census reads the DOM; refresh it once the async renders settle
   function pub() { if (pubT) return; pubT = setTimeout(() => { pubT = 0; try { if (typeof updateTitle === "function") updateTitle(); } catch (_) {} }, 30); }
+  /*#census-fn*/
   function tok() {
     const q = s => Array.from(document.querySelectorAll(s)).filter(e => e.getClientRects().length > 0);
     const kinds = q(".mermaid-wrapper .mermaid > svg").map(s => s.getAttribute("aria-roledescription") || "?");

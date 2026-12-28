@@ -554,10 +554,12 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // goal excal-core: the Excalidraw core plugin switch (off unless true). Its "Allow network access" is NOT a
         // vault key here: a vault file is attacker-shippable, so the network grant needs the app-side consent too
         ("core-plugins", "excalidraw") => v.is_boolean(),
-        // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (off unless true; feature flag until P5): a
-        // stock vault carries "bases": true by default, which must not turn the unfinished UI on. Its remote-content
-        // grant is NOT a vault key (D-1, app-side basesnet.rs)
+        // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (goal dfon: no key = on, false = off; the UI
+        // never reads stock's own "bases" key). Its remote-content grant is NOT a vault key (D-1, app-side basesnet.rs)
         ("core-plugins", "os-bases") => v.is_boolean(),
+        // #708 (agent-core): the Agent core plugin switch, ui/plugins/settings.js setAgentChatOn. A bool only; Rust reads
+        // the same key (agentchat::cfg::CORE_PLUGIN / plugin_on: only an explicit true is on) and refuses every Agent write while off
+        ("core-plugins", "agent-chat") => v.is_boolean(),
         // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
         // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
         // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
@@ -658,10 +660,13 @@ fn core_from_array(a: &[serde_json::Value]) -> serde_json::Value {
     serde_json::Value::Object(o)
 }
 
-/// goal defaults-off: a core plugin switch as the vault states it — on ONLY when core-plugins.json says true (an
-/// absent file / key, a legacy array without the id, an unreadable file = off). Used where Rust acts on its own.
-pub fn core_switch_on(root: &std::path::Path, key: &str) -> bool {
-    vcfg_load(root, CORE_REL).ok().and_then(|v| v.get(key).and_then(serde_json::Value::as_bool)) == Some(true)
+/// goal dfon (operator 2026-12-27, partly reverting defaults-off): a core plugin switch read with the SAME rule as
+/// the UI's boot read (CORE_SPLIT.vaultOn / templates.js): a boolean in core-plugins.json is respected (a legacy
+/// array = listed on, a legacy id not listed = off), anything else — no file, no key, a non-boolean, an unreadable
+/// file (the UI's vinv(...).catch(() => ({}))) — is the plugin's default. Used where Rust acts on its own, so Rust
+/// and the Core plugins switch never disagree. It is NOT a consent gate: what runs on its own keeps its own gate.
+pub fn core_switch(root: &std::path::Path, key: &str, default_on: bool) -> bool {
+    vcfg_load(root, CORE_REL).ok().and_then(|v| v.get(key).and_then(serde_json::Value::as_bool)).unwrap_or(default_on)
 }
 
 /// the whole file as an object; absent / empty = {}; a legacy core-plugins.json array = core_from_array;
@@ -1266,5 +1271,82 @@ mod tests {
         assert!(vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: Some(serde_json::json!({"x:y": []})) }).is_err());
         assert_eq!(std::fs::read_to_string(root.join(HOTKEYS_REL)).unwrap(), hk);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /* #708: the Agent core plugin switch (setAgentChatOn: vinv("core-plugins", {"agent-chat": bool})) is persisted,
+       both ways, and read back by the same rule Rust gates the Agent with; a non-bool is refused, file untouched */
+    #[test]
+    fn vcfg_agent_chat_switch_persists_bool_only() {
+        let root = std::env::temp_dir().join(format!("opensidian-vcfg-agc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let req = |patch: serde_json::Value| VaultCfg { file: "core-plugins".into(), patch: Some(patch) };
+        let disk = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(root.join(CORE_REL)).unwrap()).unwrap() };
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        std::fs::write(root.join(CORE_REL), "{\"canvas\": true, \"graph\": true}").unwrap();
+        let v = vcfg_in(&root, &req(serde_json::json!({"agent-chat": true}))).unwrap();
+        assert_eq!(v, serde_json::json!({"canvas": true, "graph": true, "agent-chat": true}));
+        assert_eq!(disk(), v);
+        assert!(crate::agentchat::cfg::plugin_on(&vcfg_in(&root, &VaultCfg { file: "core-plugins".into(), patch: None }).unwrap()));
+        let v = vcfg_in(&root, &req(serde_json::json!({"agent-chat": false}))).unwrap();
+        assert_eq!(disk()["agent-chat"], serde_json::json!(false));
+        assert!(!crate::agentchat::cfg::plugin_on(&v));
+        let before = std::fs::read_to_string(root.join(CORE_REL)).unwrap();
+        for bad in [serde_json::json!("true"), serde_json::json!(1), serde_json::json!(null), serde_json::json!({})] {
+            assert!(vcfg_in(&root, &req(serde_json::json!({"agent-chat": bad.clone()}))).is_err(), "{bad} accepted");
+        }
+        assert_eq!(std::fs::read_to_string(root.join(CORE_REL)).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /* #708 regression class: every core plugin row the Core plugins pane can switch (CORE_DESC in
+       ui/plugins/settings.js, persisted under CORE_KEY[id] or its id) and every literal key the UI writes with
+       vinv("core-plugins", {...}) must be accepted by vcfg as a bool (and refused as a string), else the switch toasts
+       "key ... is not ours to write" and never persists. Rows that persist elsewhere are listed with where. */
+    #[test]
+    fn vcfg_accepts_every_ui_core_plugin_switch() {
+        const NOT_VCFG: &[(&str, &str)] = &[
+            ("agent-access", "agent_set: app config ~/.opensidian.json, never a vault file"),
+            ("calendar", "ls_set <vault id>-calendar: app store"),
+        ];
+        let st = include_str!("../../ui/plugins/settings.js");
+        let block = |start: &str, end: &str| -> String {
+            let i = st.find(start).unwrap_or_else(|| panic!("{start} not found in settings.js")) + start.len();
+            st[i..i + st[i..].find(end).unwrap()].to_string()
+        };
+        let ids: Vec<String> = block("const CORE_DESC = {", "\n  };")
+            .lines()
+            .filter_map(|l| l.trim().split_once(':').map(|(k, _)| k.trim().trim_matches('"').to_string()))
+            .filter(|k| !k.is_empty() && !k.starts_with("//"))
+            .collect();
+        assert!(ids.len() >= 10 && ids.iter().any(|i| i == "agent-chat"), "CORE_DESC parse: {ids:?}");
+        let core_key: std::collections::HashMap<String, String> = block("const CORE_KEY = {", "}")
+            .split(',')
+            .filter_map(|kv| kv.split_once(':').map(|(k, v)| (k.trim().trim_matches('"').to_string(), v.trim().trim_matches('"').to_string())))
+            .collect();
+        assert_eq!(block("const AGENT_CHAT = \"", "\""), crate::agentchat::cfg::CORE_PLUGIN);
+        for (id, _) in NOT_VCFG {
+            assert!(ids.iter().any(|i| i == id), "stale NOT_VCFG entry {id}");
+        }
+        let mut keys: Vec<String> = ids
+            .iter()
+            .filter(|id| !NOT_VCFG.iter().any(|(n, _)| n == id))
+            .map(|id| core_key.get(id).cloned().unwrap_or_else(|| id.clone()))
+            .collect();
+        // literal keys of every vinv("core-plugins", { k: ... }) write in the UI sources
+        for src in [st, include_str!("../../ui/main.js"), include_str!("../../ui/filerec.js"), include_str!("../../ui/templates.js")] {
+            for w in src.split("vinv(\"core-plugins\", {").skip(1) {
+                let k = w.split(':').next().unwrap().trim();
+                if !k.starts_with('[') {
+                    keys.push(k.trim_matches('"').to_string());
+                }
+            }
+        }
+        for k in &keys {
+            for b in [true, false] {
+                assert!(vcfg_key_ok("core-plugins", k, &serde_json::json!(b)).is_ok(), "core plugin switch {k:?}={b} refused by vcfg");
+            }
+            assert!(vcfg_key_ok("core-plugins", k, &serde_json::json!("true")).is_err(), "{k:?} accepts a string");
+        }
     }
 }

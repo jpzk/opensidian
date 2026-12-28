@@ -108,55 +108,11 @@ while IFS= read -r b; do
   jq -Rn -c --arg ref "$bref" '{ref: $ref, dependsOn: [inputs]}' <"$tmp/bdeps" >>"$tmp/deps"
 done <"$tmp/bundles"
 
-# mermaid.min.js bundles third-party npm packages (no package-lock ships with it). Their list is
-# ui/vendor/mermaid/LICENSES-bundled.txt: one block per package, each opened by a line of 20+ '='
-# then "<name>@<version>  (SPDX: <expr>[; <note>])", "source: <registry tarball url>", a line of
-# '-'. Every block must parse (fail closed), the title must name the locked mermaid version, and
-# the tarball URL must be the registry URL of that name@version. No hash: the bytes are inlined
-# into mermaid.min.js (whose own SHA-256 is on the file property of the mermaid component).
-bl=$vd/mermaid/LICENSES-bundled.txt
-mref=$(jq -r '.libraries[] | select(.name == "mermaid") | .purl' "$lock")
-mver=$(jq -r '.libraries[] | select(.name == "mermaid") | .version' "$lock")
-if [ -n "$mref" ]; then
-  [ -f "$bl" ] || { echo "vendor-sbom: missing $bl (mermaid bundled packages)" >&2; exit 1; }
-  head -1 "$bl" | grep -qF "(mermaid $mver)" \
-    || { echo "vendor-sbom: $bl does not name mermaid $mver in its title" >&2; exit 1; }
-  : >"$tmp/mdeps"
-  st=0 n=0
-  while IFS= read -r line || [ -n "$line" ]; do
-    case $st in
-      0) [[ $line =~ ^={20,}$ ]] && st=1 ;;
-      1) [[ $line =~ ^(@?[a-z0-9][a-z0-9._-]*(/[a-z0-9._-]+)?)@([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)\ +\(SPDX:\ (.+)\)$ ]] \
-           || { echo "vendor-sbom: $bl: bad package line: $line" >&2; exit 1; }
-         pn=${BASH_REMATCH[1]} pv=${BASH_REMATCH[3]} rest=${BASH_REMATCH[4]}
-         lic=${rest%%;*} note=""; [ "$lic" = "$rest" ] || note=${rest#*; }
-         st=2 ;;
-      2) base=${pn##*/}
-         want="source: https://registry.npmjs.org/$pn/-/$base-$pv.tgz"
-         [ "$line" = "$want" ] || { echo "vendor-sbom: $bl: $pn@$pv: expected '$want', got '$line'" >&2; exit 1; }
-         st=3 ;;
-      3) [[ $line =~ ^-+$ ]] || { echo "vendor-sbom: $bl: $pn@$pv: no '---' line after source" >&2; exit 1; }
-         [[ $lic =~ ^[A-Za-z0-9.+-]+$ ]] && lk=id || lk=expression
-         jq -nc --arg n "$pn" --arg v "$pv" --arg lic "$lic" --arg lk "$lk" --arg note "$note" \
-               --arg url "${want#source: }" --arg in "$mref" '
-           ($n | sub("^@"; "%40")) as $pn | "pkg:npm/\($pn)@\($v)" as $purl
-           | {type: "library", "bom-ref": $purl, name: $n, version: $v, purl: $purl,
-              licenses: (if $lk == "id" then [{license: {id: $lic}}] else [{expression: ($lic | sub("^\\((?<e>.*)\\)$"; "\(.e)"))}] end),
-              externalReferences: [{type: "distribution", url: $url}],
-              properties: ([{name: "opensidian:bundled_in", value: "ui/vendor/mermaid/mermaid.min.js (\($in))"},
-                            {name: "opensidian:source", value: "ui/vendor/mermaid/LICENSES-bundled.txt"},
-                            {name: "opensidian:hash-note", value: "inlined into mermaid.min.js, no separate artifact; see the mermaid component file sha256"}]
-                           + (if $note != "" then [{name: "opensidian:version-note", value: $note}] else [] end))}' >>"$tmp/comps"
-         jq -rn --arg n "$pn" --arg v "$pv" '"pkg:npm/\($n | sub("^@"; "%40"))@\($v)"' >>"$tmp/mdeps"
-         n=$((n + 1)) st=0 ;;
-    esac
-  done <"$bl"
-  [ "$st" = 0 ] || { echo "vendor-sbom: $bl: truncated block" >&2; exit 1; }
-  [ "$n" -gt 0 ] || { echo "vendor-sbom: $bl lists no packages" >&2; exit 1; }
-  [ "$(grep -cE "^={20,}\$" "$bl")" = "$n" ] || { echo "vendor-sbom: $bl: block count != parsed packages" >&2; exit 1; }
-  [ "$(sort "$tmp/mdeps" | uniq -d | wc -l)" = 0 ] || { echo "vendor-sbom: $bl lists a package twice" >&2; exit 1; }
-  jq -Rn -c --arg ref "$mref" '{ref: $ref, dependsOn: [inputs]}' <"$tmp/mdeps" >>"$tmp/deps"
-fi
+# mermaid.min.js is a bundle (#ISSUE, es-toolkit GHSA-mc5p-3gj7-h877): rebuilt from upstream mermaid 12.3.0's
+# npm dist by ui/vendor/mermaid/build, so its npm-resolved packages come from that committed package-lock
+# (above). The packages upstream compiled INTO the mermaid / @mermaid-js/parser dist files themselves (no
+# package-lock entry: langium, vscode-*, js-yaml, fastdom, chevrotain-allstar) come from vendor-embedded.tsv
+# with the bundle as host (below). ui/vendor/mermaid/LICENSES-bundled.txt holds their licence texts only.
 
 # #299 G2: npm packages compiled INTO a vendored single-file bundle that ships no package-lock
 # (mathjax/tex-chtml-full.js embeds speech-rule-engine, mj-context-menu, mhchemparser). Source: the
@@ -168,6 +124,11 @@ fi
 # files, a locked host with rows only for ANOTHER version (stale table after a bump), a marker that
 # grep -F does not find in the bundle (the bytes themselves were proven by vendor-verify.sh), or the
 # same name@version twice. Versions/licenses are never guessed: provenance is in the table header.
+# A host is a locked library (component = its purl, files = its locked files) or a bundle that records the
+# upstream version it was built from (component = the bundle file, file = the bundle itself), e.g. the
+# mermaid bundle: packages upstream compiled into its own dist have no entry in the bundle's package-lock.
+hosts='((.libraries[] | {name, version, ref: .purl, files: [.files[].path]}),
+        (.bundles[] | select(.version != null) | {name, version, ref: ("file:ui/vendor/" + .path), files: [.path]}))'
 et=${VENDOR_EMBEDDED:-$here/vendor-embedded.tsv}
 [ -f "$et" ] || { echo "vendor-sbom: embedded table $et missing" >&2; exit 1; }
 : >"$tmp/edeps"; : >"$tmp/eedges"
@@ -179,13 +140,13 @@ while IFS=$'\t' read -r eh ehv ef en ev el ei em ee extra || [ -n "$eh" ]; do
     && [[ $en =~ ^[a-z0-9][a-z0-9._-]*$ ]] && [[ $el =~ ^[A-Za-z0-9.+-]+$ ]] \
     && [[ $ei =~ ^sha512-[A-Za-z0-9+/]+=*$ ]] && [[ $ef =~ ^[A-Za-z0-9._/-]+$ ]] \
     || { echo "vendor-sbom: $et: bad row: $row" >&2; exit 1; }
-  lv=$(jq -r --arg n "$eh" '[.libraries[] | select(.name == $n) | .version] | if length == 1 then .[0] else "" end' "$lock")
-  [ -n "$lv" ] || { echo "vendor-sbom: $et: $row: $eh is not a locked library" >&2; exit 1; }
+  lv=$(jq -r --arg n "$eh" "[$hosts | select(.name == \$n) | .version] | if length == 1 then .[0] else \"\" end" "$lock")
+  [ -n "$lv" ] || { echo "vendor-sbom: $et: $row: $eh is not a locked library (nor a bundle with a version)" >&2; exit 1; }
   [ "$lv" = "$ehv" ] || continue   # rows of another host version: checked below (stale table)
-  jq -e --arg n "$eh" --arg f "$ef" 'any(.libraries[] | select(.name == $n) | .files[]; .path == $f)' "$lock" >/dev/null \
+  jq -e --arg n "$eh" --arg f "$ef" "any($hosts | select(.name == \$n) | .files[]; . == \$f)" "$lock" >/dev/null \
     || { echo "vendor-sbom: $et: $row: $ef is not a locked file of $eh" >&2; exit 1; }
   grep -qF -- "$em" "$vd/$ef" || { echo "vendor-sbom: $et: $row: marker not found in ui/vendor/$ef" >&2; exit 1; }
-  href=$(jq -r --arg n "$eh" '.libraries[] | select(.name == $n) | .purl' "$lock")
+  href=$(jq -r --arg n "$eh" "$hosts | select(.name == \$n) | .ref" "$lock")
   purl="pkg:npm/$en@$ev"
   grep -qxF "$purl" "$tmp/edeps" && { echo "vendor-sbom: $et: $purl listed twice" >&2; exit 1; }
   printf '%s\n' "$purl" >>"$tmp/edeps"; printf '%s\t%s\n' "$href" "$purl" >>"$tmp/eedges"
@@ -202,12 +163,13 @@ while IFS=$'\t' read -r eh ehv ef en ev el ei em ee extra || [ -n "$eh" ]; do
                   {name: "opensidian:hash-note", value: "SHA-512 = registry.npmjs.org integrity of the package tarball; the code is compiled into ui/vendor/\($f), whose sha256 is on the \($in) component"}]}' >>"$tmp/comps"
 done <"$et"
 # every locked host the table knows about must have rows for its locked version
+awk -F'\t' '!/^#/ && NF {print $1}' "$et" | sort -u >"$tmp/ehosts" # a file, not <(...): some sandboxes have no /dev/fd
 while IFS= read -r eh; do
-  lv=$(jq -r --arg n "$eh" '.libraries[] | select(.name == $n) | .version' "$lock")
+  lv=$(jq -r --arg n "$eh" "$hosts | select(.name == \$n) | .version" "$lock")
   [ -z "$lv" ] && continue
   awk -F'\t' -v h="$eh" -v v="$lv" '!/^#/ && $1 == h && $2 == v {f=1} END {exit !f}' "$et" \
     || { echo "vendor-sbom: $et: no embedded rows for locked $eh $lv (table has $(awk -F'\t' -v h="$eh" '!/^#/ && $1 == h {print $2}' "$et" | sort -u | tr '\n' ' ')) - re-derive the table" >&2; exit 1; }
-done < <(awk -F'\t' '!/^#/ && NF {print $1}' "$et" | sort -u)
+done <"$tmp/ehosts"
 if [ -s "$tmp/edeps" ]; then
   cut -f1 "$tmp/eedges" | sort -u | while IFS= read -r h; do
     awk -F'\t' -v h="$h" '$1 == h {print $2}' "$tmp/eedges" | jq -Rn -c --arg ref "$h" '{ref: $ref, dependsOn: [inputs]}'
@@ -225,7 +187,11 @@ jq -s --slurpfile deps "$tmp/deps" --arg ts "$ts" --arg applic "$applic" '{
     components: (unique_by(."bom-ref") | sort_by(."bom-ref")),
     dependencies: ([{ref: "opensidian-ui-vendor",
                      dependsOn: ([.[] | select(.type == "file" or (.properties | map(.name) | index("opensidian:loaded_by")))
-                                 | ."bom-ref"] | unique)}] + $deps)
+                                 | ."bom-ref"] | unique)}]
+                  # one entry per ref: a bundle that is also an embedded-table host gets its package-lock and
+                  # embedded edges in one dependsOn (first-seen order kept)
+                  + ($deps | reduce .[] as $d ([]; if any(.[]; .ref == $d.ref)
+                      then map(if .ref == $d.ref then .dependsOn += $d.dependsOn else . end) else . + [$d] end)))
   }' "$tmp/comps" >"$tmp/bom.json"
 # no duplicate refs between libraries and bundle packages hidden by unique_by
 [ "$(jq 'length' -s "$tmp/comps")" = "$(jq '.components|length' "$tmp/bom.json")" ] \

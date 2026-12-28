@@ -443,6 +443,7 @@
      [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres),
      [agentrv:<client id>@x,y;...] (each connected-client row's Revoke centre, in row order) and
      [agentfoc:rv=<client id>|clients-head|other|none] (where the keyboard focus is, bot review #575) */
+  /*#census-fn*/
   function tok() {
     if (!R || !open()) return "";
     const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
@@ -698,6 +699,7 @@
   }
   /* census (OPENSIDIAN_CENSUS=1 only): [agentb:<hidden|idle|active>/<feed open 1|0>/<feed rows>/<x>,<y>]
      [agentref:<refused shown on the badge>/<"Never ask about" rows in the open pane>] */
+  /*#census-fn*/
   function btok() {
     const b = badge; if (!b) return "";
     const r = b.hidden ? null : b.getBoundingClientRect();
@@ -741,6 +743,7 @@
       stokMo = mo;
     } catch (_) {}
   }
+  /*#census-fn*/
   function stok() {
     stokWatch();
     /* the observer callback is a microtask: a theme change in the SAME task as this read (applyTheme() toggles the

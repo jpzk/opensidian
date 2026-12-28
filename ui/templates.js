@@ -7,7 +7,7 @@
    Compatible with the Templater plugin by SilentVoid13 (independent implementation): written from Templater's public
    documentation and black-box behaviour (harness recon/templater-ui/PARITY.md); no Templater source code is used.
    No eval anywhere: the template language is interpreted in Rust.
-   - On / off: app.internalPlugins.plugins.templates, the vault's core-plugins.json "templates" (no key = OFF: a fresh vault starts with it off). While
+   - On / off: app.internalPlugins.plugins.templates, the vault's core-plugins.json "templates" (no key = ON: a fresh vault starts with it on; an explicit false = OFF). While
      the community Templater is enabled in the vault this plugin stays OFF (no commands, ribbon, trigger, highlighting)
      and its settings tab says so: Templater owns <% %> there.
    - Options: <vault>/.obsidian/templater.json, Templater 2.26.0's data.json keys (templates_folder,
@@ -60,7 +60,7 @@ var TPL = null;
     id: "templates",
     enabled: false,
     _loaded: false,
-    instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: false, options },
+    instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: true, options },
     async load() { this._loaded = true; sync(); },
     async unload() { this._loaded = false; sync(); },
     async enable() { return setOn(true); },
@@ -176,7 +176,7 @@ var TPL = null;
       syncOpts();
     }
     const c = core && typeof core === "object" ? core.templates : undefined;
-    if (onGen === g0) plugin.enabled = typeof c === "boolean" ? c : false;   // goal defaults-off: no key = OFF
+    if (onGen === g0) plugin.enabled = typeof c === "boolean" ? c : true;   // goal dfon: no key = ON, an explicit false = OFF
     await plugin.load();
     regHotkeys();
     sync();
@@ -980,6 +980,7 @@ var TPL = null;
   /* census (gate phase tpl): [tpl:on=|trig=|ft=|rt=|mode=|aj=|hl=|live=|last=|n=|cur=|focus=|ops=|why=|folder=|sub=] and,
      while a dialog is open, [modal:tpl<kind>] [tplm:<title>|<rows or lines>|sel=|picked=] [tplbtn:<class>@x,y ...] */
   const q = s => String(s == null ? "" : s).replace(/[[\]|]/g, "_").slice(0, 80);
+  /*#census-fn*/
   function tok() {
     let t = " [tpl:on=" + (on() ? 1 : 0) + "|trig=" + (rec.trigger ? 1 : 0) + "|ft=" + tget("folder_templates").length + "|rt=" + tget("file_templates").length +
       "|ex=" + tget("ignore_folders_on_creation").length + "|hk=" + tget("enabled_templates_hotkeys").length + "|mode=" + tget("trigger_on_file_creation_mode") +
@@ -1002,7 +1003,7 @@ var TPL = null;
     }
     return t;
   }
-  if (typeof CENSUS !== "undefined" && Array.isArray(CENSUS)) CENSUS.push(() => (TPL ? TPL.tok() : ""));
+  /*#census*/if (typeof CENSUS !== "undefined" && Array.isArray(CENSUS)) CENSUS.push(() => (TPL ? TPL.tok() : ""));/*#/census*/
   if (ip && ip.plugins) ip.plugins.templates = plugin;
   TPL = Object.freeze({ plugin, cfg, tget, tset, boot, on, insertTemplate, createFromTemplate, replaceInFile, jumpToNextCursor, markers, onCreated, buildSettings, templaterLive, tok,
     hlExt, hlSync, noEditor, rec: () => cleanRec(rec), isModal: () => !!modal });

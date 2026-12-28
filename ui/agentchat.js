@@ -797,6 +797,7 @@
   }, true);
 
   /* ---------- census: [agc:<on>|<view>|n<rows>|r<running>|w<waiting>|u<unread>|c<cards>|m<msgs>|p<mode>|<model>] ---------- */
+  /*#census-fn*/
   function tok() {
     if (!enabled && !byId("stab-agent")) return "";
     const all = [...S.values()];

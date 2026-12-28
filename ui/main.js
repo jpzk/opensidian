@@ -115,7 +115,7 @@ function pzUnpin(pins) {
 }
 /* RECON M4: the census rebuild after a release runs after the released frame is painted, not inside mouseup. */
 const pzLater = () => requestAnimationFrame(() => setTimeout(updateTitle, 0));
-const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
+/*#census*/const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
 if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
   const RO = window.ResizeObserver;
   if (RO) window.ResizeObserver = class extends RO {
@@ -148,7 +148,7 @@ if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist 
   }
   PZ.swOK = swOK === 2;
 }
-/* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
+/*#/census*//* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
    open span and ends it at PAINT (otel.paint: double rAF). Backend calls made
    by fn nest under it (inv attaches the ctx). Returns fn's result. */
 /* W6: actN counts user actions still between begin and their PAINT. The layout
@@ -193,6 +193,7 @@ let bootNote = null;   // vaultarg: the rejected-argument reason, taken once fro
 /* vaultarg census: [vault:<open vault|->] always; [vargerr:<reason>] while that
    reason is ON SCREEN (picker error line, or the notice banner it was said into).
    Full path, `[ ] |` stripped so a folder name cannot forge a token. */
+/*#census-fn*/
 function vargTok() {
   const q = s => String(s).replace(/[[\]|]/g, "");
   let t = " [vault:" + q(vaultPath || "-") + "]";
@@ -437,6 +438,7 @@ function placeTlInset() {
 }
 /* #409 census: [tl409:l<sideOpen>,inset<0|1>,back:<l>,<t>,<r>,<b>] for the top-left pane, ONLY under html.os-mac
    (no other phase's census changes); a phase intersects the back rect with the traffic-light rect */
+/*#census-fn*/
 function tl409Tok() {
   if (!state || !document.documentElement.classList.contains("os-mac")) return "";
   const p = topLeft(state.root).pane, b = p && p.querySelector(".navback");
@@ -746,6 +748,7 @@ function aeWhere(g) {
   }
   return ae;
 }
+/*#census-fn*/
 function olfTok() {
   if (!rightOpen || (rTab !== "bl" && rTab !== "out") || !rLeaf) return "";
   const { g, t } = rLeaf, nm = String(t.name).replace(/[[\]|]/g, "");
@@ -754,6 +757,7 @@ function olfTok() {
 }
 // census refresh for [olf:ae] — same reason as the [tj:ae] listener below
 document.addEventListener("focusout", () => { if (rightOpen && (rTab === "bl" || rTab === "out")) setTimeout(updateTitle, 0); }, true);
+/*#census-fn*/
 function olxyTok() {
   if (!rightOpen || (rTab !== "bl" && rTab !== "out")) return "";
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.left + Math.min(r.width / 2, 40)) + "," + Math.round(r.top + r.height / 2); };
@@ -1048,6 +1052,7 @@ $("main").addEventListener("scroll", tocSync, true);   // scroll doesn't bubble:
    st = scrollTop, ae = where DOM focus is (lp|rv = that leaf's view, g<i>:<kind>
    = another pane's group i, side|rside|body|<tag>). [tj:<note>|bg] = the leaf
    is a background tab. Only while the outline tab is showing. */
+/*#census-fn*/
 function tjTok() {
   if (!rightOpen || rTab !== "toc" || !rLeaf) return "";
   const { g, t } = rLeaf, nm = String(t.name).replace(/[[\]|]/g, "");
@@ -1081,6 +1086,7 @@ function tjTok() {
 // census refresh for [tj:ae]: a click on a non-focusable surface (the explorer) blurs
 // the editor without any handler that repaints the title — the token would go stale.
 document.addEventListener("focusout", () => { if (rightOpen && rTab === "toc") setTimeout(updateTitle, 0); }, true);
+/*#census-fn*/
 function tjxyTok() {
   if (!rightOpen || rTab !== "toc") return "";
   const c = r => Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2);
@@ -1594,6 +1600,7 @@ async function runSearch() {
    BLUR" (R25.13f) is a pointer click OUTSIDE that editor, which has to land
    somewhere that is not another result row.
    Emitted only while the search pane shows a query ([sr:] is showing). */
+/*#census-fn*/
 function srGeom() {
   const box = $("sresults");
   if (!box) return "";
@@ -1669,6 +1676,7 @@ const bmShape = () => Array.from(document.querySelectorAll("#bmlist .bmrow"))
    and DEEPEST painted row's content (the icon, which Obsidian shifts too) and
    divided by the depth difference. A class that is applied but paints no offset
    passes [bmt:] and fails this. Empty when fewer than two depths are painted. */
+/*#census-fn*/
 function bmIndentTok() {
   const k = bmVisRows();
   let lo = null, hi = null;
@@ -1687,9 +1695,9 @@ function bmIndentTok() {
    group" while the box reads "Inner", 07-nest-named.png -> 08-nest-commit.png).
    Without this token a phase cannot tell "the editor is open" from "the rename
    already committed", which is exactly the difference Obsidian draws. */
-const bmRenTok = () => (bmRenaming === null ? "" :
+/*#census*/const bmRenTok = () => (bmRenaming === null ? "" :
   " [bmren:" + String(($("bmren") && $("bmren").value) || "").replace(/[|\]]/g, "") + "]");
-function bmSync() {                        // the flat view every non-pane caller uses
+/*#/census*/function bmSync() {                        // the flat view every non-pane caller uses
   bmCache = bmTree.filter(r => r.kind === "f" && !r.path && !r.graph && !r.folder).map(r => r.name);   // issue #44/#31: a PDF, canvas, plugin-file or graph row is no note name (== list_bookmarks)
 }
 const BM_ICON_FILE = lucideSvg("bookmark");   // the registry glyph (ui/icons.js, Lucide 1.70.0)
@@ -1764,6 +1772,7 @@ function renderBm() {
    when that kind has no row rendered). Read off getComputedStyle, not off the CSS
    text, so a theme or a stray rule that overrides --sidebar-font-size shows up
    here. The gate phase `sfont` asserts t==b==13 (recon Q1) and r==t. */
+/*#census-fn*/
 function sfontTok() {
   const fs = sel => {            // first row IN THE DOM: Files and Bookmarks share one slot, so
     const el = document.querySelector(sel);   // one of the two is always [hidden] — computed style still resolves there
@@ -1797,6 +1806,7 @@ function sfontTok() {
    composited down to the first opaque ancestor, as painted. The probe result is cached
    per (caret-color, bg) so a title update does not touch the DOM while nothing changed. */
 let cclKey = "", cclProbe = "";
+/*#census-fn*/
 function cclTok() {
   const ed = document.querySelector(".cm-editor.cm-focused") || document.querySelector("#main .pane.focused .cm-editor");
   const ct = ed && ed.querySelector(".cm-content"), sc = ed && ed.querySelector(".cm-scroller");
@@ -1829,6 +1839,7 @@ function cclTok() {
    widest in-flow block child (every block child is the column: max-width +
    auto inline margins); lgap = col.l - pane.l, rgap = pane.r - col.r — the same
    definitions as the recon's pixel measurer. Spaces in var values -> "_". */
+/*#census-fn*/
 function nmwTok() {
   const g = state && fg();
   if (!g || g.active < 0 || g.graphOn) return "";
@@ -1855,6 +1866,7 @@ function nmwTok() {
          "|lw=" + v("--line-width") + "|mxw=" + v("--max-width") + "|fm=" + v("--file-margins") + "|flw=" + v("--file-line-width") + "]";
 }
 let tywCanvas = null;
+/*#census-fn*/
 function tywTok() {
   const g = fg();
   if (!g || g.active < 0) return "";
@@ -1899,6 +1911,7 @@ function tywGhost(g, R) {
   ed.style.width = cm.scrollDOM.clientWidth + "px";
   return ed;
 }
+/*#census-fn*/
 function tywMeasure(rd, R) {
   const ctx = (tywCanvas = tywCanvas || document.createElement("canvas")).getContext("2d");
   if (!ctx) return "";   // #144 toggle 6: HTML canvas off (census only)
@@ -1965,6 +1978,7 @@ function tywMeasure(rd, R) {
    the same way (rect top + half its slack + ascent - the run's ink ascent);
    "-" when the note has no text (the zero-byte fixture). */
 let ttlCanvas = null;
+/*#census-fn*/
 function ttlTok() {
   const g = fg();
   if (!g || g.active < 0) return "";
@@ -2010,6 +2024,7 @@ function ttlTok() {
   o.push("BODY=" + f(body));
   return " [ttl:" + (isReading(g) ? "read" : "lp") + "|" + o.join("|") + "]";
 }
+/*#census-fn*/
 function llTok() {
   const g = fg();
   if (!g || !g.preview || !isReading(g)) return "";
@@ -2062,6 +2077,7 @@ function llTok() {
    s nested step = --list-indent, w bullet = --list-bullet-size, b task box =
    --checkbox-size, hb task box x = task text x - box - the box's own inline-end
    margin (in the column frame [lstl:] uses). */
+/*#census-fn*/
 function llWant(P, li, cb) {
   const f = v => Number.isFinite(v) ? String(Math.round(v * 10) / 10) : "-";
   const pr = document.createElement("div");
@@ -2098,6 +2114,7 @@ function bmFoldToggle(key) {
 /* [bmg:<row centre x>,<first row centre y>,<row pitch>] — the PAINTED geometry of the
    bookmark rows, so a driver right-clicks a row it measured, not a y it guessed
    (the same idea as [mg:] for menus). Emitted only while the pane shows rows. */
+/*#census-fn*/
 function bmGeom() {
   const k = bmVisRows();                   // a folded row paints nothing: it has no centre to click
   if (!k.length) return "";
@@ -2759,6 +2776,7 @@ async function bmEditSave() {
    a driver clicks what it measured. The option list is published by TITLE with
    the indentation stripped — the indent is presentation, and a shell assertion
    should not have to spell non-breaking spaces. */
+/*#census-fn*/
 function bmEditTok() {
   const q = s => String(s == null ? "" : s).replace(/[|\]]/g, "");
   const sel = $("bme-grp");
@@ -2845,6 +2863,7 @@ async function bmAddSave() {
    [bmax:<title>;<chooser>;<cancel>;<save>;<x>] — centres a driver clicks
    (the [bmex:] pattern), plus [bmafocus:title|-]: F1 says the Title input
    has the focus on open. */
+/*#census-fn*/
 function bmAddTok() {
   if (!bmAdd) return "";
   const q = s => String(s == null ? "" : s).replace(/[|\]]/g, "");
@@ -3217,8 +3236,8 @@ function saveCleared() {
 // the flush, which is what typing J compares a disk sample against (the native
 // title is an async IPC behind the save, so a bare [buf:] can predate it).
 let svqN = 0, svqB = 0;
-function svqTok() { return " [svq:" + svqN + "," + svqB + "]"; }
-// truthy == the bytes are on disk (the stamp string when the backend sent one); with
+/*#census*/function svqTok() { return " [svq:" + svqN + "," + svqB + "]"; }
+/*#/census*/// truthy == the bytes are on disk (the stamp string when the backend sent one); with
 // `expect` (pf-save, saveBuf1 only) null == the disk is no longer that stamp, nothing written
 // as-encode (#474): svqB comes from the write result (the backend's UTF-8 byte count). It used to be
 // `new TextEncoder().encode(content).length` here: a whole-note encode on the main thread after
@@ -4275,6 +4294,7 @@ async function cmdWsmLoad() {
 /* census [wsm:<saves>,<loads>|<active>|<name>;<name>…|<open 0/1>] + while the modal is open
    [wsmxy:in=x,y|save=x,y|<name>=load x,y;rename x,y;delete x,y|…] painted centres a driver clicks,
    [wsmerr:<last refusal>] when one is up, [ribbon:wsm@x,y] for the ribbon button */
+/*#census-fn*/
 function wsmTok() {
   const q = s => String(s).replace(/[|\];,=@[]/g, "_");
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2); };
@@ -4405,6 +4425,7 @@ function ovfScan() {
    the root first. Allowed scroll containers (OVF_SCROLL) carry a leading "*"; the noscroll phase
    fails on the root or on any un-starred entry. ovfScan cannot see these: it only counts boxes whose
    overflow is VISIBLE, and it skips the allowed containers' subtrees. */
+/*#census-fn*/
 function sbarTok() {
   const de = document.documentElement, out = [];
   let n = 0;
@@ -4469,6 +4490,7 @@ document.addEventListener("selectionchange", () => {
    file on this launch; dropped = leaves whose file was gone and which were
    dropped instead of failing the restore (R28.17). A degrade that silently
    did nothing and a degrade that dropped a leaf are different numbers. */
+/*#census-fn*/
 function wsTok() {
   return " [wstabs:" + groups().map(h => h.tabs.map(x =>
         (x.kind ? x.kind : titleOf(x.name)) + ":" + (x.kind ? "-" : (MODE_ABBR[x.mode] || "?"))).join(",")).join("|") + "]" +
@@ -4476,6 +4498,7 @@ function wsTok() {
 }
 // W4: the kept-but-unviewable leaves, by Obsidian type, in layout order; the
 // right-sidebar leaf types as they will be written (only while a file supplied them)
+/*#census-fn*/
 function wsUnkTok() {
   const u = [];
   for (const h of groups()) for (const x of h.tabs) if (x.kind === "unk") u.push(x.utype);
@@ -4488,6 +4511,7 @@ function wsUnkTok() {
 // G2 (goal gatetrain): the registered census tokens from ui/census.js, in
 // registration order. typeof guard: a page that failed to load census.js must
 // still publish every inline token. A throwing token is named, not swallowed.
+/*#census-fn*/
 function censusToks() {
   if (typeof CENSUS === "undefined") return "";
   let s = "";
@@ -4543,6 +4567,7 @@ function bmCaState() {
   const k = caCounts(), n = k.bn, c = k.bc;
   return { c, n, lab: n ? (c === n ? "E" : "C") : bmCaFlag };
 }
+/*#census-fn*/
 function foldTok() {
   const f = feCaState(), b = bmCaState();
   return " [fold:fe" + f.c + "/" + f.n + ":" + f.lab + ",bm" + b.c + "/" + b.n + ":" + b.lab + "]";
@@ -4563,6 +4588,7 @@ function caFace(btn, lab) {
 /* [fecab:x0-x1,y] / [bmcab:x0-x1,y] — the toggle's PAINTED rect (x span, centre y),
    so a phase clicks what it measured (lessons/a-phase-must-not-own-a-layout.md).
    Only while the button paints: a hidden pane's button has a zero rect. */
+/*#census-fn*/
 function cabTok(id, name) {
   const b = $(id);
   if (!b) return "";
@@ -4578,6 +4604,7 @@ function cabTok(id, name) {
    VISIBLE bookmarks-header icons (stock: 3/4), its live title (the tooltip text,
    read from the DOM, not from pixels), and the header row's painted rect, so a
    phase asserts the toggle sits IN the top row at stock's position. */
+/*#census-fn*/
 function bmHdrTok() {
   const bar = $("bmbar"), btn = $("bmcabtn");
   if (!bar || !btn) return "";
@@ -4747,7 +4774,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   const nf = document.querySelectorAll("#main .pane.focused").length;
   const fx = (state.root.fractions || []).map(f => f.toFixed(2)).join(",");
   let lg = "";                    // M8: first localgraph tab -> [lg:<center>@<depth>]
-  // graph-parity: settled node screen coords (<= 32 nodes; the fast-mode smoke vault is 17 incl. ghosts) -> [lgpos:A@x,y|B@x,y]
+  /*#census*/// graph-parity: settled node screen coords (<= 32 nodes; the fast-mode smoke vault is 17 incl. ghosts) -> [lgpos:A@x,y|B@x,y]
   // for the first localgraph group (+ [lgt:<tab title>]), [ggpos:...] for a
   // focused global graph;
   // [lgl:<note>] = the lg tab's LINKED group's active note; [chain:N] = tabs
@@ -5340,7 +5367,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   // nor starve later updates (the old promise-chain stalled forever on one)
   pushTitle(t);
   wsTouch();   // R28.3: every mutation already funnels through here — arm the layout write
-}
+/*#/census*/}
 let tSending = false, tWant = "";
 /* #144 toggle 12: while the process runs in lockdown (latched at start; security.js sets
    window.__osLockdown from security_get) the WINDOW title carries " — Lockdown", inserted
@@ -5510,7 +5537,9 @@ async function collapseGroup(g, via) {  // R6.5: closing the last tab removes th
 let menuEl = null;
 // the context menu carries no census, so smoke had to OCR it (flaky under llvmpipe).
 // placeMenu()/closeMenu() publish the live item labels as [menu:a|b|c] instead.
-function menuTok() {   // [menu:<labels>] + [mg:<left>,<first row centre y>,<row pitch>] — MEASURED, so a
+// [menu:<labels>] + [mg:<left>,<first row centre y>,<row pitch>] — MEASURED, so a
+/*#census-fn*/
+function menuTok() {
   if (!menuEl) return "";                      // driver clicks item i at (left+20, centre + pitch*i) with no
   // bmmenu: a separator child (div.sep) reads as "---", so the census spells the list the way
   // docs/recon-bmmenu/README.md does; no other menu has one, so their tokens are unchanged.
@@ -5550,10 +5579,11 @@ function miconName(d) {
   const c = s ? [...s.classList].find(x => /^lucide-/.test(x)) : null;
   return c ? c.slice(7) : "-";
 }
-function miconTok(k, isSep) { return " [micon:" + [...k].map(d => isSep(d) ? "---" : miconName(d)).join("|") + "]"; }
-/* #37 [menu2:<labels>] [mg2:<left>] [mgy2:<centres>] [mdis2:] — the OPEN submenu (a sibling
+/*#census*/function miconTok(k, isSep) { return " [micon:" + [...k].map(d => isSep(d) ? "---" : miconName(d)).join("|") + "]"; }
+/*#/census*//* #37 [menu2:<labels>] [mg2:<left>] [mgy2:<centres>] [mdis2:] — the OPEN submenu (a sibling
    div.menu, ui/menu.js), same grammar as the root's; [msel:<label>] the keyboard-selected row
    of the deepest open menu (Up/Down/Right/Left are asserted on it). */
+/*#census-fn*/
 function omSubTok() {
   let s = "";
   const sub = menuEl._sub;
@@ -5571,6 +5601,7 @@ function omSubTok() {
 /* #37 theme compat: [mhbg:<computed bg of the selected row>|<our fallback, var(--border)>] —
    ui/menu.css paints a hovered/selected row var(--background-modifier-hover, var(--border));
    a theme that defines the stock variable (AnuPpuccin, Tokyo Night) must win over our own token. */
+/*#census-fn*/
 function omHoverTok(sel) {
   const p = document.createElement("div");
   p.style.cssText = "position:fixed;left:-9px;top:-9px;width:1px;height:1px;background-color:var(--border)";
@@ -6065,13 +6096,13 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
     const ssa = mswp.ssa;
     const pub = () => {
       mswp.seq++;
-      mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
+      mswp.tok = /*#census*/" [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
                  (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
-                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "");
+                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "") + /*#/census*/"";
       if (t && t.mode === "reading") {   // fingerprint, outside the measured window
         const h = g.preview.innerHTML; let x = 0x811c9dc5;
         for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
-        mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
+        mswp.pvh = /*#census*/" [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]" + /*#/census*/"";
       } else mswp.pvh = "";
       updateTitle();
     };
@@ -6097,6 +6128,7 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
   };
   requestAnimationFrame(frame);
 }
+/*#census-fn*/
 function mswTok() {
   return mswp.tok + mswp.pvh +
          (mswMs >= 0 ? " [msw:" + mswMs + "/" + mswMax + "/" + mswR(mswSum / mswN) + "/" + mswN + "]" : "") +
@@ -7153,6 +7185,7 @@ $("ulbox").addEventListener("mousedown", e => { if (e.target === $("ulbox")) e.p
    The focus index is the DEFAULT-button assertion (R34.6/R34.7) in a form that
    cannot be faked by a screenshot's antialiasing, and [ulx:] is what a
    focus-ring colour-delta probe reads its coordinates from. */
+/*#census-fn*/
 function ulTok() {
   const b = [$("ul-always"), $("ul-once"), $("ul-no")];
   const f = b.indexOf(document.activeElement);
@@ -7278,6 +7311,7 @@ $("delbox").addEventListener("mousedown", e => { if (e.target === $("delbox")) e
    The phase asserts the DIALOG, not just the end state: without a token, a
    Cancel test cannot tell "the dialog came up and was dismissed" from "Delete
    did nothing at all", and those are the two things a confirmation is between. */
+/*#census-fn*/
 function delTok() {
   const b = [$("del-no"), $("del-yes")];
   const f = b.indexOf(document.activeElement);
@@ -7440,18 +7474,11 @@ function showEmptyLeaf(g) {
     g.emptyEl.append(box);
     g.content.append(g.emptyEl);
   }
-  /* goal bases-p2 BASES-UI-54: "New base" right after the new-note action, only while Bases is on (built or
-     dropped on every show: an absent action is not in the DOM, so the [escur:] census and drivers see what is painted) */
-  const box = g.emptyEl.querySelector(".empty-state-container"), nb = box && box.querySelector('[data-act="newbase"]');
-  if (box && basesOn() && !nb) {
-    const a = document.createElement("div");
-    a.className = "empty-state-action";
-    a.dataset.act = "newbase";
-    a.textContent = I18N.m("New base");
-    a.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewBase().catch(err => console.error("[bases] new:", err)); };
-    const first = box.querySelector('[data-act="new"]');
-    if (first) first.after(a); else box.prepend(a);
-  } else if (nb && !basesOn()) nb.remove();
+  /* goal bases-p2 BASES-UI-54 ("New base" in the empty tab) is a stock 1.15.0 addition. The T2 spec is stock 1.13.7,
+     whose empty "New tab" leaf shows exactly Create new note | Go to file | Close WITH Bases on (black box: goal notabs
+     png/stock-1137-2, ribbon ends in "Create new base"; phases notabs + excalux K3). Since #682 turned Bases on by
+     default, the extra action showed on every fresh vault, so it is not built: New base stays in the palette, ribbon,
+     folder menu and editor Insert menu, as in stock 1.13.7. */
   g.emptyEl.hidden = false;
 }
 /* #242: closing the empty leaf (its close glyph, Ctrl+W, the empty state's Close). Stock leaves the
@@ -7508,6 +7535,11 @@ function twOpen(fn) {
 }
 async function switchTab(g, i) {
   if (i === g.active) return;
+  // #699: the keyboard was in this pane's editor -> it stays in the editor of the tab brought forward. The old
+  // view goes display:none (attachView), which drops the focus to <body>: arrow keys after Ctrl+1 did nothing.
+  // Stock 1.13.7 black-box (harness recon ctrlenterstock, S5/S6): after Ctrl+1 the editor has focus and
+  // Down/End/Left move its caret. Focus elsewhere (explorer, a prompt) is left alone.
+  const kb = !!(g.lp && document.activeElement && g.lp.contains(document.activeElement));
   twHold++;
   try {
     await act("tab_switch", { kind: g.tabs[i].kind || "note", tabs: g.tabs.length }, async () => {
@@ -7516,6 +7548,8 @@ async function switchTab(g, i) {
       if (EXCAL && typeof EXCAL.flush === "function") { try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush on tab switch:", e); } }
       g.active = i;
       await loadActive(g);
+      const t = g.tabs[g.active], cm = Ed.cm(g);
+      if (kb && cm && t && !t.kind && t.mode !== "reading" && g === fg() && !typingElsewhere(g) && !cm.hasFocus) cm.focus();
     });
   } finally {
     // act() queued its paint end (rAF -> setTimeout) before returning: this rAF + timeout run after it
@@ -7886,6 +7920,7 @@ function tabGone(cause, t, opts) {
   } catch (_) {}
   return dirty;
 }
+/*#census-fn*/
 function tgTok() {
   return " [tgn:" + tgSeq + "]" + (tgHist.length ? " [tg:" + tgHist.join("|") + "]" : "");
 }
@@ -7900,6 +7935,7 @@ function tgTok() {
    phase clicks what it measured. A cross whose centre has been clipped out of
    its own tab (R22: overflow:hidden at narrow widths) is reported as `!x,y` —
    an unclickable close button is itself a finding, not a missing measurement. */
+/*#census-fn*/
 function tcxTok() {
   const panes = [];
   for (const g of groups()) {
@@ -7918,6 +7954,7 @@ function tcxTok() {
 }
 /* #242: the empty "New tab" leaf, measured — [etab:<header title>] + [esa:<act>@cx,cy|...] (the painted
    centres of its empty-state actions, in DOM order), so a driver asserts and clicks what is on screen. */
+/*#census-fn*/
 function esaTok() {
   const g = fg();
   if (!emptyLeaf(g)) return "";
@@ -8047,6 +8084,7 @@ const lsBmRec = () => [...new Set(bmGroupIds().filter(g => g.id && bmFolds.has(g
    DOM (.trow.folder.open / .bmrow.bmgrp.bmfold), not off the Sets: per item, so a gate
    asserts each fold by name. Folders in stock's record order, groups in tree order;
    "[]|;" stripped so a folder name cannot forge a token. */
+/*#census-fn*/
 function tfoldTok() {
   const cl = s => String(s).replace(/[[\]|;]/g, "");
   const fe = [...document.querySelectorAll("#tree .trow.folder.open")].map(r => r.dataset.folder).filter(Boolean).sort(lsPathCmp);
@@ -8215,9 +8253,10 @@ function feSortMenu(e) {
   placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
 }
 // census [fesort:<stored value>/<effective>/<ms of the last re-sort>]
-const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]" + feRowsTok() + cabTok("fesortbtn", "fesb") + feMenuTok();
-/* census [fesm:<x>,<y>,<checked 0|1>,<selected 0|1>;...] = the open sort menu's rows (centres, in menu order, separators
+/*#census*/const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]" + feRowsTok() + cabTok("fesortbtn", "fesb") + feMenuTok();
+/*#/census*//* census [fesm:<x>,<y>,<checked 0|1>,<selected 0|1>;...] = the open sort menu's rows (centres, in menu order, separators
    not listed) so gate phase explorer-sort clicks / checks them like a user; absent while the menu is closed */
+/*#census-fn*/
 function feMenuTok() {
   if (!menuEl || !menuEl.dataset.fesort || !menuEl.isConnected) return "";
   const rows = [...menuEl.querySelectorAll(".menu-item")].map(d => {
@@ -8231,6 +8270,7 @@ function feMenuTok() {
    renderNode ordering calls, so gate phase explorer-sort compares it with the reference dump without reading
    rows off the screen. Cached per tree signature: a census tick never re-sorts. */
 let feTreeModel = null, feRowsSig = "", feRowsVal = "";
+/*#census-fn*/
 function feRowsTok() {
   if (!feTreeModel) return "";
   if (feRowsSig !== treeSig + "\0" + feTimesGen) {
@@ -8434,6 +8474,7 @@ function canvasRow(p, depth) {
    the notice and, on Return, the editor stays open with nothing moved. A "/" is refused, never a move.
    [exren:<vault path>|sel=<selected text>] is published while the editor is open. */
 // (exRen is declared near the top of the file: renderTabs reads it, issue #142)
+/*#census-fn*/
 function exRenTok() {
   if (!exRen || !exRen.inp.isConnected) return "";
   const i = exRen.inp, sel = i.value.slice(i.selectionStart || 0, i.selectionEnd || 0);
@@ -8445,6 +8486,7 @@ function exRenTok() {
 /* issue #239 census [pvhdr:<i>:<title>@x,y|...] — per pane (document order) whose active plugin view shows a
    header title (views.js FileView): its painted text and client centre, so a driver clicks what it measured.
    Absent when no pane shows one. */
+/*#census-fn*/
 function pvHdrTok() {
   const out = [];
   let i = 0;
@@ -9905,9 +9947,9 @@ async function qsCanvasList() {
   try { return (await inv("canvas_io", { op: "list", path: "" })).slice().sort(); } catch (_) { return []; }
 }
 const qslSafe = s => String(s).replace(/[|\]\[]/g, "_");
-CENSUS.push(() => modalKind === "qs" ? " [qsl:" + mdItems.map(it => qslSafe(it.label)).join("|") + "]" : "");   // cvf-explorer CVR-A-067: the switcher's offered rows, in order
+/*#census*/CENSUS.push(() => modalKind === "qs" ? " [qsl:" + mdItems.map(it => qslSafe(it.label)).join("|") + "]" : "");   // cvf-explorer CVR-A-067: the switcher's offered rows, in order
 CENSUS.push(() => " [tabt:" + groups().map(g => [...g.tabsEl.querySelectorAll(".tab .t")].map(e => e.textContent.replace(/[[\]|;]/g, "")).join(";")).join("|") + "]");   // cvf-explorer CVR-A-086: the painted tab titles, per pane (";" between tabs, "|" between panes)
-/* gh-icons census BEGIN — phase ghicons (#18 #20 #21). Read-only DOM probe, published every refresh.
+/*#/census*//* gh-icons census BEGIN — phase ghicons (#18 #20 #21). Read-only DOM probe, published every refresh.
    [ghe:<n>[:<root>/<text>;...]] = text nodes carrying an emoji / pictograph code point
    (U+1F300-1FAFF, U+2600-27BF, U+1F000-1F2FF) inside an ICON surface: ribbon, sidebar tab
    headers + toolbars, tab bars (tab headers + view-header actions), status bar, open menus,
@@ -9923,7 +9965,7 @@ const GH_SURF = "#ribbon, #stabs, #rtabs, #bar, #bmbar, #sbar, #hkclear, .tabbar
   ".canvas-edge-toolbar, .canvas-edge-menu, button, [role=button], [role=menuitem]";
 const ghClean = s => Array.from(s.replace(/[[\]|;]/g, " ").replace(/\s+/g, " ").trim()).slice(0, 40).join("");
 const ghRoot = r => (r.id || (r.classList && r.classList[0]) || r.tagName.toLowerCase()) + (r.dataset && r.dataset.menu ? "." + r.dataset.menu : "");
-CENSUS.push(() => {
+/*#census*/CENSUS.push(() => {
   const seen = new Set(), bad = [];
   for (const r of document.querySelectorAll(GH_SURF)) {
     const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
@@ -9952,7 +9994,7 @@ CENSUS.push(() => {
     " [ghw:" + [side("L", "side", "stabs"), side("R", "rside", "rtabs")].filter(Boolean).join("|") + "]" +
     " [ghdv:" + [dv("l", "ldiv"), dv("r", "rdiv")].filter(Boolean).join("|") + "]";
 });
-/* gh-icons census END */
+/*#/census*//* gh-icons census END */
 /* listtoggle A3 (found by the gate phase, not by reading): the palette input
    TAKES the DOM selection, so a palette command that reads the editor
    selection (Ed.sel) found none and was a silent no-op — "Toggle bullet list"
@@ -10392,9 +10434,9 @@ let EXCAL = null;
   }
 }
 /* goal bases-p2: the Bases core plugin (ui/plugins/bases.js + bases-table.js), a .base as a READ-ONLY table with
-   virtual scrolling and live updates. Factory taken ONCE here and removed from window. OFF by default (feature
-   flag until P5): core-plugins.json "os-bases": true (our key, not stock's default "bases") turns it on (settings.js boot read,
-   CORE_SPLIT.vaultOn(..., "os-bases", false)). All data comes from Rust (bases_open / bases_query / bases_close,
+   virtual scrolling and live updates. Factory taken ONCE here and removed from window. ON by default (goal
+   dfon): core-plugins.json "os-bases": false (our key, not stock's "bases") turns it off (settings.js boot read,
+   CORE_SPLIT.vaultOn(..., "os-bases", true)). All data comes from Rust (bases_open / bases_query / bases_close,
    basescmd.rs, vaultfs only); remote images only with the app-side grant (bases_net_get / bases_net_set, D-1). */
 let BASES = null;
 {
@@ -10542,17 +10584,17 @@ async function basesOpenPath(p, ev) {
   if (/\.base$/i.test(p)) return openBase(p, null, how);
   return qsOpenFile(p, ev, how === "here" ? undefined : how);
 }
-CENSUS.push(() => (BASES && BASES.views.size ? BASES.census() : ""));
-/* goal bases-p2 harness probe (phase basesui): [ribbon:bases@x,y] the "Create new base" ribbon button while shown,
+/*#census*/CENSUS.push(() => (BASES && BASES.views.size ? BASES.census() : ""));
+/*#/census*//* goal bases-p2 harness probe (phase basesui): [ribbon:bases@x,y] the "Create new base" ribbon button while shown,
    [bsrow:<path>@x,y:<tag>|...] every painted explorer row of a .base file (centre + the tag it paints, UI-5) */
-CENSUS.push(() => {
+/*#census*/CENSUS.push(() => {
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   let t = typeof bsRibbonBtn !== "undefined" && bsRibbonBtn && !bsRibbonBtn.hidden && bsRibbonBtn.getClientRects().length ? " [ribbon:bases@" + c(bsRibbonBtn) + "]" : "";
   const rows = [...document.querySelectorAll("#tree .trow.file")].filter(r => /\.base$/i.test(r.dataset.file || "") && r.getClientRects().length);
   if (rows.length) t += " [bsrow:" + rows.map(r => String(r.dataset.file).replace(/[[\]|@:,]/g, "_") + "@" + c(r) + ":" + ((r.querySelector(".ttag") || {}).textContent || "-")).join("|") + "]";
   return t;
 });
-function bsRibbonSync() { if (typeof bsRibbonBtn !== "undefined" && bsRibbonBtn) bsRibbonBtn.hidden = !basesOn(); }   // the ribbon button (item: creation entry points) follows on/off
+/*#/census*/function bsRibbonSync() { if (typeof bsRibbonBtn !== "undefined" && bsRibbonBtn) bsRibbonBtn.hidden = !basesOn(); }   // the ribbon button (item: creation entry points) follows on/off
 /* BASES-UI-5: .base rows are listed (BASE tag, fileRow) only while Bases is on, as .canvas with Canvas: a toggle
    re-lists the explorer once (bsTreeOn = what the last refreshTree listed). */
 var bsTreeOn = false;   // var: refreshTree may run before this line
@@ -10624,7 +10666,7 @@ const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters
    live DOM selection (a native selection over the editor = the drag selected text instead of reaching the canvas) */
 const exFx = { closed: 0 };
 const exShown = el => !!(el && el.isConnected && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
-CENSUS.push(() => {
+/*#census*/CENSUS.push(() => {
   if (!excalOn()) return "";
   const dsc = el => !el || !el.tagName ? "-" : (el.tagName.toLowerCase() + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/)[0] : "") + (el.id ? "#" + el.id : "")).replace(/[^A-Za-z0-9_.#-]/g, "_").slice(0, 32);
   let mc = 0, pr = 0, aiv = 0, sel = "-";
@@ -10637,9 +10679,9 @@ CENSUS.push(() => {
   return " [exfx:mk=" + (modalKind || "-") + ",mh=" + ($("modal").hidden ? 1 : 0) + ",mc=" + mc + ",pr=" + pr + ",ae=" + dsc(a) +
     ",aiv=" + aiv + ",hf=" + hf + ",sel=" + sel + ",cl=" + exFx.closed + "]";
 });
-/* excal-ux census [exrow:<path>[*]@x,y|...] (harness phase excalux): the File explorer rows of plain drawings that are
+/*#/census*//* excal-ux census [exrow:<path>[*]@x,y|...] (harness phase excalux): the File explorer rows of plain drawings that are
    on screen, "*" = the active (highlighted) row, x,y = a point on the row name; "-" = none. Off = no token. */
-CENSUS.push(() => {
+/*#census*/CENSUS.push(() => {
   if (!excalOn()) return "";
   const out = [];
   for (const r of document.querySelectorAll("#tree .trow.file")) {
@@ -10653,7 +10695,7 @@ CENSUS.push(() => {
 });
 CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
   (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
-/* "Excalidraw: Create new drawing" (command + ribbon), goal excal-new (operator 2026-12-15): one click = a NEW plain
+/*#/census*//* "Excalidraw: Create new drawing" (command + ribbon), goal excal-new (operator 2026-12-15): one click = a NEW plain
    "Drawing <id>.excalidraw" (upstream JSON, empty scene), named and placed exactly like New note ("Untitled-<id>",
    newFileId; the vault root, where cmdNewNote creates), through excal_io create (O_EXCL: an existing name is never
    overwritten; EEXIST -> "Drawing <id>-<i>", the same retry as New note), opened + focused in a new tab. Edits are
@@ -10941,6 +10983,7 @@ let AREC = null;
     plugin, stop,
     on: () => st.on, recording: () => !!st.rec,
     // census [arec:on=|rec=|busy=|saved=|last=|denied=|tok=|mr=|err=] + [ribbon:audio@x,y] [arind@x,y]
+    /*#census-fn*/
     tok() {
       const esc = s => String(s).replace(/[[\]|@\s]/g, "_");
       const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
@@ -11161,6 +11204,7 @@ async function dnStep(dir) {   // -1 previous / +1 next existing daily note
   updateTitle();
   return best[1];
 }
+/*#census-fn*/
 function dnTok() {
   if (!DN) return "";
   const esc = s => String(s).replace(/[[\]|@]/g, "_");
@@ -11253,7 +11297,9 @@ async function openPdf(path, ev, how) {   // how: undefined = by the event (plai
   await leaf.setViewState({ type: "pdf", state: { file: path }, active: true });
   return leaf;
 }
-function pdfvTok() {           // issue #44: [pdfrow:] explorer PDF rows, [pdfv:] the PDF view on screen
+// issue #44: [pdfrow:] explorer PDF rows, [pdfv:] the PDF view on screen
+/*#census-fn*/
+function pdfvTok() {
   const esc = s => String(s).replace(/[[\]|@]/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   let t = "";
@@ -11324,7 +11370,9 @@ async function openImage(path, ev, how) {   // how: as openPdf — undefined = b
   await leaf.setViewState({ type: "image", state: { file: path }, active: true });
   return leaf;
 }
-function imgvTok() {           // issue #102: [imgrow:] explorer image rows, [imgv:] the image view on screen
+// issue #102: [imgrow:] explorer image rows, [imgv:] the image view on screen
+/*#census-fn*/
+function imgvTok() {
   const esc = s => String(s).replace(/[[\]|@]/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
   const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   let t = "";
@@ -11436,7 +11484,9 @@ function exActRow() {
   for (const r of document.querySelectorAll("#tree .trow.file")) if (r.dataset.file === p) return r;
   return null;
 }
-function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns,err] the audio view on screen (state: the embed's st, c2p, idle, miss)
+// issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns,err] the audio view on screen (state: the embed's st, c2p, idle, miss)
+/*#census-fn*/
+function audvTok() {
   const esc = s => String(s).replace(/[[\]|@]/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
   let v = null;
   try { v = PLG && PLG.app.workspace.getLeavesOfType("audio").map(l => l.view).find(x => x && vis(x.containerEl)) || null; } catch (_) {}
@@ -11451,35 +11501,33 @@ function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns
   const all = [...document.querySelectorAll("audio")].slice(0, 4).map(x => x.readyState + "." + x.networkState + "." + (x.paused ? "p" : "P") + (x.isConnected ? "" : "d")).join(";");
   return " [audv:" + esc(v.path) + "|" + st + "|" + [b.x, b.y, b.width, b.height].map(Math.round).join(",") + "|" + m + "|all=" + all + "]";
 }
-/* goal canvas-core: "Create new canvas" (command) and "New canvas" (explorer menus). The file is made
-   through canvas_io create (O_EXCL: an existing name is never overwritten — the next free
-   "Untitled N.canvas" is taken instead), holds an empty JSON Canvas document, and opens in a canvas tab.
-   `folder` = vault-relative folder ("" = the vault root). Off (view type unregistered) -> nothing created. */
+/* goal canvas-core: "Create new canvas" (command) and "New canvas" (explorer menus). CVR-B-128: canvas_io new picks
+   the first free "Untitled.canvas", "Untitled 1.canvas", ... and claims it O_EXCL in one call — a taken name (or
+   one made by another writer meanwhile) is skipped, never overwritten. The file holds an empty JSON Canvas
+   document and opens in a canvas tab. `folder` = vault-relative folder ("" = the vault root). Off (view type
+   unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
   if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
-  const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
+  const dir = folder ? String(folder).replace(/\/+$/, "") : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
-  for (let i = 0; i < 100; i++) {
-    const p = dir + "Untitled" + (i ? " " + i : "") + ".canvas";
-    try { await inv("canvas_io", { op: "create", path: p, data: body }); }
-    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "canvas"); return null; }
-    await refreshTree();
-    /* goal cvf-create CVR-A-002: the new board takes the CURRENT tab (the active note / board goes), unless that
-       tab is pinned. The leaf shim opens a typed view beside its tab, so the old tab is saved first and closed
-       after the board is up. CVR-A-005: then its header title is focused and selected for a rename. */
-    const g = fg(), t0 = g && g.active >= 0 ? g.tabs[g.active] : null;
-    if (t0 && !t0.pinned) { try { await flushSave(g); } catch (_) {} }
-    const leaf = await openCanvas(p);
-    if (t0 && !t0.pinned && leaf) {
-      const i = g.tabs.indexOf(t0);
-      if (i >= 0 && g.tabs[g.active] !== t0) { try { await closeTab(g, i, "user-close", "canvas-new", true); } catch (e) { console.error("[canvas] replace tab:", e); } }
-    }
-    try { const v = leaf && leaf.view; if (v && v.editTitle) v.editTitle(); } catch (_) {}
-    return p;
+  let p;
+  try { p = await inv("canvas_io", { op: "new", path: dir, data: body }); }
+  catch (e) { say(String(e && e.message || e), "canvas"); return null; }
+  if (typeof p !== "string" || !p) return null;
+  await refreshTree();
+  /* goal cvf-create CVR-A-002: the new board takes the CURRENT tab (the active note / board goes), unless that
+     tab is pinned. The leaf shim opens a typed view beside its tab, so the old tab is saved first and closed
+     after the board is up. CVR-A-005: then its header title is focused and selected for a rename. */
+  const g = fg(), t0 = g && g.active >= 0 ? g.tabs[g.active] : null;
+  if (t0 && !t0.pinned) { try { await flushSave(g); } catch (_) {} }
+  const leaf = await openCanvas(p);
+  if (t0 && !t0.pinned && leaf) {
+    const i = g.tabs.indexOf(t0);
+    if (i >= 0 && g.tabs[g.active] !== t0) { try { await closeTab(g, i, "user-close", "canvas-new", true); } catch (e) { console.error("[canvas] replace tab:", e); } }
   }
-  say("Could not find a free name for the new canvas", "canvas");
-  return null;
+  try { const v = leaf && leaf.view; if (v && v.editTitle) v.editTitle(); } catch (_) {}
+  return p;
 }
 /* CVR-A-083 Make a copy: "<name> 1.canvas" (the next free number) beside the original, the same bytes,
    created O_EXCL through canvas_io, then opened. */
@@ -11822,6 +11870,7 @@ if (document.body) cvEmbObs.observe(document.body, { childList: true, subtree: t
 else document.addEventListener("DOMContentLoaded", () => cvEmbObs.observe(document.body, { childList: true, subtree: true }));
 /* census [cvemb:<path>@x,y|r=<rects>|p=<paths>|txt=<chars>] — the first painted canvas embed of the focused note view */
 /* census [gfl:gg@<group id>=<a>><b>;...] — the links the focused global graph draws, by node name (up to 80) */
+/*#census-fn*/
 function cvGflTok() {
   const g = state && fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
   if (!t || t.kind !== "gg" || !g.graphOn || !g.graphLinks) return "";
@@ -11829,6 +11878,7 @@ function cvGflTok() {
   if (L.length > 80) return " [gfl:gg@" + g.id + "=" + L.length + "]";
   return " [gfl:gg@" + g.id + "=" + L.map(([a, b]) => String(a).replace(/[[\];>|]/g, "_") + ">" + String(b).replace(/[[\];>|]/g, "_")).join(";") + "]";
 }
+/*#census-fn*/
 function cvEmbTok() {
   const g = state && fg();
   if (!g || !g.preview) return "";
@@ -11876,6 +11926,7 @@ async function cvTrash(p) {
 }
 /* goal cvf-filecards: [cvfact:tree=<the explorer's active row: note path .md | board path | ->|bl=<status-bar backlinks text | ->]
    emitted whether or not a board is on screen (a note's status-bar count is read through it too). */
+/*#census-fn*/
 function cvfactTok(esc) {
   try {
     const ar = document.querySelector("#tree .trow.active");
@@ -11889,6 +11940,7 @@ function cvfactTok(esc) {
    for the first canvas view on screen [cv:<path>|n=<nodes>|e=<edges>|err=0|1|dirty=0|1|saves=<n>|on=0|1],
    [cvn:<id>@x,y,w,h|...] its painted node rects (client px, at most 16), [cvadd:x,y] its "+ Text" button
    and [cvw:x,y,w,h] the board. A phase clicks and drags what it measured, never a literal. */
+/*#census-fn*/
 function canvasTok() {
   if (!CANVAS || !PLG) return "";
   const esc = s => String(s).replace(/[[\]|@]/g, "_");
@@ -11918,6 +11970,8 @@ function canvasTok() {
   const a = v.containerEl.querySelector(".canvas-control.mod-add-text");
   if (vis(a)) t += " [cvadd:" + c(a) + "]";
   if (vis(v.canvas.wrapperEl)) t += " [cvw:" + rc(v.canvas.wrapperEl) + "]";
+  // CVR-B-128 / CVR-A-040: the usage hint of an empty, editable board, while it shows
+  if (vis(v.canvas.hintEl)) t += " [cvhint:canvas-empty-hint@" + rc(v.canvas.hintEl) + "]";
   // cv-history tokens: [cvh:u=<undo depth>|r=<redo depth>] once the board has a history, [cvundo:x,y] [cvredo:x,y] its
   // control buttons, [cvhsel:<id>,...] the selected cards in selection order (at most 16)
   const hs = window.CanvasHistory ? window.CanvasHistory.state(v.canvas) : null;
@@ -12949,6 +13003,7 @@ window.addEventListener("wheel", e => {
    focused leaf or ->@<centre x,y of the focused pane's content or ->] — the
    phase asserts the MEASURED size, not our belief, and wheels at the PAINTED
    centre (note body or graph canvas), never a literal */
+/*#census-fn*/
 function qfsTok() {
   const g = typeof fg === "function" ? fg() : null;
   const el = g && (vkShown(g.lp) ? g.lp : vkShown(g.preview) ? g.preview : null);
@@ -13308,6 +13363,7 @@ function accPickKey(e) {             // the picker owns the keyboard while open 
 /* census. [acc:<computed --accent-h>,<-s>,<-l>|<body inline h,s,l or ->] always;
    [sacc:<swatch cx>,<cy>,<value>,<reset cx>,<reset cy>,<reset disabled 1|0>,<control text>,<tag:type>]
    while the row is built; [cpk:<sv l,t,w,h>,<hue l,t,w,h>] while the picker is open. */
+/*#census-fn*/
 function accTok() {
   const cs = getComputedStyle(document.body), bs = document.body.style;
   const g = (s, p) => s.getPropertyValue(p).replace(/[\s[\]|,]/g, "");
@@ -13315,6 +13371,7 @@ function accTok() {
   return " [acc:" + ["--accent-h", "--accent-s", "--accent-l"].map(p => g(cs, p)).join(",") + "|" +
          (inl.some(Boolean) ? inl.join(",") : "-") + "]";
 }
+/*#census-fn*/
 function accSetTok() {
   const i = $("sacc");
   if (!i || !i.isConnected) return "";
@@ -13343,6 +13400,7 @@ function ffirst(el) {
   }
   return "-";
 }
+/*#census-fn*/
 function fontsTok() {
   const g = typeof fg === "function" ? fg() : null;
   const el = g && (vkShown(g.lp) ? g.lp : vkShown(g.preview) ? g.preview : null);
@@ -13358,6 +13416,7 @@ function fontsTok() {
    for the slider, and on the chooser [fch:<kind>,<n selected>,<back cx,cy>,
    <search cx,cy>] + [fcd:<name>@<cx>,<cy>|…] (first 6 visible candidates,
    typed row prefixed "*") + [fsl:<name>@<delete cx>,<cy>,<grip cx>|…]. */
+/*#census-fn*/
 function fontSetTok() {
   const R = e => e.getBoundingClientRect();
   const cx = b => Math.round(b.left + b.width / 2), cy = b => Math.round(b.top + b.height / 2);
@@ -13401,6 +13460,7 @@ const ucPush = (name, text, cause) => {
    [uc:<depth>/<rescued>]. A driver that triggers a removal asserts the rescue
    in the same read as [tg:], and a reviewer can see at a glance that nothing
    was silently dropped. */
+/*#census-fn*/
 function ucTok() {
   const r = closedTabs.filter(e => e.text != null).length;
   return " [uc:" + closedTabs.length + "/" + r + "]";
@@ -13533,7 +13593,9 @@ const CMDS = [
   ["app:go-forward",           "Navigate forward",                    ["ctrl+alt+arrowright", "alt+arrowright"], () => histGo(1)],
   ["workspace:new-tab",        "New tab",                             ["ctrl+t"],               cmdNewTab],
   ["app:open-help",            "Open help",                           ["f1"],                   () => window.open("https://github.com/jpzk/opensidian#readme")],
-  ["editor:open-link-in-new-leaf", "Open link under cursor in new tab", ["ctrl+enter"],         async () => { const n = linkAtCaret(); if (!n) return; const g = fg(); await flushSave(g); g.tabs.push(mkTab(n)); g.active = g.tabs.length - 1; await loadActive(g); }],
+  // #699: the new tab opens IMMEDIATELY RIGHT of the source tab, focused — stock 1.13.7 black-box (harness
+  // recon ctrlenterstock, S6: [Start*|Alpha] -> [Start|Beta*|Alpha]); it was appended at the end
+  ["editor:open-link-in-new-leaf", "Open link under cursor in new tab", ["ctrl+enter"],         async () => { const n = linkAtCaret(); if (!n) return; await openNewTab(n); }],
   ["editor:open-link-in-new-split", "Open link under cursor to the right", ["ctrl+alt+enter"], async () => { const n = linkAtCaret(); if (n) await splitWith(fg(), "row", mkTab(n)); }],
   ["switcher:open",            "Open quick switcher",                 ["ctrl+o"],               () => cmdQuickSwitch()],
   ["workspace:edit-file-title","Rename file",                         ["f2"],                   cmdRename],
@@ -14422,6 +14484,7 @@ function gfSync(g) {               // controls + readouts <- the live sim's F (a
    heads filter/groups/display/forces, local toggles inc/out); [<p>s:<k>@x0,x1,y,<readout>|...]
    every visible slider's track ends, centre y, the readout shown; [<p>c:f,g,d,F] the four
    section collapse bits; [<p>t:inc=1,out=0] local toggle states. All window px. */
+/*#census-fn*/
 function gfTok(g, pre = "gf") {
   const p = g && g.gfp, s = g && g.gcScope;
   if (!p || p.hidden || !s || !g.gfF) return "";
@@ -14468,6 +14531,7 @@ function gfTok(g, pre = "gf") {
 /* graphctx GC4-GC11 census: [gfn:<kind>@<group id>=<n>:<name>^<node kind>,...|...] the DRAWN node
    set of every graph leaf, names sorted (kind 0 note, 1 unresolved, 2 tag, 3 attachment, ^c<i> = first
    matching colour group i). Names only up to 60 nodes; a larger graph publishes the count. */
+/*#census-fn*/
 function gfnTok() {
   const out = [], eo = [];
   for (const h of groups()) {
@@ -14485,6 +14549,7 @@ function gfnTok() {
    the Open-graph-settings button (.graph-controls .mod-open) of EVERY graph leaf, read off the live DOM: o/c = card open/closed,
    x..h = the button's painted box (0 while the open card hides it), the glyph hash runs over its svg children in order
    (tag + d, or tag + cx/cy/r...) so the harness can compare it with stock 1.13.7's lucide-settings without trusting our class. */
+/*#census-fn*/
 function gfiTok() {
   const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, "0"); };
   const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, c.startsWith("rgba") ? 4 : 3).join("."), out = [];
@@ -14501,6 +14566,7 @@ function gfiTok() {
   }
   return out.length ? " [gfi:" + out.join("|") + "]" : "";
 }
+/*#census-fn*/
 function gcnTok() {
   const vis = e => !!e && e.getClientRects().length > 0, out = [];
   for (const h of groups()) {
@@ -16319,6 +16385,7 @@ function setBase(t, written) {
 /* F1 probe: the focused tab holds bytes that are NOT on disk. A failed save
    must leave this token standing (setBase is skipped) — that is the whole
    difference between "retried next keystroke" and "silently discarded". */
+/*#census-fn*/
 function dirtyTok(buf) {
   const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
   return t && !t.kind && t.base !== undefined && buf !== t.base ? " [dirty:1]" : "";
@@ -16524,6 +16591,7 @@ $("sgear").addEventListener("blur", () => updateTitle());
 /* [sgear:<visible 0|1>|x,y,w,h|bar=x,y,w,h|nm=<name right edge>,<ell|fit>|f=<focused 0|1>] — the gear's
    painted rect, the vault bar's rect it must sit inside, where the vault name stops (must be <= the
    gear's left edge) and whether it is ellipsized, and DOM focus (the keyboard path). */
+/*#census-fn*/
 function sgearTok() {
   const g = $("sgear"), b = $("vbar"), n = $("vswitch");
   if (!g || !b || !n) return "";
@@ -16639,6 +16707,7 @@ function sfpEnd() {
    (Appearance ▸ Themes, themefs R5), and since themeone item 7 the ONLY theme
    control the pane publishes: the phase that proves the picker must CLICK its
    measured rect and assert the shown label without OCR. */
+/*#census-fn*/
 function svtTok() {
   const d = document.getElementById("svtheme");
   if (!d) return "";
@@ -16654,6 +16723,7 @@ function svtTok() {
    (A third token of this shape used to sit beside them for the palette
    dropdown; it went with the control in themeone item 7, and its name is not
    spelled here on purpose — C1 is checked by grepping this tree for it.) */
+/*#census-fn*/
 function ssnTok() {
   const d = document.getElementById("ssnips");
   if (!d) return "";
@@ -16680,6 +16750,7 @@ function ssnTok() {
                       (0 = no chip); the centre y is y+h/2
    All rounded getBoundingClientRect, i.e. viewport px == screen px for the
    gate's window at +0+0. */
+/*#census-fn*/
 function sgeoTok() {
   if (!settingsOpen) return "";
   const R = el => el ? el.getBoundingClientRect() : null;
@@ -16714,6 +16785,7 @@ function sgeoTok() {
    become "_". It is read off the DOM, not the model, so the phase sees exactly
    what the nav paints: which entries exist, which headings head them, and
    whether a heading (or a dangling separator) is left with nothing under it. */
+/*#census-fn*/
 function snavlTok() {
   if (!settingsOpen) return "";
   const n = $("snav");
@@ -16739,6 +16811,7 @@ document.addEventListener("focusin", () => { if (settingsOpen) updateTitle(); })
 /* [sqf:<centre x>,<centre y>,<on 1|0>] — the Quick font size toggle (Appearance
    ▸ Font, fontwheel REQ-1), published like [ssn:] so the phase clicks its
    measured rect and reads its drawn state. */
+/*#census-fn*/
 function sqfTok() {
   const d = document.getElementById("sqfs");
   if (!d || !d.isConnected) return "";
@@ -16746,6 +16819,7 @@ function sqfTok() {
   return " [sqf:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "," +
          (d.classList.contains("on") ? 1 : 0) + "]";
 }
+/*#census-fn*/
 function setTok() {
   if (!SMODEL) return "";
   const e = SMODEL.rows.reduce((n, r) => n + (r.enabled ? 1 : 0), 0);
@@ -16992,6 +17066,7 @@ document.addEventListener("selectionchange", () => {
 document.addEventListener("mousedown", e => {
   if (e.target && e.target.closest && e.target.closest("#bmlist")) { buiSelMax = String(getSelection() || "").length; buiPress++; }
 }, true);
+/*#census-fn*/
 function buiTok() {
   const vis = e => !!e && e.getClientRects().length > 0, out = [];
   if (vis($("sbox"))) {
@@ -17025,6 +17100,7 @@ function buiTok() {
   cx("scx", $("sclose"), $("sbox"));
   return " [bui:" + out.join("|") + "]";
 }
+/*#census-fn*/
 function sactTok() {
   const k = Object.keys(sactN);
   return (k.length ? " [sact:" + k.map(a => a + ":" + sactN[a]).join(",") + "]" : "") +
@@ -17315,6 +17391,7 @@ function vimConfirm() {
 }
 /* [vimconf:in@x,y|yes@x,y|no@x,y] while the confirm dialog is open (centres, so the harness vim phase types
    into / clicks the measured rects); appended to Ed.vimTok's [vim:] token */
+/*#census-fn*/
 Ed.vimConfTok = () => {
   const at = id => { const e = $(id); if (!e) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   /* [svim:<0|1>,<cx>,<cy>] while the Editor pane has built the toggle (like [slb:]) */
@@ -17333,6 +17410,7 @@ Ed.vimPopupKey = e => {
 Ed.vimAppChord = e => { const c = chordOf(e); return !!(c && keymap[c]); };
 /* [slb:<0|1>,<cx>,<cy>] — the toggle's state and centre while it is built
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
+/*#census-fn*/
 function slbTok() {
   const d = document.getElementById("sslb");
   if (!d) return "";
@@ -17438,6 +17516,7 @@ if (!OS_MAC) { addEventListener("resize", wcSoon); addEventListener("focus", wcS
 // Asked at once: a maximize that does not change the size (a window already as big as the screen) fires no resize.
 if (!OS_MAC) TAURI.event.listen("win-state", () => wcApply()).catch(() => {});
 function wcLoad(v) { wcSet = v === "square" ? "square" : "round"; wcApply(); }   // vault entry (fontLoad)
+/*#census-fn*/
 function wcTok() {
   const m = (getComputedStyle(document.body).clipPath || "").match(/round\s+([\d.]+)px/);
   const b = x => x ? 1 : 0;
@@ -17493,6 +17572,7 @@ const baseSchemeLabel = p => {
   return window.I18N ? I18N.tk("set-appearance-base-color-scheme-o-" + m[0], m[1]) : m[1];
 };
 function bcsLabel() { const d = document.getElementById("sbasescheme"); if (d) d.textContent = baseSchemeLabel(themePref); }
+/*#census-fn*/
 function bcsTok() {
   const d = document.getElementById("sbasescheme");
   if (!d || !d.getClientRects().length) return "";
@@ -17560,6 +17640,7 @@ let csSet = 0;                             // the vault's opensidianCaretStyle (
 const csLabel = n => window.I18N ? I18N.tk("set-appearance-cursor-style-o" + n, CS_MODES[n]) : CS_MODES[n];
 function csApply() { if (typeof Ed !== "undefined" && Ed.setCaretStyle) Ed.setCaretStyle(csSet); }
 function csLoad(v) { const n = /^[0-6]$/.test(String(v)) ? +v : 0; csSet = n; csApply(); }   // vault entry (fontLoad)
+/*#census-fn*/
 function csTok() {
   let out = typeof Ed !== "undefined" && Ed.cstTok ? Ed.cstTok() : "";
   const d = document.getElementById("scaretstyle");
@@ -17664,6 +17745,7 @@ function openLangMenu(anchor) {
    [slangxy:<cx>,<cy>] the General > Language control's measured centre (a phase clicks it
    in any UI language, no OCR); while the language list is open, [langchk:<code>] = the
    row that carries the check mark (read off the DOM: the row holding .langchk) */
+/*#census-fn*/
 function langTok() {
   if (!window.I18N) return "";
   const c = document.getElementById("slang");
@@ -17683,13 +17765,13 @@ function langTok() {
 // COMPUTED direction of the focused pane's editor (follows the note, not the UI language).
 // Published on every refresh, not only while settings is open: a phase asserts the main
 // window's and the editor's direction with no modal on screen.
-CENSUS.push(() => {
+/*#census*/CENSUS.push(() => {
   let s = " [dir:" + (document.documentElement.dir === "rtl" ? "rtl" : "ltr") + "]";
   const ed = document.querySelector(".cm-editor.cm-focused") || document.querySelector("#main .pane.focused .cm-editor");
   if (ed) s += " [edir:" + getComputedStyle(ed).direction + "]";
   return s;
 });
-/* live switch: the settings modal is built once per open, so a language change rebuilds its
+/*#/census*//* live switch: the settings modal is built once per open, so a language change rebuilds its
    nav and the pane on screen (the menus, the palette and other modals build on open) */
 if (window.I18N) I18N.onChange(() => {
   const nav = $("snav");
@@ -17984,7 +18066,7 @@ function renderHk() {
     row.append(nm, keys, rs, add);
     list.appendChild(row);
   }
-  hkInfo = " [hk:" + rows.length + "]" + (hkRec ? " [hkrec:" + hkRec + "]" : "") + (confIds.size ? " [hkc:" + confIds.size + "]" : "");
+  hkInfo = /*#census*/" [hk:" + rows.length + "]" + (hkRec ? " [hkrec:" + hkRec + "]" : "") + (confIds.size ? " [hkc:" + confIds.size + "]" : "") + /*#/census*/"";
   updateTitle();
 }
 function hkKey(e) {                          // keyboard while settings is open
@@ -18062,7 +18144,7 @@ var wfA = null;               // gesture in flight: {dir, sx, sy, r, moved, seq}
    IPC resolves: pointerup ran, wfEnd set wfA = null, and THEN the await resumed and
    assigned wfA — a gesture nobody was holding. Every later pointermove, including
    the next drag's, then kept resizing with the DEAD gesture's direction and press
-   point: the west drag reported `[wfg:e:...+-1158,0]` (direction e, delta measured
+   point: the west drag reported [wfg:e:...+-1158,0] (direction e, delta measured
    from the previous drag's press x) and the window walked to its 320px floor.
    So every press takes a ticket, and a release or a newer press invalidates it: an
    anchor that arrives after its ticket expired is dropped instead of becoming state. */
@@ -18119,6 +18201,7 @@ function wfDragRegion(t) {    // is this event target part of the drag region?
    The smoke must never GUESS these points: a press that lands 1px inside the
    last tab exercises the tab path, not the window drag, and still "passes".
    Same reason [stx:] (R33.13) publishes the right strip's buttons. */
+/*#census-fn*/
 function wfHdrTok() {
   const ctr = el => {
     if (!el) return "-";
@@ -18147,6 +18230,7 @@ function wfHdrTok() {
    CURRENT view, read from the tooltip's first line, so the Obsidian tooltip is
    asserted too) and more@x,y (the ⋮). A graph pane that still shows a toggle
    reads `gg:mode-edit@…+more@…` and the smoke fails on it. */
+/*#census-fn*/
 function hdrActTok() {
   const out = [];
   let i = 0;
@@ -18244,7 +18328,7 @@ function wfDrag(ev) {
      window that just shrank away from the pointer). The gesture then stays armed AND
      the grip keeps pointer capture — so the NEXT press is retargeted to the OLD grip,
      no new gesture begins, and the dead gesture keeps resizing with its own direction
-     and press point: the west drag reported `[wfg:e:...+-1158,0]` and the window walked
+     and press point: the west drag reported [wfg:e:...+-1158,0] and the window walked
      to its 320px floor. `buttons === 0` on a move means the button is up whatever we
      were told, so end the gesture there — this is the only signal that survives a
      dropped release. */
@@ -18387,6 +18471,7 @@ function wrzPaint() { document.documentElement.classList.toggle("wf-nogrip", wrz
 /* census [wrz:<on|off>,<hits>]: on/off = the grips are armed; hits = how many of the 8 edge/corner
    points (1 px inside the viewport) land on a grip or show a *-resize cursor (elementFromPoint +
    the COMPUTED cursor), i.e. what the user's pointer meets there. Only built when the census is on. */
+/*#census-fn*/
 function wrzTok() {
   const W = innerWidth, H = innerHeight;
   const pts = [[W >> 1, 1], [W >> 1, H - 2], [W - 2, H >> 1], [1, H >> 1], [1, 1], [W - 2, 1], [1, H - 2], [W - 2, H - 2]];
@@ -18397,6 +18482,7 @@ function wrzTok() {
   }
   return " [wrz:" + (wrzOff() ? "off" : "on") + "," + n + "]";
 }
+/*#census-fn*/
 function wfTok() {
   const b = document.querySelectorAll("#wframe button").length;
   const g = document.querySelectorAll("#wrz i").length;
@@ -18967,6 +19053,7 @@ function fMarked(g, marks) {
   if (!fRead(g) && g.lp && Ed.hlUndrawn) for (const fh of Ed.hlUndrawn(g, "fd")) s.add(fh);
   return s;
 }
+/*#census-fn*/
 function fTok(g) {
   const st = g && g.find;
   if (!st || !st.open || !g.findEl) return "";
@@ -19009,6 +19096,7 @@ function fTok(g) {
    other vaults' names: a hit = bleed. seq proves the read is fresh.
    TEST-ONLY: inert unless the backend says OPENSIDIAN_VBPROBE=1 (vb_probe). */
 let vblState = null, vblSeq = 0, vblBusy = false;
+/*#census-fn*/
 async function vblRun() {
   if (vblBusy || !vaultPath) return;
   vblBusy = true;
@@ -19059,6 +19147,7 @@ inv("nob_probe").then(v => { nobProbe = !!v; if (nobProbe) updateTitle(); }).cat
 const NOB_RE = /obsidian/i, NOB_OK = /\.obsidian\b/gi;
 const NOB_SKIP = ".lp,.preview,.editor,#tree,#p-recent,#p-dirs";   // + the picker's vault paths (user content)
 const NOB_ATTRS = ["title", "aria-label", "aria-description", "placeholder", "alt", "label"];
+/*#census-fn*/
 function nobTok() {
   if (!nobProbe) return "";
   const hits = [];
@@ -19104,8 +19193,12 @@ function nobTok() {
 }
 /* [nobnav:] is read off the census, and nothing republished it when #snav
    scrolled (the other settings phases find nav entries by OCR, not by token),
-   so an entry below the fold stayed "-" however far the driver wheeled. Probe-only. */
-document.addEventListener("scroll", e => { if (nobProbe && e.target && e.target.id === "snav") updateTitle(); }, true);
+   so an entry below the fold stayed "-" however far the driver wheeled.
+   The same holds for settings.js [cpn=<pane>:x,y]: since #682 (Bases + Templater default ON, 2 more core entries)
+   a community plugin's tab starts below the fold of the 800px test window, and a driver that wheels #snav to reach
+   it needs the moved centre (T2 plgi18n / plgsettings). Census builds only (CENSUS_ON = test builds): a shipped
+   build publishes no census, so it never rebuilds the title on a nav scroll. */
+document.addEventListener("scroll", e => { if ((nobProbe || CENSUS_ON) && e.target && e.target.id === "snav") updateTitle(); }, true);
 /* perfhunt: scroll smoothness probe. Scrolling has no action to wrap, so a
    burst of scroll events (any scroller, capture phase) arms a rAF loop that
    records frame intervals until 250 ms pass without a scroll event, then emits
@@ -19177,6 +19270,7 @@ function psgWm(e) {
   const r2 = v => Math.round(v * 100) / 100;
   return [fam.replace(/[[\];|@\/,]/g, " "), s.fontWeight, r2(ls), r2(fs), ld, r2(base - cap), r2(cap)].join(",");
 }
+/*#census-fn*/
 function psgTok() {
   const pk = $("picker");
   const vis = e => e && e.getClientRects().length > 0;
@@ -19220,6 +19314,7 @@ function psgTok() {
      mn=<menu rect>@<act:centre,...>  rn=<rename field centre>,<value>  nt=<kind>:<text>  fo=<focused control>
      fv=<focused control shows a ring 1|0>  vs=<vault sheets>,<switched off>,<ids>  (theme, bridge, snippets: all off while it shows)
      sub=<sub-view mode>@<name field>@<path field>@<go button> err=<#p-err> dir=<ltr|rtl> */
+/*#census-fn*/
 function introTok() {
   const pk = $("picker");
   if (!pk || pk.hidden) return "";
@@ -19289,8 +19384,8 @@ function introTok() {
     ";vs=" + vs.length + "," + vs.filter(e => e.getAttribute("media") === "not all").length + "," + (vs.map(e => e.id || "snip").join(" ") || "-") +
     ";sub=" + ($("p-sub").hidden ? "-" : (pmode || "sub") + "@" + C($("p-name")) + "@" + C($("p-path")) + "@" + C($("p-go"))) + ";err=" + q($("p-err").textContent) + ";dir=" + cs(pk).direction + "]";
 }
-CENSUS.push(() => vaultPath ? introTok() : "");   // #577: the intro screen over an open vault (vault switcher) rides the pane census
-function psgPublish() {
+/*#census*/CENSUS.push(() => vaultPath ? introTok() : "");   // #577: the intro screen over an open vault (vault switcher) rides the pane census
+/*#/census*/function psgPublish() {
   if (!CENSUS_ON || !psgProbe || vaultPath || $("picker").hidden) return;   // census-gate: a census title, never without OPENSIDIAN_CENSUS=1
   const t = "Opensidian" + vargTok() + psgTok() + introTok() + sbarTok();   // #577 [intro:]; noscroll: the boot picker's root/element scrollbars too (the pane census never runs here)
   if (t === psgLast) return;

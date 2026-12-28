@@ -465,6 +465,76 @@ pub mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
+    /// the shape of the harness's huge.pdf (scripts/fixtures/gen-pdf.sh): n pages, each a
+    /// full-page colour fill + the page number in 240 pt std-14 Helvetica + a 40 pt
+    /// "page i of n" line — the text makes every render load and draw the Type1 font
+    pub fn huge_like_pdf(n: usize) -> Vec<u8> {
+        let pal = ["0.86 0.20 0.18", "0.18 0.45 0.86", "0.15 0.62 0.30", "0.95 0.70 0.10", "0.55 0.25 0.75"];
+        let mut objs: Vec<String> = Vec::new();
+        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 4 + 2 * i)).collect();
+        objs.push("<< /Type /Catalog /Pages 2 0 R >>".into());
+        objs.push(format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")));
+        objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
+        for i in 1..=n {
+            let c = format!(
+                "{} rg\n0 0 612 792 re\nf\nBT\n/F1 240 Tf\n1 1 1 rg\n210 360 Td\n({i}) Tj\nET\nBT\n/F1 40 Tf\n1 1 1 rg\n40 60 Td\n(page {i} of {n}) Tj\nET\n",
+                pal[(i - 1) % pal.len()]
+            );
+            objs.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+                3 + 2 * i
+            ));
+            objs.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()));
+        }
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offs = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offs.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).bytes());
+        for o in offs {
+            out.extend(format!("{o:010} 00000 n \n").bytes());
+        }
+        out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).bytes());
+        out
+    }
+
+    /// pdfsec A, the Rust half: what the app does between "the embed asked" and "page 1's
+    /// PNG is ready" for a 500-page PDF — the worker's load + parse, `pdf_info` (500 page
+    /// sizes) and page 1 rendered at a pane's width and PNG-encoded — in the build profile
+    /// the gate runs (a plain `cargo test` = [profile.dev] + its package overrides, see
+    /// Cargo.toml "pdfsec"). Best of 3, so one scheduler hiccup is not a red; the budget is
+    /// a third of the gate's 3 s, which also pays for the switcher, IPC and WebKit's decode.
+    #[test]
+    fn pdf_first_page_of_a_500_page_pdf_is_fast() {
+        const BUDGET_MS: u128 = 1000;
+        let p = tmp("huge500.pdf", &huge_like_pdf(500));
+        let f = File::open(&p).unwrap();
+        let mut best = u128::MAX;
+        let mut runs = Vec::new();
+        for _ in 0..3 {
+            let t0 = std::time::Instant::now();
+            let d = load_file(&f).expect("huge-like pdf parses");
+            let i = info(&d);
+            assert_eq!(i.pages, 500);
+            assert_eq!(i.sizes.len(), 500);
+            let png = page_png(&d, 1, 768).expect("page 1 renders");
+            let ms = t0.elapsed().as_millis();
+            assert_eq!(&png[1..4], b"PNG");
+            let wh = |b: &[u8], o: usize| u32::from_be_bytes(b[o..o + 4].try_into().unwrap());
+            // 612x792 pt at 768/612: f32 rounding may floor a side by one px
+            let (w, h) = (wh(&png, 16), wh(&png, 20));
+            assert!((767..=768).contains(&w) && (992..=994).contains(&h), "page 1 is {w}x{h}, want ~768x993");
+            runs.push(ms);
+            best = best.min(ms);
+        }
+        eprintln!("[pdfsec] load+info+page1(768px) png: runs {runs:?} ms, best {best} ms (budget {BUDGET_MS})");
+        assert!(best <= BUDGET_MS, "500-page pdf: load + info + page 1 took {best} ms (> {BUDGET_MS}); runs {runs:?}");
+        let _ = std::fs::remove_file(&p);
+    }
+
     #[test]
     fn pdf_broken_and_oversize_load_nothing_and_never_panic() {
         let p = tmp("broken.pdf", b"%PDF-1.4\n1 0 obj << /Type /Catalog");

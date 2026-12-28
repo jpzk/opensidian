@@ -677,6 +677,7 @@
     if (w) ptr = { x: e.clientX, y: e.clientY, w };
   }, true);
 
+  /*#census-fn*/
   function census() {
     const esc = s => String(s).replace(/[[\]|@\n]/g, "_");
     let t = "";
