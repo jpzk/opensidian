@@ -13,7 +13,8 @@
 #               release.yml); `restore` purges them before the deb install, so the deb sees the stock runner.
 #   fedora-44 = the pinned env; `rpm -i <rpm>` WITHOUT dnf/--nodeps: every Requires of the rpm must be
 #               satisfied by the pinned Fedora 44 set.
-#   debian-12 = debian:bookworm-20261005 (2026-10-06) by multi-arch index digest, portable only.
+#   debian-12 = debian:bookworm-20261005 (2026-10-06) by multi-arch index digest, portable only; with
+#               $HOST_LIBS set, ubuntu-host-libs.sh install runs in it first (pinned, snapshot.debian.org).
 # rc 0 = every launch PASS (and installed binary sha256 == the AppImage binary).
 set -euo pipefail
 TGT=${1:?target} P=${2:?portable} B=${3:?binary sha256} PKG=${4:-}
@@ -40,7 +41,13 @@ case "$TGT" in
   fedora-44) RUN=(podman exec "$XC") APPDIR=/w ;;
   debian-12) TC=smoke-t-$$
              podman run -d --name "$TC" --network=host -v "$X11:$X11" -v "$ROOT:/w" -w /w "$DEBIAN12" sleep infinity >/dev/null
-             RUN=(podman exec "$TC") APPDIR=/w ;;
+             RUN=(podman exec "$TC") APPDIR=/w
+             # #725: the portable's host-library class (pinned: $HOST_LIBS_FILE at $HOST_SNAP, release.yml) as on a
+             # desktop Debian 12, so the launch fails on the glibc floor rather than on rc 127 (info row)
+             if [ -n "${HOST_LIBS:-}${HOST_LIBS_FILE:-}" ]; then
+               podman exec -e HOST_LIBS -e HOST_LIBS_FILE -e HOST_SNAP "$TC" bash packaging/ci/ubuntu-host-libs.sh install \
+                 || say "host libraries not installed (above); the launch runs without them"
+             fi ;;
   *) die "unknown target $TGT" ;;
 esac
 rc=0
