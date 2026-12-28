@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # smoke-run.sh <target> <portable.AppImage> <binary-sha256> [<pkg.deb|pkg.rpm>]   (release.yml job smoke)
+# $SLIM = the slim AppImage (#725: slim launch leg, dist/smoke-slim.log); $SLIM_GATE=1 = its FAIL fails the
+# row, else it is recorded only. The slim runs where its documented host dependency (WebKitGTK 4.1) is:
+#   fedora-44 = the pinned env (fedora-pkgset.lock.tsv carries webkit2gtk4.1, = `dnf install webkit2gtk4.1`)
+#   ubuntu-26.04 = after the deb install (its Depends pull libwebkit2gtk-4.1-0, = `apt install libwebkit2gtk-4.1-0`)
+#   ubuntu-24.04 / debian-12 = as is (below the glibc floor; launch-smoke.sh reports it, info rows)
 # Paths are relative to the repo root. Writes dist/smoke-portable.log (+ dist/smoke-installed.log).
 # Nothing here comes from a floating repo except what the deb install itself is about:
 #   X server  = Xvfb + xwininfo of the PINNED Fedora 44 env (fedora-env.sh: digest-pinned OCI +
@@ -51,7 +56,16 @@ case "$TGT" in
   *) die "unknown target $TGT" ;;
 esac
 rc=0
+slim() {  # #725 slim launch leg (header): WebKitGTK 4.1 must come from the target, nothing is installed here
+  [ -n "${SLIM:-}" ] || return 0
+  say "slim: WebKitGTK 4.1 on the target: $("${RUN[@]}" sh -c 'v=$(rpm -q webkit2gtk4.1 2>/dev/null) && echo "$v" || dpkg-query -W -f "\${Package} \${Version}\n" libwebkit2gtk-4.1-0 2>/dev/null || echo none')"
+  chmod +x "$SLIM"
+  if bash packaging/ci/launch-smoke.sh "$TGT slim" 120 "$APPDIR/$SLIM" "${RUN[@]}" | tee dist/smoke-slim.log; then :
+  elif [ "${SLIM_GATE:-0}" = 1 ]; then rc=1
+  else say "slim FAIL recorded only (SLIM_GATE=${SLIM_GATE:-0})"; fi
+}
 bash packaging/ci/launch-smoke.sh "$TGT portable" 120 "$APPDIR/$P" "${RUN[@]}" | tee dist/smoke-portable.log || rc=1
+[ "$TGT" = ubuntu-26.04 ] || slim
 if [ -n "$PKG" ]; then
   case "$TGT" in
     ubuntu-26.04) if [ -f dist/host-dpkg-before.tsv ]; then bash packaging/ci/ubuntu-host-libs.sh restore; fi
@@ -74,4 +88,5 @@ if [ -n "$PKG" ]; then
   [ "$got" = "$B" ] || { say "installed binary != AppImage binary ($B)"; rc=1; }
   bash packaging/ci/launch-smoke.sh "$TGT installed" 120 /usr/bin/opensidian "${RUN[@]}" | tee dist/smoke-installed.log || rc=1
 fi
+[ "$TGT" != ubuntu-26.04 ] || slim   # after the deb install: libwebkit2gtk-4.1-0 came with its Depends
 exit $rc
