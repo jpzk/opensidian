@@ -3,29 +3,37 @@
 # Opensidian
 Open-source and non-profit under GPLv3, vault-compatible cross-platform markdown notes app. It's based on Rust + Tauri v2 and under heavy development. We're looking for Linux distribution maintainers. Not affiliated with or endorsed by Obsidian or Dynalist Inc.; "Obsidian" is their trademark. Opensidian is a clean-room functional clone: it reimplements Obsidian's behaviour from the outside and contains none of its code.
 
+## What's new in Opensidian 1.0
+- **Templater** and **Bases** are new core plugins, on by default in new vaults. Templater runs templates with Opensidian's own interpreter (user scripts and system commands are not supported); Bases shows `.base` files as table, cards, list and kanban views.
+- **Agent** is a new AI chat in the sidebar that works with your own model. It is off by default and asks before it changes a note.
+- **New decoration:** every editor pane is a rounded card on the window background, with small gaps between split panes instead of divider lines.
+- **Vim key bindings**, heading folding, PDF export (Linux), sort order in the file explorer and one file menu for every file type.
+
+All changes: [Opensidian 1.0 release notes](https://github.com/jpzk/opensidian/releases/tag/v1.0).
+
 ## Install
 
 ### Linux x86_64 — packages
 
-Download one from the [0.9.9 release](https://github.com/jpzk/opensidian/releases/tag/v0.9.9):
+Download one from the [1.0 release](https://github.com/jpzk/opensidian/releases/tag/v1.0):
 
 | Download | Choose it if | Tested on |
 |---|---|---|
-| [slim AppImage](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-x86_64-slim.AppImage) | you want the smallest file and have WebKitGTK 4.1 | Fedora 44 (`sudo dnf install webkit2gtk4.1`), Ubuntu 26.04 LTS (`sudo apt install libwebkit2gtk-4.1-0`) |
-| [portable AppImage](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-x86_64-portable.AppImage) | you want nothing to install: WebKit is bundled (needs only the X11/GL/font libraries every desktop has) | Fedora 44, Ubuntu 26.04 LTS |
-| [Flatpak](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-x86_64.flatpak) | you want it sandboxed; pulls the GNOME 49 runtime from Flathub on first install | Fedora 44, Ubuntu 26.04 LTS (`flatpak` package installed) |
-| [RPM](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-x86_64.rpm) | you run Fedora and want a system package with a menu entry and icon; dnf pulls WebKitGTK 4.1 for you | Fedora 44 (see the RPM note below) |
-| [DEB](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-x86_64.deb) | you run Debian or Ubuntu and want a system package with a menu entry and icon; apt pulls WebKitGTK 4.1 for you | Debian 13, Ubuntu 26.04 LTS (`sudo apt install ./opensidian-0.9.9-x86_64.deb`) |
+| [slim AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-x86_64-slim.AppImage) | you want the smallest file and have WebKitGTK 4.1 | Fedora 44 (`sudo dnf install webkit2gtk4.1`), Ubuntu 26.04 LTS (`sudo apt install libwebkit2gtk-4.1-0`) |
+| [portable AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-x86_64-portable.AppImage) | you want nothing to install: WebKit is bundled (needs only the X11/GL/font libraries every desktop has) | Fedora 44, Ubuntu 26.04 LTS |
+| [Flatpak](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-x86_64.flatpak) | you want it sandboxed; pulls the GNOME 49 runtime from Flathub on first install | Fedora 44, Ubuntu 26.04 LTS (`flatpak` package installed) |
+| [RPM](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-x86_64.rpm) | you run Fedora and want a system package with a menu entry and icon; dnf pulls WebKitGTK 4.1 for you | Fedora 44 (see the RPM note below) |
+| [DEB](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-x86_64.deb) | you run Debian or Ubuntu and want a system package with a menu entry and icon; apt pulls WebKitGTK 4.1 for you | Debian 13, Ubuntu 26.04 LTS (`sudo apt install ./opensidian-1.0-x86_64.deb`) |
 
 **Linux aarch64 (64-bit ARM):** the same five formats are in the release:
-[slim AppImage](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64-slim.AppImage),
-[portable AppImage](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64-portable.AppImage),
-[Flatpak](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64.flatpak),
-[RPM](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64.rpm),
-[DEB](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-aarch64.deb).
+[slim AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-aarch64-slim.AppImage),
+[portable AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-aarch64-portable.AppImage),
+[Flatpak](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-aarch64.flatpak),
+[RPM](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-aarch64.rpm),
+[DEB](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-aarch64.deb).
 
-Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS),
-[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
+Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS),
+[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
 
 **glibc ≥ 2.43, current distros only:** the AppImages, DEB and RPM are built on Ubuntu 26 and need glibc 2.43 or newer,
 so they do not start on older distros such as Ubuntu 24.04 LTS or Debian 12. On an older distro, use the Flatpak, which brings its own runtime.
@@ -36,7 +44,7 @@ signed Fedora repositories, and skip the signature check only for the one file y
 
 ```sh
 sudo dnf install webkit2gtk4.1 gstreamer1-plugins-good    # dependencies, signature-checked as usual
-sudo rpm -Uvh --nosignature opensidian-0.9.9-x86_64.rpm  # install or upgrade; fetches nothing else
+sudo rpm -Uvh --nosignature opensidian-1.0-x86_64.rpm  # install or upgrade; fetches nothing else
 ```
 
 The RPM requires `gstreamer1-plugins-good`, which audio recordings (WebM/Opus) need to play, so install it with the dependencies above.
@@ -45,16 +53,16 @@ Avoid `dnf install --nogpgcheck` here: it also turns off the signature checks fo
 
 ### macOS — Apple silicon and Intel
 
-Download one from the [0.9.9 release](https://github.com/jpzk/opensidian/releases/tag/v0.9.9):
+Download one from the [1.0 release](https://github.com/jpzk/opensidian/releases/tag/v1.0):
 
 | Download | Choose it if | Minimum macOS |
 |---|---|---|
-| [universal dmg](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-universal.dmg) (recommended) | you want one app for both Apple silicon and Intel Macs: open the dmg and drag Opensidian to Applications | 11 on Apple silicon, 10.15 on Intel |
-| [Apple silicon zip](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-macos-aarch64-unsigned.app.zip) | you want an Apple silicon only zip instead of the dmg: unzip it and move `Opensidian.app` to Applications | 11 (Big Sur) |
-| [Intel zip](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-macos-x86_64-unsigned.app.zip) | you want an Intel only zip instead of the dmg: unzip it and move `Opensidian.app` to Applications | 10.15 (Catalina) |
+| [universal dmg](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-universal.dmg) (recommended) | you want one app for both Apple silicon and Intel Macs: open the dmg and drag Opensidian to Applications | 11 on Apple silicon, 10.15 on Intel |
+| [Apple silicon zip](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-macos-aarch64-unsigned.app.zip) | you want an Apple silicon only zip instead of the dmg: unzip it and move `Opensidian.app` to Applications | 11 (Big Sur) |
+| [Intel zip](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-macos-x86_64-unsigned.app.zip) | you want an Intel only zip instead of the dmg: unzip it and move `Opensidian.app` to Applications | 10.15 (Catalina) |
 
-Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS),
-[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
+Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS),
+[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
 Tested on macOS 27 (by the maintainer) and macOS 26 (CI launch smoke on Apple silicon and Intel). Older versions down to the minimum are supported by the toolkit but not tested yet.
 
 **Unsigned, first launch:** the macOS builds are not signed or notarized by Apple yet (signing and notarization are coming soon),
@@ -72,18 +80,18 @@ gpgv --keyring ./opensidian.gpg SHA256SUMS.asc SHA256SUMS   # key import: step 1
 
 ### Windows — x86_64
 
-Download one from the [0.9.9 release](https://github.com/jpzk/opensidian/releases/tag/v0.9.9):
+Download one from the [1.0 release](https://github.com/jpzk/opensidian/releases/tag/v1.0):
 
 | Download | Choose it if |
 |---|---|
-| [installer](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-windows-x86_64-unsigned-setup.exe) (recommended) | you want Opensidian installed: it installs for the current user, no administrator rights needed |
-| [portable exe](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-windows-x86_64-unsigned.exe) | you want the same program without installing it |
+| [installer](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-windows-x86_64-unsigned-setup.exe) (recommended) | you want Opensidian installed: it installs for the current user, no administrator rights needed |
+| [portable exe](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-windows-x86_64-unsigned.exe) | you want the same program without installing it |
 
 Opensidian uses the WebView2 runtime that ships with Windows.
 
-Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS),
-[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
-SBOM: [opensidian-0.9.9-windows-x86_64.cdx.json](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-windows-x86_64.cdx.json) (CycloneDX, scanned for CVEs in CI).
+Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS),
+[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
+SBOM: [opensidian-1.0-windows-x86_64.cdx.json](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-windows-x86_64.cdx.json) (CycloneDX, scanned for CVEs in CI).
 
 **Unsigned, first launch:** the Windows files are not code-signed yet (no Authenticode signature),
 so on the first start Microsoft Defender SmartScreen shows "Windows protected your PC".
@@ -92,11 +100,11 @@ Check the download first, then click **More info** › **Run anyway**.
 **Verify on Windows** before the first launch, in PowerShell:
 
 ```powershell
-Get-FileHash .\opensidian-0.9.9-windows-x86_64-unsigned-setup.exe -Algorithm SHA256   # the hash must equal ...
+Get-FileHash .\opensidian-1.0-windows-x86_64-unsigned-setup.exe -Algorithm SHA256   # the hash must equal ...
 Select-String -Path .\SHA256SUMS -Pattern 'windows-x86_64-unsigned-setup\.exe$'   # ... the one listed here
 ```
 
-For the portable exe, use `.\opensidian-0.9.9-windows-x86_64-unsigned.exe` and the pattern `'windows-x86_64-unsigned\.exe$'`. To check the signature of `SHA256SUMS` itself, see step 1 of [Verify your download](#verify-your-download).
+For the portable exe, use `.\opensidian-1.0-windows-x86_64-unsigned.exe` and the pattern `'windows-x86_64-unsigned\.exe$'`. To check the signature of `SHA256SUMS` itself, see step 1 of [Verify your download](#verify-your-download).
 
 ### Arch Linux & Omarchy
 
@@ -128,8 +136,8 @@ Put the file(s) you downloaded in one directory together with `SHA256SUMS` and `
    (the same key as v0.9.2, v0.9.3 and v0.9.4):
 
    ```sh
-   curl -LO https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS \
-        -LO https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS.asc
+   curl -LO https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS \
+        -LO https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS.asc
    gpg --keyserver hkps://keys.openpgp.org --recv-keys A6E69ED6BC4779F3281721484CC1AFDE15B64EA3
    gpg --export A6E69ED6BC4779F3281721484CC1AFDE15B64EA3 > opensidian.gpg
    gpgv --keyring ./opensidian.gpg SHA256SUMS.asc SHA256SUMS   # accepts only this key
@@ -149,11 +157,11 @@ Put the file(s) you downloaded in one directory together with `SHA256SUMS` and `
 
    ```sh
    # repeat for each file you downloaded
-   gh attestation verify opensidian-0.9.9-x86_64.rpm -R jpzk/opensidian \
+   gh attestation verify opensidian-1.0-x86_64.rpm -R jpzk/opensidian \
      --signer-workflow jpzk/opensidian/.github/workflows/release.yml \
      --deny-self-hosted-runners
-   gh release verify v0.9.9 -R jpzk/opensidian   # the release itself (it is immutable)
-   gh release verify-asset v0.9.9 opensidian-0.9.9-x86_64.rpm -R jpzk/opensidian   # each file is pinned by the release attestation
+   gh release verify v1.0 -R jpzk/opensidian   # the release itself (it is immutable)
+   gh release verify-asset v1.0 opensidian-1.0-x86_64.rpm -R jpzk/opensidian   # each file is pinned by the release attestation
    ```
 
    v0.9.2 and earlier releases have no attestations.
