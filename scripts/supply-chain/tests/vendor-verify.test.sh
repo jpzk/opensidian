@@ -39,18 +39,20 @@ fresh; jq '(.libraries[]|select(.name=="prismjs")|.published)="2025-03-11T00:00:
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "lock publish date != registry time (prismjs)"
 fresh; jq '(.libraries[]|select(.name=="pdfjs-dist")|.added)="2026-09-15"' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule (pdfjs-dist added 2026-09-15, not >= 7/42 days after its publish date)"
-# age_exemption: the only ways past the six-week rule are a security fix or an operator waiver (mermaid 12.3.0
-# carries a security-fix exemption, GHSA-238p-pmpm-9mq7). Every malformed form fails.
-mmsel='(.libraries[]|select(.name=="mermaid"))'
-fresh; jq "$mmsel.age_exemption={reason:\"security-fix\",advisories:[\"GHSA-238p-pmpm-9mq7\"],approved:\"test\"}" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
-  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 0 "age_exemption: well-formed security-fix form still accepted (mermaid 12.3.0)"
-fresh; jq "del($mmsel.age_exemption)" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
-  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule: mermaid 12.3.0 without its age_exemption"
-fresh; jq "$mmsel.age_exemption.reason=\"convenience\"" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+# age_exemption: the only ways past the six-week rule are a security fix or an operator waiver. No library
+# needs one since mermaid became a bundle (estk), so the fixture moves pdfjs-dist 6.4.299 (published
+# 2026-10-03) to added 2026-10-20 (17 days: inside the six weeks) with a security-fix exemption. Every malformed form fails.
+mmsel='(.libraries[]|select(.name=="pdfjs-dist"))'
+mmfx="$mmsel.added=\"2026-10-20\" | $mmsel.age_exemption={reason:\"security-fix\",advisories:[\"GHSA-238p-pmpm-9mq7\"],approved:\"test\"}"
+fresh; jq "$mmfx" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 0 "age_exemption: well-formed security-fix form accepted (pdfjs-dist added 17 days after publish)"
+fresh; jq "$mmfx | del($mmsel.age_exemption)" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule: pdfjs-dist added 17 days after publish without an age_exemption"
+fresh; jq "$mmfx | $mmsel.age_exemption.reason=\"convenience\"" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "age_exemption: reason is neither security-fix nor operator-waiver"
-fresh; jq "$mmsel.age_exemption.advisories=[]" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+fresh; jq "$mmfx | $mmsel.age_exemption.advisories=[]" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "age_exemption: no advisory named"
-fresh; jq "$mmsel.age_exemption.advisories+=[\"see issue\"] | $mmsel.age_exemption.max_days=0" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+fresh; jq "$mmfx | $mmsel.age_exemption.advisories+=[\"see issue\"] | $mmsel.age_exemption.max_days=0" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "age_exemption: non-advisory id + unknown key"
 fresh; printf 'Prism.languages.x={};\n' >>"$scratch/vendor/prism/prism-components.js"; expect 1 "appended bytes in prism/prism-components.js (#186 concat)"
 fresh; jq '(.libraries[]|select(.name=="prismjs")|.files[]|select(.concat)|.concat)|=(.[1:]+.[:1])' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \

@@ -3,8 +3,8 @@
 # vendor-sbom.sh: on the repo it emits valid CycloneDX 1.6 (jq -e) built from vendor.lock.json,
 # with mathjax, pdfjs-dist, prismjs, moment and every non-dev package of the committed
 # CodeMirror package-lock.json; it emits NOTHING and exits non-zero when vendor-verify fails
-# (flipped byte, VENDOR.md back, unlisted file). The 74 npm packages bundled in mermaid.min.js
-# (LICENSES-bundled.txt) are components the mermaid component dependsOn; a malformed list fails
+# (flipped byte, VENDOR.md back, unlisted file). The mermaid.min.js bundle (rebuilt, estk) dependsOn its
+# esbuild-bundled package-lock packages + the vendor-embedded.tsv rows; a changed licence list fails
 # closed. Scratch copies only (mktemp). Needs network
 # (vendor-verify.sh talks to the npm registry).
 set -euo pipefail
@@ -51,27 +51,32 @@ jq -e --arg l "$applic" 'any(.metadata.component.properties[]; .name == "opensid
     and all(.components[]; (.licenses // []) | length > 0)' "$t/bom.json" >/dev/null \
   && ok "D: ui/vendor aggregate root licensed $applic (src-tauri/Cargo.toml), every component licensed" || bad "D: ui/vendor root not licensed $applic or a component without license"
 
-# G4: the npm packages bundled inside mermaid.min.js (LICENSES-bundled.txt) are components,
-# each with version + license + registry URL, and the mermaid component dependsOn all of them
-bl=$root/ui/vendor/mermaid/LICENSES-bundled.txt
-nb=$(grep -cE '^={20,}$' "$bl")
-if [ -s "$t/bom.json" ] && jq -e --argjson nb "$nb" '
-     [.components[] | select(.properties // [] | map(.name) | index("opensidian:bundled_in"))] as $b
-     | ($b | length) == $nb and $nb == 74
-     and ($b | all(.version != null and (.purl | startswith("pkg:npm/"))
-                   and (.licenses | length) == 1
-                   and (.externalReferences[0].url | startswith("https://registry.npmjs.org/"))))
-     and ((.dependencies[] | select(.ref == "pkg:npm/mermaid@12.3.0") | .dependsOn | sort) == ($b | map(."bom-ref") | sort))
-     and ($b[] | select(.name == "dompurify") | .licenses) == [{expression: "MPL-2.0 OR Apache-2.0"}]
-     and ($b[] | select(.name == "elkjs") | .licenses) == [{expression: "EPL-2.0 OR GPL-3.0-or-later"}]
-     and ($b[] | select(.name == "chevrotain") | .licenses == [{license: {id: "Apache-2.0"}}])
-     and ($b[] | select(.name == "chevrotain-allstar") | .licenses == [{license: {id: "MIT"}}]
-              and (.properties | map(.name) | index("opensidian:version-note")))
-     and ([$b[] | select(.name == "d3-array") | .version] | sort) == ["2.12.1", "3.2.4"]
-     and ([$b[] | select(.purl == "pkg:npm/%40braintree/sanitize-url@7.1.2")] | length) == 1
+# G4: mermaid.min.js is a bundle rebuilt from upstream mermaid 12.3.0 (estk, es-toolkit GHSA-mc5p-3gj7-h877):
+# every package of build/bundled.txt (esbuild metafile) is a pkg:npm component from build/package-lock.json and
+# every mermaid row of vendor-embedded.tsv (compiled into upstream's dist) an embedded component; the bundle
+# component dependsOn exactly those; es-toolkit only at 1.53.1; licenses (id + expression) kept
+mbt=$root/ui/vendor/mermaid/build/bundled.txt
+mwant=$( { sed -E 's/^(@?[^@]+)@(.*)$/\1 \2/' "$mbt"; awk -F'\t' '!/^#/ && $1 == "mermaid" {print $4" "$5}' "$here/vendor-embedded.tsv"; } \
+  | jq -Rn -c '[inputs | select(. != "") | split(" ") | "pkg:npm/\(.[0] | sub("^@"; "%40"))@\(.[1])"] | sort')
+if [ -s "$t/bom.json" ] && jq -e --argjson w "$mwant" '
+     (.dependencies[] | select(.ref == "file:ui/vendor/mermaid/mermaid.min.js") | .dependsOn | sort) == $w
+     and ($w | length) == 79
+     and ([.components[] | select(.name == "es-toolkit") | .version] | unique) == ["1.53.1"]
+     and ([.components[] | select(.name == "vscode-languageserver")] | length) == 0
+     and (.components[] | select(."bom-ref" == "file:ui/vendor/mermaid/mermaid.min.js") | .type == "file")
+     and (.components[] | select(.purl == "pkg:npm/mermaid@12.3.0") | .hashes[0].alg == "SHA-512")
+     and (.components[] | select(.name == "dompurify") | .licenses) == [{expression: "MPL-2.0 OR Apache-2.0"}]
+     and (.components[] | select(.name == "elkjs") | .licenses) == [{expression: "EPL-2.0 OR GPL-3.0-or-later"}]
+     and (.components[] | select(.name == "chevrotain") | .licenses == [{license: {id: "Apache-2.0"}}])
+     and (.components[] | select(.name == "chevrotain-allstar") | .licenses == [{license: {id: "MIT"}}]
+              and (.properties | any(.name == "opensidian:embedded_in" and (.value | startswith("ui/vendor/mermaid/mermaid.min.js")))))
+     and (.components[] | select(.name == "khroma") | .licenses == [{license: {id: "MIT"}}])
+     and ([.components[] | select(.name == "d3-array") | .version] | sort) == ["2.12.1", "3.2.4"]
+     and ([.components[] | select(.purl == "pkg:npm/%40braintree/sanitize-url@7.1.2")] | length) == 1
      and ([.dependencies[].dependsOn[]] - [.components[]."bom-ref"] | length) == 0
-   ' "$t/bom.json" >/dev/null; then ok "mermaid: $nb bundled pkg:npm components, mermaid dependsOn all, licenses (id + expression)"
-else bad "mermaid bundled components (jq -e)"; fi
+     and ([.dependencies[].ref] | length) == ([.dependencies[].ref] | unique | length)
+   ' "$t/bom.json" >/dev/null; then ok "mermaid bundle: 79 components (70 bundled + 9 embedded), dependsOn exact, es-toolkit 1.53.1 only, licenses (id + expression)"
+else bad "mermaid bundle components (jq -e)"; fi
 
 fresh() { rm -rf "$t/v"; cp -a "$root/ui/vendor" "$t/v"; }
 neg() { # $1 = label; expects rc!=0 and empty stdout
@@ -85,10 +90,13 @@ fresh; echo x >"$t/v/stray.js"; neg "unlisted ui/vendor/stray.js"
 mb=$t/v/mermaid/LICENSES-bundled.txt
 fresh; sed -i 's/^d3-array@3.2.4  (SPDX: ISC)$/d3-array 3.2.4 (ISC)/' "$mb"; neg "mermaid bundled: malformed package line"
 fresh; sed -i 's|^source: https://registry.npmjs.org/cytoscape/-/cytoscape-3.34.0.tgz$|source: https://evil.example/cytoscape-3.34.0.tgz|' "$mb"; neg "mermaid bundled: non-registry source URL"
-fresh; sed -i '1s/(mermaid 12.3.0)/(mermaid 11.17.2)/' "$mb"; neg "mermaid bundled: title names another mermaid version"
+fresh; sed -i '1s/(mermaid 12.3.0,/(mermaid 11.17.2,/' "$mb"; neg "mermaid bundled: title names another mermaid version (LICENSES-bundled.txt asset sha256)"
 fresh; printf '%s
 ' '=====================================================================' 'stray@1.0.0  (SPDX: MIT)' >>"$mb"; neg "mermaid bundled: truncated last block"
 fresh; rm "$mb"; neg "mermaid bundled: LICENSES-bundled.txt missing"
+fresh; printf 'x' | dd of="$t/v/mermaid/mermaid.min.js" bs=1 seek=100000 conv=notrunc status=none; neg "flipped byte in mermaid/mermaid.min.js (bundle sha256)"
+fresh; jq '(.packages["node_modules/es-toolkit"]) |= (.version = "1.45.1" | .resolved = "https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.45.1.tgz")' \
+  "$t/v/mermaid/build/package-lock.json" >"$t/pl" && mv "$t/pl" "$t/v/mermaid/build/package-lock.json"; neg "mermaid build lock back on es-toolkit 1.45.1 (lock packages != package-lock)"
 
 # #299 G2: npm packages compiled INTO mathjax/tex-chtml-full.js (no package-lock ships with it) come
 # from the pinned table vendor-embedded.tsv: one pkg:npm component each (Apache-2.0 per registry,
@@ -121,4 +129,7 @@ fresh; sed 's/\tApache-2.0\tsha512-R75/\t\tsha512-R75/' "$et" >"$t/e4.tsv"; negE
 fresh; { cat "$et"; grep '^mathjax.*mhchemparser' "$et"; } >"$t/e5.tsv"; negE "G2: duplicate row" "twice" "$t/e5.tsv"
 fresh; { cat "$et"; printf 'nosuchlib\t1.0.0\tx.js\tfoo\t1.0.0\tMIT\tsha512-AAAA\tm\te\n'; } >"$t/e6.tsv"; negE "G2: row for a host not in the lock" "not a locked library" "$t/e6.tsv"
 fresh; sed 's/\tsha512-Hqa4[^\t]*\t/\tsha1-abc\t/' "$et" >"$t/e7.tsv"; negE "G2: non-sha512 integrity" "bad row" "$t/e7.tsv"
+fresh; sed 's/^mermaid\t12\.3\.0\t/mermaid\t12.2.0\t/' "$et" >"$t/e8.tsv"; negE "G2: rows only for another mermaid version (bundle host)" "no embedded rows for locked mermaid 12.3.0" "$t/e8.tsv"
+fresh; sed 's/LLStarLookaheadStrategy/LLStarLookaheadStrategy_NOT_IN_BUNDLE/' "$et" >"$t/e9.tsv"; negE "G2: marker absent from the mermaid bundle" "marker not found" "$t/e9.tsv"
+fresh; sed 's|\tmermaid/mermaid.min.js\tfastdom|\tmermaid/LICENSE\tfastdom|' "$et" >"$t/e10.tsv"; negE "G2: file not the mermaid bundle" "not a locked file of mermaid" "$t/e10.tsv"
 exit $fails
