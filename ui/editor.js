@@ -3503,6 +3503,7 @@ Object.assign(Ed, {
     // g.lp.focus() (tab switch, palette close, title edit) = focus the editor
     lp.focus = () => { if (!cm.hasFocus) cm.focus(); };
     Ed.wheelOwn(cm.scrollDOM);
+    Ed.scrollKeep(cm);   // #697: a CM6 redraw does not move the scroller
     return lp;
   },
   onUpdate(g, v, u) {
@@ -4052,6 +4053,37 @@ Ed.scrollToLine = function (g, line) {
   const d = cm.state.doc, i = Math.min(d.lines - 1, Math.max(0, Math.floor(line))), f = Math.min(1, Math.max(0, line - i));
   if (i === 0 && f === 0) { Ed.land(cm, { top: true }); return; }   // line 0 = the top of the note (title in view)
   Ed.land(cm, { l: i, f }, true);
+};
+/* #697: CM6's own redraw must not move the scroller. When a scroll brings new lines
+   in, CM6's measure loop rebuilds the drawn range (docView.update) and expects the
+   scroller where it left it (its anchor correction runs after, against the height
+   map). On WebKitGTK the rebuild itself was seen dropping scrollTop by 450-1050 px
+   near the bottom with scrollHeight unchanged, the height map exact (estimate ==
+   DOM height) and no script write or layout read in between (box scrollsync
+   SSDIAG U-718h7854, L0 n0): every wheel burst lost most of its way down and edit
+   mode never reached the end (clamp L272 vs read L293). Undo exactly that: inside
+   measure, if docView.update moved scrollTop while scrollHeight stayed the same,
+   put it back. A redraw that changes the height is left to CM6's correction. The
+   live docView is re-wrapped when setState replaces it. */
+Ed.scrollKeep = function (cm) {
+  if (!cm || cm._osKeep || typeof cm.measure !== "function") return;
+  const sc = cm.scrollDOM, ms = cm.measure;
+  let inM = 0;
+  const hook = () => {
+    const dv = cm.docView;
+    if (!dv || dv._osKeep || typeof dv.update !== "function") return;
+    const up = dv.update; dv._osKeep = 1;
+    dv.update = function () {
+      if (!inM) return up.apply(this, arguments);
+      const st = sc.scrollTop, h = sc.scrollHeight;
+      const r = up.apply(this, arguments);
+      if (sc.scrollHeight === h && Math.abs(sc.scrollTop - st) > 1) sc.scrollTop = st;
+      return r;
+    };
+  };
+  cm._osKeep = 1;
+  cm.measure = function () { hook(); inM++; try { return ms.apply(this, arguments); } finally { inM--; } };
+  hook();
 };
 /* the editor scroller OWNS its plain vertical wheel. CM6 virtualises: lines it has
    not drawn carry ESTIMATED (or, after the .lp.src restyle, stale) heights, and when
