@@ -327,9 +327,9 @@ jobs:
           - { target: fedora-44,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
           - { target: fedora-44,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false, hostlibs: noble }
-          - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false, hostlibs: noble }
+          - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false, hostlibs: "" }   # noble pins = amd64 closure
           - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false, hostlibs: bookworm }
-          - { target: debian-12,    arch: aarch64, runner: ubuntu-26.04-arm, gate: false, hostlibs: bookworm }
+          - { target: debian-12,    arch: aarch64, runner: ubuntu-26.04-arm, gate: false, hostlibs: "" }   # bookworm pins = amd64 closure
     permissions:
       contents: read
     env:
@@ -429,8 +429,9 @@ jobs:
       # dated snapshot >= 6 weeks old). These rows cannot PASS: glibc 2.39 / 2.36 < the 2.43 floor
       # (launch-smoke.sh reports it). The libs are there so that the launch fails on the glibc floor,
       # not on rc 127 for whichever soname is missing first. Fail-soft: an info row must still launch.
+      # The pins are an amd64 closure: aarch64 rows (hostlibs '') skip this and keep the bare rc 127.
       - name: host libraries for the portable (info row, pinned)
-        if: ${{ matrix.target == 'ubuntu-24.04' }}
+        if: ${{ matrix.target == 'ubuntu-24.04' && matrix.hostlibs != '' }}
         continue-on-error: true
         shell: bash
         env:
@@ -449,8 +450,8 @@ jobs:
         env:
           # debian-12 only: smoke-run.sh installs these in the debian:12 container (snapshot.debian.org,
           # = host-libs-bookworm.pins); empty for every other row
-          HOST_LIBS_FILE: ${{ matrix.target == 'debian-12' && format('packaging/ci/host-libs-{0}.pins', matrix.hostlibs) || '' }}
-          HOST_SNAP: ${{ matrix.target == 'debian-12' && '20261005T000000Z' || '' }}
+          HOST_LIBS_FILE: ${{ matrix.target == 'debian-12' && matrix.hostlibs != '' && format('packaging/ci/host-libs-{0}.pins', matrix.hostlibs) || '' }}
+          HOST_SNAP: ${{ matrix.target == 'debian-12' && matrix.hostlibs != '' && '20261005T000000Z' || '' }}
         run: |
           set -euo pipefail
           [ "$(uname -m)" = "$ARCH" ] || { echo "runner is $(uname -m), matrix says $ARCH"; exit 1; }
