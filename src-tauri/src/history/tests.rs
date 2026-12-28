@@ -178,6 +178,23 @@ fn snapshot_before_overwrite_keeps_old_bytes() {
     assert_eq!(s.read_version(vs[1].seq).unwrap(), b"v1");
 }
 
+// #474 autosave: the process-wide clone counter (write_note span attr fh_cloned) counts every
+// entry Store::versions hands out. Other tests run in parallel and only ever ADD, so the check
+// is a lower bound.
+#[test]
+fn versions_feeds_the_process_wide_clone_counter_474() {
+    let f = fx("fhcnt");
+    let mut s = open(&f);
+    write(&f, "n.md", b"v1");
+    s.record_own_save("n.md", 10).unwrap();
+    write(&f, "n.md", b"v2");
+    s.record_own_save("n.md", 11).unwrap();
+    let before = super::ENTRIES_CLONED.load(Ordering::Relaxed);
+    let n = s.versions("n.md").len() as u64;
+    assert_eq!(n, 2);
+    assert!(super::ENTRIES_CLONED.load(Ordering::Relaxed) >= before + n);
+}
+
 #[test]
 fn every_overwritten_state_is_recoverable() {
     let f = fx("chain");

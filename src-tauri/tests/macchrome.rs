@@ -45,7 +45,7 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
     let css = repo("ui/style.css");
     let w = rule(&css, "#wframe");
     for d in ["position: fixed", "top: 0", "right: 0", "width: 140px", "height: 32px",
-              "background: var(--titlebar-bg, var(--tab-container-background))"] {
+              "background: var(--titlebar-bg, var(--os-wframe-bg))"] {
         assert!(w.contains(d), "#wframe lost `{d}`: {w}");
     }
     // #580: the right sidebar tab row WRAPS; only its FIRST row is beside the 140x32 strip, so the
@@ -75,8 +75,8 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
     assert!(adds[0].starts_with("if (OS_MAC) document.documentElement.classList.add(\"os-mac\");"), "{}", adds[0]);
     assert!(adds[1].starts_with("inv(\"mac_chrome_probe\").then(v => { if (v) { document.documentElement.classList.add(\"os-mac\");"), "{}", adds[1]);
     let rs = repo("src-tauri/src/main.rs");
-    assert!(rs.contains("fn mac_chrome_probe() -> bool {\n    std::env::var(\"OPENSIDIAN_MAC_CHROME\").as_deref() == Ok(\"1\")\n}"),
-            "the hook is env-gated and nothing else");
+    assert!(rs.contains("fn mac_chrome_probe() -> bool {\n    census::COMPILED && std::env::var(\"OPENSIDIAN_MAC_CHROME\").as_deref() == Ok(\"1\") // census-rel: test-only, never in a release build\n}"),
+            "the hook is env-gated (and census-gated: never in a release build) and nothing else");
     let html = repo("ui/index.html");
     for id in ["id=\"wframe\"", "id=\"wf-min\"", "id=\"wf-max\"", "id=\"wf-close\""] {
         assert!(html.contains(id), "index.html lost {id}");

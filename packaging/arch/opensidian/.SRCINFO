@@ -1,6 +1,6 @@
 pkgbase = opensidian
 	pkgdesc = Local-first markdown vault editor
-	pkgver = 0.9.8
+	pkgver = 0.9.9
 	pkgrel = 1
 	url = https://github.com/jpzk/opensidian
 	arch = x86_64
@@ -18,7 +18,7 @@ pkgbase = opensidian
 	depends = libsoup3
 	depends = webkit2gtk-4.1
 	options = !lto
-	source = opensidian-0.9.8.tar.gz::https://github.com/jpzk/opensidian/archive/refs/tags/v0.9.8.tar.gz
-	sha256sums = 9915a758ab6d282f812662c9ec716799d7d0be9fba93ecb3306fb9e05d1c6ad4
+	source = opensidian-0.9.9.tar.gz::https://github.com/jpzk/opensidian/archive/refs/tags/v0.9.9.tar.gz
+	sha256sums = 81f06e245b85eef34cdc143b831831ebe93a36a0557a04fca140f67c1180e8f0
 
 pkgname = opensidian

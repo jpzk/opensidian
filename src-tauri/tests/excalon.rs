@@ -69,11 +69,26 @@ fn boot_read_uses_the_default_on_rule() {
     assert!(s.contains("vinv(\"core-plugins\", { [id]: !!on })"), "setCoreOn writes the boolean key");
     let x = src("ui/plugins/excalidraw.js");
     assert!(x.contains(r#"instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: true }"#));
-    // goal defaults-off: Templater is now default OFF (no core-plugins key = off), Excalidraw unaffected
+    // goal dfon (operator 2026-12-27, partly reverting defaults-off): Templater and Bases are default ON again (no
+    // core-plugins key = on, an explicit false = off); Excalidraw / Audio recorder unaffected
     let t = src("ui/templates.js");
-    assert!(t.contains(r#"instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: false"#));
-    assert!(!t.contains(r#"name: "Templater", description: "Create and use templates.", defaultOn: true"#), "the old default-on Templater flag is gone");
-    assert!(t.contains(r#"plugin.enabled = typeof c === "boolean" ? c : false;"#), "templates.js boot read: no key => off");
+    assert!(t.contains(r#"instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: true"#));
+    assert!(!t.contains(r#"name: "Templater", description: "Create and use templates.", defaultOn: false"#), "the defaults-off Templater flag is gone");
+    assert!(t.contains(r#"plugin.enabled = typeof c === "boolean" ? c : true;"#), "templates.js boot read: no key => on, a boolean wins");
+    assert!(s.contains("bOn = CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, true)"), "settings.js boot read: no os-bases key => Bases on");
+    assert!(src("ui/plugins/bases.js").contains(r#"(read-only).", defaultOn: true }"#), "Bases instance.defaultOn = true");
+}
+
+/* goal dfon: the rule itself, run in the page's CORE_SPLIT: Bases' "os-bases" and Templater's "templates" keys —
+   fresh vault (no key) => on, explicit false => off, a stock "bases" key does not switch ours */
+#[test]
+fn templater_and_bases_vault_switch_default_on_explicit_false_off() {
+    let c = ctx();
+    assert_eq!(ev(&c, "String(window.__osCoreSplit.vaultOn({}, 'os-bases', true))"), "true");
+    assert_eq!(ev(&c, "String(window.__osCoreSplit.vaultOn({'os-bases': false}, 'os-bases', true))"), "false");
+    assert_eq!(ev(&c, "String(window.__osCoreSplit.vaultOn({'bases': false}, 'os-bases', true))"), "true");
+    assert_eq!(ev(&c, "String(window.__osCoreSplit.vaultOn({}, 'templates', true))"), "true");
+    assert_eq!(ev(&c, "String(window.__osCoreSplit.vaultOn({'templates': false}, 'templates', true))"), "false");
 }
 
 #[test]

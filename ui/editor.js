@@ -967,6 +967,7 @@ const Ed = {
     });
   },
   // census [aud:<n>|<path>:<state>:<readyState>:<duration s>@x,y|...] the painted audio embeds (lp + reading view)
+  /*#census-fn*/
   audTok() {
     // #139: [audrd:<media_read calls by audio embeds>|play=<embeds playing>|pre=<preload of each painted player>]
     const all = [...document.querySelectorAll("#main span.audio-embed audio")];
@@ -1280,6 +1281,7 @@ const Ed = {
     }, 0));
   },
   // [cm:<last>/<max>/<avg>/<n>] — ms to first paint, over the run so far
+  /*#census-fn*/
   cmTok() {
     if (Ed.cmMs < 0) return "";
     return " [cm:" + Ed.cmMs + "/" + Ed.cmMax + "/" +
@@ -2047,6 +2049,19 @@ const Ed = {
         doc = tr.state.doc;
       }
       if (carried < 400) fail("blk:carried=" + carried);   // the neutral path must actually be taken
+      // #474: a key on a blank line (flatkeys types on line 2 of "## h\n\n...") carries the fence cache;
+      // one after a list item whose indented fence it would detach must not (and both = a fresh scan)
+      for (const [lines, ln, want] of [[["## h", "", "p", "```js", "a", "```"], 2, true],
+                                       [["- item", "", "  ```js", "  a", "  ```"], 2, false],
+                                       [["- item", "", "  ```js", "  a", "  ```", "", "x"], 6, false],
+                                       [["- item", "  ", "  ```js", "  a", "  ```"], 2, true]]) {
+        const d0 = CMs.EditorState.create({ doc: lines.join("\n") }).doc;
+        Ed._cbDoc = null; Ed.cbFences(d0);
+        const tr = CMs.EditorState.create({ doc: d0 }).update({ changes: { from: d0.line(ln).to, insert: "x" } });
+        Ed.blkAdvance(tr);
+        if ((Ed._cbDoc === tr.state.doc) !== want) fail("blk:li474 " + lines[0] + "@" + ln + " carried=" + !want);
+        if (Ed._cbDoc === tr.state.doc) { const got = J(Ed._cbOut); Ed._cbDoc = null; if (J(Ed.cbFences(tr.state.doc)) !== got) fail("blk:li474 " + ln + " differs"); }
+      }
     } catch (e) { fail("blk:throw " + (e && e.message)); }
     finally { Object.assign(N, n0); if (!mm) delete window.Merm; }   // the test's own scans do not count in [blk:]
     return bad;
@@ -2367,6 +2382,7 @@ Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every 
    [hfold:on=<0|1>|ed=<line><E|C>@x,y;...|eh=<folded ranges>|rv=<line><E|C>@x,y;...|rh=<hidden blocks>]
    line = 0-based source line of the heading, E = expanded, C = collapsed, x,y = painted arrow centre
    (client px). Read off the DOM of the focused pane only; numbers only, never note text. */
+/*#census-fn*/
 Ed.hfTok = function () {
   const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
   if (!P) return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "]";
@@ -2622,6 +2638,7 @@ Ed.setVim = function (on) {
 /* census [vim:<on>,<mode>,<views>] — on = the setting, mode = the FOCUSED editor's vim mode
    (normal / insert / visual / replace, "-" when no vim editor is focused), views = mounted views
    that carry the vim plugin. The harness vim phase reads it. */
+/*#census-fn*/
 Ed.vimTok = function () {
   const m = Ed.vimMod();
   let mode = "-", n = 0;
@@ -2638,6 +2655,7 @@ Ed.vimTok = function () {
    none is drawn); cw/lh = a DOM Range over the grapheme at the head (independent of the layer's
    coordsAtPos maths; line end = a space cell); nat = the content's computed caret-color is not transparent;
    on/views = connected views drawing a cursor layer / all connected editor views. */
+/*#census-fn*/
 Ed.cstTok = function () {
   let views = 0, on = 0, f = null;
   for (const v of Ed._csViews) {
@@ -2834,7 +2852,9 @@ Ed.firstRect = function (row, r) {
   }
   return null;
 };
-Ed.selTok = function (g) {                // [sel:<l>.<c>-<l>.<c>] model range
+// [sel:<l>.<c>-<l>.<c>] model range
+/*#census-fn*/
+Ed.selTok = function (g) {
   const s = Ed.sel(g);
   return s ? " [sel:" + s.a.l + "." + s.a.c + "-" + s.b.l + "." + s.b.c + "]" : "";
 };
@@ -2864,7 +2884,7 @@ document.addEventListener("click", e => {
   });
 });
 
-/* rvtask R5 census -> " [rvtask:<boxes>/<checked>] [rvtaskxy:<line>:<x>,<y>|...] [rvtaskst:<scrollTop>]"
+/* rvtask R5 census -> [rvtask:<boxes>/<checked>] [rvtaskxy:<line>:<x>,<y>|...] [rvtaskst:<scrollTop>]
    for the FOCUSED group's reading view (both absent otherwise). rvtask counts
    every reading-view task box of the note; rvtaskxy is the painted CENTRE of
    each box that is inside the pane's viewport, keyed by its data-line (source
@@ -2872,6 +2892,7 @@ document.addEventListener("click", e => {
    for exactly the line it means (duplicates differ by line), never a literal.
    Viewport pixels, same frame as [rvlb:]. rvtaskst = the reading pane scrollTop, so
    a phase proves a toggle did not move the view (R4, +-2px). Registered by ONE ui/census.js line. */
+/*#census-fn*/
 Ed.rvTaskTok = () => {
   const g = typeof fg === "function" ? fg() : null;
   if (!g || typeof isReading !== "function") return "";
@@ -2910,11 +2931,12 @@ Ed.rvTaskTok = () => {
   }
   return " [rvtask:" + bs.length + "/" + bs.filter(b => b.checked).length + "] [rvtaskxy:" + (xy.join("|") || "-") + "] [rvtaskst:" + Math.round(g.preview.scrollTop) + "]";
 };
-/* #128 census -> " [lptaskxy:<line>:<x>,<y>|...] [lpst:<scrollTop>]" for the FOCUSED group's Live Preview:
+/* #128 census -> [lptaskxy:<line>:<x>,<y>|...] [lpst:<scrollTop>] for the FOCUSED group's Live Preview:
    the painted centre of every LP task checkbox inside the editor viewport, keyed by its 0-based source
    line, first 40 (Ed.geom's [ecb:] stops at 40-row notes; the task_toggle phase clicks boxes of a
    5000-line note). lpst = scrollTop of the note scroller Ed.scOf(g.lp) = cm.scrollDOM since #148 (.lp.cmown is a
    layout box that never scrolls, so g.lp.scrollTop read 0 in every view) (a toggle must not move the view). Census only. */
+/*#census-fn*/
 Ed.lpTaskTok = () => {
   const g = typeof fg === "function" ? fg() : null, cm = Ed.cm(g);
   if (!cm || !g.lp || !g.lp.isConnected || (typeof isReading === "function" && isReading(g))) return "";
@@ -3179,6 +3201,7 @@ Object.assign(Ed, {
   wakeView() {},                                       // CM6 renders its own viewport
   reveal() {},                                         // LP reveal = decorations (selection-driven)
   /* ---------- census readers on CM6 geometry ---------- */
+  /*#census-fn*/
   rvTok(g) {
     if (!g.lp) return "";
     if (g.lp.classList.contains("src")) return " [rv:src]";
@@ -3480,6 +3503,7 @@ Object.assign(Ed, {
     // g.lp.focus() (tab switch, palette close, title edit) = focus the editor
     lp.focus = () => { if (!cm.hasFocus) cm.focus(); };
     Ed.wheelOwn(cm.scrollDOM);
+    Ed.scrollKeep(cm);   // #697: a CM6 redraw does not move the scroller
     return lp;
   },
   onUpdate(g, v, u) {
@@ -3721,6 +3745,7 @@ Ed.lineBox = function (g, l) {
   const top = cm.documentTop + b.top;
   return { top, bottom: top + b.height, height: b.height, left: c.left, right: c.right, width: c.width };
 };
+/*#census-fn*/
 Ed.geom = function (g) {
   const cm = Ed.cm(g);
   if (!cm || !g.lp || !g.lp.isConnected) return "";
@@ -3793,7 +3818,7 @@ window.addEventListener("keydown", e => {
   m.pos = p + e.key.length; m.doc = m.cm.state.doc; Ed.kro.n++;
 }, true);
 }
-Ed.kroTok = function () { return " [kro:" + Ed.kro.n + "/" + Ed.kro.lag + "/" + Ed.kro.st + "]"; };
+Ed.kroTok = function () { return /*#census*/" [kro:" + Ed.kro.n + "/" + Ed.kro.lag + "/" + Ed.kro.st + "]" + /*#/census*/""; };
 Ed.caretXY = function (g) {               // caret rect relative to the pane box
   const cm = Ed.cm(g), pr = g.pane.getBoundingClientRect();
   const c = cm && cm.coordsAtPos(cm.state.selection.main.head);
@@ -3825,6 +3850,7 @@ Ed.caretRect = function (n, o) {
   for (let i = o - 1; i >= 0; i--) { const c = box(k[i]); if (c) return { left: c.right, top: c.top, height: c.height, right: c.right }; }
   return b;
 };
+/*#census-fn*/
 Ed.crtTok = function () {
   const g = typeof fg === "function" ? fg() : null, lp = g && g.lp, cm = Ed.cm(g), sc = cm && cm.scrollDOM;
   if (!lp || !cm || !lp.isConnected || !lp.getClientRects().length) return "";
@@ -4027,6 +4053,37 @@ Ed.scrollToLine = function (g, line) {
   const d = cm.state.doc, i = Math.min(d.lines - 1, Math.max(0, Math.floor(line))), f = Math.min(1, Math.max(0, line - i));
   if (i === 0 && f === 0) { Ed.land(cm, { top: true }); return; }   // line 0 = the top of the note (title in view)
   Ed.land(cm, { l: i, f }, true);
+};
+/* #697: CM6's own redraw must not move the scroller. When a scroll brings new lines
+   in, CM6's measure loop rebuilds the drawn range (docView.update) and expects the
+   scroller where it left it (its anchor correction runs after, against the height
+   map). On WebKitGTK the rebuild itself was seen dropping scrollTop by 450-1050 px
+   near the bottom with scrollHeight unchanged, the height map exact (estimate ==
+   DOM height) and no script write or layout read in between (box scrollsync
+   SSDIAG U-718h7854, L0 n0): every wheel burst lost most of its way down and edit
+   mode never reached the end (clamp L272 vs read L293). Undo exactly that: inside
+   measure, if docView.update moved scrollTop while scrollHeight stayed the same,
+   put it back. A redraw that changes the height is left to CM6's correction. The
+   live docView is re-wrapped when setState replaces it. */
+Ed.scrollKeep = function (cm) {
+  if (!cm || cm._osKeep || typeof cm.measure !== "function") return;
+  const sc = cm.scrollDOM, ms = cm.measure;
+  let inM = 0;
+  const hook = () => {
+    const dv = cm.docView;
+    if (!dv || dv._osKeep || typeof dv.update !== "function") return;
+    const up = dv.update; dv._osKeep = 1;
+    dv.update = function () {
+      if (!inM) return up.apply(this, arguments);
+      const st = sc.scrollTop, h = sc.scrollHeight;
+      const r = up.apply(this, arguments);
+      if (sc.scrollHeight === h && Math.abs(sc.scrollTop - st) > 1) sc.scrollTop = st;
+      return r;
+    };
+  };
+  cm._osKeep = 1;
+  cm.measure = function () { hook(); inM++; try { return ms.apply(this, arguments); } finally { inM--; } };
+  hook();
 };
 /* the editor scroller OWNS its plain vertical wheel. CM6 virtualises: lines it has
    not drawn carry ESTIMATED (or, after the .lp.src restyle, stale) heights, and when
@@ -4889,6 +4946,7 @@ Ed.coField = function (v, G, bust) {
 // [cofold:type@rect] the first foldable callout's title (the phase clicks it);
 // [corc:] / [bqrc:] the first visible callout's and plain blockquote's client rect + computed
 // background composited to the first opaque ancestor (r.g.b) — the phase samples pixels inside them.
+/*#census-fn*/
 Ed.coTok = function () {
   const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
   if (!P) return "";
@@ -4917,7 +4975,9 @@ Ed.coTok = function () {
   return " [co:" + all.length + "|" + all.slice(0, 12).map(row).join(",") + "] [coxss:" + xss + "] [corc:" + rc(all[0]) + ":" + bg(all[0]) + "]" +
          (bq ? " [bqrc:" + rc(bq) + ":" + bg(bq) + "]" : "") + (ft && vis(ft) ? " [cofold:" + safe(fo.dataset.callout) + "@" + rc(ft) + "]" : "");
 };
-Ed.cbCensus = function () {   // [lpcb:N] rendered plugin code blocks in live-preview editors (only once one exists)
+// [lpcb:N] rendered plugin code blocks in live-preview editors (only once one exists)
+/*#census-fn*/
+Ed.cbCensus = function () {
   const n = document.querySelectorAll(".cm-editor .cm-preview-code-block").length;
   return n ? " [lpcb:" + n + "]" : "";
 };
@@ -5067,6 +5127,7 @@ Ed.tblField = function (v, G, bust) {
 // [tbl:RxC|RxC...] the rendered Live Preview tables of the FOCUSED editor (rows incl. the header row x columns),
 // each with its alignment string (l c r -), the header's first cell text and @x,y = the first body cell's
 // centre; absent when none is rendered
+/*#census-fn*/
 Ed.tblCensus = function () {
   const g = typeof fg === "function" ? fg() : null, root = g && g.pane ? g.pane : document;
   // only LAID-OUT tables: a background tab in the same pane keeps its widget in the DOM at 0x0 (@0,0)
@@ -5083,6 +5144,7 @@ Ed.tblCensus = function () {
 /* #37 [rvth:<border px>,<padding-left px>@<x>,<y>] — the FIRST reading-view th of the focused
    pane: its COMPUTED top border width and left padding (ui/tables.css) and its centre. Stock
    themes border their tables; 0 here is the unstyled browser table (origin/develop). */
+/*#census-fn*/
 Ed.rvthCensus = function () {
   const g = typeof fg === "function" ? fg() : null;
   const th = g && g.preview ? g.preview.querySelector("table th") : null;
@@ -5242,6 +5304,32 @@ Ed.blkLiSig = function (ts) {
   }
   return li === null ? "m" + m : "l" + (m < li ? -1 : li);
 };
+// #474: Ed.cbFences' li after the fence-free lines ts, entering with li (its exact per-line step)
+Ed.blkLiRun = function (ts, li) {
+  for (const t of ts) {
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) { li = lm[1].length + lm[2].length + lm[3].length; continue; }
+    if (t.trim() && li >= 0 && /^[ \t]*/.exec(t)[0].length < li) li = -1;
+  }
+  return li;
+};
+/* #474: the li Ed.cbFences enters line n of doc with, read upwards over at most 64 lines: the nearest
+   non-blank line above is a list item (its li: blank lines keep it) or a non-list line at column 0
+   (li -1: it resets any li, all >= 2), the top of the note is -1. A fence-marker line, an indented
+   line or a longer walk: undefined (unknown). Inside a fence body the answer is meaningless but
+   harmless: there no fence-free line steps li, so carrying the cache is right whatever it says. */
+Ed.blkLiIn = function (doc, n) {
+  for (let i = n - 1, k = 0; k < 64; i--, k++) {
+    if (i < 1) return -1;
+    const t = doc.line(i).text;
+    if (!Ed.blkFe(t)) return undefined;
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) return lm[1].length + lm[2].length + lm[3].length;
+    if (!t.trim()) continue;
+    return /^[ \t]*/.exec(t)[0].length === 0 ? -1 : undefined;
+  }
+  return undefined;
+};
 // blocks ending before the first change stay as they are; the others are copies moved through ch
 // (fn: per-block fix-up). res._prev = the list it came from (one link: the older one is dropped).
 Ed.blkMove = function (out, ch, fn) {
@@ -5291,7 +5379,15 @@ Ed.blkAdvance = function (tr) {
     Ed._tbDoc = b;
   }
   if (!all(Ed.blkFe)) return;
-  if (cb && T.every(c => Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n))) {
+  // #474: equal signatures = the same li step for ANY entering li; else (a blank line typed into, the
+  // flatkeys key on line 2) compare the step for the li actually entering the one change
+  const liSame = c => {
+    if (Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n)) return true;
+    if (T.length !== 1) return false;
+    const li = Ed.blkLiIn(a, c.la);
+    return li !== undefined && Ed.blkLiRun(c.o, li) === Ed.blkLiRun(c.n, li);
+  };
+  if (cb && T.every(liSame)) {
     Ed._cbOut = Ed.blkMove(Ed._cbOut, ch, x => T.some(c => c.fb <= x.to && c.tb >= x.from) ? Ed.blkCbSrc(b, x) : x);
     Ed._cbDoc = b;
   }
@@ -5331,4 +5427,4 @@ Ed.blkKeep = function (d, tr, last, ctx, scan) {
   return { d: tr.docChanged ? d.map(tr.changes) : d, last: nl };
 };
 // [blk:co,tb,cb,mm,fr|build,keep] full doc scans per scanner, block-field builds and keeps since start
-Ed.blkTok = () => { const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; };
+Ed.blkTok = () => { /*#census*/const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; /*#/census*/return ""; };

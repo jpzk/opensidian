@@ -307,6 +307,7 @@
 
   const safe = s => String(s == null ? "" : s).replace(/[\[\]\n\r]/g, " ").slice(0, 200);
   const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
+  /*#census-fn*/
   function tok() {
     const pg = page(); if (!pg) return "";
     let t = " [cpb:" + view + "," + (view === "L" ? shown : 0) + "," + (view === "L" ? matches : 0) + "," + (rows ? rows.length : 0) + "," + sort + "," + loads + "]";

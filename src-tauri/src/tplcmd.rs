@@ -658,10 +658,13 @@ pub(crate) fn tpl_trigger(v: State<Vault>, note: String, templater_live: bool) -
     Ok(trigger_gated(&root, vault_record(&root).as_ref(), templater_live, &note))
 }
 
-/// goal defaults-off: defense in depth — the trigger never fires while the Templates core plugin is off (a fresh
-/// vault has no "templates" key = off), whatever the app record says
+/// goal defaults-off + dfon: defense in depth — the trigger never fires while the Templates core plugin is off,
+/// whatever the app record says. The switch is read with the UI's rule (dfon: no key = ON, an explicit false = OFF),
+/// so a user who armed the trigger on a fresh vault, where the Core plugins pane shows Templater ON, gets it. The
+/// switch is not the consent: trigger_for still needs the app-store record {"trigger": true}, which no vault file
+/// can create (armed only through the confirm modal).
 fn trigger_gated(root: &Path, rec: Option<&Value>, templater_live: bool, note: &str) -> Value {
-    if !crate::settings::core_switch_on(root, "templates") {
+    if !crate::settings::core_switch(root, "templates", true) {
         return json!({"mode": "off", "why": "templates off"});
     }
     trigger_for(rec, &templater_cfg(root), templater_live, note)
@@ -1004,50 +1007,99 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /* goal defaults-off (operator 2026-12-21 17:13Z: "agent and bases and templater should not be default on"):
-       a fresh vault (no core-plugins.json, no "templates" key) never fires the trigger, even with an armed app record;
-       an explicit "templates": true (object or legacy array) keeps it, an explicit false keeps it off */
+    /* goal dfon (operator 2026-12-27 14:47Z "lets make templater, bases default on", partly reverting defaults-off):
+       the Templates core switch reads like the UI — a fresh vault (no core-plugins.json / no "templates" key) is ON,
+       an explicit false (object, or a legacy array without the id) is OFF. The switch is NOT consent: the trigger
+       still fires only with the app-store record {"trigger": true} (outside the vault, armed through the confirm
+       modal), so a fresh or hostile vault with a folder-template config in templater.json renders nothing */
     #[test]
-    fn defaults_off_trigger_needs_the_templates_core_switch() {
-        let root = vault("dflt-off");
+    fn default_on_trigger_follows_the_templates_switch_and_still_needs_the_armed_record() {
+        let root = vault("dflt-on");
+        let _ = fs::remove_dir_all(root.join(".obsidian"));
         let armed = json!({"trigger": true});
-        assert_eq!(trigger_gated(&root, Some(&armed), false, "Notes/N.md")["why"], "templates off", "fresh vault: no core-plugins.json");
+        // (a) fresh vault: no .obsidian at all -> switch ON; armed record -> fires; no record -> off
+        assert!(crate::settings::core_switch(&root, "templates", true), "fresh vault: Templates ON");
+        assert_eq!(trigger_gated(&root, Some(&armed), false, "Notes/N.md")["mode"], "self", "fresh vault + armed record");
+        assert_eq!(trigger_gated(&root, None, false, "Notes/N.md")["why"], "trigger off", "fresh vault, no record: nothing runs");
         fs::create_dir_all(root.join(".obsidian")).unwrap();
+        // a hostile vault ships a folder trigger for the whole vault: without the app-side record nothing renders
+        fs::write(root.join(".obsidian/templater.json"), r#"{"trigger_on_file_creation": true, "trigger_on_file_creation_mode": "folder",
+            "folder_templates": [{"folder": "/", "template": "Templates/Evil"}], "enable_system_commands": true, "startup_templates": ["Templates/Evil.md"]}"#).unwrap();
+        assert_eq!(trigger_gated(&root, None, false, "Notes/N.md")["mode"], "off", "vault config alone never arms the trigger");
+        assert_eq!(trigger_gated(&root, Some(&json!({"trigger": false})), false, "Notes/N.md")["mode"], "off");
+        assert_eq!(trigger_gated(&root, Some(&json!({"trigger": "true"})), false, "Notes/N.md")["mode"], "off");
         let core = root.join(".obsidian/core-plugins.json");
         for (body, on) in [
-            ("{}", false),
-            (r#"{"canvas": true}"#, false),
-            (r#"{"templates": false}"#, false),
-            (r#"{"templates": "true"}"#, false),
-            (r#"["file-explorer"]"#, false),
-            (r#"["templates"]"#, true),
+            ("{}", true),
+            (r#"{"canvas": true}"#, true),
+            (r#"{"templates": "false"}"#, true),
+            ("not json", true),
             (r#"{"templates": true}"#, true),
+            (r#"["templates"]"#, true),
+            // (b) an explicit false = OFF, also as a legacy array that does not list it
+            (r#"{"templates": false}"#, false),
+            (r#"["file-explorer"]"#, false),
+            ("[]", false),
         ] {
             fs::write(&core, body).unwrap();
-            assert_eq!(crate::settings::core_switch_on(&root, "templates"), on, "{body}");
+            assert_eq!(crate::settings::core_switch(&root, "templates", true), on, "{body}");
             let m = trigger_gated(&root, Some(&armed), false, "Notes/N.md");
-            assert_eq!(m["mode"], if on { "self" } else { "off" }, "{body}: {m}");
-            // the switch alone never arms the trigger: the app record still decides
-            assert_eq!(trigger_gated(&root, None, false, "Notes/N.md")["mode"], "off", "{body}");
+            if on {
+                assert_eq!(m["mode"], "folder", "{body}: {m}");
+            } else {
+                assert_eq!(m["why"], "templates off", "{body}: {m}");
+            }
+            assert_eq!(trigger_gated(&root, None, false, "Notes/N.md")["mode"], "off", "{body}: no record = off");
+            assert_eq!(trigger_gated(&root, Some(&armed), true, "Notes/N.md")["mode"], "off", "{body}: community Templater owns it");
         }
+        // Bases' switch key "os-bases" with the same rule: no key = ON, false = OFF
+        fs::write(&core, "{}").unwrap();
+        assert!(crate::settings::core_switch(&root, "os-bases", true));
+        fs::write(&core, r#"{"os-bases": false, "bases": true}"#).unwrap();
+        assert!(!crate::settings::core_switch(&root, "os-bases", true));
         let _ = fs::remove_dir_all(&root);
     }
 
-    /* goal defaults-off: the UI defaults the order is about, pinned in the shipped source (the same include_str! pin
-       style as i18n.rs). Templater: no key = OFF; Bases: only "os-bases": true; their commands are not registered
-       while off (Hotkeys, app.commands, a bound chord), incl. Templates' Insert current date / time. */
+    /* goal dfon: the UI defaults pinned in the shipped source (include_str!, as i18n.rs). (a) Templater + Bases start
+       ON on a fresh vault, (b) an explicit false is respected (the boolean wins), their commands stay unregistered
+       while off (incl. Templates' Insert current date / time), and (c) what defaults-off made OFF otherwise stays OFF:
+       community plugin trust and MCP agent access (their own tests: plugins::…trust_lives_outside_the_vault_and_defaults_off,
+       mcp::cfg::…agent_access_defaults_off_suggest_twenty_tools), while Excalidraw / Audio recorder keep default ON */
     #[test]
-    fn defaults_off_ui_sources_start_templater_and_bases_off() {
+    fn default_on_ui_sources_start_templater_and_bases_on() {
         let tpl = include_str!("../../ui/templates.js");
         let main = include_str!("../../ui/main.js");
         let set = include_str!("../../ui/plugins/settings.js");
-        assert!(tpl.contains(r#"plugin.enabled = typeof c === "boolean" ? c : false;"#), "templates.js: no core-plugins key must mean OFF");
-        assert!(!tpl.contains(r#"typeof c === "boolean" ? c : true"#), "templates.js: a missing key must not mean ON");
-        assert!(tpl.contains("defaultOn: false, options"), "templates.js: instance.defaultOn must be false");
-        assert!(set.contains("CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, false)"), "settings.js: Bases default must stay OFF");
+        let bases = include_str!("../../ui/plugins/bases.js");
+        assert!(tpl.contains(r#"plugin.enabled = typeof c === "boolean" ? c : true;"#), "templates.js: no key = ON, a boolean wins");
+        assert!(!tpl.contains(r#"typeof c === "boolean" ? c : false"#), "templates.js: the defaults-off read is gone");
+        assert!(tpl.contains("defaultOn: true, options"), "templates.js: instance.defaultOn = true");
+        assert!(set.contains("CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, true)"), "settings.js: Bases default ON");
+        assert!(!set.contains("CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, false)"));
+        assert!(bases.contains(r#"(read-only).", defaultOn: true }"#), "bases.js: instance.defaultOn = true");
+        // vaultOn: a boolean is respected, anything else = the default
+        assert!(set.contains("vaultOn: (core, id, dflt) => { const v = core && typeof core === \"object\" ? core[id] : undefined; return typeof v === \"boolean\" ? v : dflt === true; }"), "settings.js: vaultOn rule");
+        // unchanged by dfon
+        assert!(set.contains(r#"CORE_SPLIT.vaultOn(cvc.core, "excalidraw", true)"#) && set.contains(r#"CORE_SPLIT.vaultOn(cvc.core, "audio-recorder", true)"#));
         assert!(main.contains(r#"if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();"#), "main.js: bases: commands unregistered while off");
         assert!(main.contains(r#"c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();"#), "main.js: insert current date/time follow the Templates switch");
         assert!(main.contains(r#"() => edInsertNow("date"), () => tplCoreOn() && edInsertable()]"#));
         assert!(main.contains(r#"() => edInsertNow("time"), () => tplCoreOn() && edInsertable()]"#));
+        // the trigger stays OFF by default on the UI side too: only the app-store record arms it
+        assert!(tpl.contains("if (!on() || !rec.trigger) return;"), "templates.js onCreated: needs the armed record");
+    }
+
+    /* goal dfon (c): turning Templater + Bases back to default ON leaves what defaults-off made OFF still OFF — on the
+       same fresh vault where both core switches read ON, community plugins are not trusted (trust lives in the app
+       config, empty = untrusted) and MCP agent access serves nothing (empty app config = off) */
+    #[test]
+    fn default_on_templater_bases_leaves_plugin_trust_and_mcp_off() {
+        let root = vault("dflt-on-trust");
+        let _ = fs::remove_dir_all(root.join(".obsidian"));
+        assert!(crate::settings::core_switch(&root, "templates", true) && crate::settings::core_switch(&root, "os-bases", true));
+        let fresh_app = json!({});
+        assert!(!crate::plugins::is_trusted(&fresh_app, &root), "plugin trust stays default OFF");
+        assert!(!crate::mcp::cfg::Access::from_cfg(&fresh_app).any_served(), "MCP agent access stays default OFF");
+        let _ = fs::remove_dir_all(&root);
     }
 }
