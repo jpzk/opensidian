@@ -7535,6 +7535,11 @@ function twOpen(fn) {
 }
 async function switchTab(g, i) {
   if (i === g.active) return;
+  // #699: the keyboard was in this pane's editor -> it stays in the editor of the tab brought forward. The old
+  // view goes display:none (attachView), which drops the focus to <body>: arrow keys after Ctrl+1 did nothing.
+  // Stock 1.13.7 black-box (harness recon ctrlenterstock, S5/S6): after Ctrl+1 the editor has focus and
+  // Down/End/Left move its caret. Focus elsewhere (explorer, a prompt) is left alone.
+  const kb = !!(g.lp && document.activeElement && g.lp.contains(document.activeElement));
   twHold++;
   try {
     await act("tab_switch", { kind: g.tabs[i].kind || "note", tabs: g.tabs.length }, async () => {
@@ -7543,6 +7548,8 @@ async function switchTab(g, i) {
       if (EXCAL && typeof EXCAL.flush === "function") { try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush on tab switch:", e); } }
       g.active = i;
       await loadActive(g);
+      const t = g.tabs[g.active], cm = Ed.cm(g);
+      if (kb && cm && t && !t.kind && t.mode !== "reading" && g === fg() && !typingElsewhere(g) && !cm.hasFocus) cm.focus();
     });
   } finally {
     // act() queued its paint end (rAF -> setTimeout) before returning: this rAF + timeout run after it
@@ -13586,7 +13593,9 @@ const CMDS = [
   ["app:go-forward",           "Navigate forward",                    ["ctrl+alt+arrowright", "alt+arrowright"], () => histGo(1)],
   ["workspace:new-tab",        "New tab",                             ["ctrl+t"],               cmdNewTab],
   ["app:open-help",            "Open help",                           ["f1"],                   () => window.open("https://github.com/jpzk/opensidian#readme")],
-  ["editor:open-link-in-new-leaf", "Open link under cursor in new tab", ["ctrl+enter"],         async () => { const n = linkAtCaret(); if (!n) return; const g = fg(); await flushSave(g); g.tabs.push(mkTab(n)); g.active = g.tabs.length - 1; await loadActive(g); }],
+  // #699: the new tab opens IMMEDIATELY RIGHT of the source tab, focused — stock 1.13.7 black-box (harness
+  // recon ctrlenterstock, S6: [Start*|Alpha] -> [Start|Beta*|Alpha]); it was appended at the end
+  ["editor:open-link-in-new-leaf", "Open link under cursor in new tab", ["ctrl+enter"],         async () => { const n = linkAtCaret(); if (!n) return; await openNewTab(n); }],
   ["editor:open-link-in-new-split", "Open link under cursor to the right", ["ctrl+alt+enter"], async () => { const n = linkAtCaret(); if (n) await splitWith(fg(), "row", mkTab(n)); }],
   ["switcher:open",            "Open quick switcher",                 ["ctrl+o"],               () => cmdQuickSwitch()],
   ["workspace:edit-file-title","Rename file",                         ["f2"],                   cmdRename],
