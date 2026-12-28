@@ -630,6 +630,7 @@
   const vis = e => !!e && e.getClientRects().length > 0;
   const ctr = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   const b01 = v => (v ? 1 : 0);
+  /*#census-fn*/
   function census(v) {
     const c = v && v.canvas; if (!c || !c._cvnav) return "";
     const s = c._cvnav, w = c.wrapperEl;

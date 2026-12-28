@@ -644,6 +644,7 @@
      [cvcard:<id>|kind=pdf|pages=<n>|frame=0|1|loaded=0|1]  [cvfile:<id>|rects=<n>|paths=<n>]  [cvfile:<id>|ext=<text>]
      [cvfile:cm=<CM6 editors on the board>|ta=<textareas>|ed=<editing card id or ->]  [cvfile:robtn@x,y]
      [cvfile:ro|n=|e=|skip=]  [cvfprompt:url|<value>]  [cvfcopy:n=|ok=]  [cvfcover:x,y] */
+  /*#census-fn*/
   function census(v) {
     if (!v || !v.canvas) return "";
     if (v.app && !ST.app) { ST.app = v.app; hookMenus(); }

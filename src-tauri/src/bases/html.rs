@@ -357,7 +357,8 @@ pub fn cell_text(h: &str) -> String {
 mod tests {
     use super::*;
 
-    /// D-2 golden table: SEM-22 payloads and friends → exact sanitised output.
+    /// D-2 golden table: SEM-22 payloads and friends → exact sanitised output. BASES-SEM-23: no
+    /// script / handler / javascript: URL survives (allow-list), so synced content cannot execute.
     #[test]
     fn bases_html_sanitiser() {
         let t: &[(&str, &str)] = &[

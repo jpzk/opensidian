@@ -144,6 +144,15 @@ pub enum EditOp {
     /// any other view key (markers, indentProperties, separator, image,
     /// imageFit, imageAspectRatio, cardSize, groupOrder, type, …) — FMT-48
     ViewKey { view: ViewRef, key: String, value: Option<V> },
+    /// Kanban column drag (BASES-SEM-29): move group `key` (None = the `None`
+    /// column) in the view's `groupOrder` to just before group `before`
+    /// (None = to the end). Rebased on the file's CURRENT `groupOrder`; `shown`
+    /// (the columns the board showed) seeds the list only when the view has
+    /// none yet — FMT-68
+    MoveGroup { view: ViewRef, key: Option<String>, before: Option<Option<String>>, shown: Vec<Option<String>> },
+    /// Kanban "Add column" (§8 Q-KB-3): append `key` to `groupOrder` unless
+    /// listed (seeded from `shown` like MoveGroup) — FMT-68
+    AddGroup { view: ViewRef, key: Option<String>, shown: Vec<Option<String>> },
     /// Configure view rename, in place — FMT-48
     RenameView { view: ViewRef, name: String },
     /// Add view: appends `- type: <kind>` + `name: <name>` — FMT-36
@@ -281,6 +290,32 @@ fn rename_id(v: &mut V, from: &str, to: &str) {
     }
 }
 
+/// a `groupOrder` entry as written for group key `k` (None = YAML null)
+fn group_v(k: &Option<String>) -> V {
+    match k { None => V::Null, Some(s) => V::s(s) }
+}
+
+/// does the `groupOrder` entry `x` name group key `k`? (keys are the group
+/// labels the board shows: `- 3` names the `3` column, `- null` the None column)
+fn group_is(x: &V, k: &Option<String>) -> bool {
+    match (x, k) {
+        (V::Null, None) => true,
+        (V::Str(s), Some(k)) => s == k,
+        (V::Num(n), Some(k)) => fmt_num(*n) == *k,
+        (V::Bool(b), Some(k)) => (if *b { "true" } else { "false" }) == k,
+        _ => false,
+    }
+}
+
+/// the view's current `groupOrder` list, or `shown` when it has none
+fn group_order(v: &[(String, V)], shown: &[Option<String>]) -> Result<Vec<V>, WriteError> {
+    match v.iter().rev().find(|(k, _)| k == "groupOrder") {
+        Some((_, V::Seq(s))) => Ok(s.clone()),
+        None | Some((_, V::Null)) => Ok(shown.iter().map(group_v).collect()),
+        _ => refused("groupOrder is not a list"),
+    }
+}
+
 /// apply one op to the meaning of the document
 pub fn apply_tree(doc: &V, op: &EditOp) -> Result<V, WriteError> {
     let mut d = match doc {
@@ -353,6 +388,25 @@ pub fn apply_tree(doc: &V, op: &EditOp) -> Result<V, WriteError> {
                 Some(x) => map_set(v, key, x.clone(), VIEW_ORDER),
                 None => map_del(v, key),
             }
+        }
+        EditOp::MoveGroup { view, key, before, shown } => {
+            let v = view_mut(&mut d, view)?;
+            let mut list = group_order(v, shown)?;
+            let x = match list.iter().position(|x| group_is(x, key)) { Some(i) => list.remove(i), None => group_v(key) };
+            let at = match before {
+                Some(b) => list.iter().position(|y| group_is(y, b)).unwrap_or(list.len()),
+                None => list.len(),
+            };
+            list.insert(at, x);
+            map_set(v, "groupOrder", V::Seq(list), VIEW_ORDER);
+        }
+        EditOp::AddGroup { view, key, shown } => {
+            let v = view_mut(&mut d, view)?;
+            let mut list = group_order(v, shown)?;
+            if !list.iter().any(|x| group_is(x, key)) {
+                list.push(group_v(key));
+            }
+            map_set(v, "groupOrder", V::Seq(list), VIEW_ORDER);
         }
         EditOp::RenameView { view, name } => {
             let v = view_mut(&mut d, view)?;

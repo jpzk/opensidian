@@ -553,3 +553,18 @@ fn tags_property_row_is_compact_before_add_property() {
     assert!(cont.contains("margin-block: 4px 14px") && cont.contains("margin-inline: 0 -20px") && cont.contains("padding: 6px 0"),
         "the properties container is not a little longer and wider, with logical margins: {cont}");
 }
+#[test]
+fn ggpanel_close_is_not_under_an_overlay_scrollbar() {
+    // the local graph card overflowed (Filters + Display open at 1100x700) and WebKitGTK's overlay bar took the right
+    // part of the close button: the card carries a classic bar with its own width, so the absolutely placed
+    // reset/close (.gf-btns) sit left of it, in the padding box
+    let c = css();
+    let g = rule(&c, ".graph-controls");
+    assert!(g.contains("overflow-y: auto"), "the card is its own scroller (R22): {g}");
+    let b = rule(&c, ".graph-controls::-webkit-scrollbar");
+    assert!(b.contains("width: var(--scrollbar-width, 12px)"), "the card's bar takes no width of its own (overlay bar over the close button): {b}");
+    let t = rule(&c, ".graph-controls::-webkit-scrollbar-thumb");
+    assert!(t.contains("background-color: var(--scrollbar-thumb-bg)"), "the card's bar has no visible thumb: {t}");
+    let h = rule(&c, ".graph-controls .gf-btns");
+    assert!(h.contains("position: absolute") && h.contains("inset-inline-end: 6px"), "reset/close no longer float in the card's padding box: {h}");
+}

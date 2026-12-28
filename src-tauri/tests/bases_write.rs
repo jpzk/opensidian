@@ -337,3 +337,69 @@ fn bases_fence_count_matches_the_ui_scan() {
     assert_eq!(fence_src(md, 3), None, "```base x is not a base fence; an unclosed fence ends the scan");
     assert_eq!(fence_src("```base\n```", 0).as_deref(), Some(""));
 }
+
+/* goal bases-p5a, BASES-SEM-29 / FMT-68 / §8 Q-KB-3: Kanban column drag and
+   Add column write the view's `groupOrder` through the D-3 span writer —
+   comments, unknown keys and key order keep their bytes, the op is applied to
+   the file's CURRENT groupOrder (read-before-write rebase), BOM / CRLF kept. */
+
+const KB: &str = "# board (kept)\nfilters:\n  and:\n    - file.inFolder(\"_new/KB\")\nviews:\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n      direction: ASC\n    # columns (kept)\n    groupOrder:\n      - doing\n      - todo\n      - done\n    x_board: { keep: 1 } # unknown (kept)\n    order:\n      - title\n";
+
+fn k() -> ViewRef { ViewRef::at(0, "K") }
+fn gk(s: &str) -> Option<String> { if s == "~" { None } else { Some(s.to_string()) } }
+fn mv(key: &str, before: Option<&str>, shown: &[&str]) -> EditOp {
+    EditOp::MoveGroup { view: k(), key: gk(key), before: before.map(gk), shown: shown.iter().map(|s| gk(s)).collect() }
+}
+fn order_of(src: &str) -> Option<Vec<Option<String>>> {
+    opensidian_lib::bases::schema::parse_base(src).unwrap().views[0].group_order.clone()
+}
+
+#[test]
+fn bases_write_group_order() {
+    let list = "      - doing\n      - todo\n      - done\n";
+    // drag `done` to the front: only the list lines change, byte-exact elsewhere
+    let a = w(KB, &[mv("done", Some("doing"), &["doing", "todo", "done"])]);
+    assert_eq!(a, KB.replace(list, "      - done\n      - doing\n      - todo\n"), "{a}");
+    // drag `doing` to the end (before = None)
+    let b = w(KB, &[mv("doing", None, &["doing", "todo", "done"])]);
+    assert_eq!(b, KB.replace(list, "      - todo\n      - done\n      - doing\n"), "{b}");
+    // the None column is YAML null
+    let c = w(KB, &[mv("~", Some("todo"), &["doing", "todo", "done"])]);
+    assert_eq!(order_of(&c), Some(vec![gk("doing"), None, gk("todo"), gk("done")]), "{c}");
+    assert!(c.contains("      - null\n"), "{c}");
+    // dropping a column onto its own place writes nothing
+    assert_eq!(w(KB, &[mv("todo", Some("done"), &["doing", "todo", "done"])]), KB);
+
+    // rebase: the board showed [doing, todo, done] but the file now lists [done, todo]
+    // (changed outside): the drag moves within the CURRENT list, nothing stale comes back
+    let ext = KB.replace(list, "      - done\n      - todo\n");
+    let r = w(&ext, &[mv("todo", Some("done"), &["doing", "todo", "done"])]);
+    assert_eq!(r, KB.replace(list, "      - todo\n      - done\n"), "{r}");
+
+    // no groupOrder yet: the shown columns seed it, written after groupBy (stock key order)
+    let plain = KB.replace("    # columns (kept)\n    groupOrder:\n", "").replace(list, "");
+    let p = w(&plain, &[mv("doing", Some("~"), &["~", "", "doing", "todo"])]);
+    assert_eq!(order_of(&p), Some(vec![gk("doing"), None, gk(""), gk("todo")]), "{p}");
+    assert!(p.contains("      direction: ASC\n    groupOrder:\n      - doing\n      - null\n"), "{p}");
+    assert!(p.contains("    x_board: { keep: 1 } # unknown (kept)\n") && p.starts_with("# board (kept)\n"), "{p}");
+
+    // Add column (Q-KB-3): appends once; a listed key writes nothing
+    let add = w(KB, &[EditOp::AddGroup { view: k(), key: gk("blocked"), shown: vec![] }]);
+    assert_eq!(add, KB.replace(list, "      - doing\n      - todo\n      - done\n      - blocked\n"), "{add}");
+    assert_eq!(w(KB, &[EditOp::AddGroup { view: k(), key: gk("todo"), shown: vec![] }]), KB);
+    // `- 3` in the file names the `3` column
+    let num = KB.replace("      - todo\n", "      - 3\n");
+    assert_eq!(w(&num, &[EditOp::AddGroup { view: k(), key: gk("3"), shown: vec![] }]), num);
+
+    // BOM + CRLF survive
+    let crlf = format!("\u{feff}{}", KB.replace('\n', "\r\n"));
+    let cr = w(&crlf, &[mv("done", Some("doing"), &[])]);
+    assert_eq!(cr, format!("\u{feff}{}", a.replace('\n', "\r\n")));
+
+    // the other views and an empty `groupOrder: []` (No columns): Add column fills it
+    let empty = KB.replace(&format!("    groupOrder:\n{list}"), "    groupOrder: []\n");
+    let e = w(&empty, &[EditOp::AddGroup { view: k(), key: gk("todo"), shown: vec![gk("doing")] }]);
+    assert_eq!(order_of(&e), Some(vec![gk("todo")]), "{e}");
+    // a view renamed outside: dropped, nothing written
+    assert!(matches!(apply(KB, &[EditOp::MoveGroup { view: ViewRef::at(0, "Gone"), key: gk("done"), before: None, shown: vec![] }]), Err(WriteError::Dropped(_))));
+}

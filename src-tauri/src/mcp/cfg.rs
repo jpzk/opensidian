@@ -1104,6 +1104,16 @@ fn tcp_rec(r: &mut Value) -> &mut Value {
     &mut r["tcp"]
 }
 
+/// whether the boot has something to MIGRATE: an agent key from before the marker. A config
+/// with no agent key at all (a fresh one, or a VAULT_DIR / test boot) has no old master switch
+/// and no entries, so there is nothing to store; writing the bare marker there would create
+/// ~/.opensidian.json on a boot that must persist nothing (vaultarg, README §2). The first
+/// real agent write still runs migrate() through apply(), so the marker lands then.
+pub fn needs_migration(cfg: &Value) -> bool {
+    let a = &cfg[KEY];
+    a.is_object() && !per_vault_of(a)
+}
+
 /// MIGRATION (pure; see the header): a config from before the "perVault" marker gets each
 /// entry's "served" as the old master switch rule read it (served_of), then the marker. The
 /// old "enabled" key is left as it is (an older build reads enabled && served, which is never
@@ -1699,6 +1709,26 @@ mod tests {
         // with the marker: own "served" only, a missing one is off
         assert!(served_of(&json!({"folder": FA, "served": true}), None));
         assert!(!served_of(&json!({"mode": "edit"}), None));
+    }
+
+    #[test]
+    fn agent_boot_migration_only_when_an_old_agent_key_exists() {
+        // fresh config / VAULT_DIR boot: no agent key -> nothing to migrate, nothing written
+        assert!(!needs_migration(&json!({})));
+        assert!(!needs_migration(&json!({"last": "/v", "list": ["/v"]})));
+        assert!(!needs_migration(&json!({KEY: null})));
+        assert!(!needs_migration(&json!({KEY: 3})));
+        // and reading it serves nothing: the skipped write changes no answer
+        assert!(!Access::from_cfg(&json!({})).any_served());
+        // a config from before #563 (old master switch or entries, no marker) is migrated
+        assert!(needs_migration(&json!({KEY: {"enabled": true}})));
+        assert!(needs_migration(&json!({KEY: {"vaults": {V: {"folder": FA, "served": true}}}})));
+        assert!(needs_migration(&json!({KEY: {}})));
+        // with the marker: never again
+        assert!(!needs_migration(&json!({KEY: {"perVault": true, "enabled": true}})));
+        // the first real agent write on a fresh config still stores the marker (apply -> migrate)
+        let acc = write("fresh-first-write", json!({}), &[Change::Served { vault: V.into(), on: false }]);
+        assert!(acc.per_vault);
     }
 
     #[test]

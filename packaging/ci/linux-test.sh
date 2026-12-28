@@ -13,6 +13,7 @@
 # Runs:  cargo test --locked --no-fail-fast  (src-tauri, = box T0 scope), then the same in
 #        src-tauri/mcp-core (its own Cargo.lock; a path dependency, so the app run never runs its tests), then
 #        cargo build --locked --profile devfast  (a build that does not reuse the test profile).
+#        Then packaging/ci/bases-dchecks.sh on the test log: Bases D-1..D-7 named tests ran + passed.
 # Gate:  cargo test rc must be 0 AND the passed counts must reach the floors (a run that silently
 #        lost tests fails): TOTAL_MIN (all test binaries + doctests) and LIB_MIN (the crate unittests: the src/main.rs test binary).
 #        mcp-core: its own rc must be 0 and its passed count must reach MCORE_MIN (all its test binaries).
@@ -126,5 +127,7 @@ ok=1
 [ "$MRC" = 0 ] || { say "FAIL: mcp-core cargo test rc=$MRC ($MFAILED failed)"; ok=0; }
 [ "$MCORE" -ge "$MCORE_MIN" ] || { say "FAIL: mcp-core $MCORE tests passed < floor $MCORE_MIN"; ok=0; }
 [ "$BRC" = 0 ] || { say "FAIL: cargo build --profile devfast rc=$BRC"; tail -40 "$OUT/cargo-build.log"; ok=0; }
+# Bases D-1..D-7 (SPEC §3): every deviation's named tests must have run and passed in this log
+bash "$HERE/bases-dchecks.sh" "$L" | tee "$OUT/bases-dchecks.txt"; [ "${PIPESTATUS[0]}" = 0 ] || { say "FAIL: Bases D-1..D-7 checks (bases-dchecks.txt)"; ok=0; }
 [ "$ok" = 1 ] || exit 1
-say "PASS: $TOTAL passed ($LIB lib) + mcp-core $MCORE passed, 0 failed, devfast build ok"
+say "PASS: $TOTAL passed ($LIB lib) + mcp-core $MCORE passed, 0 failed, devfast build ok, Bases D-1..D-7 ok"

@@ -150,55 +150,6 @@
       "modified": false
     },
     {
-      "name": "mermaid",
-      "version": "12.3.0",
-      "purl": "pkg:npm/mermaid@12.3.0",
-      "license": "MIT",
-      "tarball": "https://registry.npmjs.org/mermaid/-/mermaid-12.3.0.tgz",
-      "integrity": "sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==",
-      "files": [
-        {
-          "path": "mermaid/mermaid.min.js",
-          "tarball_path": "package/dist/mermaid.min.js",
-          "sha256": "336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3"
-        },
-        {
-          "path": "mermaid/LICENSE",
-          "tarball_path": "package/LICENSE",
-          "sha256": "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80"
-        }
-      ],
-      "embedded_version": [
-        {
-          "path": "mermaid/mermaid.min.js",
-          "regex": "=\\{version:\"[0-9]+\\.[0-9]+\\.[0-9]+\""
-        }
-      ],
-      "published": "2026-11-03T13:18:31.144Z",
-      "added": "2026-11-19",
-      "tarball_sha256": "be0684e8d20bfc874df12c0f04927a5c482f57f2200eec54cca52a4583fd4040",
-      "files_taken": "package/dist/mermaid.min.js (IIFE build, sets globalThis.mermaid), package/LICENSE; mermaid/LICENSES-bundled.txt (ours, allowed_unlocked): licence texts of the 74 packages bundled inside mermaid.min.js, each from that package own npm tarball, sha512 checked against registry dist.integrity (list in THIRD-PARTY.md)",
-      "not_taken": "11.17.2 (bundles katex 0.16.47 GHSA-238p-pmpm-9mq7, dompurify 3.4.12, js-yaml 4.3.0); 12.0.0 (2026-09-10), 12.1.0 (2026-10-02), 12.2.0 (2026-10-13): all bundle a DOMPurify older than the fixed 3.4.17. 12.x defaults to the ELK layout (elkjs 0.12.0 now bundled): loadMermaid pins layout dagre (protected key) so renders stay as in 11.x; ELK only for an explicit flowchart-elk diagram, in-process (no worker, no fetch)",
-      "advisories": "GitHub advisory database 2026-11-19: every mermaid advisory is fixed at or before 11.16.1; 12.3.0 has none open. Bundled katex 0.18.11 (GHSA-238p-pmpm-9mq7 fixed 0.18.2), dompurify 3.4.17 (GHSA-55q2-fjhq-7xh7, GHSA-mrv2-3pqr-j5jr, GHSA-6688-9rhm-gjv2, GHSA-cg2g-xh64-v4q7, GHSA-c6gr-qvv4-5v3f fixed), js-yaml 4.3.2 (GHSA-2883-xcg3-v3hh, GHSA-5p4m-2wfm-xmqj fixed). dompurifyConfig stays in the mermaid secure list (a %%{init}%% directive cannot set it), as do layout and the other sanitizing / styling / font keys",
-      "loaded_by": "ui/plugins/api-functions.js loadMermaid -> window.mermaid (engineOff(mermaid) gate first, #144), locked strict configuration (securityLevel strict, htmlLabels false, dompurifyConfig {}, layout dagre, secure keys); the app mermaid fences (ui/mermaid.js, #187) render through the same loader; no network, no eval (lodash return-this Function(...) global fallback, never reached; elkjs Worker path never reached, mermaid passes its in-process FakeWorker); CSP script-src self",
-      "modified": false,
-      "bump_reason": "11.17.2 -> 12.3.0: bundled KaTeX 0.16.47 has GHSA-238p-pmpm-9mq7 (fixed in katex 0.18.2); 12.3.0 bundles katex 0.18.11, dompurify 3.4.17 and js-yaml 4.3.2. No 11.x backport exists (11.17.2 is the last 11.x); 12.0.0-12.2.0 predate dompurify 3.4.17 (2026-10-22). 12.3.0 is the oldest release with all three fixed. Registry sha512 verified; npm SLSA v1 provenance: mermaid-js/mermaid .github/workflows/release.yml refs/heads/master",
-      "age_exemption": {
-        "reason": "security-fix",
-        "advisories": [
-          "GHSA-238p-pmpm-9mq7",
-          "GHSA-55q2-fjhq-7xh7",
-          "GHSA-mrv2-3pqr-j5jr",
-          "GHSA-6688-9rhm-gjv2",
-          "GHSA-cg2g-xh64-v4q7",
-          "GHSA-c6gr-qvv4-5v3f",
-          "GHSA-2883-xcg3-v3hh",
-          "GHSA-5p4m-2wfm-xmqj"
-        ],
-        "approved": "operator (jpzk) 2026-11-19: security-fix updates are exempt from the six-week rule; version + hash pinned, provenance checked"
-      }
-    },
-    {
       "name": "pdfjs-dist",
       "version": "6.4.299",
       "purl": "pkg:npm/pdfjs-dist@6.4.299",
@@ -638,13 +589,13 @@
     {
       "name": "codemirror",
       "path": "codemirror/cm6.js",
-      "sha256": "6bf7ee9dfdd49bf82bd1adb231ea71a50dde56f4310ee366386190f962e5f8b7",
+      "sha256": "79c263fd4280d1b5ce1af9451d24490f2753a5192580942865cfcdd66a9f0d95",
       "license": "MIT",
       "$comment": "esbuild bundle: no upstream file matches its bytes; components come from build/package-lock.json",
       "build_dir": "codemirror/build",
       "package_lock": "codemirror/build/package-lock.json",
-      "bytes": 651934,
-      "added": "2026-12-04",
+      "bytes": 775472,
+      "added": "2026-12-21",
       "loaded_by": "ui/index.html <script src=vendor/codemirror/cm6.js>; one classic IIFE script (no eval, no network, CSP script-src self) publishing every module object on a frozen registry window.__osModules[\"<package>\"] (ui/plugins/loader.js require of @codemirror/* and @lezer/*)",
       "built_with": {
         "tool": "esbuild",
@@ -657,7 +608,7 @@
         "shipped": false
       },
       "recipe": "ui/vendor/codemirror/build/ (package.json, package-lock.json, entry.js, banner.txt, build.sh; originally harness bin/hz/cm6-vendor/): sh build.sh runs npm ci --ignore-scripts + esbuild and rebuilds cm6.js; CMP=ui/vendor/codemirror/cm6.js sh build.sh asserts byte-identity",
-      "pin_rule": "each package = newest release published at least 7 days before 2026-12-04 (cutoff 2026-11-27; operator waiver of the six-week rule, see age_exemption); sh build.sh check re-reads every publish date from the npm registry",
+      "pin_rule": "each @codemirror/@lezer package = newest release published at least 7 days before 2026-12-04 (cutoff 2026-11-27; operator waiver of the six-week rule, see age_exemption); @replit/codemirror-vim 6.4.0 + @replit/codemirror-vim-core 0.1.0 (#657) = newest release published at least six weeks before 2026-12-21 (cutoff 2026-11-09, no waiver needed); sh build.sh check re-reads every publish date from the npm registry",
       "license_file": "codemirror/LICENSE (+ THIRD-PARTY.md, all MIT)",
       "packages": [
         {
@@ -801,6 +752,20 @@
           "integrity": "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="
         },
         {
+          "name": "@replit/codemirror-vim",
+          "version": "6.4.0",
+          "published": "2026-07-29",
+          "license": "MIT",
+          "integrity": "sha512-t9UMDNhkmeAkl0uRbiJVotv97bGD6mf4GyJJoEbrjUqa/Pov0s9eL+4AaI0Xto3OGri17i9qwIpT0JbVlVXt8A=="
+        },
+        {
+          "name": "@replit/codemirror-vim-core",
+          "version": "0.1.0",
+          "published": "2026-07-28",
+          "license": "MIT",
+          "integrity": "sha512-1i6EBKpcNfDKvTmTh6N6g9lL6udD5t+uFNh4JCqozRnVlvUGOps7h/QzS2ne4zcvPUjvApKpmcP7Grc3fNbZiQ=="
+        },
+        {
           "name": "crelt",
           "version": "1.0.7",
           "published": "2026-06-27",
@@ -824,7 +789,8 @@
       ],
       "previous_sha256": {
         "dd96abafcc8916d31dc355fa8886fca8384922f6dcc92022f70153818ab537ca": "2026-10-13 build; 2026-11-17 only the banner comment lines 2-3 were repointed (prose file deleted, #188)",
-        "19fc56d3959c27c6599d979c5f6333aecf15d19b98e1ef15758559040ca59392": "2026-11-17 bundle (recipe cutoff 2026-09-01); replaced 2026-12-04 by dependency refresh round 2"
+        "19fc56d3959c27c6599d979c5f6333aecf15d19b98e1ef15758559040ca59392": "2026-11-17 bundle (recipe cutoff 2026-09-01); replaced 2026-12-04 by dependency refresh round 2",
+        "6bf7ee9dfdd49bf82bd1adb231ea71a50dde56f4310ee366386190f962e5f8b7": "2026-12-04 bundle (dependency refresh round 2); replaced 2026-12-21 by #657 (+ @replit/codemirror-vim 6.4.0, @replit/codemirror-vim-core 0.1.0, banner names them)"
       },
       "files": [
         {
@@ -4299,13 +4265,1129 @@
           "bundled": true
         }
       ]
+    },
+    {
+      "name": "mermaid",
+      "version": "12.3.0",
+      "path": "mermaid/mermaid.min.js",
+      "sha256": "0fa3d4d497ecff411c79931e0e25a151024c22fcf8b90cd51bb0521e0b6a9ada",
+      "license": "MIT",
+      "$comment": "esbuild IIFE of upstream mermaid 12.3.0 (MIT) rebuilt from its npm dist/mermaid.core.mjs (unchanged) because upstream dist/mermaid.min.js 12.3.0 bundles es-toolkit 1.45.1 (GHSA-mc5p-3gj7-h877, High). Every dependency is pinned (package.json overrides) to the exact version upstream bundled, except es-toolkit 1.53.1. Components come from build/package-lock.json (bundled:true = in esbuild metafile inputs, build/bundled.txt; bundled:false = resolved by npm, not in the bundle) plus the packages upstream compiled into the mermaid / @mermaid-js/parser dist (scripts/supply-chain/vendor-embedded.tsv, host mermaid 12.3.0). version = the upstream mermaid release, asserted by build.sh (embedded {version:\"12.3.0\"}).",
+      "build_dir": "mermaid/build",
+      "package_lock": "mermaid/build/package-lock.json",
+      "bytes": 5283186,
+      "added": "2026-12-28",
+      "loaded_by": "ui/plugins/api-functions.js loadMermaid -> window.mermaid (engineOff(mermaid) gate first, #144), locked strict configuration (securityLevel strict, htmlLabels false, dompurifyConfig {}, layout dagre, secure keys); the app mermaid fences (ui/mermaid.js, #187) render through the same loader; no network, no eval (lodash return-this Function(...) global fallback, never reached; elkjs Worker path never reached, mermaid passes its in-process FakeWorker); CSP script-src self",
+      "built_with": {
+        "tool": "esbuild",
+        "version": "0.28.2",
+        "published": "2026-08-08",
+        "license": "MIT",
+        "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
+        "platform_pkg": "@esbuild/linux-x64 0.28.2 (same date)",
+        "node": "v24.22.2 linux-x64 (2026-10-27), tarball sha256 48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75 checked against nodejs.org SHASUMS256.txt (GPG signature not checked); npm 11.19.1",
+        "flags": "--bundle --format=iife --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=none --define:process.env.NODE_ENV=\"production\" + MIT banner; run under unshare -rn (no network)",
+        "shipped": false
+      },
+      "recipe": "ui/vendor/mermaid/build/ (package.json, package-lock.json, entry.js, banner.txt, build.sh, README.md): lock (npm --before cutoff) | check (publish dates + integrity vs registry, mermaid pinned sha512, es-toolkit 1.53.1 only) | fetch (sha512-verified tarballs + SHA256SUMS) | build (offline npm ci from the verified tarballs, esbuild, embedded version 12.3.0 asserted) | bundled (metafile -> package list); CMP=ui/vendor/mermaid/mermaid.min.js asserts byte identity. Two independent builds (separate npm caches) gave the same sha256.",
+      "pin_rule": "every package exact, published on or before 2026-11-03T23:59:59Z (end of the mermaid 12.3.0 publish day; >= 6 weeks before added 2026-12-28, newest bundled package es-toolkit 1.53.1 2026-10-30, mermaid 12.3.0 2026-11-03 = 55 days); lockfile generated with npm --before=2026-11-03T23:59:59Z, every entry re-checked against the registry (time + dist.integrity); mermaid pinned to its registry sha512",
+      "license_file": "mermaid/LICENSE (mermaid, MIT, = package/LICENSE of the npm tarball) + mermaid/LICENSES-bundled.txt (licence texts of the 78 third-party packages in the bundle, from their npm tarballs)",
+      "upstream": {
+        "name": "mermaid",
+        "version": "12.3.0",
+        "purl": "pkg:npm/mermaid@12.3.0",
+        "tarball": "https://registry.npmjs.org/mermaid/-/mermaid-12.3.0.tgz",
+        "integrity": "sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==",
+        "tarball_sha256": "be0684e8d20bfc874df12c0f04927a5c482f57f2200eec54cca52a4583fd4040",
+        "published": "2026-11-03T13:18:31.144Z",
+        "taken": "package/dist/mermaid.core.mjs + its chunks (via npm ci, sha512 from build/package-lock.json), package/LICENSE",
+        "not_taken": "package/dist/mermaid.min.js (vendored 2026-11-19..2026-12-28, sha256 336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3): bundles es-toolkit 1.45.1 (GHSA-mc5p-3gj7-h877). mermaid 12.4.x / 13.x: younger than six weeks on 2026-12-28",
+        "advisories": "GitHub advisory database 2026-11-19: every mermaid advisory is fixed at or before 11.16.1; 12.3.0 has none open. Bundled katex 0.18.11 (GHSA-238p-pmpm-9mq7 fixed 0.18.2), dompurify 3.4.17 (GHSA-55q2-fjhq-7xh7, GHSA-mrv2-3pqr-j5jr, GHSA-6688-9rhm-gjv2, GHSA-cg2g-xh64-v4q7, GHSA-c6gr-qvv4-5v3f fixed), js-yaml 4.3.2 (GHSA-2883-xcg3-v3hh, GHSA-5p4m-2wfm-xmqj fixed). dompurifyConfig stays in the mermaid secure list (a %%{init}%% directive cannot set it), as do layout and the other sanitizing / styling / font keys",
+        "previous_bump": "11.17.2 -> 12.3.0: bundled KaTeX 0.16.47 has GHSA-238p-pmpm-9mq7 (fixed in katex 0.18.2); 12.3.0 bundles katex 0.18.11, dompurify 3.4.17 and js-yaml 4.3.2. No 11.x backport exists (11.17.2 is the last 11.x); 12.0.0-12.2.0 predate dompurify 3.4.17 (2026-10-22). 12.3.0 is the oldest release with all three fixed. Registry sha512 verified; npm SLSA v1 provenance: mermaid-js/mermaid .github/workflows/release.yml refs/heads/master",
+        "previous_not_taken": "11.17.2 (bundles katex 0.16.47 GHSA-238p-pmpm-9mq7, dompurify 3.4.12, js-yaml 4.3.0); 12.0.0 (2026-09-10), 12.1.0 (2026-10-02), 12.2.0 (2026-10-13): all bundle a DOMPurify older than the fixed 3.4.17. 12.x defaults to the ELK layout (elkjs 0.12.0 now bundled): loadMermaid pins layout dagre (protected key) so renders stay as in 11.x; ELK only for an explicit flowchart-elk diagram, in-process (no worker, no fetch)"
+      },
+      "files": [
+        {
+          "path": "mermaid/LICENSE",
+          "source": "https://raw.githubusercontent.com/mermaid-js/mermaid/2086904e76c692331e34a45d7cc3bc30860d040e/LICENSE",
+          "sha256": "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80",
+          "$comment": "MIT text of mermaid at tag mermaid@12.3.0 (tag object 4053a7e5, commit 2086904e); same bytes as package/LICENSE of the npm tarball"
+        }
+      ],
+      "assets": [
+        {
+          "path": "mermaid/LICENSES-bundled.txt",
+          "sha256": "392e7dab9f4c6d1862034c59b0c4244634234a2ccc5d69dab203b84ae2089872",
+          "license": "NOASSERTION",
+          "provenance": "generated",
+          "origin": "written by us: the licence texts of the 78 third-party packages in mermaid.min.js, each copied verbatim from that package own integrity-verified npm tarball (first 2026-11-19 for the upstream bundle; 2026-12-28 es-toolkit 1.45.1 -> 1.53.1, + debug, ms, delaunator, robust-predicates, internmap (in the esbuild metafile, missing from upstream list), - vscode-languageserver (no code in the bundle)). Not produced by build.sh. Each text keeps its own package licence; the file itself asserts none.",
+          "added_in": "estk (GHSA-mc5p-3gj7-h877)"
+        },
+        {
+          "path": "mermaid/SHA256SUMS",
+          "sha256": "51ca6decbe3c2ad031a3318eef73dcb7f5244d47972002cf225573e3ca435c1d",
+          "license": "NOASSERTION",
+          "provenance": "generated",
+          "origin": "sha256sum of mermaid.min.js, LICENSE, LICENSES-bundled.txt (the mermaid.min.js line equals the SHA256SUMS that build.sh build writes)",
+          "added_in": "estk (GHSA-mc5p-3gj7-h877)"
+        }
+      ],
+      "packages": [
+        {
+          "name": "@antfu/install-pkg",
+          "version": "1.1.0",
+          "published": "2025-05-06",
+          "license": "MIT",
+          "integrity": "sha512-MGQsmw10ZyI+EJo45CdSER4zEb+p31LpDAFp2Z3gkSd1yqVZGi0Ebx++YTEMonJy4oChEMLsxZ64j8FH6sSqtQ==",
+          "bundled": false
+        },
+        {
+          "name": "@antfu/utils",
+          "version": "9.3.0",
+          "published": "2025-10-06",
+          "license": "MIT",
+          "integrity": "sha512-9hFT4RauhcUzqOE4f1+frMKLZrgNog5b06I7VmZQV1BkvwvqrbC8EBZf3L1eEL2AKb6rNKjER0sEvJiSP1FXEA==",
+          "bundled": false
+        },
+        {
+          "name": "@braintree/sanitize-url",
+          "version": "7.1.2",
+          "published": "2026-01-29",
+          "license": "MIT",
+          "integrity": "sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA==",
+          "bundled": true
+        },
+        {
+          "name": "@chevrotain/cst-dts-gen",
+          "version": "13.2.0",
+          "published": "2026-08-01",
+          "license": "Apache-2.0",
+          "integrity": "sha512-bA9dvWlhAUcHkNwU+8w9yiUxJPlj/Lm3VqS7MD+NbIR/7LmpNLuK/AWNFdCo/T3SK5ND0/UHf3IJvl/Jn/i6yg==",
+          "bundled": true
+        },
+        {
+          "name": "@chevrotain/gast",
+          "version": "13.2.0",
+          "published": "2026-08-01",
+          "license": "Apache-2.0",
+          "integrity": "sha512-bCARdAsG+eEbOveSXcOAC7pVxA04I1ionzeMOwIYf5NX7SaS7zgn4Dgug2BSqoL+iyKeMNSorQjsFSHJHsCNwg==",
+          "bundled": true
+        },
+        {
+          "name": "@chevrotain/regexp-to-ast",
+          "version": "13.2.0",
+          "published": "2026-08-01",
+          "license": "Apache-2.0",
+          "integrity": "sha512-kxpUkLtiaK09ph+dib+Yvm+3sWSnuwlo25gqfKRgTPNmF6H7uW4gVkMjaRdtnN783S9sM6vUNWh9CsxYX4QwKw==",
+          "bundled": true
+        },
+        {
+          "name": "@chevrotain/types",
+          "version": "13.2.0",
+          "published": "2026-08-01",
+          "license": "Apache-2.0",
+          "integrity": "sha512-7qrYHRlKfWf2AvBfJi5eVOrKAkbxvMFsy/iIHTGIiApNcEecCaVIdR+mIQhyCBsTDJxBz4JWXHMo6krbhR9hVg==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/utils",
+          "version": "13.2.0",
+          "published": "2026-08-01",
+          "license": "Apache-2.0",
+          "integrity": "sha512-SzKYY68rseOrb9KILVzPsl6SjkQtdWw01SRGB5aCVI5kFcHltQsOYV3JB0Ffst72DgkvHCyDQ0NLwxtmCCf97Q==",
+          "bundled": true
+        },
+        {
+          "name": "@iconify/types",
+          "version": "2.0.0",
+          "published": "2022-09-08",
+          "license": "MIT",
+          "integrity": "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==",
+          "bundled": false
+        },
+        {
+          "name": "@iconify/utils",
+          "version": "3.0.2",
+          "published": "2025-09-15",
+          "license": "MIT",
+          "integrity": "sha512-EfJS0rLfVuRuJRn4psJHtK2A9TqVnkxPpHY6lYHiB9+8eSuudsxbwMiavocG45ujOo6FJ+CIRlRnlOGinzkaGQ==",
+          "bundled": true
+        },
+        {
+          "name": "@mermaid-js/parser",
+          "version": "2.0.1",
+          "published": "2026-10-02",
+          "license": "MIT",
+          "integrity": "sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==",
+          "bundled": true
+        },
+        {
+          "name": "@types/d3",
+          "version": "7.4.3",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-lZXZ9ckh5R8uiFVt8ogUNf+pIrK4EsWrx2Np75WvF/eTpJ0FMHNhjXk8CKEx/+gpHbNQyJWehbFaTvqmHWB3ww==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-array",
+          "version": "3.2.2",
+          "published": "2025-09-12",
+          "license": "MIT",
+          "integrity": "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-axis",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-pYeijfZuBd87T0hGn0FO1vQ/cgLk6E1ALJjfkC0oJ8cbwkZl3TpgS8bVBLZN+2jjGgg38epgxb2zmoGtSfvgMw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-brush",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-nH60IZNNxEcrh6L1ZSMNA28rj27ut/2ZmI3r96Zd+1jrZD++zD3LsMIjWlvg4AYrHn/Pqz4CF3veCxGjtbqt7A==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-chord",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-LFYWWd8nwfwEmTZG9PfQxd17HbNPksHBiJHaKuY1XeqscXacsS2tyoo6OdRsjf+NQYeB6XrNL3a25E3gH69lcg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-color",
+          "version": "3.1.3",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-iO90scth9WAbmgv7ogoq57O9YpKmFBbmoEoCHDB2xMBY0+/KVrqAaCDyCE16dUspeOvIxFFRI+0sEtqDqy2b4A==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-contour",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-BjzLgXGnCWjUSYGfH1cpdo41/hgdWETu4YxpezoztawmqsvCeep+8QGfiY6YbDvfgHz/DkjeIkkZVJavB4a3rg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-delaunay",
+          "version": "6.0.4",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-ZMaSKu4THYCU6sV64Lhg6qjf1orxBthaC161plr5KuPHo3CNm8DTHiLw/5Eq2b6TsNP0W0iJrUOFscY6Q450Hw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-dispatch",
+          "version": "3.0.7",
+          "published": "2025-07-30",
+          "license": "MIT",
+          "integrity": "sha512-5o9OIAdKkhN1QItV2oqaE5KMIiXAvDWBDPrD85e58Qlz1c1kI/J0NcqbEG88CoTwJrYe7ntUCVfeUl2UJKbWgA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-drag",
+          "version": "3.0.7",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-HE3jVKlzU9AaMazNufooRJ5ZpWmLIoc90A37WU2JMmeq28w1FQqCZswHZ3xR+SuxYftzHq6WU6KJHvqxKzTxxQ==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-dsv",
+          "version": "3.0.7",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-n6QBF9/+XASqcKK6waudgL0pf/S5XHPPI8APyMLLUHd8NqouBGLsU8MgtO7NINGtPBtk9Kko/W4ea0oAspwh9g==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-ease",
+          "version": "3.0.2",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-NcV1JjO5oDzoK26oMzbILE6HW7uVXOHLQvHshBUW4UMdZGfiY6v5BeQwh9a9tCzv+CeefZQHJt5SRgK154RtiA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-fetch",
+          "version": "3.0.7",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-fTAfNmxSb9SOWNB9IoG5c8Hg6R+AzUHDRlsXsDZsNp6sxAEOP0tkP3gKkNSO/qmHPoBFTxNrjDprVHDQDvo5aA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-force",
+          "version": "3.0.10",
+          "published": "2024-06-17",
+          "license": "MIT",
+          "integrity": "sha512-ZYeSaCF3p73RdOKcjj+swRlZfnYpK1EbaDiYICEEp5Q6sUiqFaFQ9qgoshp5CzIyyb/yD09kD9o2zEltCexlgw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-format",
+          "version": "3.0.4",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-fALi2aI6shfg7vM5KiR1wNJnZ7r6UuggVqtDA+xiEdPZQwy/trcQaHnwShLuLdta2rTymCNpxYTiMZX/e09F4g==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-geo",
+          "version": "3.1.1",
+          "published": "2026-07-31",
+          "license": "MIT",
+          "integrity": "sha512-65Emv9fQiQQqphLlRkuQ5ypPsOmWPhtBGCMv61JDPEPMvsx+gzhGf74yw1a78xFKPj6zw4AgQICJoQv0vK9M2w==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-hierarchy",
+          "version": "3.1.7",
+          "published": "2024-03-18",
+          "license": "MIT",
+          "integrity": "sha512-tJFtNoYBtRtkNysX1Xq4sxtjK8YgoWUNpIiUee0/jHGRwqvzYxkq0hGVbbOGSz+JgFxxRu4K8nb3YpG3CMARtg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-interpolate",
+          "version": "3.0.4",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-mgLPETlrpVV1YRJIglr4Ez47g7Yxjl1lj7YKsiMCb27VJH9W8NVM6Bb9d8kkpG/uAQS5AmbA48q2IAolKKo1MA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-path",
+          "version": "3.1.1",
+          "published": "2025-02-04",
+          "license": "MIT",
+          "integrity": "sha512-VMZBYyQvbGmWyWVea0EHs/BwLgxc+MKi1zLDCONksozI4YJMcTt8ZEuIR4Sb1MMTE8MMW49v0IwI5+b7RmfWlg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-polygon",
+          "version": "3.0.2",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-ZuWOtMaHCkN9xoeEMr1ubW2nGWsp4nIql+OPQRstu4ypeZ+zk3YKqQT0CXVe/PYqrKpZAi+J9mTs05TKwjXSRA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-quadtree",
+          "version": "3.0.6",
+          "published": "2023-11-22",
+          "license": "MIT",
+          "integrity": "sha512-oUzyO1/Zm6rsxKRHA1vH0NEDG58HrT5icx/azi9MF1TWdtttWl0UIUsjEQBBh+SIkrpd21ZjEv7ptxWys1ncsg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-random",
+          "version": "3.0.4",
+          "published": "2026-07-02",
+          "license": "MIT",
+          "integrity": "sha512-UHYId5WTCx4L4YNel7NU00XUXXgvgpgZOvp10PuvsQENjMDXhh2RyFc0KBjO7B45ne4Ha1yVH7ii0vnzKkuzWA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-scale",
+          "version": "4.0.9",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-dLmtwB8zkAeO/juAMfnV+sItKjlsw2lKdZVVy6LRr0cBmegxSABiLEpGVmSJJ8O08i4+sGR6qQtb6WtuwJdvVw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-scale-chromatic",
+          "version": "3.1.0",
+          "published": "2024-11-27",
+          "license": "MIT",
+          "integrity": "sha512-iWMJgwkK7yTRmWqRB5plb1kadXyQ5Sj8V/zYlFGMUBbIPKQScw+Dku9cAAMgJG+z5GYDoMjWGLVOvjghDEFnKQ==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-selection",
+          "version": "3.0.12",
+          "published": "2026-09-14",
+          "license": "MIT",
+          "integrity": "sha512-Qe/KWYhEiIIxGs7HrAAjMfShxKldx19SJtr5zu53f3afPsdZNz7HHtdTLXo/kqeiWNXVycI24kSnfzBYkTzpgw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-shape",
+          "version": "3.2.0",
+          "published": "2026-08-21",
+          "license": "MIT",
+          "integrity": "sha512-kVd74ta9eof3eJOvbNd1vGKS/XERRyQbT26Og63hIsvDO84cjD5gEOhsXf26w3FSoNlPVz84DOFcKv/oou+fMw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-time",
+          "version": "3.0.4",
+          "published": "2024-11-25",
+          "license": "MIT",
+          "integrity": "sha512-yuzZug1nkAAaBlBBikKZTgzCeA+k1uy4ZFwWANOfKw5z5LRhV0gNA7gNkKm7HoK+HRN0wX3EkxGk0fpbWhmB7g==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-time-format",
+          "version": "4.0.3",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-5xg9rC+wWL8kdDj153qZcsJ0FWiFt0J5RB6LYUNZjwSnesfblqrI/bJ1wBdJ8OQfncgbJG5+2F+qfqnqyzYxyg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-timer",
+          "version": "3.0.2",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-transition",
+          "version": "3.0.9",
+          "published": "2024-10-07",
+          "license": "MIT",
+          "integrity": "sha512-uZS5shfxzO3rGlu0cC3bjmMFKsXv+SmZZcgp0KD22ts4uGXp5EVYGzu/0YdwZeKmddhcAccYtREJKkPfXkZuCg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-zoom",
+          "version": "3.0.9",
+          "published": "2026-09-29",
+          "license": "MIT",
+          "integrity": "sha512-0sE1406XBYJGiqD3AusTl9ZqC//2mIXix51tbom25gDCA8ri4xnSZg28CaSE8Srl6FClqABUKfsn0qghgdepMA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/geojson",
+          "version": "7946.0.16",
+          "published": "2025-01-23",
+          "license": "MIT",
+          "integrity": "sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/trusted-types",
+          "version": "2.0.7",
+          "published": "2023-11-21",
+          "license": "MIT",
+          "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
+          "bundled": false
+        },
+        {
+          "name": "@upsetjs/venn.js",
+          "version": "2.0.0",
+          "published": "2024-11-17",
+          "license": "MIT",
+          "integrity": "sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==",
+          "bundled": true
+        },
+        {
+          "name": "acorn",
+          "version": "8.19.0",
+          "published": "2026-10-05",
+          "license": "MIT",
+          "integrity": "sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==",
+          "bundled": false
+        },
+        {
+          "name": "chevrotain",
+          "version": "13.2.0",
+          "published": "2026-08-01",
+          "license": "Apache-2.0",
+          "integrity": "sha512-GTouk5YzgBxlTPCaDn5q0q2EJKkrYmnPF+HmF8v0Qo4r3iyPG7HJivkN1wthCXZcm3sIcZFpGTRovLPNdJNRCA==",
+          "bundled": true
+        },
+        {
+          "name": "commander",
+          "version": "15.0.0",
+          "published": "2026-05-29",
+          "license": "MIT",
+          "integrity": "sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg==",
+          "bundled": false
+        },
+        {
+          "name": "commander",
+          "version": "7.2.0",
+          "published": "2021-03-21",
+          "license": "MIT",
+          "integrity": "sha512-QrWXB+ZQSVPmIWIhtEO9H+gwHaMGYiF5ChvoJ+K9ZGHG/sVsa6yiesAD1GC/x46sET00Xlwo1u49RVVVzvcSkw==",
+          "bundled": false
+        },
+        {
+          "name": "confbox",
+          "version": "0.1.8",
+          "published": "2024-10-06",
+          "license": "MIT",
+          "integrity": "sha512-RMtmw0iFkeR4YV+fUOSucriAQNb9g8zFR52MWCtl+cCZOFRNL6zeB395vPzFhEjjn4fMxXudmELnl/KF/WrK6w==",
+          "bundled": false
+        },
+        {
+          "name": "confbox",
+          "version": "0.3.2",
+          "published": "2026-10-29",
+          "license": "MIT",
+          "integrity": "sha512-ZUAKhKlkCOrIGKc8cj7zek9s9z1mveHif/25nUshI2BzCRzF7KH7KHa+Lnh2ubq+e1tIlaFuP763mzW4qVoehg==",
+          "bundled": false
+        },
+        {
+          "name": "cose-base",
+          "version": "1.0.3",
+          "published": "2020-05-19",
+          "license": "MIT",
+          "integrity": "sha512-s9whTXInMSgAp/NVXVNuVxVKzGH2qck3aQlVHxDCdAEPgtMKwc4Wq6/QKhgdEdgbLSi9rBTAcPoRa6JpiG4ksg==",
+          "bundled": true
+        },
+        {
+          "name": "cose-base",
+          "version": "2.2.0",
+          "published": "2023-01-17",
+          "license": "MIT",
+          "integrity": "sha512-AzlgcsCbUMymkADOJtQm3wO9S3ltPfYOFD5033keQn9NJzIbtnZj+UdBJe7DYml/8TdbtHJW3j58SOnKhWY/5g==",
+          "bundled": true
+        },
+        {
+          "name": "cytoscape",
+          "version": "3.34.0",
+          "published": "2026-06-02",
+          "license": "MIT",
+          "integrity": "sha512-62rNSrioXw93uliKFBwjukeQyeWwH2PqDrTac31r2P6464u3AUvTk0xS4LVvT251g7IgkFunrI48ZEZGjywSOg==",
+          "bundled": true
+        },
+        {
+          "name": "cytoscape-cose-bilkent",
+          "version": "4.1.0",
+          "published": "2019-09-09",
+          "license": "MIT",
+          "integrity": "sha512-wgQlVIUJF13Quxiv5e1gstZ08rnZj2XaLHGoFMYXz7SkNfCDOOteKBE6SYRfA9WxxI/iBc3ajfDoc6hb/MRAHQ==",
+          "bundled": true
+        },
+        {
+          "name": "cytoscape-fcose",
+          "version": "2.2.0",
+          "published": "2023-01-17",
+          "license": "MIT",
+          "integrity": "sha512-ki1/VuRIHFCzxWNrsshHYPs6L7TvLu3DL+TyIGEsRcvVERmxokbf5Gdk7mFxZnTdiGtnA4cfSmjZJMviqSuZrQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3",
+          "version": "7.9.0",
+          "published": "2024-03-12",
+          "license": "ISC",
+          "integrity": "sha512-e1U46jVP+w7Iut8Jt8ri1YsPOvFpg46k+K8TpCb0P+zjCkjkPnV7WzfDJzMHy1LnA+wj5pLT1wjO901gLXeEhA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-array",
+          "version": "2.12.1",
+          "published": "2021-03-24",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-B0ErZK/66mHtEsR1TkPEEkwdy+WDesimkM5gpZr5Dsg54BiTA5RXtYW5qTLIAcekaS9xfZrzBLF/OAkB3Qn1YQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-array",
+          "version": "3.2.4",
+          "published": "2023-05-30",
+          "license": "ISC",
+          "integrity": "sha512-tdQAmyA18i4J7wprpYq8ClcxZy3SC31QMeByyCFyRt7BVHdREQZ5lpzoe5mFEYZUWe+oq8HBvk9JjpibyEV4Jg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-axis",
+          "version": "3.0.0",
+          "published": "2021-06-09",
+          "license": "ISC",
+          "integrity": "sha512-IH5tgjV4jE/GhHkRV0HiVYPDtvfjHQlQfJHs0usq7M30XcSBvOotpmH1IgkcXsO/5gEQZD43B//fc7SRT5S+xw==",
+          "bundled": true
+        },
+        {
+          "name": "d3-brush",
+          "version": "3.0.0",
+          "published": "2021-06-10",
+          "license": "ISC",
+          "integrity": "sha512-ALnjWlVYkXsVIGlOsuWH1+3udkYFI48Ljihfnh8FZPF2QS9o+PzGLBslO0PjzVoHLZ2KCVgAM8NVkXPJB2aNnQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-chord",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-VE5S6TNa+j8msksl7HwjxMHDM2yNK3XCkusIlpX5kwauBfXuyLAtNg9jCp/iHH61tgI4sb6R/EIMWCqEIdjT/g==",
+          "bundled": true
+        },
+        {
+          "name": "d3-color",
+          "version": "3.1.0",
+          "published": "2022-03-28",
+          "license": "ISC",
+          "integrity": "sha512-zg/chbXyeBtMQ1LbD/WSoW2DpC3I0mpmPdW+ynRTj/x2DAWYrIY7qeZIHidozwV24m4iavr15lNwIwLxRmOxhA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-contour",
+          "version": "4.0.2",
+          "published": "2023-01-11",
+          "license": "ISC",
+          "integrity": "sha512-4EzFTRIikzs47RGmdxbeUvLWtGedDUNkTcmzoeyg4sP/dvCexO47AaQL7VKy/gul85TOxw+IBgA8US2xwbToNA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-delaunay",
+          "version": "6.0.4",
+          "published": "2023-04-01",
+          "license": "ISC",
+          "integrity": "sha512-mdjtIZ1XLAM8bm/hx3WwjfHt6Sggek7qH043O8KEjDXN40xi3vx/6pYSVTwLjEgiXQTbvaouWKynLBiUZ6SK6A==",
+          "bundled": true
+        },
+        {
+          "name": "d3-dispatch",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-rzUyPU/S7rwUflMyLc1ETDeBj0NRuHKKAcvukozwhshr6g6c5d8zh4c2gQjY2bZ0dXeGLWc1PF174P2tVvKhfg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-drag",
+          "version": "3.0.0",
+          "published": "2021-06-09",
+          "license": "ISC",
+          "integrity": "sha512-pWbUJLdETVA8lQNJecMxoXfH6x+mO2UQo8rSmZ+QqxcbyA3hfeprFgIT//HW2nlHChWeIIMwS2Fq+gEARkhTkg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-dsv",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-UG6OvdI5afDIFP9w4G0mNq50dSOsXHJaRE8arAS5o9ApWnIElp8GZw1Dun8vP8OyHOZ/QJUKUJwxiiCCnUwm+Q==",
+          "bundled": true
+        },
+        {
+          "name": "d3-ease",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-wR/XK3D3XcLIZwpbvQwQ5fK+8Ykds1ip7A2Txe0yxncXSdq1L9skcG7blcedkOX+ZcgxGAmLX1FrRGbADwzi0w==",
+          "bundled": true
+        },
+        {
+          "name": "d3-fetch",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-kpkQIM20n3oLVBKGg6oHrUchHM3xODkTzjMoj7aWQFq5QEM+R6E4WkzT5+tojDY7yjez8KgCBRoj4aEr99Fdqw==",
+          "bundled": true
+        },
+        {
+          "name": "d3-force",
+          "version": "3.0.0",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-zxV/SsA+U4yte8051P4ECydjD/S+qeYtnaIyAs9tgHCqfguma/aAQDjo85A9Z6EKhBirHRJHXIgJUlffT4wdLg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-format",
+          "version": "3.1.0",
+          "published": "2021-12-04",
+          "license": "ISC",
+          "integrity": "sha512-YyUI6AEuY/Wpt8KWLgZHsIU86atmikuoOmCfommt0LYHiQSPjvX2AcFc38PX0CBpr2RCyZhjex+NS/LPOv6YqA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-geo",
+          "version": "3.1.1",
+          "published": "2024-03-12",
+          "license": "ISC",
+          "integrity": "sha512-637ln3gXKXOwhalDzinUgY83KzNWZRKbYubaG+fGVuc/dxO64RRljtCTnf5ecMyE1RIdtqpkVcq0IbtU2S8j2Q==",
+          "bundled": true
+        },
+        {
+          "name": "d3-hierarchy",
+          "version": "3.1.2",
+          "published": "2022-04-02",
+          "license": "ISC",
+          "integrity": "sha512-FX/9frcub54beBdugHjDCdikxThEqjnR93Qt7PvQTOHxyiNCAlvMrHhclk3cD5VeAaq9fxmfRp+CnWw9rEMBuA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-interpolate",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-3bYs1rOD33uo8aqJfKP3JWPAibgw8Zm2+L9vBKEHJ2Rg+viTR7o5Mmv5mZcieN+FRYaAOWX5SJATX6k1PWz72g==",
+          "bundled": true
+        },
+        {
+          "name": "d3-path",
+          "version": "1.0.9",
+          "published": "2019-11-16",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-VLaYcn81dtHVTjEHd8B+pbe9yHWpXKZUC87PzoFmsFrJqgFwDe/qxfp5MlfsfM1V5E/iVt0MmEbWQ7FVIXh/bg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-path",
+          "version": "3.1.0",
+          "published": "2022-12-19",
+          "license": "ISC",
+          "integrity": "sha512-p3KP5HCf/bvjBSSKuXid6Zqijx7wIfNW+J/maPs+iwR35at5JCbLUT0LzF1cnjbCHWhqzQTIN2Jpe8pRebIEFQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-polygon",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-3vbA7vXYwfe1SYhED++fPUQlWSYTTGmFmQiany/gdbiWgU/iEyQzyymwL9SkJjFFuCS4902BSzewVGsHHmHtXg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-quadtree",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-04xDrxQTDTCFwP5H6hRhsRcb9xxv2RzkcsygFzmkSIOJy3PeRJP7sNk3VRIbKXcog561P9oU0/rVH6vDROAgUw==",
+          "bundled": true
+        },
+        {
+          "name": "d3-random",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-FXMe9GfxTxqd5D6jFsQ+DJ8BJS4E/fT5mqqdjovykEB2oFbTMDVdg1MGFxfQW+FBOGoB++k8swBrgwSHT1cUXQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-sankey",
+          "version": "0.12.3",
+          "published": "2019-09-02",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-nQhsBRmM19Ax5xEIPLMY9ZmJ/cDvd1BG3UVvt5h3WRxKg5zGRbvnteTyWAbzeSvlh3tW7ZEmq4VwR5mB3tutmQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-scale",
+          "version": "4.0.2",
+          "published": "2021-09-24",
+          "license": "ISC",
+          "integrity": "sha512-GZW464g1SH7ag3Y7hXjf8RoUuAFIqklOAq3MRl4OaWabTFJY9PN/E1YklhXLh+OQ3fM9yS2nOkCoS+WLZ6kvxQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-scale-chromatic",
+          "version": "3.1.0",
+          "published": "2024-03-12",
+          "license": "ISC",
+          "integrity": "sha512-A3s5PWiZ9YCXFye1o246KoscMWqf8BsD9eRiJ3He7C9OBaxKhAd5TFCdEx/7VbKtxxTsu//1mMJFrEt572cEyQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-selection",
+          "version": "3.0.0",
+          "published": "2021-06-07",
+          "license": "ISC",
+          "integrity": "sha512-fmTRWbNMmsmWq6xJV8D19U/gw/bwrHfNXxrIN+HfZgnzqTHp9jOmKMhsTUjXOJnZOdZY9Q28y4yebKzqDKlxlQ==",
+          "bundled": true
+        },
+        {
+          "name": "d3-shape",
+          "version": "1.3.7",
+          "published": "2019-11-16",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-EUkvKjqPFUAZyOlhY5gzCxCeI0Aep04LwIRpsZ/mLFelJiUfnK56jo5JMDSE7yyP2kLSb6LtF+S5chMk7uqPqw==",
+          "bundled": true
+        },
+        {
+          "name": "d3-shape",
+          "version": "3.2.0",
+          "published": "2022-12-20",
+          "license": "ISC",
+          "integrity": "sha512-SaLBuwGm3MOViRq2ABk3eLoxwZELpH6zhl3FbAoJ7Vm1gofKx6El1Ib5z23NUEhF9AsGl7y+dzLe5Cw2AArGTA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-time",
+          "version": "3.1.0",
+          "published": "2022-12-02",
+          "license": "ISC",
+          "integrity": "sha512-VqKjzBLejbSMT4IgbmVgDjpkYrNWUYJnbCGo874u7MMKIWsILRX+OpX/gTk8MqjpT1A/c6HY2dCA77ZN0lkQ2Q==",
+          "bundled": true
+        },
+        {
+          "name": "d3-time-format",
+          "version": "4.1.0",
+          "published": "2021-12-04",
+          "license": "ISC",
+          "integrity": "sha512-dJxPBlzC7NugB2PDLwo9Q8JiTR3M3e4/XANkreKSUxF8vvXKqm1Yfq4Q5dl8budlunRVlUUaDUgFt7eA8D6NLg==",
+          "bundled": true
+        },
+        {
+          "name": "d3-timer",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-ndfJ/JxxMd3nw31uyKoY2naivF+r29V+Lc0svZxe1JvvIRmi8hUsrMvdOwgS1o6uBHmiz91geQ0ylPP0aj1VUA==",
+          "bundled": true
+        },
+        {
+          "name": "d3-transition",
+          "version": "3.0.1",
+          "published": "2021-06-09",
+          "license": "ISC",
+          "integrity": "sha512-ApKvfjsSR6tg06xrL434C0WydLr7JewBB3V+/39RMHsaXTOG0zmt/OAXeng5M5LBm0ojmxJrpomQVZ1aPvBL4w==",
+          "bundled": true
+        },
+        {
+          "name": "d3-zoom",
+          "version": "3.0.0",
+          "published": "2021-06-10",
+          "license": "ISC",
+          "integrity": "sha512-b8AmV3kfQaqWAuacbPuNbL6vahnOJflOhexLzMMNLga62+/nh0JzvJ0aO/5a5MVgUFGS7Hu1P9P03o3fJkDCyw==",
+          "bundled": true
+        },
+        {
+          "name": "dagre-d3-es",
+          "version": "7.0.14",
+          "published": "2025-12-03",
+          "license": "MIT",
+          "integrity": "sha512-P4rFMVq9ESWqmOgK+dlXvOtLwYg0i7u0HBGJER0LZDJT2VHIPAMZ/riPxqJceWMStH5+E61QxFra9kIS3AqdMg==",
+          "bundled": true
+        },
+        {
+          "name": "dayjs",
+          "version": "1.11.21",
+          "published": "2026-05-26",
+          "license": "MIT",
+          "integrity": "sha512-98IT+HOahAisibz/yjKbzuOBwYcjJ7BCLPzARyHiyEBmRz4fatF+KPJszEHXsGYjUG234aH/cOjW1wwTbKUZlA==",
+          "bundled": true
+        },
+        {
+          "name": "debug",
+          "version": "4.4.3",
+          "published": "2025-09-13",
+          "license": "MIT",
+          "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+          "bundled": true
+        },
+        {
+          "name": "delaunator",
+          "version": "5.1.0",
+          "published": "2026-03-23",
+          "license": "ISC",
+          "integrity": "sha512-AGrQ4QSgssa1NGmWmLPqN5NY2KajF5MqxetNEO+o0n3ZwZZeTmt7bBnvzHWrmkZFxGgr4HdyFgelzgi06otLuQ==",
+          "bundled": true
+        },
+        {
+          "name": "dompurify",
+          "version": "3.4.17",
+          "published": "2026-10-12",
+          "license": "(MPL-2.0 OR Apache-2.0)",
+          "integrity": "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==",
+          "bundled": true
+        },
+        {
+          "name": "elkjs",
+          "version": "0.12.0",
+          "published": "2026-07-17",
+          "license": "EPL-2.0 OR GPL-3.0-or-later",
+          "integrity": "sha512-YZcKynxVxYoKIOEpywEPwCFdg+BTbxQRNf3pbwdDCvc8O3kQD8bmIwSxKU1eOTVc4Xo+VG9Te+575mlfvOrhEQ==",
+          "bundled": true
+        },
+        {
+          "name": "es-toolkit",
+          "version": "1.53.1",
+          "published": "2026-10-30",
+          "license": "MIT",
+          "integrity": "sha512-VhMc6IXmexu8iYFfL2aaAww6IvJTdHlqBLruLoEUs33YD4IcP5DdZcLOybMsMmmLsiy1c8PsiLsrM0DdIuuRUA==",
+          "bundled": true
+        },
+        {
+          "name": "exsolve",
+          "version": "1.2.0",
+          "published": "2026-10-27",
+          "license": "MIT",
+          "integrity": "sha512-h1pQPR9XoeSMdntRNCjyTznaume4UpfXrULBnlkZ2CUM/G5eSa+pBByGldO5uR8dxbPC+OuJXsPPNf+JZ81ADg==",
+          "bundled": false
+        },
+        {
+          "name": "globals",
+          "version": "15.15.0",
+          "published": "2025-02-12",
+          "license": "MIT",
+          "integrity": "sha512-7ACyT3wmyp3I61S4fG682L0VA2RGD9otkqGJIwNUMF1SWUombIIk+af1unuDYgMm082aHYwD+mzJvv9Iu8dsgg==",
+          "bundled": false
+        },
+        {
+          "name": "hachure-fill",
+          "version": "0.5.2",
+          "published": "2023-09-27",
+          "license": "MIT",
+          "integrity": "sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg==",
+          "bundled": false
+        },
+        {
+          "name": "iconv-lite",
+          "version": "0.6.3",
+          "published": "2021-05-24",
+          "license": "MIT",
+          "integrity": "sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==",
+          "bundled": false
+        },
+        {
+          "name": "internmap",
+          "version": "1.0.1",
+          "published": "2021-03-10",
+          "license": "ISC",
+          "integrity": "sha512-lDB5YccMydFBtasVtxnZ3MRBHuaoE8GKsppq+EchKL2U4nK/DmEpPHNH8MZe5HkMtpSiTSOZwfN0tzYjO/lJEw==",
+          "bundled": true
+        },
+        {
+          "name": "internmap",
+          "version": "2.0.3",
+          "published": "2021-09-20",
+          "license": "ISC",
+          "integrity": "sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==",
+          "bundled": true
+        },
+        {
+          "name": "katex",
+          "version": "0.18.11",
+          "published": "2026-10-01",
+          "license": "MIT",
+          "integrity": "sha512-yvyz/2VMKqoho/35Hat5w37wIEdWJ5ElVMidTAlWrxr5uW4aBGsEpveTmKh18/zw08v/7lGswCPon4OhqmqrTA==",
+          "bundled": true
+        },
+        {
+          "name": "khroma",
+          "version": "2.1.0",
+          "published": "2023-10-12",
+          "license": "MIT",
+          "integrity": "sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==",
+          "license_source": "package/license (MIT text) in the integrity-verified npm tarball (package.json has no license field)",
+          "bundled": true
+        },
+        {
+          "name": "kolorist",
+          "version": "1.8.0",
+          "published": "2023-04-22",
+          "license": "MIT",
+          "integrity": "sha512-Y+60/zizpJ3HRH8DCss+q95yr6145JXZo46OTpFvDZWLfRCE4qChOyk1b26nMaNpfHHgxagk9dXT5OP0Tfe+dQ==",
+          "bundled": false
+        },
+        {
+          "name": "layout-base",
+          "version": "1.0.2",
+          "published": "2019-10-22",
+          "license": "MIT",
+          "integrity": "sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==",
+          "bundled": true
+        },
+        {
+          "name": "layout-base",
+          "version": "2.0.1",
+          "published": "2021-06-25",
+          "license": "MIT",
+          "integrity": "sha512-dp3s92+uNI1hWIpPGH3jK2kxE2lMjdXdr+DH8ynZHpd6PUlH6x6cbuXnoMmiNumznqaNO31xu9e79F0uuZ0JFg==",
+          "bundled": true
+        },
+        {
+          "name": "local-pkg",
+          "version": "1.2.1",
+          "published": "2026-05-21",
+          "license": "MIT",
+          "integrity": "sha512-++gUqRDEvcnN6Zhqrr+y/CkVEHhlrR96vZn3nZZPYzMcBUyBtTKzB9NadClFIsIVSsu+3i9tfk/erqy9kAmt7Q==",
+          "bundled": false
+        },
+        {
+          "name": "lodash-es",
+          "version": "4.18.1",
+          "published": "2026-04-01",
+          "license": "MIT",
+          "integrity": "sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A==",
+          "bundled": true
+        },
+        {
+          "name": "marked",
+          "version": "16.3.0",
+          "published": "2025-09-14",
+          "license": "MIT",
+          "integrity": "sha512-K3UxuKu6l6bmA5FUwYho8CfJBlsUWAooKtdGgMcERSpF7gcBUrCGsLH7wDaaNOzwq18JzSUDyoEb/YsrqMac3w==",
+          "bundled": true
+        },
+        {
+          "name": "mermaid",
+          "version": "12.3.0",
+          "published": "2026-11-03",
+          "license": "MIT",
+          "integrity": "sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==",
+          "bundled": true
+        },
+        {
+          "name": "mlly",
+          "version": "1.8.2",
+          "published": "2026-03-19",
+          "license": "MIT",
+          "integrity": "sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==",
+          "bundled": false
+        },
+        {
+          "name": "ms",
+          "version": "2.1.3",
+          "published": "2020-12-08",
+          "license": "MIT",
+          "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+          "bundled": true
+        },
+        {
+          "name": "package-manager-detector",
+          "version": "1.9.0",
+          "published": "2026-10-05",
+          "license": "MIT",
+          "integrity": "sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==",
+          "bundled": false
+        },
+        {
+          "name": "path-data-parser",
+          "version": "0.1.0",
+          "published": "2020-04-11",
+          "license": "MIT",
+          "integrity": "sha512-NOnmBpt5Y2RWbuv0LMzsayp3lVylAHLPUTut412ZA3l+C4uw4ZVkQbjShYCQ8TCpUMdPapr4YjUqLYD6v68j+w==",
+          "bundled": false
+        },
+        {
+          "name": "pathe",
+          "version": "2.0.3",
+          "published": "2025-02-11",
+          "license": "MIT",
+          "integrity": "sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==",
+          "bundled": false
+        },
+        {
+          "name": "pkg-types",
+          "version": "1.3.1",
+          "published": "2025-01-14",
+          "license": "MIT",
+          "integrity": "sha512-/Jm5M4RvtBFVkKWRu2BLUTNP8/M2a+UwuAX+ae4770q1qVGtfjG+WTCupoZixokjmHiry8uI+dlY8KXYV5HVVQ==",
+          "bundled": false
+        },
+        {
+          "name": "pkg-types",
+          "version": "2.4.0",
+          "published": "2026-10-20",
+          "license": "MIT",
+          "integrity": "sha512-07Fys7iVx0X6TcviMOgogM1Lk33ZyqOezMnU79S+kffWqwolG/5W9V8EgQSeYCIfFTYVgssRbnH630Oa2+soBA==",
+          "bundled": false
+        },
+        {
+          "name": "points-on-curve",
+          "version": "0.2.0",
+          "published": "2020-04-14",
+          "license": "MIT",
+          "integrity": "sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==",
+          "bundled": false
+        },
+        {
+          "name": "points-on-path",
+          "version": "0.2.1",
+          "published": "2020-05-01",
+          "license": "MIT",
+          "integrity": "sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==",
+          "bundled": false
+        },
+        {
+          "name": "quansync",
+          "version": "0.2.11",
+          "published": "2025-08-16",
+          "license": "MIT",
+          "integrity": "sha512-AifT7QEbW9Nri4tAwR5M/uzpBuqfZf+zwaEM/QkzEjj7NBuFD2rBuy0K3dE+8wltbezDV7JMA0WfnCPYRSYbXA==",
+          "bundled": false
+        },
+        {
+          "name": "robust-predicates",
+          "version": "3.0.3",
+          "published": "2026-03-22",
+          "license": "Unlicense",
+          "integrity": "sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==",
+          "bundled": true
+        },
+        {
+          "name": "roughjs",
+          "version": "4.6.6",
+          "published": "2023-11-20",
+          "license": "MIT",
+          "integrity": "sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ==",
+          "bundled": true
+        },
+        {
+          "name": "rw",
+          "version": "1.3.3",
+          "published": "2017-01-20",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-PdhdWy89SiZogBLaw42zdeqtRJ//zFd2PgQavcICDUgJT5oW10QCRKbJ6bg4r0/UY2M6BWd5tkxuGFRvCkgfHQ==",
+          "bundled": false
+        },
+        {
+          "name": "safer-buffer",
+          "version": "2.1.2",
+          "published": "2018-04-08",
+          "license": "MIT",
+          "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
+          "bundled": false
+        },
+        {
+          "name": "stylis",
+          "version": "4.3.6",
+          "published": "2025-02-06",
+          "license": "MIT",
+          "integrity": "sha512-yQ3rwFWRfwNUY7H5vpU0wfdkNSnvnJinhF9830Swlaxl03zsOjCfmX0ugac+3LtK0lYSgwL/KXc8oYL3mG4YFQ==",
+          "bundled": true
+        },
+        {
+          "name": "tinyexec",
+          "version": "1.3.1",
+          "published": "2026-09-03",
+          "license": "MIT",
+          "integrity": "sha512-GCvB3aoys96IuDFBMcTB46JOR6mdMtAToqwiW8JlWhsoh1mhHi/xn9ss/Dg7N555GiJyEt2qzoG/NHCwM6h1EA==",
+          "bundled": false
+        },
+        {
+          "name": "ts-dedent",
+          "version": "2.2.0",
+          "published": "2021-08-01",
+          "license": "MIT",
+          "integrity": "sha512-q5W7tVM71e2xjHZTlgfTDoPF/SmqKG5hddq9SzR49CH2hayqRKJtQ4mtRlSxKaJlR/+9rEM+mnBHf7I2/BQcpQ==",
+          "bundled": true
+        },
+        {
+          "name": "ufo",
+          "version": "1.6.4",
+          "published": "2026-04-29",
+          "license": "MIT",
+          "integrity": "sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==",
+          "bundled": false
+        }
+      ]
     }
   ],
   "allowed_unlocked": [
     "vendor.lock.json",
     "mathjax/SHA256SUMS",
-    "mermaid/SHA256SUMS",
-    "mermaid/LICENSES-bundled.txt",
     "pdfjs/SHA256SUMS",
     "prism/SHA256SUMS",
     "prism/components.sh",
@@ -4328,7 +5410,14 @@
     "excalidraw/build/stub-mermaid.js",
     "excalidraw/build/banner.txt",
     "excalidraw/build/build.sh",
-    "excalidraw/build/bundled.txt"
+    "excalidraw/build/bundled.txt",
+    "mermaid/build/README.md",
+    "mermaid/build/package.json",
+    "mermaid/build/package-lock.json",
+    "mermaid/build/entry.js",
+    "mermaid/build/banner.txt",
+    "mermaid/build/build.sh",
+    "mermaid/build/bundled.txt"
   ],
   "$comment_allowed": "allowed_unlocked: exact paths (no globs) that are documentation, checksums or build inputs, not shipped library bytes",
   "$comment_files": "libraries[].files[] entry forms: {path, tarball_path, sha256} (a file of the npm tarball; optional local_header_lines + vendored_sha256), {path, concat, concat_separator, sha256} (concatenation of tarball files), or {path, source, sha256} for a file the tarball does not ship: source = https://raw.githubusercontent.com/<owner>/<repo>/<40-hex commit>/<path> (commit-pinned, never a branch/tag), fetched by vendor-verify.sh (https only, no redirects) and its sha256 checked against the lock and the vendored bytes; bundles[].files[] accept only the source form",

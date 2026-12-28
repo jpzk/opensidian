@@ -443,6 +443,7 @@
      [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres),
      [agentrv:<client id>@x,y;...] (each connected-client row's Revoke centre, in row order) and
      [agentfoc:rv=<client id>|clients-head|other|none] (where the keyboard focus is, bot review #575) */
+  /*#census-fn*/
   function tok() {
     if (!R || !open()) return "";
     const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
@@ -580,7 +581,16 @@
     if (watch) watch.observe(host, { attributes: true });
   }
   // a theme, snippet, light/dark or translucency change: read the colours again on the next frame
-  function themeDirty() { if (colsDirty) return; colsDirty = true; requestAnimationFrame(pin); }
+  /* #474 the census publishes through document.title on every keystroke: <title> mutations in head are not a
+     theme change. Counting them rebuilt the hidden references (body append + style recalc + layout) one frame
+     after every key, the ~60 ms settle floor of flatkeys. Same filter as stokWatch (#570). */
+  const inTitleN = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest("title")); };
+  const onlyTitleL = l => { for (const n of l) if (!(n.nodeType === 1 && n.tagName === "TITLE") && !inTitleN(n)) return false; return true; };
+  function themeDirty(recs) {
+    if (colsDirty) return;
+    if (recs && recs.length && recs.every(r => inTitleN(r.target) || (r.type === "childList" && onlyTitleL(r.addedNodes) && onlyTitleL(r.removedNodes)))) return;
+    colsDirty = true; requestAnimationFrame(pin);
+  }
   function presence() {
     if (shadow) return shadow;
     host = document.createElement("div");
@@ -689,6 +699,7 @@
   }
   /* census (OPENSIDIAN_CENSUS=1 only): [agentb:<hidden|idle|active>/<feed open 1|0>/<feed rows>/<x>,<y>]
      [agentref:<refused shown on the badge>/<"Never ask about" rows in the open pane>] */
+  /*#census-fn*/
   function btok() {
     const b = badge; if (!b) return "";
     const r = b.hidden ? null : b.getBoundingClientRect();
@@ -732,6 +743,7 @@
       stokMo = mo;
     } catch (_) {}
   }
+  /*#census-fn*/
   function stok() {
     stokWatch();
     /* the observer callback is a microtask: a theme change in the SAME task as this read (applyTheme() toggles the

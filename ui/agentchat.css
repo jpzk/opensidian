@@ -1,0 +1,171 @@
+/* opensidian — agent-core: the Agent sidebar view (ui/agentchat.js, design/agent-design.md §6).
+   SPDX-License-Identifier: GPL-3.0-or-later. Theme variables only; no geometry from elsewhere. */
+#pane-agent { overflow: hidden }
+#pane-agent .agc-head { display: flex; align-items: center; gap: 4px; padding: 8px 10px 6px 12px; min-height: 32px }   /* #648 F3: no hairline under the header (the mock has none) */
+#pane-agent .agc-head button { background: none; border: 0; color: var(--text-muted); padding: 4px; border-radius: 4px; cursor: pointer; display: flex }
+#pane-agent .agc-head button:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+#pane-agent .agc-head svg, #pane-agent .agc-row svg, #pane-agent .agc-frow svg { width: 15px; height: 15px }
+#pane-agent .agc-htitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text-muted) }
+#pane-agent .agc-list { flex: 1; overflow-y: auto; padding: 4px 16px 4px 6px; scrollbar-gutter: stable }
+#pane-agent .agc-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; cursor: pointer; border-radius: 4px; margin: 0 4px }
+#pane-agent .agc-row:hover, #pane-agent .agc-row:focus { background: var(--background-modifier-hover); outline: none }
+#pane-agent .agc-rmain { flex: 1; min-width: 0 }
+#pane-agent .agc-rtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px }
+#pane-agent .agc-rtime { font-size: 11px; color: var(--text-muted) }
+#pane-agent .agc-badges { display: flex; align-items: center; gap: 4px }
+#pane-agent .agc-badge { font-size: 10px; border-radius: 8px; padding: 1px 6px; background: var(--background-modifier-border) }
+#pane-agent .agc-bperm { color: var(--text-on-accent, #fff); background: var(--interactive-accent) }
+#pane-agent .agc-unread { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: var(--interactive-accent) }
+#pane-agent .agc-del { background: none; border: 0; color: var(--text-muted); padding: 3px; border-radius: 4px; cursor: pointer; display: flex; opacity: 0 }
+#pane-agent .agc-row:hover .agc-del, #pane-agent .agc-row:focus-within .agc-del { opacity: 1 }
+#pane-agent .agc-del:hover { color: var(--text-error) }
+#pane-agent .agc-confirm { cursor: default; flex-wrap: wrap }
+#pane-agent .agc-ctext { flex: 1 1 100%; font-size: 12px }
+#pane-agent .agc-empty, #pane-agent .agc-err { padding: 8px 10px; font-size: 12px; color: var(--text-muted) }
+#pane-agent .agc-err { color: var(--text-error) }
+#pane-agent .agc-spin { width: 10px; height: 10px; border: 2px solid var(--text-muted); border-top-color: transparent; border-radius: 50%; animation: agc-spin .8s linear infinite; display: inline-block }
+@keyframes agc-spin { to { transform: rotate(360deg) } }
+#pane-agent .agc-log { flex: 1; overflow-y: auto; padding: 8px 24px 8px 14px; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 8px; user-select: text }
+#pane-agent .agc-log > * { flex-shrink: 0 }   /* a scrolled log never squashes an entry (a tool group clips its overflow, so it would shrink to nothing and the next message would paint over its header) */
+#pane-agent .agc-msg { border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.45; max-width: 100%; overflow-wrap: anywhere }
+#pane-agent .agc-user { align-self: flex-end; background: var(--background-modifier-hover); white-space: pre-wrap; max-width: 90% }
+#pane-agent .agc-assistant { align-self: stretch; background: transparent; padding: 2px 2px }
+#pane-agent .agc-md > :first-child { margin-top: 0 } #pane-agent .agc-md > :last-child { margin-bottom: 0 }
+#pane-agent .agc-md pre { overflow-x: auto }
+#pane-agent .agc-tool { border: 1px solid var(--background-modifier-border); border-radius: 6px; font-size: 12px; padding: 2px 8px }
+#pane-agent .agc-tsum { cursor: pointer; color: var(--text-muted); font-family: var(--font-monospace, monospace) }
+#pane-agent .agc-terr .agc-tsum { color: var(--text-error) }
+#pane-agent .agc-tlbl { font-size: 11px; color: var(--text-muted); margin-top: 4px }
+#pane-agent .agc-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; font-size: 11px; margin: 2px 0 4px; padding: 4px 6px; background: var(--background-secondary); border-radius: 4px }
+#pane-agent .agc-card { border: 1px solid var(--interactive-accent); border-radius: 8px; padding: 8px; font-size: 12px; display: flex; flex-direction: column; gap: 4px }
+#pane-agent .agc-ctitle { font-weight: 600 }
+#pane-agent .agc-ctarget, #pane-agent .agc-cgrants { color: var(--text-muted); overflow-wrap: anywhere }
+#pane-agent .agc-cbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px }
+#pane-agent .agc-cbtns button { font-size: 12px; padding: 3px 10px; cursor: pointer }
+#pane-agent .agc-permlog, #pane-agent .agc-info, #pane-agent .agc-notify, #pane-agent .agc-status { font-size: 11px; color: var(--text-muted); display: flex; gap: 6px; align-items: center }
+#pane-agent .agc-errcard { border: 1px solid var(--text-error); color: var(--text-error); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere }
+#pane-agent .agc-warn { font-size: 12px; color: var(--text-warning, var(--text-muted)); border-left: 2px solid currentColor; padding-left: 6px }
+#pane-agent .agc-foot { margin: 4px 24px 10px 14px; padding: 8px 8px 6px 12px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock */
+#pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: auto; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
+#pane-agent .agc-input::placeholder { color: var(--text-faint, var(--text-muted)) }
+#pane-agent .agc-frow { display: flex; align-items: center; gap: 6px }
+#pane-agent .agc-model { flex: 1; min-width: 0; font-size: 12px }
+#pane-agent .agc-send, #pane-agent .agc-stop { border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; display: flex; background: var(--interactive-accent); color: var(--text-on-accent, #fff) }
+#pane-agent .agc-stop { background: var(--background-modifier-border); color: var(--text-normal) }
+.stab[hidden] { display: none }
+
+/* agent-core: Settings › Agent (ui/agentchat-settings.js) */
+#spage .acs-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+#spage .sinfo .acs-ctl { justify-content: flex-start; margin-top: 6px; }
+#spage .acs-in { min-width: 0; width: 12em; }
+#spage .acs-keystate { margin-top: 2px; }
+#spage .acs-prompt { font-family: var(--font-monospace, monospace); box-sizing: border-box; margin-top: 6px; }
+#spage .acs-err { margin: 0 0 8px; }
+/* agent-ux settings steer (#648 comment 7910997392): endpoint rows with a radio + Edit, the inline
+   Add endpoint row, New chats (default model + refresh, default permission mode), Advanced fold */
+#spage .acs-ep { align-items: center; gap: 12px; }
+#spage .acs-radio { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--background-modifier-border); box-shadow: none; }
+#spage .acs-radio.on { background: var(--background-primary); box-shadow: inset 0 0 0 5px var(--interactive-accent); }
+#spage .acs-radio:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+#spage .acs-mono { font-family: var(--font-monospace, monospace); }
+#spage .acs-link { background: none; box-shadow: none; border: 0; color: var(--text-normal); }
+#spage .acs-link:hover { background: var(--background-modifier-hover); }
+#spage .acs-epform { padding-left: 42px; }
+#spage .acs-epadd .acs-ctl { flex-wrap: nowrap; width: 100%; }
+#spage .acs-epadd .acs-in { flex: 1 1 0; width: auto; }
+#spage .acs-epadd .acs-in.acs-mono { flex-grow: 1.5; }
+#spage .acs-refresh { display: inline-flex; align-items: center; justify-content: center; }
+#spage .acs-refresh svg { width: 16px; height: 16px; }
+#spage .acs-sel { min-width: 14em; }
+#spage .acs-adv > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+#spage .acs-adv > summary::-webkit-details-marker { display: none; }
+#spage .acs-adv > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin: 0 4px 0 2px; transition: transform .1s; }
+#spage .acs-adv[open] > summary::before { transform: rotate(45deg); }
+
+/* agent-ux (PR #648): status rows, delete dialog, inline rename, composer popovers, tool groups,
+   the working indicator, the new-session empty state. Theme variables only. */
+#pane-agent .agc-rstat { display: flex; align-items: center; gap: 5px; min-width: 0 }
+#pane-agent .agc-rstat .agc-rtime { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#pane-agent .agc-rstat svg { width: 12px; height: 12px; flex: none }
+#pane-agent .agc-rstat .agc-spin { width: 8px; height: 8px; border-color: var(--interactive-accent); border-top-color: transparent; flex: none }
+#pane-agent .agc-rs-running .agc-rtime { color: var(--text-normal) }
+#pane-agent .agc-rstat .agc-bperm { background: none; color: var(--interactive-accent); padding: 0; display: flex }
+#pane-agent .agc-rs-waiting .agc-rtime { color: var(--interactive-accent) }
+#pane-agent .agc-rs-error .agc-rtime, #pane-agent .agc-rs-error .agc-ricon { color: var(--text-error) }
+#pane-agent .agc-ricon { display: flex }
+#pane-agent .agc-head .agc-hname { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 2px 4px; border-radius: 4px; cursor: text; font-size: 13px; font-weight: 500; color: var(--text-normal) }   /* #648 mock c/t007: a medium, not bold, title */
+#pane-agent .agc-head .agc-hname { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#pane-agent .agc-head .agc-hname:hover { background: var(--background-modifier-hover) }
+#pane-agent .agc-hinput { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 2px 4px }
+.agc-dlg-bg { position: fixed; inset: 0; z-index: 80; background: var(--background-modifier-cover, rgba(0, 0, 0, .45)); display: flex; align-items: center; justify-content: center }
+.agc-dlg { background: var(--modal-background, var(--background-primary)); border: 1px solid var(--modal-border-color, var(--background-modifier-border)); border-radius: 10px; padding: 16px 18px; width: min(380px, calc(100vw - 40px)); display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow-l, 0 8px 30px rgba(0, 0, 0, .3)) }
+.agc-dlg-title { font-weight: 600; font-size: 15px }
+.agc-dlg-body { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere }
+.agc-dlg-run { color: var(--text-warning, var(--text-muted)) }
+.agc-dlg-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px }
+.agc-dlg-btns button { font-size: 13px; padding: 4px 14px; cursor: pointer }
+.agc-dlg-btns .agc-cyes { background: var(--background-modifier-error, var(--text-error)); color: var(--text-on-accent, #fff) }
+#pane-agent .agc-foot { position: relative }
+#pane-agent .agc-mbtn, #pane-agent .agc-modebtn { display: flex; align-items: center; gap: 4px; min-width: 0; background: none; border: 0; border-radius: 5px; padding: 3px 6px; font-size: 12px; color: var(--text-muted); cursor: pointer }
+#pane-agent .agc-mbtn:hover, #pane-agent .agc-modebtn:hover, #pane-agent .agc-mbtn[aria-expanded="true"], #pane-agent .agc-modebtn[aria-expanded="true"] { background: var(--background-modifier-hover); color: var(--text-normal) }
+#pane-agent .agc-mname, #pane-agent .agc-modename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#pane-agent .agc-mbtn { flex: 0 1 auto; max-width: 50% }
+#pane-agent .agc-modebtn { flex: none }
+#pane-agent .agc-mode-edit { color: var(--text-warning, var(--interactive-accent)) }
+#pane-agent .agc-frow svg { width: 13px; height: 13px; flex: none }
+#pane-agent .agc-fgap { flex: 1 }
+#pane-agent .agc-pop { position: absolute; left: 6px; right: 6px; bottom: calc(100% - 4px); z-index: 5; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px; box-shadow: var(--shadow-s, 0 4px 14px rgba(0, 0, 0, .2)); padding: 4px; display: flex; flex-direction: column; max-height: 320px; overflow-y: auto }
+#pane-agent .agc-pophead { font-size: 11px; color: var(--text-muted); padding: 4px 8px }
+#pane-agent .agc-popt { display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; border-radius: 5px; padding: 6px 8px; cursor: pointer; color: var(--text-normal) }
+#pane-agent .agc-popt:hover, #pane-agent .agc-popt:focus { background: var(--background-modifier-hover); outline: none }
+#pane-agent .agc-popt.is-on { background: var(--background-modifier-active-hover, var(--background-modifier-hover)) }
+#pane-agent .agc-popic { display: flex; color: var(--text-muted) }
+#pane-agent .agc-poptxt { flex: 1; min-width: 0; display: flex; flex-direction: column }
+#pane-agent .agc-popl1 { font-size: 13px }
+#pane-agent .agc-popl2 { font-size: 11px; color: var(--text-muted) }
+#pane-agent .agc-popck { width: 14px; display: flex; color: var(--interactive-accent) }
+#pane-agent .agc-popt svg { width: 14px; height: 14px }
+#pane-agent .agc-tgroup { border: 1px solid var(--background-modifier-border); border-radius: 8px; font-size: 12px; overflow: hidden }
+#pane-agent .agc-tghead { width: 100%; display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 5px 8px; cursor: pointer; color: var(--text-muted); font-size: 12px; text-align: left }
+#pane-agent .agc-tghead:hover { background: var(--background-modifier-hover) }
+#pane-agent .agc-tghead svg { width: 13px; height: 13px; flex: none }
+#pane-agent .agc-tglabel { flex: 1; color: var(--text-normal) }
+#pane-agent .agc-tgmeta { display: flex; align-items: center; gap: 5px }
+#pane-agent .agc-tgerr .agc-tgmeta { color: var(--text-error) }
+#pane-agent .agc-tgbody { display: flex; flex-direction: column; gap: 4px; padding: 0 6px 6px }
+#pane-agent .agc-tgbody .agc-tool { border: 0; background: var(--background-secondary); padding: 2px 8px }
+#pane-agent .agc-tmeta { float: right; font-family: var(--font-interface, inherit); font-size: 11px; color: var(--text-faint, var(--text-muted)); margin-left: 8px }
+#pane-agent .agc-ind { padding: 2px 0; font-variant-numeric: tabular-nums }
+#pane-agent .agc-ind .agc-spin { border-color: var(--interactive-accent); border-top-color: transparent }
+#pane-agent .agc-es { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px 4px }
+#pane-agent .agc-es-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--background-modifier-hover); color: var(--interactive-accent) }
+#pane-agent .agc-es-icon svg { width: 18px; height: 18px }
+#pane-agent .agc-es-title { font-size: 15px; font-weight: 600 }
+#pane-agent .agc-es-sub { font-size: 12px; color: var(--text-muted) }
+#pane-agent .agc-es-sub b { color: var(--text-normal) }
+#pane-agent .agc-sugs { display: flex; flex-direction: column; gap: 2px; margin-top: 4px }
+#pane-agent .agc-sug { display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 6px; font-size: 13px; color: var(--text-normal); cursor: pointer }
+#pane-agent .agc-sug:hover { background: var(--background-modifier-hover) }
+#pane-agent .agc-sug svg { width: 14px; height: 14px; color: var(--text-muted); flex: none }
+/* PR #648 comment 7912994098 — the chat as the mock (coord/agent/UX-FB-7912994098.md): no 1px
+   separators or outlines the mock does not draw (header, composer, tool groups, tool rows, the
+   composer popover), the composer toolbar on the text's left edge, tool rows with a chevron and a
+   coloured status mark, the open row as an inset card. */
+#pane-agent .agc-frow { margin-left: -6px }
+#pane-agent .agc-tgroup { border: 0; border-radius: 0; overflow: visible }
+#pane-agent .agc-tghead { padding: 4px 2px; border-radius: 6px }
+#pane-agent .agc-tglabel { color: var(--text-muted) }
+#pane-agent .agc-tgbody { gap: 2px; padding: 0 0 2px 14px }
+#pane-agent .agc-tool, #pane-agent .agc-tgbody .agc-tool { border: 0; background: none; border-radius: 6px; padding: 3px 8px }
+#pane-agent .agc-tool[open], #pane-agent .agc-tgbody .agc-tool[open] { background: var(--background-modifier-hover) }
+#pane-agent .agc-tsum { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--text-normal) }
+#pane-agent .agc-tsum::-webkit-details-marker { display: none }
+#pane-agent .agc-tsum::before { content: ""; flex: none; width: 5px; height: 5px; border-right: 1.5px solid var(--text-muted); border-bottom: 1.5px solid var(--text-muted); transform: rotate(-45deg); margin: 0 4px 0 0; transition: transform .1s }
+#pane-agent .agc-tool[open] > .agc-tsum::before { transform: rotate(45deg) }
+#pane-agent .agc-tst { flex: none; font-family: var(--font-interface, inherit); color: var(--color-green, var(--text-success, var(--text-muted))) }
+#pane-agent .agc-terr .agc-tst { color: var(--text-error) }
+#pane-agent .agc-trun .agc-tst { color: var(--interactive-accent) }
+#pane-agent .agc-tsum .agc-tmeta { margin-left: auto; float: none }
+#pane-agent .agc-pop { border: 0 }

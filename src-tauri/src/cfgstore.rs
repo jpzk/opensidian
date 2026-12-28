@@ -116,6 +116,10 @@ pub enum Op {
     /// by agent_set, after the Allow of the native Agent dialog (mcp::cfg::page_question: every
     /// page change asks); re-validated in mcp::cfg::apply, so a forged Op writes nothing else.
     Agent(crate::mcp::cfg::Change),
+    /// agent-core: one validated change of the "agentChat" key (agentchat::cfg). Sent ONLY by the
+    /// agentchat commands (Settings › Agent, after their native confirm where one is due) and by
+    /// the chat's "Always allow" after its native confirm; re-validated in agentchat::cfg::apply.
+    AgentChat(crate::agentchat::cfg::Change),
 }
 
 /// MRU push: dedup, newest first, capped — pure for testability
@@ -181,13 +185,14 @@ pub fn apply(v: &mut Value, ops: &[Op]) {
             }
             // #74: the grants are written by their own Ops only — a generic write naming the
             // key (Set / SetIn / MergeIn / InsertIn) can neither add nor wipe one
-            Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::spawn_allow::KEY || k == crate::security::KEY || k == crate::plugin_pins::KEY || k == crate::mcp::cfg::KEY => {
+            Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::spawn_allow::KEY || k == crate::security::KEY || k == crate::plugin_pins::KEY || k == crate::mcp::cfg::KEY || k == crate::agentchat::cfg::KEY => {
                 eprintln!("[cfg] refused a generic write of {k}");
             }
             Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::updates::SEEN_KEY || k == crate::updates::AUTO_LAST_KEY || k == crate::updates::DISMISSED_KEY => {
                 eprintln!("[cfg] refused a generic write of {k}");
             }
             Op::Agent(c) => crate::mcp::cfg::apply(v, c),
+            Op::AgentChat(c) => crate::agentchat::cfg::apply(v, c),
             Op::SpawnAllowAdd(g) => crate::spawn_allow::apply_add(v, g),
             Op::SpawnAllowRevoke { vault, plugin, program } => crate::spawn_allow::apply_revoke(v, vault, plugin, program),
             Op::PluginPinSet { vault, plugin, pin } => crate::plugin_pins::apply_set(v, vault, plugin, pin),

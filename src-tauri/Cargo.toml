@@ -1,6 +1,6 @@
 [package]
 name = "opensidian"
-version = "0.9.9"
+version = "1.0.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -18,6 +18,10 @@ path = "src/lib.rs"
 # devui::MARKER. No dependency: it uses only std + tauri, already linked.
 [features]
 default = []
+# census-rel: the window-title census + test-only probes, compiled into debug builds
+# always (dev/devfast profiles, incl. devui) and into a release build ONLY with this feature
+# (never shipped: the release check refuses a bundle carrying census tokens).
+census = []
 devui = []
 
 [build-dependencies]
@@ -183,6 +187,46 @@ sha2 = "=0.10.9"
 # print their message and location; only symbolised backtraces are lost.
 [profile.release]
 strip = "symbols"
+
+# pdfsec (T3 "huge.pdf first page <= 3 s"): the PDF rasteriser is the one hot pure-Rust
+# pixel path the app runs per request (pdf.rs: parse -> hayro interpret -> vello_cpu fill
+# -> PNG deflate, on the pdf-render worker). A plain `cargo build` (= [profile.dev], what
+# the gate binaries and every dev build are) compiled it at opt-level 0: SIMD-generic fill
+# loops, the Type1 standard-font parse and the deflate of every page ran unoptimised, and
+# page 1 of a 500-page PDF took seconds. These crates are built optimised in dev too (the
+# app crate stays opt-level 0 + incremental). Behaviour is unchanged, only speed; the
+# release profile above already builds everything at opt-level 3. pdf.rs
+# `pdf_first_page_of_a_500_page_pdf_is_fast` is the bench-style guard.
+[profile.dev.package.hayro]
+opt-level = 3
+[profile.dev.package.hayro-interpret]
+opt-level = 3
+[profile.dev.package.hayro-syntax]
+opt-level = 3
+[profile.dev.package.hayro-cmap]
+opt-level = 3
+[profile.dev.package.vello_cpu]
+opt-level = 3
+[profile.dev.package.vello_common]
+opt-level = 3
+[profile.dev.package.fearless_simd]
+opt-level = 3
+[profile.dev.package.glifo]
+opt-level = 3
+[profile.dev.package.kurbo]
+opt-level = 3
+[profile.dev.package.skrifa]
+opt-level = 3
+[profile.dev.package.moxcms]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
 
 # glib-fix (v0.8.1) — GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429 used to be backported into
 # vendor/glib-0.18.5 via [patch.crates-io]. Since the tauri 2.13 family (gtk 0.19,

@@ -186,6 +186,7 @@ const KC = (() => {
       paint(); refresh();
     },
     close: closeForm,   // settings closed or pane switched
+    /*#census-fn*/
     tok() {
       if (!live()) return "";
       const shown = ids.filter(id => !q || id.includes(q.toLowerCase())).length;

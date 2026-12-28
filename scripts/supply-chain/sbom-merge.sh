@@ -31,10 +31,14 @@ out= ver= tag=
 while getopts o:v:t: o; do case $o in o) out=$OPTARG;; v) ver=$OPTARG;; t) tag=$OPTARG;; *) usage;; esac; done
 shift $((OPTIND - 1))
 [ -n "$out" ] && [ $# -ge 1 ] || usage
+# -v X.Y is the release label of X.Y.0 (the workflows use V=${V%.0}: v1.0, opensidian-1.0-*): the
+# output file keeps the label like every other release asset, the SBOM itself records the semver X.Y.0.
+label=$ver
+[[ $ver =~ ^[0-9]+\.[0-9]+([-+]|$) ]] && ver=$(sed -E 's/^([0-9]+\.[0-9]+)/\1.0/' <<<"$ver")
 if [ -n "$tag" ]; then
   [[ $tag =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?([-+][0-9A-Za-z.-]+)?$ ]] || die "bad tag '$tag' (want v<version>)"
   tv=${tag#v}; [[ $tv =~ ^[0-9]+\.[0-9]+([-+]|$) ]] && tv=$(sed -E 's/^([0-9]+\.[0-9]+)/\1.0/' <<<"$tv")
-  [ -z "$ver" ] || [ "$ver" = "$tv" ] || die "-v $ver disagrees with -t $tag"
+  [ -z "$ver" ] || [ "$ver" = "$tv" ] || die "-v ${label:-$ver} disagrees with -t $tag"
   ver=$tv
 fi
 lic=$(awk -F'"' '/^\[package\]/{p=1; next} /^\[/{p=0} p && /^license *=/{print $2; exit}' "$root/src-tauri/Cargo.toml")
@@ -45,7 +49,8 @@ for f in "$@"; do
   jq -e '.bomFormat == "CycloneDX" and .specVersion == "1.6" and (.metadata.component."bom-ref" | type == "string")' "$f" >/dev/null 2>&1 \
     || die "$f is not a CycloneDX 1.6 SBOM with a metadata.component bom-ref"
 done
-mkdir -p "$out"; dest=$out/opensidian-$ver.cdx.json
+[ -n "$label" ] || label=$ver
+mkdir -p "$out"; dest=$out/opensidian-$label.cdx.json
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 ts=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%dT%H:%M:%SZ)
 jq -s --arg ver "$ver" --arg ts "$ts" --arg tag "$tag" --arg lic "$lic" '

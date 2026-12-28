@@ -69,7 +69,7 @@ on:
     tags: ['v*']
     # release branch v<ver>-release: builds and stages the DRAFT for tag v<ver>.
     # The tag itself is created by GitHub only when the operator publishes.
-    branches: ['v0.9.9-release']
+    branches: ['v1.0-release']
 
 permissions:
   contents: read
@@ -156,6 +156,8 @@ jobs:
           APPIMAGETOOL="$RUNNER_TEMP/appimagetool" bash packaging/ci/appimage-build.sh . "$V"
           mkdir -p out/bin
           cp src-tauri/target/release/opensidian out/bin/opensidian
+          # census-rel: the release binary + the ui/ it embedded carry no window-title census (test/dev probe)
+          bash packaging/ci/census-release-check.sh src-tauri/target/release out/bin/opensidian
           ls -l dist/*.AppImage; sha256sum dist/*.AppImage dist/pkgset-*.tsv dist/libset-*.tsv
           ls dist/opensidian-$V-$ARCH-slim.AppImage dist/opensidian-$V-$ARCH-portable.AppImage
           S=dist/sbom/opensidian-$V-$ARCH.cdx.json
