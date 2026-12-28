@@ -169,6 +169,9 @@ body .excalidraw-tooltip {
 .os-excalidraw-host .excalidraw .sidebar {
   background-color: var(--bg-sidebar, var(--background-secondary)); color: var(--text-chrome, var(--text-normal));
   font-family: var(--font-interface); border: 0; border-inline-start: 1px solid var(--background-modifier-border); box-shadow: none; border-radius: 0 }
+/* #641 flat themes (Solarized): #side steps to --os-deco-window (style.css body.os-deco-flat :is(#side, #rside));
+   the library sidebar is #side, so it steps with it. Same selector gate, no new colour. */
+body.os-deco-flat .os-excalidraw-host .excalidraw .sidebar { background-color: var(--os-deco-window) }
 
 /* R-MODAL: #delbox > #delcard (style.css; a theme-painted vault: --modal-background / --modal-border-*) */
 body .excalidraw.excalidraw-modal-container { font-family: var(--font-interface) }
