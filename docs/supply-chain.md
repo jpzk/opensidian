@@ -215,8 +215,10 @@ To ignore an advisory: add it to the VEX with reason and expiry, **and** to `den
   crates outside the `cargo metadata --filter-platform <arch>-unknown-linux-gnu` resolve are kept
   with `scope: excluded` and a reason. glib 0.18.5 is explicit with its `.crate` sha256 + pedigree.
   Any non-crates.io source fails closed.
-- `vendor-sbom.sh`: the vendored JS (after `vendor-verify.sh`), including the 74 npm packages
-  bundled in `mermaid.min.js` (`LICENSES-bundled.txt`) as `pkg:npm` components mermaid dependsOn.
+- `vendor-sbom.sh`: the vendored JS (after `vendor-verify.sh`), including the npm packages inside
+  `mermaid.min.js` (rebuilt from upstream 12.3.0 with es-toolkit 1.53.1: `mermaid/build/package-lock.json`
+  for the esbuild-bundled ones, `vendor-embedded.tsv` for what upstream compiled into its dist) as
+  `pkg:npm` components the bundle dependsOn.
 - `flatpak-sbom.sh`: runtime `org.gnome.Platform` 49 and the brotli module, with licenses.
 - `webkit-bundle-sbom.sh --bin <built ELF> --pkgset <pkgset tsv>`: the portable AppImage WebKit
   closure from the container's dpkg database; per source package the DEP-5 license and the SHA-256
