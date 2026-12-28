@@ -558,8 +558,8 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // never reads stock's own "bases" key). Its remote-content grant is NOT a vault key (D-1, app-side basesnet.rs)
         ("core-plugins", "os-bases") => v.is_boolean(),
         // #708 (agent-core): the Agent core plugin switch, ui/plugins/settings.js setAgentChatOn. A bool only; Rust reads
-        // the same key (agentchat::cfg::plugin_on: only an explicit true is on) and refuses every Agent write while off
-        ("core-plugins", crate::agentchat::cfg::CORE_PLUGIN) => v.is_boolean(),
+        // the same key (agentchat::cfg::CORE_PLUGIN / plugin_on: only an explicit true is on) and refuses every Agent write while off
+        ("core-plugins", "agent-chat") => v.is_boolean(),
         // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
         // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
         // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
