@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::journal::is_sha_hex;
@@ -46,7 +46,23 @@ impl Cas {
     }
 
     /// Store `data`; returns its sha256 hex. Idempotent (dedup by content).
-    pub(crate) fn put(&self, data: &[u8]) -> Result<String, HistoryError> {
+    /// `defer` = None: synced here. With `defer` (#701), the fsyncs this put owes (the blob, its
+    /// shard dir, objects/) are not done here: their paths are pushed onto
+    /// `defer` for the caller's group commit ([`super::Store::commit_batch`]),
+    /// which makes them durable BEFORE any journal record naming the blob is
+    /// written - the same order as the immediate path, one sync for many puts.
+    pub(crate) fn put_with(&self, data: &[u8], mut defer: Option<&mut Vec<PathBuf>>) -> Result<String, HistoryError> {
+        let deferred = defer.is_some();
+        let mut sync = |p: &Path, dir: bool| -> std::io::Result<()> {
+            match defer.as_deref_mut() {
+                Some(v) => {
+                    v.push(p.to_path_buf());
+                    Ok(())
+                }
+                None if dir => fsx::sync_dir(p),
+                None => fs::File::open(p)?.sync_all(),
+            }
+        };
         let sha = sha_hex(data);
         let dst = self.path_of(&sha);
         // Dedup only against a blob that still verifies: a truncated or
@@ -56,24 +72,30 @@ impl Cas {
         if dst.is_file() && matches!(fs::read(&dst), Ok(old) if sha_hex(&old) == sha) {
             // a verified hit is durable only once its entries are: an earlier
             // put may have failed after the rename, before the dir syncs
-            fsx::sync_dir(&self.dir)?;
-            fsx::sync_dir(&shard)?;
+            sync(&self.dir, true)?;
+            sync(&shard, true)?;
             return Ok(sha);
         }
         fsx::mkdir_private(&shard)?;
         // the shard's entry in objects/ must be durable before any journal
         // record names a blob inside it; synced on every put so a failed
         // sync for a fresh shard is retried, not assumed
-        fsx::sync_dir(&self.dir)?;
+        sync(&self.dir, true)?;
         let n = TMP_CTR.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join("tmp").join(format!("{}.{}.{}", sha, std::process::id(), n));
         {
             let mut f = fsx::create_private(&tmp)?;
             f.write_all(data)?;
-            f.sync_all()?;
+            if !deferred {
+                f.sync_all()?;
+            }
         }
         fs::rename(&tmp, &dst)?;
-        fsx::sync_dir(&shard)?;
+        if deferred {
+            // the blob's bytes, under its final name (the rename keeps the inode)
+            sync(&dst, false)?;
+        }
+        sync(&shard, true)?;
         Ok(sha)
     }
 
