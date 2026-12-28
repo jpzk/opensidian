@@ -340,6 +340,7 @@
   }, true);
 
   /* ------------------------------------------------ census (main.js canvasTok) */
+  /*#census-fn*/
   function census(v) {
     if (!v || !v.canvas) return "";
     const esc = s => String(s).replace(/[[\]|@]/g, "_").replace(/\s+/g, " ").trim();

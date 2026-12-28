@@ -8,7 +8,7 @@
 # Release bump procedure: see README.md next to this file.
 
 pkgname=opensidian
-pkgver=0.9.8
+pkgver=0.9.9
 pkgrel=1
 pkgdesc="Local-first markdown vault editor"
 arch=('x86_64' 'aarch64')
@@ -22,7 +22,7 @@ makedepends=('cargo')
 # Rust crates against rustc objects
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('9915a758ab6d282f812662c9ec716799d7d0be9fba93ecb3306fb9e05d1c6ad4')
+sha256sums=('81f06e245b85eef34cdc143b831831ebe93a36a0557a04fca140f67c1180e8f0')
 
 prepare() {
   cd "$pkgname-$pkgver/src-tauri"

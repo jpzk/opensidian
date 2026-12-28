@@ -657,6 +657,7 @@
      [cvmodel:files=<n>|gapp=<0|1>]         goal cv-model: how many files the pickers can list
                                             (app.vault.getFiles()) and whether a global window.app exists
                                             (only a trusted vault running a plugin may define it) */
+  /*#census-fn*/
   function census(v) {
     const esc = s => String(s).replace(/[[\]|@]/g, "_");
     const vis = e => !!e && e.isConnected && e.getClientRects().length > 0;

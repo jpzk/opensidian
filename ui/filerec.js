@@ -511,6 +511,7 @@ var FR = null;
   /* ---- census ---- */
   const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 80);
   const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
+  /*#census-fn*/
   function tok() {
     let t = " [frc:on=" + (plugin.enabled ? 1 : 0) + "|loaded=" + (plugin._loaded ? 1 : 0) + "|int=" + cfg.get("intervalMinutes") + "|keep=" + cfg.get("keepDays") + "]";
     if (conf) { const y = conf.querySelector(".fr-yes"), n = conf.querySelector(".fr-no"); t += " [modal:frconf] [frconf:yes " + ctr(y) + "|no " + ctr(n) + "]"; }
@@ -533,7 +534,7 @@ var FR = null;
         (mo.body.querySelector("div.file-recovery-diff > div.diff-view > div.diff-line") ? 1 : 0) + "]"; }
     return t;
   }
-  if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());
+  /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
   FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, commitField, pairWords, wordMarks, pickHits };

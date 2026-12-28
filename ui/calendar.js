@@ -644,6 +644,7 @@ var CAL = null;
     kept = a && a.tagName === "INPUT" && a.dataset.calsp && a.closest("#spage") ?
       { ctl: a.dataset.calsp, v: a.value, s: a.selectionStart, e: a.selectionEnd, t: performance.now() } : null;
   }
+  /*#census-fn*/
   function settingsTok() {
     let t = "";
     const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
@@ -661,6 +662,7 @@ var CAL = null;
   }
 
   /* ---- census (test / dev probe only; census.js) ---- */
+  /*#census-fn*/
   function tok() {
     const esc = s => String(s).replace(/[[\]|@,:]/g, "_");
     const ctr = e => { const b = e.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };

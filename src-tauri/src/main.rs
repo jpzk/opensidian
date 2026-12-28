@@ -31,6 +31,9 @@ mod consent; // spawn-consent: native GTK prompts before trusting a vault and be
 mod clip; // #37 C3-3: the editor menu clipboard rows (GTK CLIPBOARD, text only)
 mod mdtable; // #37 C3-7: the LP table menu (Row/Column/Sort/Align) as text transforms
 mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_CENSUS=1 / devui)
+#[cfg(test)]
+#[path = "../census_strip.rs"]
+mod census_strip; // census-rel: the release ui/ strip of build.rs, unit-tested on the real ui/
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
@@ -2584,7 +2587,9 @@ async fn write_note(app: tauri::AppHandle, name: String, content: String, expect
             "bytes": bytes,
             // as-unlinked: cumulative lock waits behind an unlinked-mentions scan
             "unlinked_waits": UNLINKED_WAITS.load(std::sync::atomic::Ordering::SeqCst),
-            "unlinked_wait_us": UNLINKED_WAIT_US.load(std::sync::atomic::Ordering::SeqCst)
+            "unlinked_wait_us": UNLINKED_WAIT_US.load(std::sync::atomic::Ordering::SeqCst),
+            // #474 autosave: journal entries the file history cloned so far (running total; a save clones none)
+            "fh_cloned": history::ENTRIES_CLONED.load(std::sync::atomic::Ordering::Relaxed)
         })).map(|stamp| write_res(stamp, &content))
     })
     .await
@@ -2867,8 +2872,9 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
 fn update_links_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> usize {
     let okey = safe_rel(old).map(|p| vaultfs::rel_slash(&p)).unwrap_or_default();
     let nkey = safe_rel(new).map(|p| vaultfs::rel_slash(&p)).unwrap_or_default();
-    let mut wrote = 0;
     let Ok(vfs) = vaultfs::Vault::open(root) else { return 0 };
+    let mut bodies = std::collections::HashMap::new();
+    let mut rels = Vec::new();
     for (n, c) in ix.rewrite_to(&okey, &nkey) {
         // audit #1: no path re-resolution between check and write. Only an
         // EXISTING regular note is rewritten (a symlinked leaf, a symlinked or
@@ -2878,13 +2884,59 @@ fn update_links_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> usize {
         if !vfs.is_file(&frel) {
             continue;
         }
-        FILEHIST.pre_write(root, &hist_locate, &frel);
-        if vfs.write_atomic(&frel, c.as_bytes(), false).is_ok() {
-            FILEHIST.own_save(root, &hist_locate, &frel);
-            wrote += 1;
+        bodies.insert(frel.clone(), c);
+        rels.push(frel);
+    }
+    // #701: per note pre_write -> write -> own_save as before, the own-save
+    // history rows group-committed (one sync, not ~4 fsyncs per note)
+    hist_rewrite_many(&FILEHIST, root, &hist_locate, &rels, |frel| {
+        bodies.get(frel).is_some_and(|c| vfs.write_atomic(frel, c.as_bytes(), false).is_ok())
+    })
+}
+
+/* A bulk app rewrite of many notes (update_links, #701): for each of
+   `rels` the same hooks as a single save - FileHist::pre_write, then
+   `write(rel)` (true = written), then FileHist::own_save - with the
+   own-save rows group-committed (one sync for all blobs, one journal
+   sync) instead of ~4 fsyncs per note. The pre-write captures stay
+   immediate: they guard bytes the write is about to replace. The history
+   lock is held for the whole rewrite, so a watcher echo of these writes is
+   judged after the own-save rows exist, as with one save. History off:
+   the writes still run. Returns how many `write` calls returned true. */
+fn hist_rewrite_many(fh: &filehist::FileHist, vault: &Path, locate: filehist::Locate, rels: &[PathBuf], mut write: impl FnMut(&Path) -> bool) -> usize {
+    let mut done: Vec<&PathBuf> = Vec::new();
+    let ran = fh.with(vault, locate, |h| {
+        for rel in rels {
+            if let Some(k) = filehist::key(rel) {
+                if let Err(e) = h.pre_write(&k, filehist::now_ms()) {
+                    eprintln!("[history] pre-write {k:?}: {e}");
+                }
+            }
+            if write(rel) {
+                done.push(rel);
+            }
+        }
+        h.store.begin_batch();
+        for rel in &done {
+            if let Some(k) = filehist::key(rel) {
+                if let Err(e) = h.own_save(&k, filehist::now_ms()) {
+                    eprintln!("[history] own-save {k:?}: {e}");
+                }
+            }
+        }
+        if let Err(e) = h.store.commit_batch() {
+            eprintln!("[history] own-save group commit ({} notes): {e}", done.len());
+        }
+    });
+    if ran.is_none() {
+        done.clear();
+        for rel in rels {
+            if write(rel) {
+                done.push(rel);
+            }
         }
     }
-    wrote
+    done.len()
 }
 
 /// R34.3: what the Update links modal states — "This will affect {links}
@@ -4735,7 +4787,7 @@ fn graph_renderer_pref() -> serde_json::Value {
 /// same bytes it judged before.
 #[tauri::command]
 fn type_probe() -> bool {
-    std::env::var("OPENSIDIAN_TYPEPROBE").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_TYPEPROBE").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 
 /// #409 test-only hook, OFF unless OPENSIDIAN_MAC_CHROME=1: the UI then takes the macOS window-chrome path
@@ -4744,7 +4796,7 @@ fn type_probe() -> bool {
 /// never sets it; it changes the CLASS only (the Cmd keymap stays the platform's). Precedent: type_probe.
 #[tauri::command]
 fn mac_chrome_probe() -> bool {
-    std::env::var("OPENSIDIAN_MAC_CHROME").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_MAC_CHROME").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 
 /// themecsp RIG APPLICATOR — a test-only hook, OFF unless OPENSIDIAN_SMOKE_CSS=<path>.
@@ -4760,6 +4812,9 @@ fn mac_chrome_probe() -> bool {
 ///   rule won a pixel (crit 5). Precedent: type_probe (OPENSIDIAN_TYPEPROBE), main.rs.
 #[tauri::command]
 fn smoke_css() -> Option<String> {
+    if !census::COMPILED {
+        return None; // census-rel: test-only rig hook, inert in a release build
+    }
     let path = std::env::var("OPENSIDIAN_SMOKE_CSS").ok()?;
     std::fs::read_to_string(&path).ok()
 }
@@ -7751,6 +7806,7 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     let cj = comp_init_js(screen_composited());
     let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
     // census-gate: the title census exists only when opted in (census.rs); off = no script, no flag
+    #[cfg(any(debug_assertions, feature = "census"))] // census-rel: release builds carry no census script at all
     let b = if census::on() { b.initialization_script(census::INIT_JS) } else { b };
     #[cfg(feature = "devui")]
     let b = if devui::root().is_some() { b.initialization_script(devui::INIT_JS) } else { b };
@@ -8307,10 +8363,13 @@ fn agent_sync(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
     let key = mcp::cfg::Key::of(&root);
-    let mut access = mcp::cfg::Access::from_cfg(&cfg_value());
+    let cfg = cfg_value();
+    let mut access = mcp::cfg::Access::from_cfg(&cfg);
     // a config from before the per-vault switch (#563): store what the old master switch
-    // gave each vault (never more) and the marker, once, under the config lock
-    if !access.per_vault {
+    // gave each vault (never more) and the marker, once, under the config lock. A config
+    // without an agent key has nothing to migrate and is not written (vaultarg: a VAULT_DIR
+    // boot persists nothing).
+    if mcp::cfg::needs_migration(&cfg) {
         match cfg_try_update(&[cfgstore::Op::Agent(mcp::cfg::Change::Migrate)]) {
             Ok(()) => access = mcp::cfg::Access::from_cfg(&cfg_value()),
             Err(e) => eprintln!("[agent] storing the per-vault switches: {e}"),
@@ -12778,6 +12837,24 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// census-rel: every test-only probe command is inert in a build without the census
+    /// (release, no `census` feature) — SOURCE SHAPE: its body opens with census::COMPILED,
+    /// and the census init script is injected only under the same cfg as census.rs compiles it.
+    #[test]
+    fn census_test_probes_are_inert_without_the_census() {
+        let src = include_str!("main.rs");
+        for p in ["type_probe", "mac_chrome_probe", "smoke_css", "vb_probe", "nob_probe", "psg_probe"] {
+            let a = src.find(&format!("\nfn {p}() -> ")).unwrap_or_else(|| panic!("probe {p} not found"));
+            let body = &src[a..a + src[a..].find("\n}\n").expect("end of probe")];
+            let head: String = body.lines().take(4).collect::<Vec<_>>().join("\n");
+            assert!(head.contains("census::COMPILED"), "{p} must check census::COMPILED first (inert in a release build)");
+        }
+        let i = src.find("b.initialization_script(census::INIT_JS)").expect("census init script injection");
+        let ls = src[..i].rfind('\n').expect("line start");
+        let prev = &src[src[..ls].rfind('\n').expect("previous line")..ls];
+        assert!(prev.contains("#[cfg(any(debug_assertions, feature = \"census\"))]"), "the line before the census init script must be the census cfg");
+    }
+
     /// F1a/F1d wiring: export_pdf_core renders (and so fetches) only inside
     /// render_after_dialog, after the save dialog; remote images go through the
     /// per-export RemoteBudget built from the EFFECTIVE remoteMedia value, and
@@ -13365,6 +13442,73 @@ mod tests {
         assert!(js.contains("qsFiles = await inv(\"qs_files\")"), "the switcher reads its file rows");
         assert!(js.contains("concat(qsFiles.map("), "file rows are switcher rows");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// #701: update_links' bulk rewrite (hist_rewrite_many). Same rows as one save per note (pre-write
+    /// guard immediate, own-save row per written note when due), the own-save rows group-
+    /// committed: held back from index.log until every blob is synced, all there
+    /// after, and a reopened store lists them. History off: the writes still run.
+    #[test]
+    fn rewrite_many_group_commits_the_own_save_rows_701() {
+        let v = tmp_vault("rwmany701");
+        let data = std::env::temp_dir().join(format!("opensidian-rwmany701-data-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        fs::create_dir_all(&data).unwrap();
+        let put = |k: &str, s: &str| fs::write(v.join(k), s).unwrap();
+        let rows = |h: &filehist::Hist, k: &str| -> Vec<String> {
+            filehist::visible_versions(&h.store, k).iter().map(|e| String::from_utf8(h.store.read_version(e.seq).unwrap()).unwrap()).collect()
+        };
+        let n = 40;
+        for i in 0..n {
+            put(&format!("N{i}.md"), &format!("old {i}\n"));
+        }
+        put("Ext.md", "mine\n");
+        let loc = |_: &Path| Some((data.clone(), "rw".to_string()));
+        let fh = filehist::FileHist::new();
+        // Ext.md: an opened row, then an external edit still waiting for its interval
+        fh.opened(&v, &loc, Path::new("Ext.md"));
+        put("Ext.md", "theirs\n");
+        fh.external(&v, &loc, Path::new("Ext.md"));
+        let log = || fs::read_to_string(data.join("history/rw/index.log")).unwrap_or_default();
+        let lines0 = log().lines().count();
+        let mut rels: Vec<PathBuf> = (0..n).map(|i| PathBuf::from(format!("N{i}.md"))).collect();
+        rels.push(PathBuf::from("Ext.md"));
+        rels.push(PathBuf::from("Gone.md")); // write fails: no row
+        let mut in_write = Vec::new();
+        let wrote = hist_rewrite_many(&fh, &v, &loc, &rels, |rel| {
+            in_write.push(log().lines().count());
+            if rel == Path::new("Gone.md") {
+                return false;
+            }
+            fs::write(v.join(rel), format!("new {}\n", rel.display())).is_ok()
+        });
+        assert_eq!(wrote, n + 1);
+        // the external edit was snapshotted BEFORE its overwrite (immediate pre-write)
+        assert_eq!(*in_write.last().unwrap(), lines0 + 1, "pre-write row not journaled before the write");
+        assert!(in_write.iter().all(|&c| c == lines0 || c == lines0 + 1), "an own-save row was journaled mid-rewrite: {in_write:?}");
+        let check = |fh: &filehist::FileHist| {
+            fh.with(&v, &loc, |h| {
+                for i in 0..n {
+                    assert_eq!(rows(h, &format!("N{i}.md")), vec![format!("new N{i}.md\n")], "N{i}");
+                }
+                // its own save falls inside the interval of the pre-write row: deferred, as one save
+                assert_eq!(rows(h, "Ext.md"), vec!["theirs\n", "mine\n"]);
+                assert!(rows(h, "Gone.md").is_empty());
+            })
+            .unwrap()
+        };
+        check(&fh);
+        assert_eq!(log().lines().count(), lines0 + 1 + n);
+        // durable and consistent: a fresh store (new process) reads the same rows
+        check(&filehist::FileHist::new());
+        // history OFF: no store, the notes are still written
+        let off = |_: &Path| None;
+        let fh2 = filehist::FileHist::new();
+        let w = hist_rewrite_many(&fh2, &v, &off, &rels[..3], |rel| fs::write(v.join(rel), "off\n").is_ok());
+        assert_eq!(w, 3);
+        assert_eq!(fs::read_to_string(v.join("N0.md")).unwrap(), "off\n");
+        let _ = fs::remove_dir_all(&v);
+        let _ = fs::remove_dir_all(&data);
     }
 
     /* File recovery wiring: the real note writers feed the history with the
@@ -14836,17 +14980,34 @@ mod tests {
         assert!(ed.contains("  off(g, l, c) {                                       // (line,col) -> doc offset, clamped"), "Ed.off must clamp a stale caret");
     }
 
-    /// themevars (R2): since #642 the tab strip paints --os-deco-strip and the tab dividers are transparent, which
-    /// silenced a theme's own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
+    /// themevars (R2) + d2: the tab strip paints var(--tab-container-background), which OUR default theme defines as the
+    /// #642 mix (--os-deco-strip); since #642 the tab dividers are transparent. Under theme compat our derivations also set the var, which
+    /// would hide whether a theme sets its own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
     /// them in a rule applying to the strip gets them back (body.os-thm-tabbg / .os-thm-tabdiv, set by main.js
     /// decoThemeVarsCheck from the theme/snippet sheets only, while a vault theme paints); every other theme keeps
     /// the #642 look. The bundled themes declare them only behind option classes, so their default look is unchanged.
     #[test]
     fn theme_declared_tab_strip_vars_win_over_the_deco_strip() {
         let css = include_str!("../../ui/style.css");
-        let strip = css.find(".tabbar { background-color: var(--os-deco-strip) }").expect("#642 strip rule");
-        let win = css.find(":where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }").expect("theme strip rule");
-        assert!(win > strip, "the theme strip rule must come after (and so beat) the deco strip at equal specificity");
+        // d2: the strip reads the stock theme variable; OUR default theme defines it as the #642 mix (dark row, mode-neutral:
+        // the light row must not override it), so with no vault theme the strip is the #642 strip
+        let strip = css.find("\n.tabbar { background-color: var(--tab-container-background) }\n").expect("d2: the strip must read var(--tab-container-background)");
+        let pal = &css[css.find("\nbody {\n").expect("dark palette")..];
+        let pal = &pal[..pal.find("\n}\n").expect("end")];
+        assert!(pal.contains("\n  --tab-container-background: var(--os-deco-strip);"), "d2: the default theme must define the strip var as the #642 mix");
+        assert!(css.contains("--os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));"), "the #642 mix");
+        let lt = &css[css.find("\nbody:where(.theme-light, :root[data-theme=\"light\"] > :not(.theme-dark)) {\n").expect("light palette")..];
+        let lt = &lt[..lt.find("\n}\n").expect("end")];
+        assert!(!lt.contains("--tab-container-background:"), "d2: the light palette must not pin the strip var away from the mix");
+        // #wframe keeps its own pre-d2 grey (not the deco strip): pinned per mode, theme-derived under compat as before
+        assert!(pal.contains("\n  --os-wframe-bg: #333333;") && lt.contains("\n  --os-wframe-bg: #fcfcfc;"), "d2: #wframe greys must stay pinned");
+        assert!(css.contains("background: var(--titlebar-bg, var(--os-wframe-bg))"), "d2: #wframe must read its pinned grey");
+        assert!(css.contains(":where(:root[data-vthemecompat]) body { --tab-container-background: var(--background-secondary); --os-wframe-bg: var(--tab-container-background);"),
+                "d2: under theme compat #wframe must follow the theme's --tab-container-background as before");
+        // under theme compat OUR derivations also set the var; an undeclaring theme keeps the #642 strip, a declaring one wins
+        let keep = css.find("\n:where(:root[data-vthemecompat] body:not(.os-thm-tabbg)) .tabbar { background-color: var(--os-deco-strip) }\n").expect("undeclaring-theme strip rule");
+        assert!(keep > strip, "the #642 keep rule must come after (and so beat) the var strip at equal specificity");
+        assert!(!css.contains(".tabbar { background-color: var(--os-deco-strip) }\n:where(body.os-thm-tabbg)"), "the old gated rule pair is gone");
         assert!(css.contains(".tab { background-color: transparent }\n:where(body:not(.os-thm-tabdiv)) .tab { border-inline-end-color: transparent }"),
                 "the #642 divider hiding must be skipped exactly when the theme declares --tab-divider-color");
         assert!(css.contains("border-inline-end: 2px solid var(--tab-divider-color, var(--bg-ribbon))"), "the .tab divider no longer reads --tab-divider-color");
@@ -20235,7 +20396,7 @@ mod tests {
 /// OPENSIDIAN_LANDLOCK=1 a confined window must answer 13 (EACCES).
 #[tauri::command]
 fn vb_probe() -> Option<String> {
-    if std::env::var("OPENSIDIAN_VBPROBE").as_deref() != Ok("1") {
+    if !census::COMPILED || std::env::var("OPENSIDIAN_VBPROBE").as_deref() != Ok("1") { // census-rel: inert in a release build
         return None;
     }
     let Some(dir) = std::env::var_os("OPENSIDIAN_VBPROBE_PEEK").filter(|d| !d.is_empty()) else {
@@ -20281,14 +20442,14 @@ fn vb_probe() -> Option<String> {
 /// string changes and a shipped build never walks its DOM for the word.
 #[tauri::command]
 fn nob_probe() -> bool {
-    std::env::var("OPENSIDIAN_NOBPROBE").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_NOBPROBE").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 /// startscr — the [psg:] opening-screen geometry census (ui/main.js psgTok) is
 /// a test-only instrument, OFF unless OPENSIDIAN_PSGPROBE=1 (same contract as
 /// nob_probe): with it off the boot picker keeps its bare "opensidian" title.
 #[tauri::command]
 fn psg_probe() -> bool {
-    std::env::var("OPENSIDIAN_PSGPROBE").as_deref() == Ok("1")
+    census::COMPILED && std::env::var("OPENSIDIAN_PSGPROBE").as_deref() == Ok("1") // census-rel: test-only, never in a release build
 }
 
 /// #293 (audit F-7): no bind without the fail-closed decision — SOURCE SHAPE, since the
@@ -21638,6 +21799,7 @@ mod read250_tests {
             ("history/mod.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(vault_root).ok()?", "Windows vault_fingerprint: a DIRECTORY handle of the vault root for its file id, no content read (as plugins.rs)"),
             ("history/mod.rs", "let rd = match fs::read_dir(&parent) {", "lists <app data>/history/ (store dirs of every vault id), not a vault"),
             ("history/mod.rs", "match File::open(&log_p) {", "the store's index.log journal (app data)"),
+            ("history/mod.rs", "let d = File::open(root)?;", "sync_paths (#701 group commit): a fd of the store ROOT dir (app data) for syncfs(2); no content read"),
             ("history/origins.rs", "let raw = match fs::read(&p) {", "the store's origin.log (app data)"),
             ("history/vfs.rs", "let Ok(rd) = fs::read_dir(dir) else { return name.to_string() };", "spelled(): entry NAMES only (no content) of a vault dir anchored() just checked is a real dir, for the stored Unicode spelling; vaultfs::Vault::entry_names is unix-only (no Windows twin yet)"),
             ("history/vfs.rs", "if let Ok(d) = File::open(&dir) {", "write_atomic: fsync of the anchored vault dir after the rename; no content read"),

@@ -696,20 +696,16 @@ await test("editor Insert > New base embeds ![[path]] at the cursor", async () =
   eq(VAL, ["Hello ![[Inbox/Untitled.base]]world", 30, 30]);
   ok(!CALLS.some(c => c.startsWith("openBase")), "the note keeps the focus: " + CALLS.join(","));
 });
-await test("empty tab lists New base after the new-note action only while Bases is on (UI-54)", async () => {
+await test("empty tab is stock 1.13.7's Create new note | Go to file | Close with Bases off AND on (UI-54 is 1.15.0, T2 notabs)", async () => {
   BASES_ON = false;
   showEmptyLeaf(G);
   const box = G.emptyEl.querySelector(".empty-state-container");
   eq(box.children.map(a => a.dataset.act), ["new", "goto", "close"]);
   BASES_ON = true; showEmptyLeaf(G);
-  eq(box.children.map(a => a.dataset.act), ["new", "newbase", "goto", "close"]);
-  eq(box.children[1].textContent, "New base");
+  eq(box.children.map(a => a.dataset.act), ["new", "goto", "close"], "Bases on (#682 default): no New base action, as stock 1.13.7");
   showEmptyLeaf(G);
-  eq(box.children.length, 4, "not added twice");
-  CREATED = []; CALLS = [];
-  box.children[1].onclick({ stopPropagation() {} });
-  await settle();
-  ok(CALLS.includes("openBase Inbox/Untitled.base here"), CALLS.join(","));
+  eq(box.children.length, 3, "nothing added on a second show");
+  ok(!box.querySelector('[data-act="newbase"]'), "no newbase action in the DOM");
   BASES_ON = false; showEmptyLeaf(G);
   eq(box.children.map(a => a.dataset.act), ["new", "goto", "close"]);
 });
@@ -720,7 +716,7 @@ __done = true;
 /// goal bases-p2 item 6: the REAL opener and creation entry points out of ui/main.js + ui/edmenu.js (sliced by name,
 /// the rest stubbed): .base routed to the table view only while Bases is on (fmOpener, quick switcher), palette /
 /// ribbon create in the default new-file folder (BASES-UI-1, 2, 4), folder menu "New base" after "New canvas" with the
-/// inline rename (UI-3), editor Insert > New base embeds `![[path]]` (UI-6), the empty tab's "New base" (UI-54).
+/// inline rename (UI-3), editor Insert > New base embeds `![[path]]` (UI-6); the empty tab stays stock 1.13.7 (no UI-54).
 /// Also: ui/main.js and ui/edmenu.js still compile as a whole (new Function = parse, nothing runs).
 #[test]
 fn bases_ui_open_and_create_entry_points() {

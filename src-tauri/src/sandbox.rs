@@ -1158,7 +1158,7 @@ mod tests {
             assert!(ui.contains(&format!("\n    \"{s}\": [\"secsb-{s}\"")), "the page has no text for state {s}");
         }
         assert!(ui.contains("const S = R && R.sandbox, t = S && SB_TEXT[S.state];"), "the row is drawn from security_get .sandbox");
-        assert!(ui.contains("    sandboxRow(pg);\n  }\n  function tok() {"), "build() draws the row");
+        assert!(ui.contains("    sandboxRow(pg);\n  }\n  /*#census-fn*/\n  function tok() {"), "build() draws the row");
     }
 
     /// the boot's stderr line keeps its pre-#293 words: phases llpick / lloff match them verbatim

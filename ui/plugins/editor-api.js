@@ -664,6 +664,7 @@
     // [pext:x<exts>,s<suggests>,v<views carrying the base hooks>,d=<value><count>+... of the [data-os-probe]
     // nodes drawn in the focused editor (a gate probe tags its decorations with it; "0" = none),o<suggest items open>,
     // ov<stream overlay token spans>/<overlay-classed lines> in the focused editor (only while some are drawn)]
+    /*#census-fn*/
     function tok() {
       if (!active) return "";
       const v = activeTabView(), m = {}; let nv = 0;
@@ -1036,6 +1037,7 @@
       release: embRelease,
     };
     // [pmd:p<post processors>|c<code langs>|r<processed blocks in reading panes>] — only once a plugin used it
+    /*#census-fn*/
     function mdpCensus() {
       if (!MDP.used) return "";
       const r = document.querySelectorAll(".preview [class^='block-language-'], .preview [class*=' block-language-']").length;

@@ -121,8 +121,8 @@
     const st = { fetches: 0, renders: 0, maxDom: 0, fr: [] };
     /* frame meter (census builds only, harness phase basesperf §6.4): while the table scrolls,
        every animation-frame interval is kept (last 2000) -> stats().fr = n / p95 / max / frames > 50 ms.
-       Off in shipped launches (window.__OS_CENSUS is injected only with OPENSIDIAN_CENSUS=1) */
-    const FR_ON = window.__OS_CENSUS === true;
+       Off in shipped launches (the census flag is injected only with OPENSIDIAN_CENSUS=1; a release build has none) */
+    const FR_ON = /*#census*/window.__OS_CENSUS === true || /*#/census*/false;
     let frLast = 0, frUntil = 0, frRaf = 0;
     const frNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
     function frTick(t) {
