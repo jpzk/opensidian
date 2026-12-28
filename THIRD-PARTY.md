@@ -1151,7 +1151,8 @@ themselves. The fonts are not GPL-licensed; bundling them does not change that o
 
 ## Plugin-API libraries (vendored, loaded only for community plugins)
 
-These files are unmodified upstream bytes under `ui/vendor/`, served from 'self'
+These files are unmodified upstream bytes under `ui/vendor/` (Mermaid: rebuilt from its
+unmodified upstream npm dist, see below), served from 'self'
 under the app's CSP and loaded only when a community plugin asks for them
 (`moment`, `loadMathJax`, `loadPdfJs`, `loadPrism`, `loadMermaid`; Mermaid also renders
 mermaid code blocks in notes). Versions, publish dates,
@@ -1226,15 +1227,20 @@ THE SOFTWARE.
 **Upstream:** https://mermaid.js.org (npm `mermaid@12.3.0`)
 **Licence:** MIT. GPL-compatible. Full text: `ui/vendor/mermaid/LICENSE`.
 
-The single bundled file also contains the third-party packages below (resolved
-versions as recorded in the bundle's module paths; the parser's own prebundle
-holds langium, chevrotain-allstar and the vscode-languageserver packages). All are
-GPL-3.0-compatible: MIT, ISC, BSD-3-Clause, Apache-2.0 (chevrotain), DOMPurify,
-dual-licensed MPL-2.0 OR Apache-2.0, used here under Apache-2.0, and elkjs
-(the ELK layout engine, bundled since mermaid 12), dual-licensed EPL-2.0 OR
-GPL-3.0-or-later, used here under GPL-3.0-or-later (the app's own licence). The
-full licence text of every package, taken from its own npm tarball, ships beside
-the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
+The single bundled file is rebuilt by us from upstream's npm package (its
+`dist/mermaid.core.mjs`, unchanged) with every dependency pinned to the version
+upstream shipped, except es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877);
+recipe, package-lock (sha512 integrity) and the esbuild package list are in
+`ui/vendor/mermaid/build/`. It contains the third-party packages below (the
+esbuild metafile list `build/bundled.txt`, plus what upstream compiled into the
+mermaid / @mermaid-js/parser dist itself: langium, chevrotain-allstar, fastdom,
+js-yaml and the vscode-* packages). All are GPL-3.0-compatible: MIT, ISC,
+BSD-3-Clause, Apache-2.0 (chevrotain), Unlicense (robust-predicates, a public-domain
+dedication), DOMPurify, dual-licensed MPL-2.0 OR Apache-2.0, used here under
+Apache-2.0, and elkjs (the ELK layout engine, bundled since mermaid 12),
+dual-licensed EPL-2.0 OR GPL-3.0-or-later, used here under GPL-3.0-or-later (the
+app's own licence). The full licence text of every package, taken from its own npm
+tarball, ships beside the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
 
 - `@braintree/sanitize-url@7.1.2` — MIT
 - `@chevrotain/cst-dts-gen@13.2.0` — Apache-2.0
@@ -1288,10 +1294,13 @@ the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
 - `d3@7.9.0` — ISC
 - `dagre-d3-es@7.0.14` — MIT
 - `dayjs@1.11.21` — MIT
+- `debug@4.4.3` — MIT
+- `delaunator@5.1.0` — ISC
 - `dompurify@3.4.17` — (MPL-2.0 OR Apache-2.0)
 - `elkjs@0.12.0` — EPL-2.0 OR GPL-3.0-or-later
-- `es-toolkit@1.45.1` — MIT
+- `es-toolkit@1.53.1` — MIT
 - `fastdom@1.0.12` — MIT
+- `internmap@1.0.1` — ISC
 - `internmap@2.0.3` — ISC
 - `js-yaml@4.3.2` — MIT
 - `katex@0.18.11` — MIT
@@ -1301,6 +1310,8 @@ the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
 - `layout-base@2.0.1` — MIT
 - `lodash-es@4.18.1` — MIT
 - `marked@16.3.0` — MIT
+- `ms@2.1.3` — MIT
+- `robust-predicates@3.0.3` — Unlicense
 - `roughjs@4.6.6` — MIT
 - `stylis@4.3.6` — MIT
 - `ts-dedent@2.2.0` — MIT
@@ -1308,7 +1319,6 @@ the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
 - `vscode-languageserver-protocol@3.18.4` — MIT
 - `vscode-languageserver-textdocument@1.0.15` — MIT
 - `vscode-languageserver-types@3.18.4` — MIT
-- `vscode-languageserver@10.1.1` — MIT
 - `vscode-uri@3.1.0` — MIT
 
 ### MathJax 3.2.2
