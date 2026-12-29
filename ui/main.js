@@ -10818,7 +10818,7 @@ var bsRibbonBtn = (() => {                  // BASES-UI-2: "Create new base", th
   const t = I18N.tk("bases-create-new", "Create new base");
   b.title = t;
   b.setAttribute("aria-label", t);
-  b.innerHTML = lucideSvg("layout-list");
+  b.innerHTML = lucideSvg("database");
   b.hidden = true;
   b.addEventListener("click", () => { cmdNewBase().catch(e => console.error("[bases] new:", e)); });
   rb.appendChild(b);

@@ -77,7 +77,7 @@ fn menu_icon_registry_covers_every_requested_mapping() {
 
     let mappings: &[(&str, &str)] = &[
         ("newNote", "edit"), ("newFolder", "folder-open"), ("newCanvas", "layout-dashboard"),
-        ("newBase", "layout-list"), ("tag", "tag"), ("tags", "tags"), ("properties", "tags"),
+        ("newBase", "database"), ("tag", "tag"), ("tags", "tags"), ("properties", "tags"),
         ("openInNewTab", "file-plus"), ("openToRight", "separator-vertical"), ("bookmark", "bookmark"),
         ("fileVersionHistory", "history"), ("rename", "edit-3"), ("delete", "trash-2"),
         ("readingView", "book-open"), ("sourceMode", "code-2"), ("splitRight", "separator-vertical"),
@@ -403,7 +403,7 @@ fn the_settings_nav_keeps_its_604_glyphs() {
         ("core-calendar", "lucide-calendar"), ("core-canvas", "lucide-layout-dashboard"),
         ("core-daily-notes", "lucide-file-text"), ("core-excalidraw", "lucide-pen-tool"),
         ("core-file-recovery", "lucide-rotate-ccw-clock"), ("core-templates", "lucide-copy"),
-        ("agent", "lucide-workflow"),
+        ("agent", "lucide-workflow"), ("agentchat", "lucide-astroid"), ("core-bases", "lucide-database"),
     ];
     for (pane, glyph) in panes {
         let out = ev(&ctx, &format!("SNAV_ICON[{}]", serde_json::to_string(pane).unwrap()));
@@ -423,4 +423,39 @@ fn the_settings_nav_keeps_its_604_glyphs() {
         "the settings nav icon slot is not the shared box");
     assert!(style.contains(".snavi-icon > svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); stroke-width: var(--icon-m-stroke-width, 1.75) }"),
         "the settings nav glyph is not the 16 px / 1.75 stroke box");
+}
+/// #711: Agent ("agentchat") and Bases ("core-bases") had an options pane but no SNAV_ICON row, so the Settings
+/// sidebar drew the community-plugin puzzle for them. Every pane in plugins/settings.js CORE_PANE needs its own row.
+#[test]
+fn every_core_plugin_pane_has_its_own_settings_nav_glyph() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } }");
+    ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");
+    ctx.evaluate(&read("ui/icons.js"));
+    if let Some(e) = ctx.exception() { panic!("ui/icons.js did not load: {}", e.to_str()); }
+
+    let settings = read("ui/plugins/settings.js");
+    let body = settings.split("const CORE_PANE = {").nth(1).expect("CORE_PANE in ui/plugins/settings.js")
+        .split('}').next().unwrap();
+    // `key: "pane"` pairs: the pane id is the quoted text after each ": "
+    let panes: Vec<&str> = body.split(": \"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+    assert!(panes.len() >= 9, "CORE_PANE was not parsed: {panes:?}");
+    assert!(panes.contains(&"agentchat") && panes.contains(&"core-bases"), "CORE_PANE lost Agent or Bases: {panes:?}");
+    let mut seen = std::collections::BTreeSet::new();
+    for pane in &panes {
+        let key = serde_json::to_string(pane).unwrap();
+        assert_eq!(ev(&ctx, &format!("String(Object.prototype.hasOwnProperty.call(SNAV_ICON, {key}))")), "true",
+            "the core plugin pane {pane} has no SNAV_ICON row (it would draw the puzzle fallback)");
+        let glyph = ev(&ctx, &format!("SNAV_ICON[{key}]"));
+        assert_ne!(glyph, "lucide-puzzle", "the core plugin pane {pane} draws the community fallback");
+        assert!(seen.insert(glyph.clone()), "two core plugin panes share {glyph}");
+    }
+}
+/// #711 "use throughout": one glyph per feature on every surface that stands for the plugin itself.
+#[test]
+fn agent_and_bases_draw_their_711_glyph_on_every_surface() {
+    assert!(read("ui/index.html").contains("data-i18n-title=\"agc-tab\" hidden><svg data-lucide=\"astroid\""), "the Agent sidebar tab");
+    assert!(read("ui/agentchat.js").contains("tile.innerHTML = icon(\"astroid\")"), "the agent chat's new-session tile");
+    assert!(read("ui/main.js").contains("b.innerHTML = lucideSvg(\"database\");"), "the Create new base ribbon button");
+    assert!(read("ui/plugins/bases.js").contains("this.icon = \"lucide-database\";"), "the base view's icon");
 }

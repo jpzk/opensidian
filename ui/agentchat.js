@@ -500,7 +500,7 @@
   }
   function emptyState() {
     const d = el("div", "agc-es");
-    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("sparkle"); d.appendChild(tile);
+    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("astroid"); d.appendChild(tile);
     d.appendChild(el("div", "agc-es-title", tr("agc-es-title", "What should we work on?")));
     const vname = String(typeof vaultPath !== "undefined" && vaultPath ? vaultPath : "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
     const s = st(cur);

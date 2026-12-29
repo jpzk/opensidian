@@ -45,6 +45,7 @@ const LUCIDE = Object.freeze({
   "arrow-up-circle": '<circle cx="12" cy="12" r="10" /><path d="m16 12-4-4-4 4" /><path d="M12 16V8" />',
   "arrow-up-narrow-wide": '<path d="m3 8 4-4 4 4" /><path d="M7 4v16" /><path d="M11 12h4" /><path d="M11 16h7" /><path d="M11 20h10" />',
   "arrow-up-right": '<path d="M7 7h10v10" /><path d="M7 17 17 7" />',
+  "astroid": '<path d="M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203" />',
   "bird": '<path d="M16 7h.01" /><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20" /><path d="m20 7 2 .5-2 .5" /><path d="M10 18v3" /><path d="M14 17.75V21" /><path d="M7 18a6 6 0 0 0 3.84-10.61" />',
   "bold": '<path d="M6 12h9a4 4 0 010 8H7a1 1 0 01-1-1V5a1 1 0 011-1h7a4 4 0 010 8" />',
   "book-open": '<path d="M12 5v16" /><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" />',
@@ -88,6 +89,7 @@ const LUCIDE = Object.freeze({
   "copy-plus": '<line x1="15" x2="15" y1="12" y2="18" /><line x1="12" x2="18" y1="15" y2="15" /><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />',
   "corner-down-right": '<path d="m15 10 5 5-5 5" /><path d="M4 4v7a4 4 0 0 0 4 4h12" />',
   "crop": '<path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M18 22V8a2 2 0 0 0-2-2H2" />',
+  "database": '<ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" />',
   "dice-3": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><path d="M16 8h.01" /><path d="M12 12h.01" /><path d="M8 16h.01" />',
   "diff": '<path d="M12 3v14" /><path d="M5 10h14" /><path d="M5 21h14" />',
   "download": '<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />',
@@ -305,7 +307,7 @@ const MENU_ICON = Object.freeze({
   newNote: "edit",
   newFolder: "folder-open",
   newCanvas: "layout-dashboard",
-  newBase: "layout-list",
+  newBase: "database",
   tag: "tag",
   tags: "tags",
   properties: "tags",
@@ -504,6 +506,8 @@ const SNAV_ICON = Object.freeze({
   core: "lucide-package",
   community: "lucide-plug",
   security: "lucide-shield-check",
+  agentchat: "lucide-astroid",   // #711: the Agent core plugin (its pane id is "agentchat"; "agent" below is MCP)
+  "core-bases": "lucide-database",   // #711
   "core-calendar": "lucide-calendar",
   "core-canvas": "lucide-layout-dashboard",
   "core-daily-notes": "lucide-file-text",
