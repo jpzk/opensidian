@@ -238,8 +238,12 @@ agentChat: {
   move existing session files.
 - e) Tools / permissions: the MCP pane's rows (mode, read/write, tools,
   commands, folders) over the Agent's own policy; every change through the
-  native confirm window like MCP; plus the list of permanent grants made
+  native confirm window like MCP. Read all is off until the user turns it on
+  (#717: no stored policy = served false). Plus the list of permanent grants made
   from chat, each revocable.
+- b) to e) are under Advanced, folded each time the pane opens (#710), with no
+  Save button (#713): a press saves at once, a text field when it is left.
+  Rust validates; a refused value stays in its field with the reason.
 
 Commands (src/agentchat/cmds.rs): `agentchat_cfg_get` (read, vault from the
 window), `agentchat_cfg_set`, `agentchat_policy_set`, `agentchat_key_set`,

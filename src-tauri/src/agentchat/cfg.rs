@@ -194,9 +194,10 @@ impl Default for VaultCfg {
     }
 }
 
-/// a fresh vault's Agent policy: tools usable, Read mode (design §1.5). Writes ask inline.
+/// the Agent policy of a vault that stored none: Read all off (#717), so every vault tool asks
+/// inline until the user turns it on (native confirm); Read mode. A stored policy is never touched.
 pub fn default_policy() -> Value {
-    json!({"served": true, "mode": Mode::Read.as_str()})
+    json!({"served": false, "mode": Mode::Read.as_str()})
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -926,6 +927,49 @@ mod tests {
         assert!(validate(Change::Policy { vault: V.into(), change: mcfg::Change::Mode { vault: V.into(), mode: "god".into() } }).is_err());
     }
 
+    /// #717: Read all is off for a vault that stored no policy (a new one, or a record that only
+    /// holds other settings); what a user stored, on or off, is what counts
+    #[test]
+    fn read_all_is_off_until_stored_and_a_stored_choice_is_kept() {
+        let read = |v: &Value| {
+            let c = Cfg::from_cfg(v);
+            let r = report(&c, V, &|_| false);
+            let shown = r["policy"]["access"]["read"].as_bool().unwrap();
+            assert_eq!(c.policy(V).check_tool("note_read").is_ok(), shown, "the switch and the policy agree: {v}");
+            shown
+        };
+        assert!(!read(&json!({})), "a new vault");
+        assert!(!read(&json!({KEY: {"vaults": {V: {"folder": "chats", "defaultMode": "edit"}}}})), "a record without a policy");
+        assert!(read(&json!({KEY: {"vaults": {V: {"policy": {"served": true, "mode": "read"}}}}})), "stored on stays on");
+        assert!(!read(&json!({KEY: {"vaults": {V: {"policy": {"served": false, "mode": "read"}}}}})), "stored off stays off");
+        // another policy row changed first does not turn it on; the switch itself does
+        let mut v = json!({});
+        apply(&mut v, &Change::Policy { vault: V.into(), change: mcfg::Change::Mode { vault: V.into(), mode: "edit".into() } });
+        assert!(!read(&v), "{v}");
+        apply(&mut v, &Change::Policy { vault: V.into(), change: mcfg::Change::Access { vault: V.into(), read: true, write: false } });
+        assert!(read(&v), "{v}");
+        // a later change of something else keeps the stored choice
+        apply(&mut v, &Change::Folder { vault: V.into(), folder: "chats".into() });
+        assert!(read(&v), "{v}");
+    }
+
+    /// #710 / #713: Settings › Agent opens with Advanced folded and Advanced has no Save button;
+    /// its text fields save when left. (The endpoint form is not in Advanced and keeps its own.)
+    #[test]
+    fn advanced_starts_folded_and_has_no_save_button() {
+        let js = include_str!("../../../ui/agentchat-settings.js");
+        assert!(js.contains("adv.open = keep.advOpen === true;"), "folded unless opened");
+        let adv = &js[js.find("function prompt(pg)").unwrap()..js.find("function build(pg)").unwrap()];
+        for gone in ["polsave", "poldiscard", "psave", "fsave", "\"acs-save\"", "\"agent-save\"", "\"agent-discard\""] {
+            assert!(!adv.contains(gone), "{gone} is still in Advanced");
+        }
+        for field in ["autosave(ni, \"pnote\"", "autosave(ta, \"ptext\"", "autosave(fi, \"folder\"", "autosave(t, k, \"agentchat_policy_set\""] {
+            assert!(adv.contains(field), "{field} missing");
+        }
+        // a save whose args throw must not leave `cur` set: the next press would wait for it without end
+        assert!(js.contains("cur = (async () => {\n      await null;"), "cur is set before the call runs");
+    }
+
     #[test]
     fn read_all_off_switches_every_vault_tool_off_but_grants_reopen_one() {
         let mut v = json!({});
@@ -995,7 +1039,12 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!(lines.iter().any(|l| l == "Mode: Read -> Edit"), "{lines:?}");
         assert!(policy_lines(&c, V, &[mcfg::Change::Mode { vault: V.into(), mode: "read".into() }]).unwrap().is_none());
-        let off = policy_lines(&c, V, &[mcfg::Change::Access { vault: V.into(), read: false, write: false }]).unwrap().unwrap().1;
+        let none = [mcfg::Change::Access { vault: V.into(), read: false, write: false }];
+        assert!(policy_lines(&c, V, &none).unwrap().is_none(), "Read all is off by default (#717)");
+        let on = policy_lines(&c, V, &[mcfg::Change::Access { vault: V.into(), read: true, write: false }]).unwrap().unwrap().1;
+        assert!(on.iter().any(|l| l == "Read all: off -> on"), "{on:?}");
+        let served = Cfg::from_cfg(&json!({KEY: {"vaults": {V: {"policy": {"served": true, "mode": "read"}}}}}));
+        let off = policy_lines(&served, V, &none).unwrap().unwrap().1;
         assert!(off.iter().any(|l| l.starts_with("Agent may use this vault's tools")), "{off:?}");
         assert!(policy_lines(&c, V, &[mcfg::Change::TcpOn { vault: V.into(), on: true }]).is_err());
     }
