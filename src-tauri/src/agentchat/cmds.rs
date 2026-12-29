@@ -236,7 +236,7 @@ pub(crate) async fn agentchat_cfg_set(win: tauri::Window, v: tauri::State<'_, Va
 }
 
 /* Settings › Agent › Tools / permissions: one change of the Agent's OWN tool policy (MCP's
-   rows: mode, Read all / Write all, tools, commands, folders), or one Save of several
+   rows: mode, Read all / Write all, tools, commands, folders), or several at once
    ({"batch": [...]}), in MCP's page format (mcp::cfg::changes_from_page).
    gate: core plugin on + consent — EVERY change (up and down, as MCP) is written only after the
    native confirm showing before -> after (cfg::policy_lines over mcp::cfg::describe). */
