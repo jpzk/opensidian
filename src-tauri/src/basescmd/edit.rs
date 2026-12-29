@@ -378,8 +378,12 @@ pub fn edit(root: &Path, handle: u64, op: &J) -> Result<J, String> {
 
 /* ---------- bases_filter_rows ---------- */
 
+/// the base's current bytes as a tree, with the default view a base without views shows (#750): the toolbar menus and
+/// New work on the view on screen, also when the file does not hold it yet
 fn current_doc(root: &Path, src: &super::Src) -> Result<V, String> {
-    semantic(&src.read(root)?)
+    let mut doc = semantic(&src.read(root)?)?;
+    write::with_default_view(&mut doc);
+    Ok(doc)
 }
 
 fn view_doc(doc: &V, index: usize) -> Option<&V> {

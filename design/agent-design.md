@@ -120,10 +120,9 @@ One thread per running session; at most one run per session at a time.
   agent-live: "append a line" -> `note_propose_edit`, nothing written, the
   user told to "approve it"). The inline card is the Agent's review step; a
   call to a proposal tool is refused with a pointer to the direct tool.
-  Descriptions are the Agent's (`tools::agent_description`): a sentence
-  naming a tool the Agent does not offer is dropped (MCP's "Prefer
-  note_propose_edit …"), and "(Edit mode only)" says the user is asked
-  inline. `command_run` only with a non-empty
+  Descriptions are the Agent's (`tools::agent_text`): when to use the tool and
+  what it returns. MCP's texts are for external agents (they prefer proposals,
+  which the Agent does not offer). `command_run` only with a non-empty
   command allowlist, as in MCP. The policy itself is re-read from config
   before EVERY call (`Server::set_policy`), so a Settings change or a revoked
   grant is in force for the next call of a running session.
@@ -200,6 +199,7 @@ cfgstore (`Op::AgentChat`); a generic write naming the key is refused like
 ```
 agentChat: {
   endpoints: [{id, name, base}],             // id: [a-z0-9-], base: https or loopback http
+                                             // key absent = never edited: the presets (#761)
   models:    [{id, endpoint, model, name}],  // the whitelist the picker offers
   defaultModel: <model entry id>,
   prompt:    {mode: "text"|"note", text?: string, note?: "agent/SYSTEM.md"},
@@ -220,6 +220,12 @@ agentChat: {
   `app.secretStorage` of a trusted vault cannot read it. The page only ever
   sees `keySet: bool`; Replace / Clear. Changing the base URL of an endpoint
   that has a key needs the native window (the key would go to the new host).
+  A fresh Agent lists three local servers (`cfg::PRESETS`, #761): vLLM
+  `http://localhost:8000/v1`, LM Studio `http://localhost:1234/v1`, Ollama
+  `http://localhost:11434/v1`. None is active and none is contacted until the
+  user picks it. They are shown while `endpoints` was never written; the first
+  endpoint or model change stores them with it. A stored list, also an empty
+  one, is never touched, so a removed preset stays removed.
 - b) Models: endpoint + model id + display name; "Fetch models" asks
   `{base}/models` in Rust and offers the ids. One default.
 - c) System prompt: a shipped default (Rust constant), editable text,
@@ -231,8 +237,12 @@ agentChat: {
   move existing session files.
 - e) Tools / permissions: the MCP pane's rows (mode, read/write, tools,
   commands, folders) over the Agent's own policy; every change through the
-  native confirm window like MCP; plus the list of permanent grants made
+  native confirm window like MCP. Read all is off until the user turns it on
+  (#717: no stored policy = served false). Plus the list of permanent grants made
   from chat, each revocable.
+- b) to e) are under Advanced, folded each time the pane opens (#710), with no
+  Save button (#713): a press saves at once, a text field when it is left.
+  Rust validates; a refused value stays in its field with the reason.
 
 Commands (src/agentchat/cmds.rs): `agentchat_cfg_get` (read, vault from the
 window), `agentchat_cfg_set`, `agentchat_policy_set`, `agentchat_key_set`,

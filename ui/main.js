@@ -3173,7 +3173,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
   blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
   if (fresh) await refreshTree();          // R20: a NEW note is the only save that changes the tree
   if (PLGNW) try { PLGNW(name, fresh); } catch (e) { console.error("[plugin] noteWritten:", e); }   // plugins: create / modify + re-index, like stock
-  for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
+  await graphsRefresh();
   /* perfhunt P9: the Backlinks tab of note X lists OTHER notes only (linked
      mentions skip self-links, unlinked_in skips X itself), so saving X — an
      existing note, no tree change — cannot change what it shows. Typing in X
@@ -3405,24 +3405,12 @@ function mkView(g) {
     if ((e.target !== lp && e.target !== sc) || g.graphOn) return;
     // R34.15: the ::before is not an event target — a click on the title's ink
     // reports .lp itself, so the title band is identified by GEOMETRY. Inside
-    // it a single press is inert and the DOUBLE click opens the rename surface (R34.1, issue #142); anywhere else below the
+    // it a press opens the rename surface (R34.1, #624: one click); anywhere else below the
     // last row keeps R17's "caret at the end of the note".
-    // issue #142 (operator 2026-11-16, diverges from stock on purpose): a SINGLE press on the band opens
-    // nothing and moves no caret; only the double click below opens the rename surface.
-    if (titleHit(sc, e.clientX, e.clientY)) { e.preventDefault(); return; }
+    if (titleHit(sc, e.clientX, e.clientY)) { e.preventDefault(); titlePress(g, sc, e); return; }
     e.preventDefault();
     const L = Ed.lines(g);
     Ed.place(g, L.length - 1, L[L.length - 1].length);
-  });
-  // issue #142: DOUBLE CLICK on the title band = the R34 rename surface, caret at the click point
-  // (openTitleEdit maps (x, y) into the editor with caretRangeFromPoint).
-  lp.addEventListener("dblclick", e => {
-    const g = v.g;
-    const sc = Ed.scOf(lp);              // approach B: the CM6 scroller fills .lp and carries the title band
-    if (!g || (e.target !== lp && e.target !== sc) || g.graphOn || e.button !== 0) return;
-    if (!titleHit(sc, e.clientX, e.clientY)) return;
-    e.preventDefault();
-    openTitleEdit(g, sc, e.clientX, e.clientY);
   });
   return v;
 }
@@ -3559,7 +3547,7 @@ function renderLayout() {         // boot / vault switch only — every later ch
    R28.4 leaf ids are STABLE across restarts: an id is minted once per tab and
    then carried through the file, so a restore is a restore (the ids the next
    save writes are the ids the last one wrote) rather than a rebuild. */
-const WS_VIEW_L = { files: "file-explorer", search: "search", bm: "bookmarks" };
+const WS_VIEW_L = { files: "file-explorer", search: "search", bm: "bookmarks", agent: "opensidian-agent" };   // #715: the Agent view is ours, so is its leaf type
 const WS_VIEW_R = { bl: "backlink", out: "outgoing-link", tags: "tag", toc: "outline" };
 let wsWrites = 0;        // successful write_workspace calls THIS PROCESS (census [ws:])
 let wsRestored = 0;      // leaves rebuilt from the file on this launch
@@ -3698,7 +3686,8 @@ function wsSide(which) {
   // showing. Obsidian's search leaf comes back still holding its query, so the
   // query travels in the leaf's state where Obsidian puts it.
   const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value }
-    : view === "file-explorer" ? { sortOrder: feSortRaw } : {};   // #626: the explorer's order, where the reference app writes it
+    : view === "file-explorer" ? { sortOrder: feSortRaw }   // #626: the explorer's order, where the reference app writes it
+    : view === WS_VIEW_L.agent && window.__osAgentChat ? window.__osAgentChat.wsState() : {};   // #715: the open session
   if (wsSideRaw[which]) return wsSideKeep(which, view, open, lst);
   const o = { id: wsIdOf(wsIds, which), type: "split", direction: "horizontal",
               children: [{ id: wsIdOf(wsIds, which + "tabs"), type: "tabs",
@@ -3741,6 +3730,7 @@ function wsSideKeep(which, view, open, lst) {
     const ls = hit.tn.children[hit.i].state;
     ls.state = Object.assign({}, ls.state && typeof ls.state === "object" ? ls.state : {}, lst);
   }
+  if (hit && view === WS_VIEW_L.agent) hit.tn.children[hit.i].state.state = lst;   // #715: replaced, not merged: the session list has no session
   // #626: the file-explorer leaf carries the sort order whichever pane is showing; its other keys ride through
   if (which === "left") for (const tn of wsSideTabs(o)) for (const l of tn.children) {
     if (!l || !l.state || l.state.type !== "file-explorer") continue;
@@ -4104,6 +4094,9 @@ function wsSidesIn(doc) {
       runSearch();                     // fire+forget: results fill in, boot is not blocked on them
     }
   }
+  // #715: the Agent view comes back with its session once Rust said it is on and knows that session (null: any
+  // restore still on its way belongs to the layout this one replaces)
+  if (window.__osAgentChat) window.__osAgentChat.wsRestore(ls && ls.type === WS_VIEW_L.agent ? ls.state || {} : null);
   if (rs) {
     const t = WS_VIEW_R_IN[rs.type];
     if (t && t !== rTab) setRTab(t, false);
@@ -5012,7 +5005,7 @@ function utBuild() {             // pane/focus census in the window title (headl
           "|img=" + rvc(rvq(rvp, "img")) +
           "|lprow=" + rvc(rvq(rvl, ".lprow")) + "]";
     /* issue #142 -> [tcur:tab=<cursor>|ttl=<cursor>|rvttl=<cursor>|ted=<cursor>] — the computed cursor of the focused
-       group's ACTIVE tab header, of the live-preview title band (.lp::before, the double-click target), of
+       group's ACTIVE tab header, of the live-preview title band (.lp::before: a click opens its editor, #624), of
        the reading view's title band and of an open tab rename field (.tab .exren, the caret surface). "-" = not in the DOM (no active tab / no title on this note). */
     const tcAct = rvg.tabsEl && rvg.tabsEl.querySelector(".tab.active");
     const tcPs = el => el && el.dataset.title ? String(getComputedStyle(el, "::before").cursor || "?").replace(/[[\]|=]/g, "").slice(0, 24) : "-";
@@ -6924,6 +6917,7 @@ function openTitleEdit(g, host, x, y) {
   el.addEventListener("input", onTitleInput);   // R34.12/R34.13: refuse WHILE typing, as Obsidian does
   el.addEventListener("blur", onTitleBlur);   // #159: leaving the title COMMITS (stock 1.13.7); only Escape reverts
   host.addEventListener("scroll", onTitleScroll);
+  wrap.addEventListener("mousedown", e => onTitleRepress(e));   // #624: the second press of a double click
   updateTitle();
   return true;
 }
@@ -6968,6 +6962,34 @@ function onTitleBlur() {
   if (!titling) return;
   if (!titleCheck()) { closeTitleEdit(); return; }
   commitTitleEdit();
+}
+
+/* #624 (replaces #142's "only a double click opens it"): ONE press on the title band opens the rename surface with the
+   caret at the click point, a DOUBLE click selects the whole name. The surface opens on the press, so the second press
+   of a double click lands on the surface itself (onTitleRepress), not on the band. Only the left button opens it.
+   A title that is still open in another pane is left the way every click elsewhere leaves it: #159 commits it.
+   openTitleEdit alone would drop what was typed there. */
+function titlePress(g, host, e) {
+  if (e.button !== 0) return;
+  if (titling) {
+    const same = titling.name === curOf(g), typed = (titling.el.textContent || "").trim() !== titling.orig;
+    onTitleBlur();
+    if (same && typed) return;               // this very note is being renamed right now: its old name must not open again
+  }
+  if (openTitleEdit(g, host, e.clientX, e.clientY)) titling.press = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+}
+/* A press inside the open surface. A single one is the browser's (caret, drag selection). The second one of a double
+   click selects the whole name, where the browser would take one word. `detail` counts the clicks; an engine that starts
+   counting again because the first press hit another element (the band) is covered by the time and place of that press. */
+function onTitleRepress(e) {
+  if (!titling || e.button !== 0) return;
+  const p = titling.press;
+  titling.press = null;
+  if (e.detail < 2 && !(p && e.timeStamp - p.t < 500 && Math.abs(e.clientX - p.x) < 5 && Math.abs(e.clientY - p.y) < 5)) return;
+  e.preventDefault();
+  const sel = window.getSelection(), r = document.createRange();
+  r.selectNodeContents(titling.el);
+  sel.removeAllRanges(); sel.addRange(r);
 }
 
 /* R34.1 — ENTER RENAMES THE FILE. The order is Obsidian's, measured, and it is
@@ -7283,6 +7305,7 @@ async function afterDelete(nm) {
   const mi = mruList.indexOf(nm);
   if (mi >= 0) mruList.splice(mi, 1);
   await refreshTree();                       // the explorer row goes
+  await graphsRefresh();                    // #760: a graph that stays open must not offer the deleted note as a note
   await refreshBm();                         // a bookmark of it is now a bookmark with no file (backend leaves it: R24.8)
   updateTitle();
 }
@@ -13799,6 +13822,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
+    if (tb.kind === "lg" && tb.center === old) { tb.center = nn; tb.name = "Graph of " + nn.split("/").pop(); }   // #760: a local graph follows the new name of its note, linked or not
     if (tb.kind) continue;
     if (tb.name === old) { tb.name = nn; if (tb.view) setInlineTitle(tb.view, nn); }   // #20: the rendered title follows the FILE, in every retained view
     if (tb.hist) for (const e of tb.hist) if (e.n === old) e.n = nn;
@@ -13822,6 +13846,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   }
   for (const h of groups()) renderTabs(h);
   await refreshTree();
+  await graphsRefresh();                // #760: the shown graphs draw the new name (the old one is no note any more)
   /* R9.8: the note's name changed, so the rust side rewrote its entry in
      .obsidian/bookmarks.json (move_note_in). bmCache is a COPY of that file taken
      at the last refresh, and the bookmarks pane paints from the cache — so
@@ -15723,8 +15748,8 @@ async function startGraph(g, cfg) {
     if (!hit || !hit.resolved || (hit.kind !== 0 && hit.kind !== 3)) return;   // GC31: empty canvas, ghost, tag
     graphNodeMenu(e, hit, cfg.center() ? "lg" : "gg");
   };
-  // ggclick: a MIDDLE click on a global-graph node = Ctrl+click (stock: new tab right of the graph)
-  cv.onauxclick = e => { if (e.button === 1 && !cfg.center()) { e.preventDefault(); cv.onclick(e); } };
+  // ggclick: a MIDDLE click on a global-graph node = Ctrl+click (stock: new tab right of the graph); #760: also in a local graph with no pane to navigate
+  cv.onauxclick = e => { if (e.button === 1 && (!cfg.center() || (cfg.orphan && cfg.orphan()))) { e.preventDefault(); cv.onclick(e); } };
   cv.onclick = async e => {
     if (moved) { moved = false; return; }               // was a pan, not a click
     const r = cv.getBoundingClientRect();
@@ -15799,6 +15824,52 @@ async function startGraph(g, cfg) {
 // R19: the depth-N neighbourhood cut (formerly lgFilter here) lives in
 // index.rs GraphCache::local — served over graph_local from the cached adjacency.
 
+async function graphsRefresh() {       // redraw every shown graph from the index (after a write, a rename, a delete)
+  for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
+}
+
+/* #760: an ORPHAN local graph (its linked tab was closed or unlinked, or it was never linked: a bookmark, a
+   split, a restored lone graph) has no pane to navigate, so a node click did nothing. The graph stays where
+   it is (#13) and the click opens the note in a NORMAL tab, never in the graph's own one: */
+function lgPaneOf(t) {                 // the linked group a click navigates, or null: gone, or it shows a graph (navigate would overwrite that tab)
+  const h = t.linkId == null ? null : groups().find(x => x.id === t.linkId);
+  const a = h && h.active >= 0 ? h.tabs[h.active] : null;
+  return !h || (a && (a.kind === "lg" || a.kind === "gg")) ? null : h;
+}
+const lgOrphan = t => !lgPaneOf(t) && !linkMembers(t).some(m => !m.t.kind);
+function lgOrphanSpot(g) {             // the pane a plain click in the orphan graph of g navigates, or null: a new tab next to the graph
+  rTrack();                            // the last focused note leaf, dropped once closed
+  const shown = h => (h.active >= 0 ? h.tabs[h.active] : null);
+  const h = rLeaf && rLeaf.g !== g ? rLeaf.g
+    : groups().find(x => x !== g && shown(x) && !shown(x).kind)      // any other pane that shows a note
+    || groups().find(x => x !== g && !shown(x));                     // the empty "New tab" leaf
+  const a = h ? shown(h) : null;
+  return !h || (a && (a.kind || a.pinned)) ? null : h;               // a pinned or non-note tab is never replaced
+}
+const lgMod = e => !!e && (e.button === 1 || e.ctrlKey || e.metaKey);
+async function lgOrphanOpen(g, t, n, e) {
+  // as stock 1.15.0 and as on the global graph (ggclick Q3): Ctrl/Cmd or middle = new tab
+  // right of the graph, Ctrl+Alt = split right; the graph takes the clicked note as its centre each time
+  const h = lgMod(e) ? null : lgOrphanSpot(g);
+  if (h) await navigate(h, n);
+  else if (lgMod(e) && e.altKey && e.button !== 1) await splitWith(g, "row", mkTab(n));
+  else {
+    g.prefetch = null; otel.cancel(g.settleSp); g.settleSp = null;   // the graph is hidden behind the note: it re-centres when it is shown again
+    await openNewTab(n, g);
+  }
+  if (t.center !== n) await lgRecenter(g, t, n);                     // the walk goes on from the clicked note
+}
+async function lgRecenter(g, t, n) {   // a local graph tab takes a new centre outside its link
+  t.center = n;
+  t.name = "Graph of " + n.split("/").pop();
+  if (g.tabs[g.active] === t) {
+    g.graphSettled = false;            // census: old node coords are stale until the re-filtered sim settles
+    if (g.graphRefresh) await g.graphRefresh();
+  }
+  renderTabs(g);
+  updateTitle();
+}
+
 async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
   // lgkeep: a hidden local graph does not follow its linked tab (lgFollow re-centres only the ACTIVE
   // one), so on the way back it catches up first. Stock (goal/lgkeep notes/stock.md run u): a source
@@ -15814,11 +15885,13 @@ async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
     fetch: () => gcFetchLg(t, t.center),   // R19: served from the index adjacency cache; graphctx: graph_view when a filter is set
     center: () => t.center,
     scope: () => gcScopeLg(t),         // graphctx GC1: the leaf's ONE card, bound to this tab's options
-    onClick: async n => {              // R7.4: navigate the LINKED group; lgFollow re-centers
-      const lk = groups().find(x => x.id === t.linkId);
+    orphan: () => lgOrphan(t),         // #760: no pane follows this graph
+    onClick: async (n, e) => {         // R7.4: navigate the LINKED group; lgFollow re-centers
+      const lk = lgPaneOf(t);
       // R19: the next neighbourhood is fetched IN PARALLEL with the note (graphRefresh picks it up)
       g.prefetch = { n, p: gcFetchLg(t, n) };
       if (lk) await navigate(lk, n);
+      else if (lgOrphan(t)) await lgOrphanOpen(g, t, n, e);   // #760
       await linkSync(t, n);          // R13.3: manual members follow too
     },
   });
