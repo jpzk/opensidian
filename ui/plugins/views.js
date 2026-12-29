@@ -431,8 +431,8 @@
          getRoot walks .parent (never calls getRoot again), getContainer is the
          main root for anything outside a container (a sidedock, as in stock). */
       const S = () => { try { return typeof state !== "undefined" && state ? state : null; } catch (_) { return null; } };
-      const parentNodeOf = x => { const s = S(); return s && typeof findParent === "function" ? findParent(s.root, x) : null; };
-      const inLayout = x => { const s = S(); return !!s && (x === s.root || !!parentNodeOf(x)); };
+      const parentNodeOf = x => { const s = S(); return s && typeof parentOf === "function" ? parentOf(x) : null; };   // #763: in any window
+      const inLayout = x => { const s = S(); return !!s && (roots().includes(x) || !!parentNodeOf(x)); };
       class WorkspaceItem extends Events {
         constructor() { super(); hid(this, "_k", null); hid(this, "_n", null); hid(this, "_fp", null); }
         get parent() { return itemParent(this); }
@@ -689,7 +689,7 @@
           if (this._side) return sideDetach(this);
           if (this._t) return closeTabOf(this._t);
           const g = this._g0;               // an empty group's leaf: the empty pane goes (never the last one)
-          if (g && !this._nt && !this._split && !g.tabs.length && M().groups().length > 1 && inLayout(g) && typeof collapseGroup === "function") return collapseGroup(g, "plugin-detach");
+          if (g && !this._nt && !this._split && !g.tabs.length && !lonePane(g) && inLayout(g) && typeof collapseGroup === "function") return collapseGroup(g, "plugin-detach");
         }
         getEphemeralState() { const v = this.view; try { return (v && v.getEphemeralState && v.getEphemeralState()) || {}; } catch (_) { return {}; } }
         setEphemeralState(s) { const v = this.view; try { if (v && v.setEphemeralState) v.setEphemeralState(s); } catch (_) {} }

@@ -95,7 +95,7 @@ mod watcher;
 mod winsize;
 mod reveal; // #281: a vault-boot window is shown ONCE, when the UI is in (bounded fail-open timer)
 mod wsmgr; // #94: named layouts in .obsidian/workspaces.json (Obsidian core Workspaces parity)
-mod popout; // #763: pop-out windows (prototype, off by default)
+mod popout; // #763: pop-out windows
 mod dropticket; // #280: a native drop is a one-shot ticket; attach_files consumes it
 mod xdnd; // #51: the window's OS drop transport — only a drop naming a local file is ours, a link drag reaches the editor
 use index::{link_parts, links_in, resolve, tag_spans, Graph, Index};
@@ -7841,7 +7841,7 @@ fn popout_window(app: &tauri::AppHandle, label: &str, features: tauri::webview::
 }
 
 /// #763: the grant (popout.rs) decides about a new window, not WebKit's popup blocker: the click that
-/// asked is an IPC round trip old when window.open runs. Called only while the switch is on.
+/// asked is an IPC round trip old when window.open runs.
 #[cfg(target_os = "linux")]
 fn popout_allow_open(w: &tauri::WebviewWindow) {
     let r = w.with_webview(|pw| {
@@ -7880,16 +7880,10 @@ fn popout_open(app: &tauri::AppHandle, url: &tauri::Url, features: tauri::webvie
     }
 }
 
-/// is the switch on (ui/popout.js wires the menu rows only then)
-#[tauri::command]
-fn popout_on() -> bool {
-    popout::enabled()
-}
-
 /// one grant for the `window.open` that follows; -> the new window's label
 #[tauri::command]
 fn popout_arm(app: tauri::AppHandle, win: tauri::WebviewWindow) -> Result<String, String> {
-    popout::GATE.lock().unwrap_or_else(|e| e.into_inner()).arm(popout::enabled(), win.label(), popouts(&app).len(), std::time::Instant::now())
+    popout::GATE.lock().unwrap_or_else(|e| e.into_inner()).arm(win.label(), popouts(&app).len(), std::time::Instant::now())
 }
 
 /// the UI saved a pop-out's notes and took its panes down: the window may go
@@ -7979,13 +7973,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         eprintln!("[sec] canvas=off (all-frames user script at window creation)");
         b.initialization_script_for_all_frames(security::canvas_script())
     };
-    // #763: pop-out windows. Switch off (the default) = no handler = every window.open is denied
-    let b = if popout::enabled() {
-        let ph = app.clone();
-        b.on_new_window(move |url, features| popout_open(&ph, &url, features))
-    } else {
-        b
-    };
+    // #763: pop-out windows: a window.open without a grant for exactly about:blank is denied (popout.rs)
+    let ph = app.clone();
+    let b = b.on_new_window(move |url, features| popout_open(&ph, &url, features));
     let w = b.on_web_resource_request(move |req, res| {
         if req.uri().path() == VFS_SYNC_PATH {
             *res = vfs_sync(&h, &req);
@@ -8058,9 +8048,7 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // and javascript-can-access-clipboard as the effective value says
     sec_clip_gate(&w);
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
-    if popout::enabled() {
-        popout_allow_open(&w);
-    }
+    popout_allow_open(&w);
     Ok(())
 }
 
@@ -12943,7 +12931,7 @@ fn main() {
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
-            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_on, popout_arm, popout_close,
+            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets

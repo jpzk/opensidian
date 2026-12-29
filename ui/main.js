@@ -221,7 +221,13 @@ function leaves(node, out = []) {
   else out.push(node);
   return out;
 }
-const groups = () => (state ? leaves(state.root, []).concat(typeof popG === "undefined" ? [] : popG) : []);   // #763: + the panes in pop-out windows (ui/popout.js)
+/* #763: every window has a split tree of its own: the main one is state.root, a pop-out's is its record's root
+   (ui/popout.js). A group names its window in g.pop (absent = main); it never changes windows, tabs do. */
+const roots = () => (state ? [state.root, ...Popout.roots()] : []);
+const groups = () => roots().flatMap(r => leaves(r));
+const rootOf = g => (g.pop ? Popout.of(g).root : state.root);
+const parentOf = n => { for (const r of roots()) { const p = findParent(r, n); if (p) return p; } return null; };
+const lonePane = g => !g.pop && leaves(state.root).length < 2;   // the main window keeps its last pane, empty; a pop-out closes with its last tab
 let rlwOn = true;   // goal/minimalmargin: app.json readableLineLength mirror (rlwLoad, near loadVaultCss); declared up here because mkView reads it
 const fg = () => state.focused;
 // a visible text field outside group g's editor holds the keyboard (quick switcher, palette, rename prompt, settings)
@@ -3478,6 +3484,7 @@ function divider(node) {
   h.addEventListener("mousedown", e => {
     e.preventDefault();
     e.stopPropagation();               // don't let mousedown-to-focus swallow it
+    const W = h.ownerDocument.defaultView;   // #763: the window this divider is in
     const box = node.el, row = node.dir === "row";
     const i = [...box.children].filter(c => c.classList.contains("divider")).indexOf(h);
     const els = [elOf(node.children[i]), elOf(node.children[i + 1])];
@@ -3501,14 +3508,14 @@ function divider(node) {
       if (PZ.on) PZ.c.wr += 2;
     }), move = f.move;
     const up = () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
+      W.removeEventListener("mousemove", move);
+      W.removeEventListener("mouseup", up);
       f.flush();                       // the last move's fractions land before updateTitle (persisted by wsTouch)
       pzEnd(); pzUnpin(pins);
       pzLater();                       // republish [fx:...] census for probes
     };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
+    W.addEventListener("mousemove", move);
+    W.addEventListener("mouseup", up);
   });
   return h;
 }
@@ -4703,7 +4710,7 @@ function utArm() {
   if (!utRafT) utRafT = setTimeout(utFrame, 100);
 }
 function updateTitle() {
-  if (typeof popG !== "undefined" && popG.length) for (const r of Popout.wins.values()) if (!r.win.closed) Popout.title(r);   // #763
+  Popout.titles();                   // #763
   if (PZ && PZ.on) PZ.c.ut++;        // paneresize: a census rebuild requested mid-drag
   const now = performance.now();
   if (utCost > UT_HEAVY && now - utLast < UT_TRAIL && cvLive()) {   // heavy census under a LIVE canvas pan/drag: trail it
@@ -5392,6 +5399,7 @@ function pushTitle(t) {
 
 function focusGroup(g) {
   const prev = state.focused;
+  if (g.pop) Popout.of(g).last = g; else Popout.mainLast = g;   // #763: the pane a window comes back to
   if (prev === g) return;
   state.focused = g;
   for (const x of groups()) { x.pane.classList.toggle("focused", x === g); x.pane.classList.toggle("mod-active", x === g); }   // #59 slice 2: .mod-active = Obsidian's focused tab group
@@ -5433,10 +5441,11 @@ async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibl
 }
 
 async function splitWith(g, dir, tab) {  // insert a new sibling group carrying `tab`
-  const parent = findParent(state.root, g);
+  const parent = parentOf(g);
   if (!parent) return;
   await act("pane_split", { dir, groups: groups().length + 1 }, async () => {
   const ng = mkGroup();
+  ng.pop = g.pop;                        // #763: a split stays in its window
   if (tab) { ng.tabs.push(tab); ng.active = 0; }
   if (parent.children.length === 1) {    // lone child: re-aim the split
     parent.dir = dir;
@@ -5470,10 +5479,10 @@ async function splitWith(g, dir, tab) {  // insert a new sibling group carrying 
 }
 
 async function collapseGroup(g, via) {  // R6.5: closing the last tab removes the group
-  if (g.pop) return Popout.close(g.pop);      // #763: a pop-out goes with its last tab
-  const parent = findParent(state.root, g);
+  if (g.pop && leaves(rootOf(g)).length < 2) return Popout.close(g.pop);   // #763: a pop-out goes with its last tab
+  const parent = parentOf(g);
   if (!parent) return;                        // lone root group: caller keeps it
-  if (!g.pop && leaves(state.root).length < 2) return loadActive(g);   // #763: groups() > 1 because of a pop-out: the main window keeps its last pane, empty
+  if (lonePane(g)) return loadActive(g);
   if (g.sim) cancelAnimationFrame(g.sim);     // stop the removed group's machinery
   g.simGen = 0; if (g.gwRelease) g.gwRelease();   // and retire its sim: a physics batch still in the Worker is dropped, not stepped on
   if (g.dprOff) g.dprOff();                   // #166: and its dpr media-query listener (holds the sim closure)
@@ -5512,13 +5521,13 @@ async function collapseGroup(g, via) {  // R6.5: closing the last tab removes th
   applyFlex(parent);
   if (parent.children.length === 1) {         // simplify single-child splits
     const child = parent.children[0];
-    const gp = findParent(state.root, parent);
+    const gp = parentOf(parent);
     if (gp) {                                 // unwrap: child takes the split's slot + flex share
       gp.children[gp.children.indexOf(parent)] = child;
       elOf(child).style.flex = parent.el.style.flex;
       parent.el.replaceWith(elOf(child));
     } else if (child.children) {
-      state.root = child;
+      if (g.pop) Popout.of(g).root = child; else state.root = child;
       parent.el.replaceWith(child.el);
     }
     // lone Group at root keeps the boot wrapper { dir, children:[g] } —
@@ -5729,7 +5738,7 @@ async function closeAllTabs(g) {           // Close all: a split pane goes with 
      must still tear the tab down), so it keeps the hand teardown below.
      #242: like stock, the group is then the empty "New tab" leaf (emptyLeaf): zero tabs in the
      model, painted and counted as the one empty leaf ([tabs:1] [tord:empty*]), never [tabs:0]. */
-  if (groups().length > 1) return closeTab(g, 0, undefined, "closeAll");
+  if (!lonePane(g)) return closeTab(g, 0, undefined, "closeAll");
   const t = g.tabs[0];
   await act("pane_close", { kind: t.kind || "note", pane_removed: false, groups: groups().length, tabs: 0 }, async () => {
     // R14: undo close tab still works on the last one. #175: through ucPush — a bare
@@ -5881,11 +5890,10 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source", undefined, "sourceMode");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
   // ---- group 3 (4 rows) ----
   sep();
-  const pop = move => (typeof Popout !== "undefined" && Popout.on ? () => { closeMenu(); Popout.open(g, i, move); } : null);   // #763: wired only while the switch is on
-  if (!hdr) item(I18N.m("Move to new window"), pop(true), pop(true) ? undefined : DIS_WIN, undefined, undefined, "moveToNewWindow");
+  if (!hdr) item(I18N.m("Move to new window"), () => { closeMenu(); Popout.open(g, i, true); }, undefined, undefined, undefined, "moveToNewWindow");   // WIRED: #763
   item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
   item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");         // WIRED: R6.2 (R38.13)
-  item(I18N.m("Open in new window"), pop(false), pop(false) ? undefined : DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct", undefined, undefined, "openNewWindow");
+  item(I18N.m("Open in new window"), () => { closeMenu(); Popout.open(g, i, false); }, undefined, undefined, undefined, "openNewWindow");   // WIRED: #763 — COPIES the tab where the row above MOVES it (measured)
   // ---- groups 4-9: the file block, #611 fileMenuRows (the same block every file tab gets) ----
   sep();
   fileMenuRows(fmR(wsPathOut(tab.name)), wsPathOut(tab.name), "tab", {
@@ -6686,7 +6694,7 @@ function tabDragStart(e, g, i) {
     if (t.kind === "strip") {
       t.g.tabs.push(tab);
       t.g.active = t.g.tabs.length - 1;
-      if (!g.tabs.length && groups().length > 1) await collapseGroup(g, "tabdrag-strip");
+      if (!g.tabs.length && !lonePane(g)) await collapseGroup(g, "tabdrag-strip");
       else { await loadActive(g); renderTabs(g); }
       focusGroup(t.g);
       await loadActive(t.g);
@@ -7518,7 +7526,7 @@ function showEmptyLeaf(g) {
    (never empty here — R6.5 removes it with its last tab) would leave the tree like any closed pane. */
 async function closeEmptyLeaf(g, via) {
   if (!emptyLeaf(g)) return;
-  if (groups().length > 1) return collapseGroup(g, via || "closeEmptyLeaf");
+  if (!lonePane(g)) return collapseGroup(g, via || "closeEmptyLeaf");
   focusGroup(g);
   await loadActive(g);
 }
@@ -8007,7 +8015,7 @@ function esaTok() {
    which broke the moment flushSave started trusting the BUFFER instead of the
    timer. It is a parameter now, so the one path that must not write says so. */
 async function closeTab(g, i, cause, via, noFlush) {
-  const rm = g.tabs.length === 1 && groups().length > 1;      // R6.5: last tab -> the pane goes too
+  const rm = g.tabs.length === 1 && !lonePane(g);             // R6.5: last tab -> the pane goes too
   await act("pane_close", { kind: g.tabs[i].kind || "note", pane_removed: rm, groups: groups().length, tabs: g.tabs.length - 1 }, async () => {
   // tabclose: recorded BEFORE the flush, with the dirty state the user's
   // keystrokes actually left — after flushSave() every tab is clean and the
@@ -8030,7 +8038,7 @@ async function closeTab(g, i, cause, via, noFlush) {
   unlinkTab(g, g.tabs[i], true);    // R13.4: closing a member unlinks it
   dropView(g.tabs[i]);              // R20: retained view goes with the tab
   g.tabs.splice(i, 1);
-  if (!g.tabs.length && groups().length > 1)  // R6.5: empty group leaves the tree
+  if (!g.tabs.length && !lonePane(g))         // R6.5: empty group leaves the tree
     return collapseGroup(g, "closeTab");
   if (g.active >= g.tabs.length) g.active = g.tabs.length - 1;
   else if (i < g.active) g.active--;
@@ -16584,7 +16592,7 @@ async function dropTab(g, i, cause, via) {
   unlinkTab(g, g.tabs[i], true);    // R13.4
   dropView(g.tabs[i]);
   g.tabs.splice(i, 1);
-  if (!g.tabs.length && groups().length > 1) return collapseGroup(g, "dropTab");
+  if (!g.tabs.length && !lonePane(g)) return collapseGroup(g, "dropTab");
   if (g.active >= g.tabs.length) g.active = g.tabs.length - 1;
   else if (i < g.active) g.active--;
   await loadActive(g);
@@ -16657,7 +16665,7 @@ async function quitFlush(why) {
   console.log(`[quit] ${why}: flushed, dirty=${lost.length}`);
   inv("quit_ready", { dirty: lost.length }).catch(() => {});
 }
-if (typeof Popout !== "undefined") Popout.init();   // #763
+Popout.init();   // #763
 TAURI.event.listen("app-quit", e => quitFlush(e.payload || "quit")).then(() => inv("quit_arm")).catch(() => {});
 /* plug-val G1: window.close() closes the app window as in stock (obsidian-git "commit-and-sync and
    close" calls it). The webview's own close only blanks the page and leaves the window up, and the
