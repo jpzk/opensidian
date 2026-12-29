@@ -120,10 +120,9 @@ One thread per running session; at most one run per session at a time.
   agent-live: "append a line" -> `note_propose_edit`, nothing written, the
   user told to "approve it"). The inline card is the Agent's review step; a
   call to a proposal tool is refused with a pointer to the direct tool.
-  Descriptions are the Agent's (`tools::agent_description`): a sentence
-  naming a tool the Agent does not offer is dropped (MCP's "Prefer
-  note_propose_edit …"), and "(Edit mode only)" says the user is asked
-  inline. `command_run` only with a non-empty
+  Descriptions are the Agent's (`tools::agent_text`): when to use the tool and
+  what it returns. MCP's texts are for external agents (they prefer proposals,
+  which the Agent does not offer). `command_run` only with a non-empty
   command allowlist, as in MCP. The policy itself is re-read from config
   before EVERY call (`Server::set_policy`), so a Settings change or a revoked
   grant is in force for the next call of a running session.
