@@ -2153,30 +2153,94 @@ const Ed = {
    block must not open a section). Ed.hfRange(lines, i, lv?) -> [i, end] = the heading line and the
    last line it folds: everything after it up to (not including) the next heading of the SAME OR
    HIGHER level (#-count <= own), or EOF. null = line i is no heading or has nothing under it.
-   Nested headings fall inside the range and keep their own fold state. Pure: no DOM, no CM6. */
+   Nested headings fall inside the range and keep their own fold state. Pure: no DOM, no CM6.
+   #594: the array also carries .code = [[first, last, deep]] (0-based, ascending): the lines of the frontmatter
+   and of every fence, so a "- x" in there is no list item. deep = 1 is a fence inside a list item (indented 4+
+   columns or opened on the item's own line, no fence for the heading rule above): it ends at its closing run or
+   at a less indented line. */
 Ed.HF_ATX = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 Ed.HF_FENCE = /^ {0,3}(`{3,}|~{3,})/;
 Ed.hfLevels = function (lines) {
-  const n = lines.length, lv = new Array(n).fill(0);
+  const n = lines.length, lv = new Array(n).fill(0), code = lv.code = [];
   let i = 0;
   if (n && /^---[ \t]*$/.test(lines[0])) {          // frontmatter: only when it closes
     let j = 1;
     while (j < n && !/^(---|\.\.\.)[ \t]*$/.test(lines[j])) j++;
-    if (j < n) i = j + 1;
+    if (j < n) { i = j + 1; code.push([0, j, 0]); }
   }
-  let fence = null;                                  // the opening run: ch + length
+  let fence = null, deep = null;                     // the opening run: ch + length; deep: a list item's fence { run, w: its least indent }
   for (; i < n; i++) {
     const s = String(lines[i]);
     const f = Ed.HF_FENCE.exec(s);
     if (fence) {
+      code[code.length - 1][1] = i;
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^[`~]+[ \t]*$/.test(s.trim())) fence = null;
       continue;
     }
-    if (f && !(f[1][0] === "`" && s.slice(f.index + f[0].length).includes("`"))) { fence = f[1]; continue; }
+    if (deep) {
+      const t = s.trim();
+      if (!t || Ed.ifCol(s) >= deep.w) {
+        code[code.length - 1][1] = i;
+        if (t.length >= deep.run.length && t === deep.run[0].repeat(t.length)) deep = null;
+        continue;
+      }
+      deep = null;
+    }
+    if (f && !(f[1][0] === "`" && s.slice(f.index + f[0].length).includes("`"))) { fence = f[1]; code.push([i, i, 0]); continue; }
+    const df = f ? null : Ed.IF_FENCE.exec(s);
+    if (df) {
+      const c = Ed.ifCol(s);
+      deep = { run: df[2], w: df[1] ? c + 1 : c };
+      code.push(df[1] ? [i + 1, i, 1] : [i, i, 1]);   // on the item's own line: that line stays an item
+      continue;
+    }
     const h = Ed.HF_ATX.exec(s);
     if (h) lv[i] = h[1].length;
   }
   return lv;
+};
+/* ---------- #594 Fold indent: pure list logic (app.json foldIndent) ----------
+   A list item folds the lines under it that are indented deeper than the item itself: its nested items and its
+   indented continuation lines. Blank lines belong to it only when a deeper line follows; the next line at the
+   item's own indent or less, or a heading, ends it. tx(j) = the text of 0-based line j, lv = Ed.hfLevels. */
+Ed.IF_ITEM = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+Ed.IF_FENCE = /^[ \t]*((?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})[^`]*$/;
+Ed.ifCol = function (s) {                 // the indent in columns, a tab = to the next multiple of 4
+  let c = 0;
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === " ") c++; else if (s[k] === "\t") c += 4 - c % 4; else break;
+  }
+  return c;
+};
+Ed.ifCode = function (lv, i) {            // is line i in a fence / the frontmatter (binary search)
+  const R = lv.code || [];
+  let a = 0, b = R.length - 1;
+  while (a <= b) {
+    const m = (a + b) >> 1;
+    if (R[m][1] < i) a = m + 1; else if (R[m][0] > i) b = m - 1; else return true;
+  }
+  return false;
+};
+Ed.ifItem = (s, lv, i) => !lv[i] && Ed.IF_ITEM.test(s) && !Ed.HR_RE.test(s) && !Ed.ifCode(lv, i);
+Ed.ifRange = function (tx, i, lv, one) {  // -> [i, last] or null; one = only answer whether there is something to fold
+  const s = tx(i);
+  if (!Ed.ifItem(s, lv, i)) return null;
+  const w = Ed.ifCol(s);
+  let last = i;
+  for (let j = i + 1; j < lv.length; j++) {
+    const t = tx(j);
+    if (!t.trim()) continue;
+    if (lv[j] || Ed.ifCol(t) <= w) break;
+    last = j;
+    if (one) break;
+  }
+  return last > i ? [i, last] : null;
+};
+Ed.ifHas = (tx, i, lv) => !!Ed.ifRange(tx, i, lv, true);
+Ed.ifItems = function (tx, a, b, lv) {    // the list item lines of a..b: the source lines of a rendered list's <li>s, in order
+  const out = [];
+  for (let i = a; i <= b; i++) if (Ed.ifItem(tx(i), lv, i)) out.push(i);
+  return out;
 };
 Ed.hfRange = function (lines, i, lv) {
   lv = lv || Ed.hfLevels(lines);
@@ -2226,6 +2290,9 @@ Ed.hfRec = function (m) {
      - every change of the fold state is written back through Ed.hfIO.put (main.js hfPut: the
        per-note list of folded heading lines, app-local, R7). */
 Ed.FH_ON = true;                          // app.json foldHeading (default true, R4); main.js sets it at vault load
+Ed.FI_ON = true;                          // app.json foldIndent (#594, default true): list items fold too, same compartment + record
+Ed.hfOn = () => Ed.FH_ON || Ed.FI_ON;
+Ed.hfTxOf = d => j => d.line(j + 1).text;   // the text of 0-based line j of a CM6 doc, for the Ed.if* helpers
 Ed.FH = null;
 Ed._hfExt = null;
 Ed.hfIO = null;                           // main.js: { get(path) -> [lines], put(path, [lines]) }
@@ -2243,7 +2310,7 @@ Ed.hfLv = function (doc) {
 /* flat-keys (#474) budget: a keystroke must not rescan the note. One change whose old AND new lines carry
    no heading / fence / frontmatter marker cannot move any level: the new doc's levels are the old ones with
    the touched lines (all 0) spliced to the new line count. Anything else falls back to Ed.hfLv's full pass. */
-Ed.HF_MARK = /^ {0,3}(#|`{3}|~{3})|^(---|\.\.\.)/;
+Ed.HF_MARK = /^ {0,3}#|^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3}|~{3})|^(---|\.\.\.)/;
 Ed.hfLvStep = function (u) {
   const A = u.startState.doc, B = u.state.doc, old = Ed.HF_LV.get(A);
   if (!old || Ed.HF_LV.has(B)) return;
@@ -2253,28 +2320,37 @@ Ed.hfLvStep = function (u) {
   const a0 = A.lineAt(ch[0]).number, a1 = A.lineAt(ch[1]).number, b0 = B.lineAt(ch[2]).number, b1 = B.lineAt(ch[3]).number;
   for (let l = a0; l <= a1; l++) if (Ed.HF_MARK.test(A.line(l).text)) return;
   for (let l = b0; l <= b1; l++) if (Ed.HF_MARK.test(B.line(l).text)) return;
-  Ed.HF_LV.set(B, old.slice(0, a0 - 1).concat(new Array(b1 - b0 + 1).fill(0), old.slice(a1)));
+  // #594: the code ranges move with their lines; in or right under a "deep" fence an indent edit can move its end: full pass
+  const by = (b1 - b0) - (a1 - a0), code = [];
+  for (const [s, e, dp] of old.code || []) {
+    if (dp && s <= a1 - 1 && e + 1 >= a0 - 1) return;
+    code.push([s > a1 - 1 ? s + by : s, e >= a1 - 1 ? e + by : e, dp]);
+  }
+  const lv = old.slice(0, a0 - 1).concat(new Array(b1 - b0 + 1).fill(0), old.slice(a1));
+  lv.code = code;
+  Ed.HF_LV.set(B, lv);
 };
 Ed.hfHas = (lv, i) => !!lv[i] && i + 1 < lv.length && !(lv[i + 1] && lv[i + 1] <= lv[i]);   // == Ed.hfRange(.., i) != null, O(1)
-Ed.hfSpan = function (state, i) {         // 0-based heading line -> the CM6 fold range {from, to}, or null
-  const lv = Ed.hfLv(state.doc), r = Number.isInteger(i) && i >= 0 && i < lv.length ? Ed.hfRange(null, i, lv) : null;
+Ed.hfSpan = function (state, i) {         // 0-based heading / list item line -> the CM6 fold range {from, to}, or null (also when its setting is off)
+  const d = state.doc, lv = Ed.hfLv(d);
+  if (!(Number.isInteger(i) && i >= 0 && i < lv.length)) return null;
+  const r = lv[i] ? (Ed.FH_ON ? Ed.hfRange(null, i, lv) : null) : Ed.FI_ON ? Ed.ifRange(Ed.hfTxOf(d), i, lv) : null;
   if (!r) return null;
-  const d = state.doc;
   return { from: d.line(r[0] + 1).to, to: d.line(r[1] + 1).to };
 };
-Ed.hfFolded = function (state, from) {    // the fold that starts at `from` (a heading line's end), or null
+Ed.hfFolded = function (state, from) {    // the fold that starts at `from` (a heading / list item line's end), or null
   const CMl = CM6["@codemirror/language"];
   let hit = null;
   CMl.foldedRanges(state).between(from, from, (a, b) => { if (a === from) { hit = { from: a, to: b }; return false; } });
   return hit;
 };
-Ed.hfLines = function (state) {            // the folded heading lines (0-based, ascending)
+Ed.hfLines = function (state) {            // the folded heading + list item lines (0-based, ascending)
   const CMl = CM6["@codemirror/language"], out = [], d = state.doc;
   if (state.field(CMl.foldState, false) === undefined) return out;
   CMl.foldedRanges(state).between(0, d.length, a => { out.push(d.lineAt(a).number - 1); });
   return [...new Set(out)].sort((x, y) => x - y);
 };
-Ed.hfToggle = function (view, i, want) {   // fold / unfold heading line i; want: true fold, false unfold, undefined flip
+Ed.hfToggle = function (view, i, want) {   // fold / unfold heading / list item line i; want: true fold, false unfold, undefined flip
   const CMl = CM6["@codemirror/language"], st = view.state, sp = Ed.hfSpan(st, i);
   if (!sp || st.field(CMl.foldState, false) === undefined) return false;
   const f = Ed.hfFolded(st, sp.from);
@@ -2287,15 +2363,18 @@ Ed.hfToggle = function (view, i, want) {   // fold / unfold heading line i; want
   return true;
 };
 Ed.hfTx = (id, en) => window.I18N && I18N.tk ? I18N.tk(id, en) : en;
+Ed.hfLab = (open, list) => list             // the arrow's name, editor + Reading view
+  ? (open ? Ed.hfTx("edfold-fold-list", "Fold list item") : Ed.hfTx("edfold-unfold-list", "Unfold list item"))
+  : (open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading"));
 Ed.hfBuild = function () {
   const CMl = CM6["@codemirror/language"];
   class Arrow extends CMv.WidgetType {
-    constructor(open) { super(); this.open = open; }
-    eq(o) { return o.open === this.open; }
+    constructor(open, list) { super(); this.open = open; this.list = !!list; }
+    eq(o) { return o.open === this.open && o.list === this.list; }
     toDOM(view) {
-      const b = document.createElement("button"), lab = this.open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+      const b = document.createElement("button"), lab = Ed.hfLab(this.open, this.list);
       b.type = "button";
-      b.className = this.open ? "hfold" : "hfold is-folded";
+      b.className = (this.list ? "hfold ifold" : "hfold") + (this.open ? "" : " is-folded");
       b.tabIndex = 0;
       b.setAttribute("aria-expanded", this.open ? "true" : "false");
       b.setAttribute("aria-label", lab);
@@ -2313,13 +2392,17 @@ Ed.hfBuild = function () {
     ignoreEvent() { return true; }
   }
   const deco = view => {
-    const st = view.state, d = st.doc, lv = Ed.hfLv(d), B = new CMs.RangeSetBuilder();
+    const st = view.state, d = st.doc, lv = Ed.hfLv(d), tx = Ed.hfTxOf(d), B = new CMs.RangeSetBuilder();
     let last = -1;
     for (const { from, to } of view.visibleRanges) {
       for (let p = from; p <= to;) {
         const ln = d.lineAt(p), i = ln.number - 1;
-        if (i > last && ln.from >= from && Ed.hfHas(lv, i))
-          B.add(ln.from, ln.from, CMv.Decoration.widget({ widget: new Arrow(!Ed.hfFolded(st, ln.to)), side: -1 }));
+        if (i > last && ln.from >= from) {
+          // #594: a list item's arrow sits in front of its MARKER (inside span.lpre when the item is indented)
+          const at = lv[i] ? (Ed.FH_ON && Ed.hfHas(lv, i) ? ln.from : -1)
+            : Ed.FI_ON && Ed.ifHas(tx, i, lv) ? ln.from + Ed.IF_ITEM.exec(ln.text)[1].length : -1;
+          if (at >= 0) B.add(at, at, CMv.Decoration.widget({ widget: new Arrow(!Ed.hfFolded(st, ln.to), !lv[i]), side: -1 }));
+        }
         last = Math.max(last, i);
         p = ln.to + 1;
       }
@@ -2351,19 +2434,23 @@ Ed.hfBuild = function () {
     plug,
   ];
 };
-Ed.hfExt = () => Ed.FH_ON ? (Ed._hfExt || (Ed._hfExt = Ed.hfBuild())) : [];
+Ed.hfExt = () => Ed.hfOn() ? (Ed._hfExt || (Ed._hfExt = Ed.hfBuild())) : [];
 Ed.fhMountExt = function () {             // -> the compartment every Ed.mount view carries (and every fresh state)
   if (!Ed.FH) Ed.FH = new CMs.Compartment();
   return Ed.FH.of(Ed.hfExt());
 };
+/* #594: the recorded lines of the kind whose setting is OFF. They have no fold on screen, so a write that lists
+   what is folded keeps them: turning Fold heading / Fold indent back on restores its folds. */
+Ed.hfKeep = (rec, tx, lv) => Ed.FH_ON && Ed.FI_ON ? []
+  : rec.filter(i => i < lv.length && (lv[i] ? !Ed.FH_ON : !Ed.FI_ON && Ed.ifItem(tx(i), lv, i)));
 Ed.hfSave = function (view) {             // fold state changed -> the app-local record of this view's note
-  const v = view._osv;
-  if (!v || !v.name || !Ed.hfIO || !Ed.FH_ON) return;
-  Ed.hfIO.put(v.name, Ed.hfLines(view.state));
+  const v = view._osv, d = view.state.doc;
+  if (!v || !v.name || !Ed.hfIO || !Ed.hfOn()) return;
+  Ed.hfIO.put(v.name, Ed.hfLines(view.state).concat(Ed.hfKeep(Ed.hfIO.get(v.name), Ed.hfTxOf(d), Ed.hfLv(d))));
 };
-Ed.hfRestore = function (v) {              // note (re)loaded into v: fold its recorded headings (R7)
+Ed.hfRestore = function (v) {              // note (re)loaded into v: fold its recorded headings + list items (R7)
   const view = v && v.cm, CMl = CM6["@codemirror/language"];
-  if (!view || !v.name || !Ed.hfIO || !Ed.FH_ON || view.state.field(CMl.foldState, false) === undefined) return;
+  if (!view || !v.name || !Ed.hfIO || !Ed.hfOn() || view.state.field(CMl.foldState, false) === undefined) return;
   const sp = Ed.hfIO.get(v.name).map(i => Ed.hfSpan(view.state, i)).filter(Boolean);
   if (sp.length) view.dispatch({ effects: sp.map(s => CMl.foldEffect.of(s)) });
 };
@@ -2372,51 +2459,83 @@ Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every 
   if (on === Ed.FH_ON) return;
   Ed.FH_ON = on;
   if (Ed.onFoldHeading) try { Ed.onFoldHeading(on); } catch (e) { console.error("[fold-heading]", e); }   // main.js: Reading view arrows
+  Ed.hfRemount();
+};
+Ed.setFoldIndent = function (on) {        // #594: Settings > Editor > Fold indent, the same way
+  on = on !== false;
+  if (on === Ed.FI_ON) return;
+  Ed.FI_ON = on;
+  if (Ed.onFoldHeading) try { Ed.onFoldHeading(on); } catch (e) { console.error("[fold-indent]", e); }
+  Ed.hfRemount();
+};
+Ed.hfRemount = function () {              // [] first drops the fold state (nothing stays hidden without its arrow), then the record folds what is still on
   if (!Ed.FH) return;
   for (const view of Ed._csViews) {
+    view.dispatch({ effects: Ed.FH.reconfigure([]) });
+    if (!Ed.hfOn()) continue;
     view.dispatch({ effects: Ed.FH.reconfigure(Ed.hfExt()) });
-    if (on && view._osv) Ed.hfRestore(view._osv);
+    if (view._osv) Ed.hfRestore(view._osv);
   }
 };
 /* census token (test/dev probe only, ui/census.js; gate phase foldhead):
    [hfold:on=<0|1>|ed=<line><E|C>@x,y;...|eh=<folded ranges>|rv=<line><E|C>@x,y;...|rh=<hidden blocks>]
    line = 0-based source line of the heading, E = expanded, C = collapsed, x,y = painted arrow centre
-   (client px). Read off the DOM of the focused pane only; numbers only, never note text. */
+   (client px). Read off the DOM of the focused pane only; numbers only, never note text.
+   #594: list items have their own token of the same shape, [ifold:on=|ed=|eh=|rv=|rh=] (rh = hidden nested
+   lists); [hfold:] stays headings only. */
 /*#census-fn*/
 Ed.hfTok = function () {
   const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
-  if (!P) return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "]";
+  if (!P) return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "] [ifold:on=" + (Ed.FI_ON ? 1 : 0) + "]";
   const vis = e => e.getClientRects().length > 0, xy = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
-  const ed = [], rv = [];
-  let eh = 0;
+  const ed = [], rv = [], ied = [], irv = [];
+  let eh = 0, ieh = 0;
   for (const c of P.querySelectorAll(".cm-editor")) {
     if (!vis(c)) continue;
     let view = null; try { view = CMv.EditorView.findFromDOM(c); } catch (e) { view = null; }
     if (!view) continue;
     const CMl = CM6["@codemirror/language"], fs = view.state.field(CMl.foldState, false);
-    if (fs) fs.between(0, view.state.doc.length, () => { eh++; });
+    if (fs) { const d = view.state.doc, lv = Ed.hfLv(d); fs.between(0, d.length, a => { if (lv[d.lineAt(a).number - 1]) eh++; else ieh++; }); }
     for (const b of c.querySelectorAll("button.hfold")) {
       let ln = -1; try { ln = view.state.doc.lineAt(view.posAtDOM(b)).number - 1; } catch (e) { ln = -1; }
-      ed.push(ln + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
+      (b.classList.contains("ifold") ? ied : ed).push(ln + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
     }
   }
-  let rh = 0;
+  let rh = 0, irh = 0;
   for (const p of P.querySelectorAll(".preview")) {
     if (!vis(p)) continue;
     rh += p.querySelectorAll(":scope > .hf-hid").length;
     for (const b of p.querySelectorAll(":scope > * > button.hfold")) rv.push((b.dataset.hfl | 0) + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
+    irh += p.querySelectorAll(".if-hid").length;
+    for (const b of p.querySelectorAll("li > button.ifold")) if (vis(b)) irv.push((b.dataset.hfl | 0) + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
   }
-  return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "|ed=" + ed.join(";") + "|eh=" + eh + "|rv=" + rv.join(";") + "|rh=" + rh + "]";
+  return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "|ed=" + ed.join(";") + "|eh=" + eh + "|rv=" + rv.join(";") + "|rh=" + rh + "]"
+    + " [ifold:on=" + (Ed.FI_ON ? 1 : 0) + "|ed=" + ied.join(";") + "|eh=" + ieh + "|rv=" + irv.join(";") + "|rh=" + irh + "]";
 };
 /* fold-heading commands (RECON R5): "Fold more" / "Fold less" act on the section that contains the text
    cursor, the innermost one still in the other state, so repeating "Fold more" climbs to the parent
    heading (the first fold parks the caret on its heading, which is inside the parent's section).
    Upward walk with m = the lowest level met between j and the caret line: heading j contains the caret
-   iff j is the caret line or lv[j] < m. O(caret line), no hfRange rescans. */
+   iff j is the caret line or lv[j] < m. O(caret line), no hfRange rescans.
+   #594: the list items around the caret come first (they sit inside the section): the caret line's own item,
+   then each less indented one above it, up to the top of the list. */
 Ed.hfStep = function (view, want) {
   const CMl = CM6["@codemirror/language"], st = view.state;
-  if (!Ed.FH_ON || st.field(CMl.foldState, false) === undefined) return false;
+  if (!Ed.hfOn() || st.field(CMl.foldState, false) === undefined) return false;
   const lv = Ed.hfLv(st.doc), cur = st.doc.lineAt(st.selection.main.head).number - 1;
+  if (Ed.FI_ON) {
+    const tx = Ed.hfTxOf(st.doc);
+    for (let j = cur, w = Infinity; j >= 0 && w > 0 && !lv[j]; j--) {
+      const s = tx(j);
+      if (!s.trim()) continue;
+      const c = Ed.ifCol(s);
+      if (c >= w) continue;
+      w = c;
+      const r = Ed.ifRange(tx, j, lv);
+      if (r && r[1] >= cur && !!Ed.hfFolded(st, st.doc.line(j + 1).to) !== want) return Ed.hfToggle(view, j, want);
+    }
+  }
+  if (!Ed.FH_ON) return false;
   let m = Infinity;
   for (let j = cur; j >= 0 && m > 1; j--) {
     const k = lv[j];
@@ -2429,20 +2548,24 @@ Ed.hfStep = function (view, want) {
   }
   return false;
 };
-Ed.hfAllLines = lv => { const a = []; for (let i = 0; i < lv.length; i++) if (Ed.hfHas(lv, i)) a.push(i); return a; };
-/* "Fold all headings and lists" / "Unfold all headings and lists" (R5; lists are not foldable here, so
-   headings only). One transaction; a caret that fold-all would hide is parked on the OUTERMOST folded
-   heading around it (the smallest `from` whose span holds it). */
+Ed.hfAllLines = (lv, tx) => {              // every line that can fold now: headings, and with tx (its line texts) list items
+  const a = [];
+  for (let i = 0; i < lv.length; i++) if (lv[i] ? Ed.FH_ON && Ed.hfHas(lv, i) : tx && Ed.FI_ON && Ed.ifHas(tx, i, lv)) a.push(i);
+  return a;
+};
+/* "Fold all headings and lists" / "Unfold all headings and lists" (R5; #594: lists too). One transaction; a
+   caret that fold-all would hide is parked on the OUTERMOST folded heading / item around it (the smallest
+   `from` whose span holds it). */
 Ed.hfAll = function (view, want) {
   const CMl = CM6["@codemirror/language"], st = view.state, d = st.doc;
-  if (!Ed.FH_ON || st.field(CMl.foldState, false) === undefined) return false;
+  if (!Ed.hfOn() || st.field(CMl.foldState, false) === undefined) return false;
   const ef = [], tr = {};
   if (!want) {
     CMl.foldedRanges(st).between(0, d.length, (a, b) => { ef.push(CMl.unfoldEffect.of({ from: a, to: b })); });
   } else {
     const h = st.selection.main.head;
     let park = -1;
-    for (const i of Ed.hfAllLines(Ed.hfLv(d))) {
+    for (const i of Ed.hfAllLines(Ed.hfLv(d), Ed.hfTxOf(d))) {
       const sp = Ed.hfSpan(st, i);
       if (!sp) continue;
       if (park < 0 && h > sp.from && h <= sp.to) park = sp.from;

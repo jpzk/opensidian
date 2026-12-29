@@ -863,6 +863,8 @@ ui-st-chars-other = { $count } Zeichen
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = Überschrift einklappen
 edfold-unfold = Überschrift ausklappen
+edfold-fold-list = Listeneintrag einklappen
+edfold-unfold-list = Listeneintrag ausklappen
 edfold-folded = Eingeklappter Abschnitt, zum Ausklappen klicken
 
 # #603: graph view settings card, Display section: the label font selector and its first option

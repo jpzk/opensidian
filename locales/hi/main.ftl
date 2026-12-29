@@ -863,6 +863,8 @@ ui-st-chars-other = { $count } अक्षर
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = शीर्षक समेटें
 edfold-unfold = शीर्षक फैलाएँ
+edfold-fold-list = सूची आइटम समेटें
+edfold-unfold-list = सूची आइटम फैलाएँ
 edfold-folded = समेटा गया खंड, फैलाने के लिए क्लिक करें
 
 # #603: graph view settings card, Display section: the label font selector and its first option

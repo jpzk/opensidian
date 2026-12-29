@@ -3200,11 +3200,25 @@ fn set_vim_mode(v: State<Vault>, on: bool) -> Result<(), String> {
    sends a bool — the Tauri arg is typed `bool`, so a non-boolean value is rejected at the
    boundary before it can reach the file. */
 fn fold_heading_in(root: &Path) -> bool {
-    let cfg = vcfg_read(root, ".obsidian/app.json").unwrap_or_default();
-    serde_json::from_str::<serde_json::Value>(&cfg)
-        .ok()
-        .and_then(|v| v.get("foldHeading").and_then(|b| b.as_bool()))
-        .unwrap_or(true)
+    app_bool_on_in(root, "foldHeading")
+}
+
+/// an app.json bool whose default is TRUE: only a real JSON `false` turns it off
+fn app_bool_on_in(root: &Path, key: &str) -> bool {
+    app_value_in(root, key).and_then(|b| b.as_bool()).unwrap_or(true)
+}
+
+/* issue #594: Settings > Editor > Display "Fold indent", app.json "foldIndent": same rules as
+   "foldHeading" above (default on, merge-written, typed bool at the boundary). */
+#[tauri::command]
+fn fold_indent(v: State<Vault>) -> bool {
+    cur_vault(&v).is_none_or(|r| app_bool_on_in(&r, "foldIndent"))
+}
+
+#[tauri::command]
+fn set_fold_indent(v: State<Vault>, on: bool) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    set_app_bool_in(&root, "foldIndent", on)
 }
 
 #[tauri::command]
@@ -12775,7 +12789,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, fold_indent, set_fold_indent, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
@@ -17345,6 +17359,24 @@ mod tests {
         fs::write(root.join(".obsidian/app.json"), "[1]").unwrap();
         assert!(set_app_bool_in(&root, "foldHeading", false).is_err());
         assert_eq!(fs::read_to_string(root.join(".obsidian/app.json")).unwrap(), "[1]");
+    }
+
+    /// issue #594: foldIndent follows the foldHeading rules and the two keys do not touch each other
+    #[test]
+    fn fold_indent_round_trips_in_app_json_default_on() {
+        let root = r34_vault("foldindent");
+        assert!(app_bool_on_in(&root, "foldIndent"), "no app.json: on by default");
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for (body, want) in [("{}", true), ("not json", true), (r#"{"foldIndent":"false"}"#, true), (r#"{"foldIndent":0}"#, true), (r#"{"foldIndent":null}"#, true), (r#"{"foldIndent":false}"#, false), (r#"{"foldIndent":true}"#, true)] {
+            fs::write(root.join(".obsidian/app.json"), body).unwrap();
+            assert_eq!(app_bool_on_in(&root, "foldIndent"), want, "app.json {body}");
+        }
+        fs::write(root.join(".obsidian/app.json"), r#"{"foldHeading":true}"#).unwrap();
+        set_app_bool_in(&root, "foldIndent", false).unwrap();
+        assert!(!app_bool_on_in(&root, "foldIndent") && fold_heading_in(&root));
+        set_app_bool_in(&root, "foldIndent", true).unwrap();
+        set_app_bool_in(&root, "foldHeading", false).unwrap();
+        assert!(app_bool_on_in(&root, "foldIndent") && !fold_heading_in(&root));
     }
 
     /// issue #119: "Properties in document" lives in app.json, default visible, written by

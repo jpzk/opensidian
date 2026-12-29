@@ -74,9 +74,11 @@ const BACKED: &[(&str, &str, &str)] = &[
     // (main.rs vim_mode / set_vim_mode, absent = off); live on every editor via ui/main.js vimCtl.
     ("editor", "Vim key bindings", "vimMode"),
     // goal fold-heading (RECON R4): Editor > Display "Fold heading", the VAULT's app.json
-    // "foldHeading" (main.rs fold_heading_in / set_fold_heading, absent = ON). "Fold indent"
-    // one row below stays keyless (operator: only the fold heading); APP_KEYS below.
+    // "foldHeading" (main.rs fold_heading_in / set_fold_heading, absent = ON); APP_KEYS below.
     ("editor", "Fold heading", "foldHeading"),
+    // issue #594: "Fold indent" one row below, app.json "foldIndent" (main.rs fold_indent /
+    // set_fold_indent, absent = ON): list items fold their deeper-indented lines (ui/editor.js Ed.ifRange).
+    ("editor", "Fold indent", "foldIndent"),
     // issue #119: Obsidian's Editor > Display "Properties in document" dropdown (Visible /
     // Hidden / Source), the VAULT's app.json "propertiesInDocument" (main.rs props_mode /
     // set_props_mode, absent = Visible); APP_KEYS below.
@@ -120,7 +122,7 @@ const BACKED: &[(&str, &str, &str)] = &[
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
 /// read and merge-written by main.rs (app_bool_in / set_app_bool_in).
 /// `app_keys_are_all_touched_by_main` pins this list to the source.
-pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading", "vimMode"];
+pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading", "foldIndent", "vimMode"];
 
 /// Keys that back a settings row but live in the VAULT's .obsidian/appearance.json
 /// (Obsidian's file, byte-wise round-trip — src-tauri/src/themefs.rs), not in
@@ -829,14 +831,16 @@ mod tests {
         // (Opensidian-only overlay row, all platforms) is live on appearance.json
         // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
         // 19 -> 20 on Linux, 18 -> 19 elsewhere (goal fold-heading): Editor > "Fold heading" is live on
-        // app.json foldHeading (default on); "Fold indent" stays keyless. Recorded in
+        // app.json foldHeading (default on). Recorded in
         // /workspace/goal/fold-heading/progress.md.
         // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
         // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
         // /workspace/goal/i643/progress.md.
         // 21 -> 22 on Linux, 20 -> 21 elsewhere (issue #657): Editor > Advanced "Vim key bindings" is
         // live on app.json vimMode (default off). Recorded in /workspace/goal/vim-657/progress.md.
-        assert_eq!(enabled, 21 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
+        // 22 -> 23 on Linux, 21 -> 22 elsewhere (issue #594): Editor > "Fold indent" is live on
+        // app.json foldIndent (default on). Recorded in /workspace/goal/m101-settings/progress.md.
+        assert_eq!(enabled, 22 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #657: Editor > Advanced "Vim key bindings" is live on app.json vimMode (toggle, default
@@ -865,15 +869,18 @@ mod tests {
     }
 
     /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading
-    /// (toggle, default on) through ui/main.js fhCtl; "Fold indent" stays keyless and disabled
+    /// (toggle, default on) through ui/main.js fhCtl; issue #594: so is "Fold indent" on foldIndent
     #[test]
-    fn fold_heading_row_is_live_and_fold_indent_stays_a_placeholder() {
+    fn fold_heading_and_fold_indent_rows_are_live() {
         let r = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold heading").expect("no Fold heading row");
         assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Display"), Control::Toggle, "on", Some("foldHeading"), true));
         assert!(APP_KEYS.contains(&"foldHeading"));
         let i = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold indent").expect("no Fold indent row");
-        assert_eq!((i.key, i.enabled), (None, false), "operator: only the fold heading — Fold indent stays a placeholder");
+        assert_eq!((i.section, i.control, i.default_shown, i.key, i.enabled), (Some("Display"), Control::Toggle, "on", Some("foldIndent"), true));
+        assert!(APP_KEYS.contains(&"foldIndent"));
         let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"foldIndent\") return fiCtl();"), "the row's control is the live fiCtl toggle");
+        assert!(ui.contains("inv(\"set_fold_indent\", { on: want })") && ui.contains("Ed.setFoldIndent(on)"), "fiCtl writes app.json and switches every view live");
         assert!(ui.contains("if (r.key === \"foldHeading\") return fhCtl();"), "the row's control is the live fhCtl toggle");
         assert!(ui.contains("inv(\"set_fold_heading\", { on: want })") && ui.contains("Ed.setFoldHeading(fhOn)"), "fhCtl writes app.json and switches every view live");
     }

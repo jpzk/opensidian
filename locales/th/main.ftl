@@ -863,6 +863,8 @@ ui-st-chars-other = { $count } อักขระ
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = พับหัวข้อ
 edfold-unfold = คลี่หัวข้อ
+edfold-fold-list = พับรายการย่อย
+edfold-unfold-list = คลี่รายการย่อย
 edfold-folded = ส่วนที่พับไว้ คลิกเพื่อคลี่
 
 # #603: graph view settings card, Display section: the label font selector and its first option

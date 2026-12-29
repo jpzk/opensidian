@@ -9392,27 +9392,45 @@ const pvQuiet = (P, fn) => {
    drops its own arrows + hidden marks first, so the retained reading DOM (modeswitch opt2) is resynced
    from the record on every show and on the live Settings toggle (Ed.onFoldHeading). Fails safe: a map
    out of step with the DOM (a plugin added blocks) = no arrows, nothing hidden. createElement only, the
-   heading's own text is never read or written. */
+   heading's own text is never read or written. Lists (#594 Fold indent): pvFoldList below. */
 function pvFold(g, P, src) {
   for (const b of P.querySelectorAll(":scope > * > button.hfold")) b.remove();
+  for (const b of P.querySelectorAll("li > button.ifold")) b.remove();
   for (const e of P.querySelectorAll(":scope > .hf-hid")) e.classList.remove("hf-hid");
+  for (const e of P.querySelectorAll(".if-hid")) e.classList.remove("if-hid");
   const ch = P.children, bl = g.pvLines, n = curOf(g);
-  if (!Ed.FH_ON || !n || !bl || !ch.length || ch.length !== bl.length) return;
-  const lv = Ed.hfLevels(String(src).split("\n")), fo = new Set(hfGet(n));
+  if (!Ed.hfOn() || !n || !bl || !ch.length || ch.length !== bl.length) return;
+  const L = String(src).split("\n"), lv = Ed.hfLevels(L), fo = new Set(hfGet(n));
   let to = -1;                                  // last source line hidden by an enclosing fold
   for (let k = 0; k < ch.length; k++) {
     const el = ch[k], i = bl[k] - 1;
     if (i <= to) el.classList.add("hf-hid");    // nested headings inside keep their own arrow + state (R3)
+    if (Ed.FI_ON && /^[OU]L$/.test(el.tagName)) pvFoldList(g, el, i, (k + 1 < bl.length ? bl[k + 1] - 1 : L.length) - 1, L, lv, fo);
+    if (!Ed.FH_ON) continue;
     if (!/^H[1-6]$/.test(el.tagName) || !Ed.hfHas(lv, i)) continue;
     const open = !fo.has(i);
     el.insertBefore(pvFoldBtn(g, i, open), el.firstChild);
     if (!open) to = Math.max(to, Ed.hfRange(null, i, lv)[1]);
   }
 }
-function pvFoldBtn(g, i, open) {
-  const b = document.createElement("button"), lab = open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+/* #594: a top-level list block of source lines a..b. Its <li>s in document order are the list item lines of that
+   range in order (Ed.ifItems); a different count (an item the editor's line rule reads differently) = no arrows on
+   this list. An item with a nested list gets the arrow, a folded one hides its nested lists (.if-hid). */
+function pvFoldList(g, el, a, b, L, lv, fo) {
+  const tx = j => L[j], li = el.querySelectorAll("li"), at = Ed.ifItems(tx, a, b, lv);
+  if (li.length !== at.length) return;
+  li.forEach((e, k) => {
+    const sub = [...e.children].filter(c => /^[OU]L$/.test(c.tagName)), i = at[k];
+    if (!sub.length || !Ed.ifHas(tx, i, lv)) return;
+    const open = !fo.has(i);
+    e.insertBefore(pvFoldBtn(g, i, open, true), e.firstChild);
+    if (!open) for (const c of sub) c.classList.add("if-hid");
+  });
+}
+function pvFoldBtn(g, i, open, list) {
+  const b = document.createElement("button"), lab = Ed.hfLab(open, list);
   b.type = "button";
-  b.className = open ? "hfold" : "hfold is-folded";
+  b.className = (list ? "hfold ifold" : "hfold") + (open ? "" : " is-folded");
   b.dataset.hfl = String(i);
   b.setAttribute("aria-expanded", open ? "true" : "false");
   b.setAttribute("aria-label", lab);
@@ -9433,7 +9451,7 @@ function pvFoldFlip(g, i) {
 /* fold-heading commands (RECON R5). Editing modes: CM6 through Ed.hfAll / Ed.hfStep (their fold state change
    writes the record via Ed.hfSave). Reading view has no text cursor, so only fold all / unfold all apply: the
    hidden editor of the same note folds too when it is mounted, else the record is written here; then resync. */
-const hfCmdOn = () => Ed.FH_ON && mdActive();
+const hfCmdOn = () => Ed.hfOn() && mdActive();
 const hfCmdCaret = () => hfCmdOn() && edEditable();
 function cmdFold(kind) {             // "all" | "none" | "more" | "less"
   if (!hfCmdOn()) return;
@@ -9441,8 +9459,10 @@ function cmdFold(kind) {             // "all" | "none" | "more" | "less"
   if (isReading(g)) {
     if (!all || !n || !g.preview) return;
     const cm = g.view && g.view.cm, src = g.editor.value;
-    if (!(cm && g.view.name === n && Ed.hfAll(cm, kind === "all")))
-      hfPut(n, kind === "all" ? Ed.hfAllLines(Ed.hfLevels(String(src).split("\n"))) : []);
+    if (!(cm && g.view.name === n && Ed.hfAll(cm, kind === "all"))) {
+      const L = String(src).split("\n"), lv = Ed.hfLevels(L), tx = j => L[j];
+      hfPut(n, (kind === "all" ? Ed.hfAllLines(lv, tx) : []).concat(Ed.hfKeep(hfGet(n), tx, lv)));
+    }
     pvQuiet(g.preview, () => pvFold(g, g.preview, src));
     return;
   }
@@ -17252,10 +17272,12 @@ function slbCtl() {
    it by merge and flips Ed.setFoldHeading live: every mounted editor (split panes, background
    tabs) swaps its fold compartment, and Reading views resync through Ed.onFoldHeading. Off = no
    arrows and every fold shown; the record stays, so turning it back on restores the folds. */
-let fhOn = true;
+let fhOn = true, fiOn = true;             // fiOn: "Fold indent" (#594), app.json "foldIndent", the same rules (its control is fiCtl)
 async function fhRead() {
   try { fhOn = (await inv("fold_heading")) !== false; } catch (err) { fhOn = true; }
+  try { fiOn = (await inv("fold_indent")) !== false; } catch (err) { fiOn = true; }
   Ed.setFoldHeading(fhOn);
+  Ed.setFoldIndent(fiOn);
 }
 function fhCtl() {
   const d = document.createElement("div");
@@ -17284,6 +17306,36 @@ function fhCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
   return d;
 }
+/* #594: a live on/off row over one stored bool. get() = the value now, set(want) writes it (a throw = refused: the
+   switch stays as it was and says why under the row's own name `label`), done(on) applies it to the app. */
+function boolCtl(id, label, get, set, done) {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (get() ? " on" : "");
+  d.id = id;
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(get()));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // as fhCtl: a second activation while the IPC is in flight is dropped
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !get();
+    try { await set(want); }
+    catch (err) { say(label() + ": " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    done(want);
+    d.classList.toggle("on", want); d.setAttribute("aria-checked", String(want));
+    updateTitle();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
+const fiCtl = () => boolCtl("sfoldi", () => I18N.t("set-editor-fold-indent"), () => fiOn,
+  want => inv("set_fold_indent", { on: want }), on => { fiOn = on; Ed.setFoldIndent(on); });
 /* ---- Editor ▸ Advanced ▸ Vim key bindings (#657). The VAULT's .obsidian/app.json "vimMode", default
    OFF (main.rs vim_mode). Read at vault entry (before the first editor mounts) and on every settings
    open (a hand edit shows up there); the toggle writes it by merge and flips Ed.setVim live on every
@@ -17862,6 +17914,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "cssTheme") return themeCtl();            // themefs R5: Obsidian's Themes row, Obsidian's semantics
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
+  if (r.key === "foldIndent") return fiCtl();            // #594: Editor > Fold indent, live on every view
   if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
   if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument

@@ -863,6 +863,8 @@ ui-st-chars-other = { $count } karakter
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = Lipat judul
 edfold-unfold = Buka lipatan judul
+edfold-fold-list = Lipat item daftar
+edfold-unfold-list = Buka lipatan item daftar
 edfold-folded = Bagian terlipat, klik untuk membuka
 
 # #603: graph view settings card, Display section: the label font selector and its first option

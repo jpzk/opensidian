@@ -859,6 +859,8 @@ ui-st-chars-other = { $count }자
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = 제목 접기
 edfold-unfold = 제목 펼치기
+edfold-fold-list = 목록 항목 접기
+edfold-unfold-list = 목록 항목 펼치기
 edfold-folded = 접힌 섹션, 클릭하여 펼치기
 
 # #603: graph view settings card, Display section: the label font selector and its first option

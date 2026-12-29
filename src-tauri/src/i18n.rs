@@ -729,8 +729,8 @@ mod tests {
                 seen.insert(id);
             }
         }
-        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-folded", "edfold-unfold"]);
-        let ids = ["edfold-fold", "edfold-unfold", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-fold-list", "edfold-folded", "edfold-unfold", "edfold-unfold-list"]);
+        let ids = ["edfold-fold", "edfold-unfold", "edfold-fold-list", "edfold-unfold-list", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
         for (code, _, _) in LANGS {
             for id in ids {
                 let t = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));

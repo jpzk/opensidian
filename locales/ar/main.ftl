@@ -863,6 +863,8 @@ ui-st-chars-other = الأحرف: { $count }
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = طي العنوان
 edfold-unfold = فك طي العنوان
+edfold-fold-list = طي عنصر القائمة
+edfold-unfold-list = فك طي عنصر القائمة
 edfold-folded = قسم مطوي، انقر لفك الطي
 
 # #603: graph view settings card, Display section: the label font selector and its first option

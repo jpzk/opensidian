@@ -859,6 +859,8 @@ ui-st-chars-other = { $count } 文字
 ## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
 edfold-fold = 見出しを折りたたむ
 edfold-unfold = 見出しを展開
+edfold-fold-list = リスト項目を折りたたむ
+edfold-unfold-list = リスト項目を展開
 edfold-folded = 折りたたまれたセクション、クリックして展開
 
 # #603: graph view settings card, Display section: the label font selector and its first option

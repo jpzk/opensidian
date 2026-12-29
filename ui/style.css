@@ -2218,6 +2218,15 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   vertical-align: middle; color: var(--text-faint); background: var(--background-modifier-hover); cursor: pointer }
 .cm-line .hfold-more:hover { color: var(--text-normal) }
 .cm-line .hfold-more:focus-visible { outline: 2px solid var(--border-focus-ring) }
+/* #594 Fold indent: a list item's arrow. On an unindented item it is the row's first child, in front of span.lpre, so the
+   #272 two-box rules (style below, keyed on .lpre:first-child) are repeated for a row that opens with the arrow. The "…"
+   follows the text, so a folded row's body box takes only the room of its text. */
+.lp:not(.src) .li:has(> .hfold:first-child ~ .lpre + .lbody) { display: flex; align-items: baseline }
+.lp:not(.src) .li > .hfold:first-child ~ .lpre:has(+ .lbody) { flex: none; white-space: pre }
+.lp:not(.src) .li > .hfold:first-child ~ .lpre + .lbody { flex: 1 1 0; min-width: 0 }
+.lp:not(.src) .li:has(> .hfold-more) > .lpre.lpre + .lbody { flex: 0 1 auto }
+.lp .li > .cm-widgetBuffer, .lp .li > .hfold-more { flex: none }
+.lp .li > .hfold + .cm-widgetBuffer { align-self: flex-start }   /* CM6's caret buffer must not move the row's baseline */
 /* fold-heading in Reading view (main.js pvFold): the same arrow left of a top-level heading of .preview,
    same reveal rules; a folded section's blocks carry .hf-hid. Print / PDF shows everything (R8: folds are view state). */
 .preview > * > .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
@@ -2230,6 +2239,19 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .preview > * > .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
 .preview > * > .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
 .preview > .hf-hid { display: none !important }
+/* #594 Fold indent in Reading view (main.js pvFoldList): the arrow left of the item's bullet / number (li is position: relative) */
+.preview li > .hfold { position: absolute; inset-inline-start: -38px; top: var(--list-spacing); width: 18px; height: 1.4em; padding: 0; border: 0; background: none;
+  color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
+.preview li > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.preview li > .hfold.is-folded::before { transform: rotate(-45deg) }
+[dir="rtl"] .preview li:not([dir="ltr"], [dir="ltr"] *) > .hfold.is-folded::before, .preview [dir="rtl"] li > .hfold.is-folded::before,
+.preview[dir="rtl"] li > .hfold.is-folded::before, .preview li[dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }
+.preview li:hover:not(:has(li:hover)) > .hfold, .preview li > .hfold.is-folded, .preview li > .hfold:focus-visible { opacity: 1 }
+.preview li > .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.preview li > .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.preview li > .if-hid { display: none !important }
+@media (hover: none) { .preview li > .hfold { opacity: 1 } }
+@media print { .preview li > .if-hid { display: revert !important } }
 /* PR #610 review: no hover-capable pointer (touch-only screen) = the arrows stay visible at rest so they can be found and tapped */
 @media (hover: none) { .cm-line .hfold, .preview > * > .hfold { opacity: 1 } }
 @media print { .preview > .hf-hid { display: revert !important } .hfold, .hfold-more { display: none !important } }
