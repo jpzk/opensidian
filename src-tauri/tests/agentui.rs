@@ -43,6 +43,7 @@ Ed.revealPos = function (cm, pos, y) { marks.push(pos, y); return true; };
 fn ctx() -> javascriptcore::Context {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/agentui.js")).unwrap();
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     c.evaluate(STUBS);
     c.evaluate(&src);
     if let Some(e) = c.exception() {

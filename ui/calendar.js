@@ -48,8 +48,8 @@ var CAL = null;
   const sd = { app: 0, fld: 0, down: "-", save: 0, paint: 0, reb: 0, commit: 0 };
   const sdDesc = e => !e || e.nodeType !== 1 ? "-" : (e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (e.dataset && e.dataset.calsp ? "." + e.dataset.calsp : "") +
     (e.dataset && e.dataset.calf ? "@" + e.dataset.calf : "")).replace(/[[\]|,:]/g, "_");
-  window.addEventListener("keydown", () => { sd.app++; }, true);
-  window.addEventListener("mousedown", ev => { sd.down = sdDesc(ev.target); }, true);
+  Cur.onWin("keydown", () => { sd.app++; }, true);
+  Cur.onWin("mousedown", ev => { sd.down = sdDesc(ev.target); }, true);
   /* the pane field being typed in, captured by settings.js just before it empties the pane (keep()); buildSettings
      puts its live text and caret back on the new field and gives it the focus again (the old field's pending commit
      still runs with its own text) */
@@ -266,7 +266,7 @@ var CAL = null;
     sd.paint = performance.now();
     if (!M) { dnMoment().then(m => { M = m; render(); }, () => {}); return; }
     if (!shown) shown = M().startOf("month");
-    const hadFocus = pane.contains(document.activeElement) ? document.activeElement.dataset.calf || "" : "";
+    const hadFocus = pane.contains(Cur.active) ? Cur.active.dataset.calf || "" : "";
     const ws = wsOf(), wn = !!cfg.showWeeklyNote, today = M().format("YYYY-MM-DD"), act = activeName();
     const first = shown.clone().startOf("month"), start = first.clone().subtract((first.day() - ws + 7) % 7, "days");
     if (!fdate || !inGrid(fdate, start)) fdate = first.isSame(M(), "month") ? today : first.format("YYYY-MM-DD");
@@ -452,15 +452,15 @@ var CAL = null;
       bs.append(no, yes); card.append(h, p, bs); bg.appendChild(card);
       const key = ev => {
         if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeModal(false); }
-        else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); closeModal(document.activeElement !== no); }
-        else if (ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); (document.activeElement === yes ? no : yes).focus(); }
+        else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); closeModal(Cur.active !== no); }
+        else if (ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); (Cur.active === yes ? no : yes).focus(); }
       };
       modal = { bg, res, key, heading, text: p.textContent, yes, no };
       no.addEventListener("click", () => closeModal(false));
       yes.addEventListener("click", () => closeModal(true));
       bg.addEventListener("mousedown", ev => { if (ev.target === bg) { ev.preventDefault(); closeModal(false); } });
-      document.addEventListener("keydown", key, true);
-      document.body.appendChild(bg);
+      Cur.on("keydown", key, true);
+      Cur.body.appendChild(bg);
       yes.focus();
       ut();
     });
@@ -468,7 +468,7 @@ var CAL = null;
   function closeModal(ok) {
     if (!modal) return;
     const m = modal; modal = null;
-    document.removeEventListener("keydown", m.key, true);
+    Cur.off("keydown", m.key, true);
     m.bg.remove(); m.res(!!ok); ut();
   }
 
@@ -478,8 +478,8 @@ var CAL = null;
      the press was silently lost (Ctrl-click split, a box run under load). */
   let downF = "";
   const calfOf = t => { const td = t && t.nodeType === 1 ? t.closest("#rpane-cal td[data-calf]") : null; return td ? td.dataset.calf : ""; };
-  document.addEventListener("mousedown", ev => { downF = ev.button === 0 ? calfOf(ev.target) : ""; }, true);
-  document.addEventListener("mouseup", ev => {
+  Cur.on("mousedown", ev => { downF = ev.button === 0 ? calfOf(ev.target) : ""; }, true);
+  Cur.on("mouseup", ev => {
     const f = downF; downF = "";
     if (ev.button !== 0 || !f || calfOf(ev.target) !== f || !on()) return;
     const w = weeks.find(x => x.el.dataset.calf === f);
@@ -510,15 +510,15 @@ var CAL = null;
   const inHov = t => !!(hov && t && t.nodeType === 1 && hov.el.isConnected && hov.el.contains(t));
   function keepPreview() { if (hov && hov.hideT) { clearTimeout(hov.hideT); hov.hideT = 0; } }
   function hideSoon() { if (!hov || hov.hideT) return; const me = hov; me.hideT = setTimeout(() => { if (hov === me) hidePreview(); }, HIDE_MS); }
-  document.addEventListener("keydown", ev => { if (hov && !["Control", "Meta", "Shift", "Alt"].includes(ev.key)) hidePreview(); }, true);
-  document.addEventListener("mousedown", () => { if (hov) hidePreview(); }, true);
-  document.addEventListener("mousemove", ev => { if (!hov) return; if (inHov(ev.target)) keepPreview(); else hideSoon(); }, true);
+  Cur.on("keydown", ev => { if (hov && !["Control", "Meta", "Shift", "Alt"].includes(ev.key)) hidePreview(); }, true);
+  Cur.on("mousedown", () => { if (hov) hidePreview(); }, true);
+  Cur.on("mousemove", ev => { if (!hov) return; if (inHov(ev.target)) keepPreview(); else hideSoon(); }, true);
   function reanchor() {
     if (!hov || hov.el.isConnected) return;
     const c = cells.find(x => x.name === hov.name) || weeks.find(x => x.name === hov.name);
     if (c) hov.el = c.el; else hidePreview();
   }
-  document.addEventListener("keydown", ev => { if ((ev.key === "Control" || ev.key === "Meta") && hovEl && on()) { const c = cells.find(x => x.el === hovEl) || weeks.find(x => x.el === hovEl); if (c) showPreview(hovEl, c.name); } }, true);
+  Cur.on("keydown", ev => { if ((ev.key === "Control" || ev.key === "Meta") && hovEl && on()) { const c = cells.find(x => x.el === hovEl) || weeks.find(x => x.el === hovEl); if (c) showPreview(hovEl, c.name); } }, true);
   async function showPreview(td, name) {
     if (!exists(name)) return;
     hidePreview();
@@ -532,19 +532,19 @@ var CAL = null;
     if (hov !== me) return;
     text = String(text).replace(/^---\r?\n[\s\S]*?\r?\n---\s*(\r?\n|$)/, "");
     body.textContent = text.length > 4000 ? text.slice(0, 4000) + "…" : text;   // textContent only: a note never becomes markup here
-    document.body.appendChild(box);
+    Cur.body.appendChild(box);
     /* beside the calendar pane (left of it, level with the day); no room there: under the day (above if it does
        not fit), as the app's popovers are placed */
-    const r = td.getBoundingClientRect(), bw = Math.min(360, innerWidth - 16);
+    const r = td.getBoundingClientRect(), bw = Math.min(360, Cur.win.innerWidth - 16);
     const pane = document.getElementById("rpane-cal"), pl = pane ? pane.getBoundingClientRect().left : r.left;
     box.style.width = bw + "px";
     let x = pl - bw - 8, y = r.top;
     if (x < 8) {
-      x = Math.max(8, Math.min(r.left, innerWidth - bw - 8)); y = r.bottom + 6;
-      if (y + box.offsetHeight > innerHeight - 8 && r.top - 6 - box.offsetHeight >= 8) y = r.top - 6 - box.offsetHeight;
+      x = Math.max(8, Math.min(r.left, Cur.win.innerWidth - bw - 8)); y = r.bottom + 6;
+      if (y + box.offsetHeight > Cur.win.innerHeight - 8 && r.top - 6 - box.offsetHeight >= 8) y = r.top - 6 - box.offsetHeight;
     }
     box.style.left = Math.round(x) + "px";
-    box.style.top = Math.round(Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))) + "px";
+    box.style.top = Math.round(Math.max(8, Math.min(y, Cur.win.innerHeight - box.offsetHeight - 8))) + "px";
     me.chars = body.textContent.length;
     ut();
   }
@@ -640,7 +640,7 @@ var CAL = null;
     return n;
   }
   function keep() {   // settings.js calls this just before it empties the Calendar pane
-    const a = document.activeElement;
+    const a = Cur.active;
     kept = a && a.tagName === "INPUT" && a.dataset.calsp && a.closest("#spage") ?
       { ctl: a.dataset.calsp, v: a.value, s: a.selectionStart, e: a.selectionEnd, t: performance.now() } : null;
   }
@@ -655,7 +655,7 @@ var CAL = null;
     }
     if (t) {
       const now = performance.now(), ago = s => s ? String(Math.round(now - s)) : "-";
-      t += " [calsf:act=" + sdDesc(document.activeElement) + "|win=" + (document.hasFocus() ? 1 : 0) + "|app=" + sd.app + "|fld=" + sd.fld +
+      t += " [calsf:act=" + sdDesc(Cur.active) + "|win=" + (document.hasFocus() ? 1 : 0) + "|app=" + sd.app + "|fld=" + sd.fld +
         "|down=" + sd.down + "|save=" + ago(sd.save) + "|paint=" + ago(sd.paint) + "|reb=" + ago(sd.reb) + "|commit=" + ago(sd.commit) + "]";
     }
     return t;
@@ -690,7 +690,7 @@ var CAL = null;
         const e = w.el;
         t += " [calw=" + w.row + ":" + ctr(e) + "," + e.querySelectorAll(".oscal-dot.filled").length + "," + e.querySelectorAll(".oscal-dot.task").length + "," + fl(e, "") + "," + w.wk + "," + esc(bn(w.name)) + "]";
       }
-      const a = document.activeElement, f = a && pane.contains(a) ? a.dataset.calf || "-" : "-";
+      const a = Cur.active, f = a && pane.contains(a) ? a.dataset.calf || "-" : "-";
       t += " [calfocus:" + f + "]";
     }
     if (hov) t += " [calhov:" + esc(bn(hov.name)) + "|" + hov.chars + "]";

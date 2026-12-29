@@ -19,6 +19,7 @@ fn src(rel: &str) -> String {
 
 fn ctx() -> javascriptcore::Context {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // no __osPluginHost: settings.js defines the pure helpers, then returns before touching the app
     ctx.evaluate("var window = {}; var document = { readyState: 'complete', addEventListener() {} };");
     ctx.evaluate(&src("ui/plugins/settings.js"));

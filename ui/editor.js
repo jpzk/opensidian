@@ -2074,14 +2074,14 @@ const Ed = {
     if (typeof CMv === "undefined" || typeof CMs === "undefined" || !document.body) return "nocm";
     const w = Ed.el("div", "lp");
     w.style.cssText = "position:fixed;left:0;top:0;width:480px;opacity:0;pointer-events:none;z-index:-1";
-    const v = { lp: w }, g = { view: v, lp: w }, ae = document.activeElement;
+    const v = { lp: w }, g = { view: v, lp: w }, ae = Cur.active;
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: "- [ ] ", extensions: [Ed.lpExt(v, () => g)] }) });
     w.appendChild(cm.dom);
     document.body.appendChild(w);
     try {
       cm.focus();
       cm.dispatch({ selection: { anchor: 6 } });
-      const box = cm.contentDOM.querySelector("input.tbox"), s = window.getSelection();
+      const box = cm.contentDOM.querySelector("input.tbox"), s = Cur.sel();
       if (!box) return "nobox";
       if (!s || !s.rangeCount || !s.focusNode || !cm.contentDOM.contains(s.focusNode)) return "nosel";
       const c = Ed.caretRect(s.focusNode, s.focusOffset);
@@ -2092,7 +2092,7 @@ const Ed = {
     } catch (e) { return "err"; }
     finally {
       cm.destroy(); w.remove();
-      if (ae && ae !== document.body && ae.isConnected && ae.focus) ae.focus(); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (ae && ae !== Cur.body && ae.isConnected && ae.focus) ae.focus(); else if (Cur.active && Cur.active.blur) Cur.active.blur();
     }
   },
   // theme DOM selfTest case: a throwaway, invisible live-preview CM6 view; reads back the line classes stock 1.13.7's
@@ -2508,7 +2508,7 @@ Ed.caretRepaint = function (u) {
   if (!u.docChanged || !u.transactions.some(t => t.annotation(CMs.Transaction.userEvent) != null)) return;
   const view = u.view;
   if (!view.hasFocus || view.composing || !view.state.selection.main.empty) return;
-  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const sel = view.root.getSelection ? view.root.getSelection() : Cur.sel();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
   const t = Ed.flexCaret(r.startContainer, r.startOffset) || Ed.tcarCaret(r.startContainer);
@@ -2710,7 +2710,7 @@ Ed.tcarCaret = function (node) {
    without a box on a row carrying span.tcar -> onto the row in front of the anchor. Else a no-op. */
 Ed.tcarFix = function (view) {
   if (!view || !view.hasFocus || view.composing || !view.state.selection.main.empty) return;
-  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const sel = view.root.getSelection ? view.root.getSelection() : Cur.sel();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   const t = Ed.tcarCaret(sel.anchorNode), m = view.state.selection.main;
   if (!t) return;
@@ -2722,7 +2722,7 @@ Ed.tcarFix = function (view) {
      the right-leaning cursor in the state (so CM6's next selection write keeps the row spot) AND the DOM
      caret on the row. Only from the rAF / 150 ms re-run of a user edit: at most two re-places per edit. */
   if (m.assoc < 0) view.dispatch({ selection: CMs.EditorSelection.cursor(m.head, 1) });
-  const s2 = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const s2 = view.root.getSelection ? view.root.getSelection() : Cur.sel();
   const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
   if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
 };
@@ -2865,7 +2865,7 @@ Ed.selTok = function (g) {
    state (Ed.rvToggle), then the pane re-renders from it at once, with the
    scroll put back (R4, Obsidian Q5 keeps it). Keyboard (Obsidian Q9: Tab to the box,
    Space) arrives here too: Space on a focused checkbox IS a click event. */
-document.addEventListener("click", e => {
+Cur.on("click", e => {
   const cb = e.target;
   if (!cb || cb.tagName !== "INPUT" || cb.type !== "checkbox" || !cb.hasAttribute("data-line")) return;
   const pv = cb.closest(".preview");
@@ -2873,7 +2873,7 @@ document.addEventListener("click", e => {
   e.preventDefault();
   const pane = pv.closest(".pane"), g = pane ? pane._g : null;
   if (!g || g.preview !== pv || !Ed.rvToggle(g, parseInt(cb.dataset.line, 10))) return;
-  const st = pv.scrollTop, had = document.activeElement === cb, idx = [...pv.querySelectorAll("input[type=checkbox][data-line]")].indexOf(cb);
+  const st = pv.scrollTop, had = Cur.active === cb, idx = [...pv.querySelectorAll("input[type=checkbox][data-line]")].indexOf(cb);
   if (typeof preview !== "function") return;
   Promise.resolve(preview(g)).then(() => {
     if (g.preview !== pv) return;
@@ -2914,7 +2914,7 @@ Ed.rvTaskTok = () => {
       if (rows[i].querySelector("input")) continue;
       const r0 = Ed.firstRect(rows[i], r);
       if (!r0 || !r0.width) continue;
-      const x = Math.round(r0.left + 2), y = Math.round(q.top + q.height / 2), hit = document.elementFromPoint(x, y);
+      const x = Math.round(r0.left + 2), y = Math.round(q.top + q.height / 2), hit = Cur.doc.elementFromPoint(x, y);
       if (!hit || !rows[i].contains(hit)) continue;
       return " [rvtaskex:" + x + "," + y + "]";
     }
@@ -2955,7 +2955,7 @@ Ed.lpTaskTok = () => {
    reason the context menu refreshes it on its own scroll). Debounced: one
    title write per settled scroll, not per wheel tick. */
 let rvTaskScT = null;
-if (CENSUS_ON) document.addEventListener("scroll", e => {   // census-gate: census-only listener, not registered when OFF
+if (CENSUS_ON) Cur.on("scroll", e => {   // census-gate: census-only listener, not registered when OFF
   const t = e.target;
   if (!t || !t.classList || !t.classList.contains("preview")) return;
   clearTimeout(rvTaskScT);
@@ -3789,7 +3789,7 @@ Ed.geom = function (g) {
    Census [kro:<keys re-placed>/<ms the last keydown waited>/<stale records dropped>]. */
 Ed.kro = { md: null, n: 0, lag: 0, st: 0 };
 Ed.kroView = function () {
-  const a = document.activeElement, h = a && a.closest ? a.closest(".cm-editor") : null;
+  const a = Cur.active, h = a && a.closest ? a.closest(".cm-editor") : null;
   return h && CMv && CMv.EditorView.findFromDOM ? CMv.EditorView.findFromDOM(h) : null;
 };
 Ed.kroMap = function (u) {                  // keep the pre-click position on the text it pointed at
@@ -3798,15 +3798,15 @@ Ed.kroMap = function (u) {                  // keep the pre-click position on th
   m.pos = u.changes.mapPos(m.pos, 1); m.doc = u.state.doc;
 };
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {   // a headless loader (tests/listtoggle.rs) has no event target
-window.addEventListener("mousedown", e => {
+Cur.onWin("mousedown", e => {
   const cm = e.button === 0 ? Ed.kroView() : null, r = cm && cm.state.selection.main;
   Ed.kro.md = r && r.empty && typeof e.timeStamp === "number" && e.timeStamp > 0 ? { t: e.timeStamp, cm, pos: r.head, doc: cm.state.doc } : null;
 }, true);
 // T2 taskcaretmod: whether the Super key is down (WebKitGTK does not put it on the arrow key's event, Ed.superStay)
-window.addEventListener("keydown", e => { if (Ed.isSuperKey(e)) Ed.superHeld = true; }, true);
-window.addEventListener("keyup", e => { if (Ed.isSuperKey(e)) Ed.superHeld = false; }, true);
-window.addEventListener("blur", () => { Ed.superHeld = false; });
-window.addEventListener("keydown", e => {
+Cur.onWin("keydown", e => { if (Ed.isSuperKey(e)) Ed.superHeld = true; }, true);
+Cur.onWin("keyup", e => { if (Ed.isSuperKey(e)) Ed.superHeld = false; }, true);
+Cur.onWin("blur", () => { Ed.superHeld = false; });
+Cur.onWin("keydown", e => {
   const now = performance.now(), m = Ed.kro.md;
   if (typeof e.timeStamp === "number" && e.timeStamp > 0 && e.timeStamp <= now + 1) Ed.kro.lag = Math.round(now - e.timeStamp);
   if (!m || !(e.timeStamp > 0 && e.timeStamp < m.t) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey
@@ -3855,7 +3855,7 @@ Ed.crtTok = function () {
   const g = typeof fg === "function" ? fg() : null, lp = g && g.lp, cm = Ed.cm(g), sc = cm && cm.scrollDOM;
   if (!lp || !cm || !lp.isConnected || !lp.getClientRects().length) return "";
   // lp= the content origin: the SCROLLER's padding box (cm.scrollDOM owns padding + scrollTop, #125)
-  const R = Math.round, s = window.getSelection(), cs = getComputedStyle(sc), b = sc.getBoundingClientRect();
+  const R = Math.round, s = Cur.sel(), cs = getComputedStyle(sc), b = sc.getBoundingClientRect();
   const ox = R(b.left + sc.clientLeft + parseFloat(cs.paddingLeft)), oy = R(b.top + sc.clientTop + parseFloat(cs.paddingTop) - sc.scrollTop);
   let k = "none", x = 0, y = 0, h = 0, lc = "-";
   if (s && s.rangeCount && s.focusNode) {
@@ -4879,7 +4879,7 @@ Ed.coClick = function (e) {
   const co = t.parentElement;
   if (co && co.classList.contains("callout") && Ed.coFold(co)) { e.preventDefault(); e.stopPropagation(); }
 };
-if (typeof document !== "undefined") document.addEventListener("click", Ed.coClick);
+if (typeof document !== "undefined") Cur.on("click", Ed.coClick);
 Ed.coField = function (v, G, bust) {
   const { Decoration, WidgetType, EditorView } = CMv;
   class CO extends WidgetType {

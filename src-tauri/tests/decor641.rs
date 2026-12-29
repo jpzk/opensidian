@@ -171,6 +171,7 @@ fn i641_plus_button_is_appended_after_the_last_tab_of_every_strip() {
 fn i641_plus_button_creates_a_new_note_in_a_new_tab_of_its_pane() {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     c.evaluate(r#"
       var LOG = [];
       var I18N = { m: function (s) { return "m:" + s; } };

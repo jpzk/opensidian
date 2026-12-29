@@ -24,6 +24,7 @@ fn func<'a>(src: &'a str, name: &str) -> &'a str {
 fn the_log_follows_its_end_until_the_user_scrolls_up() {
     let src = agentchat_js();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     let mut js = String::from("var follow = true, logTop = 0, logOwe = 0, logHid = false;\n");
     js.push_str(src.lines().find(|l| l.starts_with("  const LOG_END = ")).expect("LOG_END in ui/agentchat.js").trim_start());
     js.push('\n');

@@ -557,6 +557,7 @@ __done = true;
 #[test]
 fn bases_ui_table_view_and_live_updates() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
@@ -746,11 +747,13 @@ fn bases_ui_open_and_create_entry_points() {
     let main = read("ui/main.js");
     let edm = read("ui/edmenu.js");
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     for (f, src) in [("ui/main.js", &main), ("ui/edmenu.js", &edm)] {
         let j = format!("(function () {{ try {{ new Function({}); return 'ok'; }} catch (e) {{ return String(e); }} }})()", serde_json::to_string(src).unwrap());
         assert_eq!(ctx.evaluate(&j).unwrap().to_str().as_str(), "ok", "{f} does not parse");
     }
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(ENTRY_STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     let line = |head: &str| main.lines().find(|l| l.starts_with(head)).unwrap_or_else(|| panic!("{head} not in ui/main.js")).to_string();
@@ -1024,6 +1027,7 @@ __done = true;
 #[test]
 fn bases_ui_cell_editing_wiring() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     ctx.evaluate(CELL_STUB);
@@ -1293,6 +1297,7 @@ __done = true;
 #[test]
 fn bases_ui_cards_and_list_views() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-kanban.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
@@ -1477,6 +1482,7 @@ __done = true;
 #[test]
 fn bases_ui_embeds() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-kanban.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
@@ -1722,6 +1728,7 @@ __done = true;
 #[test]
 fn bases_ui_kanban_board() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     ctx.evaluate(CELL_STUB);

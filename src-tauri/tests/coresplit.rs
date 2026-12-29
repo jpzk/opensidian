@@ -13,6 +13,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/plugins/settings.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // no __osPluginHost: the script defines the pure helpers, then returns before touching the app
     ctx.evaluate("var window = {}; var document = { readyState: 'complete', addEventListener() {} };");
     ctx.evaluate(&src);

@@ -56,6 +56,7 @@ fn func(src: &str, name: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(
         "var LOG = [], REFRESHED = 0, rLeaf = null, state = {};\
          var LG = { kind: 'lg', name: 'Graph of Hub', center: 'Hub', hist: [] };\

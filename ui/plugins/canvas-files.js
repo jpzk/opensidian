@@ -296,7 +296,7 @@
     const box = node.containerEl;
     box.addEventListener("focusout", e => {          // the focus left the card (the board, another card): the edit ends
       if (!isNote() || !node.isEditing || (e.relatedTarget && box.contains(e.relatedTarget))) return;
-      setTimeout(() => { if (node.isEditing && !box.contains(document.activeElement)) try { node.stopEditing(); } catch (err) { console.error(err); } }, 0);
+      setTimeout(() => { if (node.isEditing && !box.contains(Cur.active)) try { node.stopEditing(); } catch (err) { console.error(err); } }, 0);
     });
     box.addEventListener("keydown", e => { if (isNote() && node.isEditing && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); node.stopEditing(); try { node.canvas.wrapperEl.focus({ preventScroll: true }); } catch (_) {} } });
     box.addEventListener("dblclick", e => { if (isNote() && !node.isEditing && node.contentEl.contains(e.target) || e.target === node.blockerEl) node._cvfDbl = [e.clientX, e.clientY]; }, true);
@@ -427,7 +427,7 @@
     for (const ev of ["dblclick", "wheel", "keyup"]) host.addEventListener(ev, e => e.stopPropagation(), { passive: true });
     host.addEventListener("focusout", e => {
       if (e.relatedTarget && host.contains(e.relatedTarget)) return;
-      setTimeout(() => { const st = node._cvfEd; if (st && st.host === host && !host.contains(document.activeElement)) node.stopEditing(); }, 0);
+      setTimeout(() => { const st = node._cvfEd; if (st && st.host === host && !host.contains(Cur.active)) node.stopEditing(); }, 0);
     });
     setTimeout(() => {
       try { em.cm.focus(); const L = em.cm.state.doc.length; em.cm.dispatch({ selection: { anchor: L } }); } catch (_) {}
@@ -443,7 +443,7 @@
     node._cvfEd = null;
     let v = node.data.text;
     try { v = st.em.get(); } catch (_) {}
-    const hadFocus = st.host.contains(document.activeElement);
+    const hadFocus = st.host.contains(Cur.active);
     node.isEditing = false;
     node.containerEl.classList.remove("is-editing");
     try { node.removeChild(st.child); } catch (e) { console.error(e); }   // the embed unloads: its CM6 view is destroyed
@@ -475,7 +475,7 @@
     } catch (_) {}
     return null;
   };
-  document.addEventListener("pointerdown", e => {
+  Cur.on("pointerdown", e => {
     const t = e.target, card = t && t.closest ? t.closest(".canvas-node[data-node-id]") : null;
     const text = !!(card && card.classList.contains("canvas-node-text")), lab = !!(card && t.closest(".canvas-node-label"));
     if (!card || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { dpId = ""; return; }
@@ -504,7 +504,7 @@
     e.stopPropagation(); e.preventDefault();
     node.startEditing();
   }, true);
-  document.addEventListener("dblclick", e => {
+  Cur.on("dblclick", e => {
     if (!dpEat || Date.now() - dpEat > 700) return;
     dpEat = 0;
     if (e.target && e.target.closest && e.target.closest(".canvas-wrapper, .canvas-node, .canvas-node-container")) e.stopPropagation();
@@ -526,17 +526,17 @@
   function copyText(t) {
     ST.copyN++;
     let ok = false;
-    const back = document.activeElement;           // the copy textarea borrows focus; give it back (Escape, keys keep working)
+    const back = Cur.active;           // the copy textarea borrows focus; give it back (Escape, keys keep working)
     const ta = mk("textarea");
     ta.value = t; ta.setAttribute("readonly", "");
     ta.style.cssText = "position:fixed;left:-10000px;top:0;width:10px;height:10px;opacity:0";
-    document.body.appendChild(ta);
+    Cur.body.appendChild(ta);
     const on = e => { try { e.clipboardData.setData("text/plain", t); e.preventDefault(); ok = true; } catch (_) {} };
-    document.addEventListener("copy", on, true);
+    Cur.on("copy", on, true);
     try { ta.focus(); ta.select(); ok = document.execCommand("copy") || ok; } catch (_) {}
-    document.removeEventListener("copy", on, true);
+    Cur.off("copy", on, true);
     ta.remove();
-    if (back && back !== document.body && back.isConnected && typeof back.focus === "function") try { back.focus({ preventScroll: true }); } catch (_) {}
+    if (back && back !== Cur.body && back.isConnected && typeof back.focus === "function") try { back.focus({ preventScroll: true }); } catch (_) {}
     if (!ok && navigator.clipboard && typeof navigator.clipboard.writeText === "function") navigator.clipboard.writeText(t).then(() => { ST.copyOk = 1; }, () => {});
     ST.copyOk = ok ? 1 : 0;
   }
@@ -569,7 +569,7 @@
     setTimeout(() => { try { input.focus(); input.select(); } catch (_) {} later(); }, 0);
   }
   // the board keeps the keyboard after a menu action / prompt (Escape, Delete, undo keys reach it)
-  const refocus = node => { const w = node && node.canvas && node.canvas.wrapperEl; if (w) setTimeout(() => { if (w.isConnected && (!document.activeElement || document.activeElement === document.body)) try { w.focus({ preventScroll: true }); } catch (_) {} }, 0); };
+  const refocus = node => { const w = node && node.canvas && node.canvas.wrapperEl; if (w) setTimeout(() => { if (w.isConnected && (!Cur.active || Cur.active === Cur.body)) try { w.focus({ preventScroll: true }); } catch (_) {} }, 0); };
   const bump = () => { const u = G("updateTitle"); if (u) try { u(); } catch (_) {} };
   const notify = msg => { try { if (ST.X && ST.X.Notice) new ST.X.Notice(msg); } catch (_) {} };
 
@@ -667,7 +667,7 @@
         const a = o && o.querySelector("a.wiki, a.internal-link");
         const lt = a ? (a.dataset.note || a.getAttribute("data-href") || a.textContent || "") + (a.dataset.anchor ? "#" + a.dataset.anchor : "") : "";
         t += " [cvfn:" + id + "|md=" + (o ? f.md : f.md === "rendered" ? "none" : f.md) + "|h=" + hs + "|src=" + src + "|ed=" + (n.isEditing ? 1 : 0) +
-             "|cm=" + (n.contentEl.querySelector(".cm-editor") ? 1 : 0) + "|fo=" + (n.contentEl.contains(document.activeElement) ? 1 : 0) +
+             "|cm=" + (n.contentEl.querySelector(".cm-editor") ? 1 : 0) + "|fo=" + (n.contentEl.contains(Cur.active) ? 1 : 0) +
              "|lk=" + (vis(a) ? ctr(a) : "-") + "|lt=" + (a ? esc(lt) || "-" : "-") + "|tx=" + esc((o || n.contentEl).textContent).slice(0, 160) + "]";
         continue;
       }
@@ -698,7 +698,7 @@
     { // a toast lying over the undo control (it takes the click): its centre, so a driver dismisses it like a user
       const u = v.canvas.controlsEl && v.canvas.controlsEl.querySelector(".mod-undo");
       if (vis(u)) {
-        const r = u.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        const r = u.getBoundingClientRect(), hit = Cur.doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         const nt = hit && hit.closest ? hit.closest(".notice") : null;
         if (nt) t += " [cvfcover:" + ctr(nt) + "]";
       }

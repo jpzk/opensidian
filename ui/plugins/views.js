@@ -1076,11 +1076,11 @@
           super(); installDom();
           const el = mk("div", { cls: "popover hover-popover" });
           const p = { el, state: PopoverState.Showing, parent: parent && typeof parent === "object" ? parent : null,
-                      target: targetEl instanceof Element ? targetEl : null, pos: staticPos && typeof staticPos === "object" ? staticPos : null,
+                      target: Cur.isEl(targetEl) ? targetEl : null, pos: staticPos && typeof staticPos === "object" ? staticPos : null,
                       showT: null, hideT: null, off: [] };
           pops.set(this, p);
           const on = (n, ev, fn) => { n.addEventListener(ev, fn); p.off.push(() => n.removeEventListener(ev, fn)); };
-          const leave = e => { const x = e && e.relatedTarget; if (x instanceof Node && (p.el.contains(x) || (p.target && p.target.contains(x)))) return; popLeave(this); };
+          const leave = e => { const x = e && e.relatedTarget; if (Cur.isNode(x) && (p.el.contains(x) || (p.target && p.target.contains(x)))) return; popLeave(this); };
           const enter = () => popEnter(this);
           if (p.target) { on(p.target, "mouseover", enter); on(p.target, "mouseout", leave); on(p.target, "mouseleave", leave); }
           on(el, "mouseenter", enter); on(el, "mouseleave", leave);
@@ -1093,7 +1093,7 @@
         // works there; here the accessors had no record -> the write was dropped, hoverEl read undefined
         // (J12g [pi18r-err] 'E.addEventListener', hover-editor main.js:14:24379). A write ADOPTS such an instance.
         get hoverEl() { const p = pops.get(this); return p ? p.el : undefined; }
-        set hoverEl(el) { const p = popRec(this); if (el instanceof HTMLElement) p.el = el; }
+        set hoverEl(el) { const p = popRec(this); if (Cur.isEl(el)) p.el = el; }
         get state() { const p = pops.get(this); return p ? p.state : undefined; }
         set state(s) { popRec(this).state = s; }
         onShow() {}
@@ -1119,17 +1119,17 @@
         if (!s.background) s.background = "var(--background-primary, #fff)";
         if (!s.border) s.border = "1px solid var(--background-modifier-border, #ccc)";
         if (!s.borderRadius) s.borderRadius = "8px";
-        document.body.appendChild(el);
+        Cur.body.appendChild(el);
         popPlace(p);
-        const down = e => { if (!(e.target instanceof Node) || !(el.contains(e.target) || (p.target && p.target.contains(e.target)))) popHide(hp); };
-        document.addEventListener("mousedown", down, true);
-        p.off.push(() => document.removeEventListener("mousedown", down, true));
+        const down = e => { if (!(Cur.isNode(e.target)) || !(el.contains(e.target) || (p.target && p.target.contains(e.target)))) popHide(hp); };
+        Cur.on("mousedown", down, true);
+        p.off.push(() => Cur.off("mousedown", down, true));
         if (p.parent) p.parent.hoverPopover = hp;
         safe("hover popover load", () => hp.load());
         safe("hover popover onShow", () => hp.onShow());
       }
       function popPlace(p) {
-        const el = p.el, W = window.innerWidth, H = window.innerHeight;
+        const el = p.el, W = Cur.win.innerWidth, H = Cur.win.innerHeight;
         let x = 0, y = 0, above = 0;
         if (p.pos) { x = Number(p.pos.x) || 0; y = Number(p.pos.y) || 0; above = y; }
         else if (p.target) { const r = p.target.getBoundingClientRect(); x = r.left; y = r.bottom + 6; above = r.top - 6; }

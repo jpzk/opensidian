@@ -58,6 +58,7 @@ fn func(src: &str, name: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // stubs: splitWith records what it was asked to split; groups / tabs are plain objects
     ctx.evaluate(
         "var SPLITS = [];\

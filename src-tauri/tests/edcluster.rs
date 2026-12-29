@@ -46,6 +46,7 @@ const CHECKS: &str = r#"(function () {
 fn interior_caret_cluster_bounds() {
     let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // same stubs as tests/listtoggle.rs (CENSUS_ON off, as in a shipped build)
     ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
     ctx.evaluate(&ed);

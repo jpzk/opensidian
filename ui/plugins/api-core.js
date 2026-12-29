@@ -179,7 +179,7 @@
     class Notice {
       constructor(message, duration) {
         installDom();
-        if (!noticeBox || !noticeBox.isConnected) { noticeBox = document.createElement("div"); noticeBox.className = "notice-container"; document.body.appendChild(noticeBox); }
+        if (!noticeBox || !noticeBox.isConnected) { noticeBox = document.createElement("div"); noticeBox.className = "notice-container"; Cur.body.appendChild(noticeBox); }
         this.containerEl = document.createElement("div");
         this.containerEl.className = "notice";
         this.messageEl = this.containerEl.appendChild(document.createElement("div"));
@@ -193,7 +193,7 @@
         if (ms > 0) this._t = setTimeout(() => this.hide(), ms);
         touch();
       }
-      setMessage(m) { if (m instanceof Node) { this.messageEl.textContent = ""; this.messageEl.appendChild(m); } else this.messageEl.textContent = m == null ? "" : String(m); touch(); return this; }
+      setMessage(m) { if (Cur.isNode(m)) { this.messageEl.textContent = ""; this.messageEl.appendChild(m); } else this.messageEl.textContent = m == null ? "" : String(m); touch(); return this; }
       hide() { clearTimeout(this._t); this.containerEl.remove(); const i = notices.indexOf(this); if (i >= 0) notices.splice(i, 1); touch(); }
     }
     for (const k of ["containerEl", "messageEl", "noticeEl"])   // declared on the class; every instance sets its own
@@ -241,7 +241,7 @@
       }
     }
     const scopes = [];
-    window.addEventListener("keydown", e => {   // a pushed scope (open plugin Modal / keymap.pushScope) sees keys first
+    Cur.onWin("keydown", e => {   // a pushed scope (open plugin Modal / keymap.pushScope) sees keys first
       const s = scopes[scopes.length - 1];
       if (!s) return;
       if (s.handle(e) === false) e.stopImmediatePropagation();
@@ -260,7 +260,7 @@
     const bridge = { editor: null };
     const statusBox = () => {
       let b = document.getElementById("os-plugin-statusbar");
-      if (!b) { b = document.createElement("div"); b.id = "os-plugin-statusbar"; b.className = "status-bar os-plugin-statusbar"; document.body.appendChild(b); }
+      if (!b) { b = document.createElement("div"); b.id = "os-plugin-statusbar"; b.className = "status-bar os-plugin-statusbar"; Cur.body.appendChild(b); }
       return b;
     };
 

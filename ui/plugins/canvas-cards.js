@@ -244,7 +244,7 @@
     const a = mk("a", "ext");
     a.href = url; a.hidden = true;
     a.addEventListener("click", e => e.preventDefault());
-    document.body.appendChild(a);
+    Cur.body.appendChild(a);
     try { a.click(); } finally { a.remove(); }
     ST.ext = url; ST.extN++;
     ping(ctx);
@@ -426,7 +426,7 @@
     const files = sugFiles(node._ccCtx && node._ccCtx.app, at.q);
     if (!files.length) { sugClose(node); return; }
     if (!g.el) {
-      g.el = mk("div", "canvas-link-suggest", document.body);
+      g.el = mk("div", "canvas-link-suggest", Cur.body);
       g.list = mk("div", "canvas-link-suggest-list", g.el);
       mk("div", "canvas-link-suggest-foot", g.el).textContent = "↑↓ choose · ↵ insert · esc dismiss";
       g.el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });

@@ -41,14 +41,14 @@
       open() {
         if (this._open) return;
         this._open = true;
-        this._prevFocus = document.activeElement;
-        document.body.appendChild(this.containerEl);
+        this._prevFocus = Cur.active;
+        Cur.body.appendChild(this.containerEl);
         openModals.push(this); scopes.push(this.scope);
         try { this.onOpen(); } catch (e) { console.error("[plugin] Modal.onOpen:", e); }
         /* plug-val: stock moves focus into a freshly opened modal: when onOpen focused nothing inside it, the first
            button / field takes focus, so Return answers obsidian-git's Discard modal (stock-F23-a.png: focus ring
            on "Discard all 8 files"); before, the keys went to the editor behind the modal */
-        if (!this.modalEl.contains(document.activeElement)) try {
+        if (!this.modalEl.contains(Cur.active)) try {
           const f = this.contentEl.querySelector("button, input:not([type=hidden]), textarea, select, [tabindex]:not([tabindex='-1'])")
             || this.modalEl.querySelector(".modal-button-container button");
           if (f) f.focus();
@@ -75,7 +75,7 @@
       onOpen() {}
       onClose() {}
       setTitle(t) { this.titleEl.textContent = t; return this; }
-      setContent(c) { this.contentEl.textContent = ""; if (c instanceof Node) this.contentEl.appendChild(c); else this.contentEl.textContent = String(c); return this; }
+      setContent(c) { this.contentEl.textContent = ""; if (Cur.isNode(c)) this.contentEl.appendChild(c); else this.contentEl.textContent = String(c); return this; }
       /* plug-val3: stock Modal.setDimBackground(dim) toggles the backdrop dimming (container class mod-dim, on by default).
          Excalidraw's FloatingModal (Frame Settings) calls it from its constructor, so without it the command threw a
          TypeError and no modal opened (E19) */
@@ -341,8 +341,8 @@
         this.components = [];
         this.errorEl = null;
       }
-      setName(n) { if (n instanceof Node) { this.nameEl.empty(); this.nameEl.appendChild(n); } else this.nameEl.setText(n == null ? "" : String(n)); return this; }
-      setDesc(d) { if (d instanceof Node) { this.descEl.empty(); this.descEl.appendChild(d); } else this.descEl.setText(d == null ? "" : String(d)); return this; }
+      setName(n) { if (Cur.isNode(n)) { this.nameEl.empty(); this.nameEl.appendChild(n); } else this.nameEl.setText(n == null ? "" : String(n)); return this; }
+      setDesc(d) { if (Cur.isNode(d)) { this.descEl.empty(); this.descEl.appendChild(d); } else this.descEl.setText(d == null ? "" : String(d)); return this; }
       /* api-settings: a persistent validation message; empty / null clears it. Stock draws it under the row's control,
          right-aligned in the warning colour (templater Template hotkey "This template already has a hotkey") */
       setErrorMessage(msg) {
@@ -492,7 +492,7 @@
       if (def.name != null) s.setName(def.name);
       /* a DocumentFragment desc empties itself into the first render; keep its nodes so a re-render (back from a
          sub-page, sdRender) moves the same nodes, listeners included, into the new row (templater documentation links) */
-      if (def.desc instanceof DocumentFragment) {
+      if (Cur.isNode(def.desc) && def.desc.nodeType === 11) {
         if (!def._descNodes || def.desc.childNodes.length) def._descNodes = Array.from(def.desc.childNodes);
         const f = document.createDocumentFragment(); for (const n of def._descNodes) f.appendChild(n);
         s.setDesc(f);
@@ -541,7 +541,7 @@
       const kids = items.map((it, i) => sdDef(d, g, it, i, isList ? def : null));
       if (isList && !items.length && def.emptyState != null) {
         const e = g.listEl.createDiv({ cls: "setting-list-empty" });
-        if (def.emptyState instanceof Node) e.appendChild(def.emptyState); else e.textContent = String(def.emptyState);
+        if (Cur.isNode(def.emptyState)) e.appendChild(def.emptyState); else e.textContent = String(def.emptyState);
       }
       if (def.search && typeof def.search.match === "function") {
         const qs = d.tab._queries || (d.tab._queries = Object.create(null));
@@ -690,7 +690,7 @@
         this._headCtl = null; this._searchEl = null;
         this.listEl = this.groupEl.createDiv({ cls: "setting-items" });
       }
-      setHeading(t) { this.headerEl.hidden = false; this._headText.textContent = ""; if (t instanceof Node) this._headText.appendChild(t); else this._headText.textContent = String(t); return this; }
+      setHeading(t) { this.headerEl.hidden = false; this._headText.textContent = ""; if (Cur.isNode(t)) this._headText.appendChild(t); else this._headText.textContent = String(t); return this; }
       addClass(...c) { for (const x of c) if (x) this.groupEl.addClass(x); return this; }
       addSetting(cb) { const s = new Setting(this.listEl); if (cb) cb(s); return this; }
       addSearch(cb) {
@@ -768,7 +768,7 @@
         this.dom.onmousedown = e => e.stopPropagation();
         this.dom.onclick = e => { if (this.disabled) return; menu.hide(); if (this.callback) try { this.callback(e); } catch (er) { console.error("[plugin] menu item:", er); } };
       }
-      setTitle(t) { if (t instanceof Node) { this.titleEl.textContent = ""; this.titleEl.appendChild(t); } else this.titleEl.textContent = t; return this; }
+      setTitle(t) { if (Cur.isNode(t)) { this.titleEl.textContent = ""; this.titleEl.appendChild(t); } else this.titleEl.textContent = t; return this; }
       setIcon(i) { if (i) setIcon(this.iconEl, i); else this.iconEl.textContent = ""; return this; }
       setChecked(c) { this.dom.classList.toggle("mod-checked", !!c); return this; }
       setDisabled(d) { this.disabled = !!d; this.dom.classList.toggle("dis", !!d); return this; }
@@ -781,7 +781,7 @@
     class Menu extends Component {
       constructor() { super(); this.items = []; this._hide = []; this.dom = null; this.parentEl = null; }
       /* the element the menu belongs to; it carries has-active-menu while the menu is shown */
-      setParentElement(el) { this.parentEl = el instanceof Element ? el : null; return this; }
+      setParentElement(el) { this.parentEl = Cur.isEl(el) ? el : null; return this; }
       /* a history "back" dismisses the menu */
       onHistoryBack() { this.hide(); }
       setNoIcon() { return this; }
@@ -802,7 +802,7 @@
         }
         this.dom = m;
         if (typeof placeMenu === "function") placeMenu(m, p.x, p.y);
-        else { m.style.left = p.x + "px"; m.style.top = p.y + "px"; document.body.appendChild(m); }
+        else { m.style.left = p.x + "px"; m.style.top = p.y + "px"; Cur.body.appendChild(m); }
         if (this.parentEl) this.parentEl.addClass("has-active-menu");
         this.load();
         // main.js closes menus from its document mousedown / Escape; notice that
@@ -987,7 +987,7 @@
         const q = this.getValue();
         Promise.resolve().then(() => this.getSuggestions(q)).then(items => {
           this._items = (items || []).slice(0, this.limit || 100); this._sel = 0;
-          if (!this._items.length || document.activeElement !== this.textInputEl) { this.close(); return; }
+          if (!this._items.length || Cur.active !== this.textInputEl) { this.close(); return; }
           this._draw();
         }).catch(e => console.error("[plugin] AbstractInputSuggest.getSuggestions:", e));
       }
@@ -1002,7 +1002,7 @@
         });
         const r = this.textInputEl.getBoundingClientRect();
         Object.assign(el.style, { position: "fixed", left: r.left + "px", top: r.bottom + "px", minWidth: r.width + "px", zIndex: 1000 });
-        if (el.parentNode !== document.body) document.body.appendChild(el);
+        if (el.parentNode !== Cur.body) Cur.body.appendChild(el);
         el.hidden = false; this.open();
       }
       _choose(i, e) {

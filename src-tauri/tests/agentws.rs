@@ -42,6 +42,7 @@ fn the_agent_view_is_saved_and_restored_with_the_layout() {
     }
     js.push_str(include_str!("js/agentws.js"));
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(&js);
     if let Some(e) = ctx.exception() {
         panic!("threw {}", e.to_str());

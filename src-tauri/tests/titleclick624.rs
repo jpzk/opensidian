@@ -81,6 +81,7 @@ fn ev(c: &javascriptcore::Context, js: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ev(&c, DOM);
     for f in ["titleBox", "openTitleEdit", "titlePress", "onTitleRepress", "onTitleScroll", "closeTitleEdit", "onTitleKey",
               "onTitleBlur", "commitTitleEdit", "titleCheck", "onTitleInput"] {

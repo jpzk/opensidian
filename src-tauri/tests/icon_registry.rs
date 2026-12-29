@@ -210,6 +210,7 @@ return out.join("\n");
 #[test]
 fn icon_registry_and_plugin_icon_api() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("DOM stub did not load: {}", e.to_str()); }
     ctx.evaluate(&read("ui/icons.js"));

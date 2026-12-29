@@ -44,7 +44,7 @@
     if (!open()) return;
     const pg = document.getElementById("spage"); if (!pg) return;
     const sc = []; for (let e = pg; e && e !== document.documentElement; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
-    const a = document.activeElement; let fk = null, fi = -1, fr = null;
+    const a = Cur.active; let fk = null, fi = -1, fr = null;
     if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fr = rowOf(a); fi = twins(pg, a.tagName, fk, fr).indexOf(a); }
     build(pg);
     for (const [e, t, l] of sc) { e.scrollTop = t; e.scrollLeft = l; }
@@ -133,7 +133,7 @@
     const b = el("button", "sbtn", tr("agent-select", "Select"));
     b.onclick = ev => {
       ev.stopPropagation();
-      const s = window.getSelection(), rg = document.createRange();
+      const s = Cur.sel(), rg = document.createRange();
       rg.selectNodeContents(pre); s.removeAllRanges(); s.addRange(rg);
     };
     r.appendChild(b);
@@ -462,8 +462,8 @@
         return b.closest("[data-agentclient]").dataset.agentclient + "@" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2);
       }).join(";") : "") + "]" +
       " [agentfoc:" + (() => {
-        const a = document.activeElement;
-        if (!pg || !a || a === document.body || !pg.contains(a)) return "none";
+        const a = Cur.active;
+        if (!pg || !a || a === Cur.body || !pg.contains(a)) return "none";
         const rw = a.closest("[data-agentclient]");
         if (rw) return "rv=" + rw.dataset.agentclient;
         return a.dataset.agent === "clients-head" ? "clients-head" : "other";
@@ -763,7 +763,7 @@
     else if (stokU != null) { if (stokU) out.push(stokU); }
     else if (typeof updToastShell === "function" && document.body) {
       u = updToastShell(); u.style.cssText = "position:fixed!important;left:-10000px!important;visibility:hidden!important";
-      document.body.appendChild(u);
+      Cur.body.appendChild(u);
       try { stokU = "u=" + ncard(u); out.push(stokU); } finally { u.remove(); }
     }
     out.push("vw=" + innerWidth + "," + innerHeight);

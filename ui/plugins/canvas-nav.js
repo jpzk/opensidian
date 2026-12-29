@@ -214,8 +214,8 @@
   function closeSettings(c) {
     const s = c._cvnav; if (!s || !s.menu) return;
     s.menu.remove(); s.menu = null;
-    document.removeEventListener("keydown", s.menuKey, true);
-    document.removeEventListener("pointerdown", s.menuAway, true);
+    Cur.off("keydown", s.menuKey, true);
+    Cur.off("pointerdown", s.menuAway, true);
     ping(c);
   }
   function openSettings(c) {
@@ -249,8 +249,8 @@
     }
     s.menuKey = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSettings(c); } };
     s.menuAway = e => { if (s.menu && !s.menu.contains(e.target) && !(s.btn.set && s.btn.set.contains(e.target))) closeSettings(c); };
-    document.addEventListener("keydown", s.menuKey, true);
-    document.addEventListener("pointerdown", s.menuAway, true);
+    Cur.on("keydown", s.menuKey, true);
+    Cur.on("pointerdown", s.menuAway, true);
     c.wrapperEl.appendChild(m); s.menu = m;
     ping(c);
   }
@@ -303,8 +303,8 @@
       help = this; ping(c);
     };
     const esc = e => { if (e.key === "Escape" && help === m) { e.preventDefault(); e.stopPropagation(); m.close(); } };
-    m.onClose = function () { document.removeEventListener("keydown", esc, true); if (help === m) help = null; ping(c); };
-    document.addEventListener("keydown", esc, true);
+    m.onClose = function () { Cur.off("keydown", esc, true); if (help === m) help = null; ping(c); };
+    Cur.on("keydown", esc, true);
     m.open();
   }
   const groupsOf = c => [...c.nodes.values()].filter(n => n.data.type === "group");
@@ -439,7 +439,7 @@
     hideTip();
     const t = document.createElement("div");
     t.className = "canvas-control-tip"; t.textContent = b.dataset.tip;
-    document.body.appendChild(t);
+    Cur.body.appendChild(t);
     const r = b.getBoundingClientRect(), tr = t.getBoundingClientRect();
     t.style.left = Math.round(r.left - 8 - tr.width) + "px";
     t.style.top = Math.round(r.top + r.height / 2 - tr.height / 2) + "px";
@@ -487,11 +487,11 @@
     el.addEventListener("pointerdown", hideTip, true);
     el.addEventListener("wheel", hideTip, { passive: true });
   }
-  window.addEventListener("keyup", e => { if (e.key === " " || e.code === "Space") spaceUp(); }, true);
-  window.addEventListener("blur", spaceUp);
+  Cur.onWin("keyup", e => { if (e.key === " " || e.code === "Space") spaceUp(); }, true);
+  Cur.onWin("blur", spaceUp);
   // goal cvf-zoom CVR-C-068: Space held while the pointer is over a board arms Space + wheel / Space + drag even when
   // the keyboard focus is elsewhere (the file explorer row that opened the board); typing into a field is untouched
-  window.addEventListener("keydown", e => {
+  Cur.onWin("keydown", e => {
     if (!(e.key === " " || e.code === "Space") || e.ctrlKey || e.metaKey || e.altKey) return;
     const c = hover;
     if (!live(c) || inEditor(e.target) || (e.target && e.target.closest && e.target.closest(".modal-container, .modal, .menu"))) return;
@@ -606,7 +606,7 @@
       e.stopPropagation();
       d.x1 = e.clientX; d.y1 = e.clientY;
       if (!d.moved && Math.abs(d.x1 - d.x0) + Math.abs(d.y1 - d.y0) < 4) return;
-      if (!d.el) { d.el = document.createElement("div"); d.el.className = "cvn-cdrag-box"; document.body.appendChild(d.el); }
+      if (!d.el) { d.el = document.createElement("div"); d.el.className = "cvn-cdrag-box"; Cur.body.appendChild(d.el); }
       d.moved = true; box();
     }, true);
     const end = (e, cancel) => {
@@ -646,7 +646,7 @@
     if (tip && !(tip.b.isConnected && vis(tip.b))) { tip.el.remove(); tip = null; }   // its board went away (no ping: we are the census)
     if (tip && tip.c === c) { const r = tip.el.getBoundingClientRect(); t += " [cvtip:" + tip.el.textContent + "@" + [r.x, r.y, r.width, r.height].map(Math.round).join(",") + "]"; }
     if (s.btn.set) t += " [cvseticon:" + (s.btn.set.dataset.icon || "gear") + "]";
-    { const sl = document.getSelection(); t += " [cvdocsel:" + (sl ? String(sl).length : 0) + "]"; }
+    { const sl = Cur.sel(); t += " [cvdocsel:" + (sl ? String(sl).length : 0) + "]"; }
     const sz = parseFloat(getComputedStyle(w).backgroundSize);
     if (isFinite(sz)) t += " [cvgrid:sz=" + Math.round(sz * 100) / 100 + "|z=" + (w.dataset.zoom || "1") + "]";
     const o = c.options || {};

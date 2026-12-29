@@ -81,7 +81,7 @@
   const TYPING_MS = 1500, TYPING_WAIT_MS = 4000;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   let typedAt = 0;
-  document.addEventListener("keydown", e => {
+  Cur.on("keydown", e => {
     const el = e.target;
     if (el && el.closest && el.closest("#main .cm-editor")) typedAt = Date.now();
   }, true);

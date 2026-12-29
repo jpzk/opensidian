@@ -75,6 +75,7 @@ var DONE = '';
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     let mk = src.lines().find(|l| l.starts_with("const modKey = ")).expect("const modKey not in ui/main.js");

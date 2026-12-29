@@ -263,8 +263,8 @@
     let held = null, sel = null, keepFocus = false;
     function refocus() {
       if (!keepFocus || !sel) return;
-      let a = null; try { a = document.activeElement; } catch (_) { return; }
-      if (a && a !== document.body && a.isConnected !== false) return;   // something else holds the keyboard
+      let a = null; try { a = Cur.active; } catch (_) { return; }
+      if (a && a !== Cur.body && a.isConnected !== false) return;   // something else holds the keyboard
       const td = tdOf(sel.path, sel.ci);
       if (td && !td.classList.contains("is-editing") && typeof td.focus === "function") try { td.focus({ preventScroll: true }); } catch (_) {}
     }
@@ -290,7 +290,7 @@
       // outside the table disarms it; render() hands focus back to the selected td while armed and nothing else holds it.
       tbody.addEventListener("focusin", ev => { keepFocus = !!(ev.target && ev.target.closest && ev.target.closest(".bases-td")); });
       tbody.addEventListener("focusout", ev => { if (ev.relatedTarget && !tbody.contains(ev.relatedTarget)) keepFocus = false; });
-      try { document.addEventListener("mousedown", ev => { if (!tbody.contains(ev.target)) keepFocus = false; }, true); } catch (_) {}
+      try { Cur.on("mousedown", ev => { if (!tbody.contains(ev.target)) keepFocus = false; }, true); } catch (_) {}
     }
     function hold(path, ci, node) { held = node ? { path, ci, el: node } : null; }
     function release() { held = null; }

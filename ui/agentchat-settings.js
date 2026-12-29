@@ -32,10 +32,10 @@
   // list is a native menu that keeps the release)
   let down = false, late = false;
   const up = () => { down = false; if (late) { late = false; setTimeout(rebuild, 0); } };
-  document.addEventListener("pointerdown", ev => { down = ev.button === 0 && !(ev.target.closest && ev.target.closest("select")); }, true);
-  document.addEventListener("pointerup", up, true);
-  document.addEventListener("pointercancel", up, true);
-  window.addEventListener("blur", up);
+  Cur.on("pointerdown", ev => { down = ev.button === 0 && !(ev.target.closest && ev.target.closest("select")); }, true);
+  Cur.on("pointerup", up, true);
+  Cur.on("pointercancel", up, true);
+  Cur.onWin("blur", up);
   // the control that has the focus, found again after a redraw (Tab from an autosaved field moves on)
   const fkey = e => [e.tagName, e.dataset.acsin, e.dataset.acs, e.getAttribute("aria-label")].join("|");
   const peers = (pg, k) => Array.from(pg.querySelectorAll("button,input,select,textarea,summary,[tabindex]")).filter(e => fkey(e) === k);
@@ -43,7 +43,7 @@
     if (!open()) return;
     if (down) { late = true; return; }
     const pg = document.getElementById("spage"); if (!pg) return;
-    const y = pg.scrollTop, f = pg.contains(document.activeElement) ? document.activeElement : null;
+    const y = pg.scrollTop, f = pg.contains(Cur.active) ? Cur.active : null;
     const k = f && fkey(f), n = f ? peers(pg, k).indexOf(f) : -1, s = f && typeof f.selectionStart === "number" ? [f.selectionStart, f.selectionEnd] : null;
     build(pg);
     const g = n >= 0 ? peers(pg, k)[n] : null;
@@ -85,7 +85,7 @@
       call(cmd, args, r => { if (keep[k] === v) delete keep[k]; if (after) after(r); }, k);
     };
     i.oninput = () => { keep[k] = i.value; sent = null; };
-    i.onblur = () => { if (i.isConnected && document.activeElement !== i) save(); };   // not when only the window lost the focus
+    i.onblur = () => { if (i.isConnected && Cur.active !== i) save(); };   // not when only the window lost the focus
     i.onkeydown = ev => {
       if (ev.key === "Escape") return save();
       ev.stopPropagation();

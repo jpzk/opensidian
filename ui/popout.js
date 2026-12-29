@@ -22,6 +22,7 @@ const Popout = {
     for (const a of [...doc.documentElement.attributes]) if (!H.hasAttribute(a.name)) doc.documentElement.removeAttribute(a.name);
     for (const a of H.attributes) if (doc.documentElement.getAttribute(a.name) !== a.value) doc.documentElement.setAttribute(a.name, a.value);
     doc.body.className = document.body.className + " is-popout-window";
+    doc.body.classList.toggle("window-focused", doc.hasFocus());   // each window has its own
     const b = document.body.getAttribute("style");
     if (b) doc.body.setAttribute("style", b); else doc.body.removeAttribute("style");
     // same list, same text -> the nodes stay (a new <link> would flash unstyled); else only what differs is replaced
@@ -68,11 +69,11 @@ const Popout = {
     const r = { label, win, host, last: g, root: { dir: "row", children: [g], fractions: [1] } };
     host.id = "main";                              // style.css lays out #main > .split > .pane
     Popout.dress(doc);
-    host.append(layoutEl(r.root)); doc.body.append(host);
+    const box = doc.createElement("div"); box.className = "app-container";   // as index.html: style.css and themes lay out .app-container > #main
+    host.append(layoutEl(r.root)); box.append(host); doc.body.append(box);
     Popout.wins.set(label, r);
+    Cur.join(win);                                 // before our own: menus, dialogs and every hotkey now work in it (ui/curdoc.js)
     win.addEventListener("focus", () => { if (!r.closing) focusGroup(leaves(r.root).includes(r.last) ? r.last : leaves(r.root)[0]); });
-    win.addEventListener("keydown", e => Popout.key(r, e));
-    doc.addEventListener("contextmenu", e => e.preventDefault());   // our menus live in the main document
     Popout.watchOn();
     return r;
   },
@@ -105,15 +106,6 @@ const Popout = {
     if (g.active >= g.tabs.length) g.active = g.tabs.length - 1; else if (i < g.active) g.active--;
   },
   settle(g) { return g.tabs.length || lonePane(g) ? loadActive(g) : collapseGroup(g, "popout"); },
-
-  key(r, e) {
-    if (e.defaultPrevented) return;
-    const g = r.last;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w") {
-      e.preventDefault();
-      if (g.active >= 0) closeTab(g, g.active); else closeEmptyLeaf(g);
-    }
-  },
 
   /* does tab t hold text its file does not have? The shown tab's buffer, or a background tab's own view */
   dirty(g, t) {
@@ -150,6 +142,7 @@ const Popout = {
   drop(r) {
     const gs = leaves(r.root);
     Popout.wins.delete(r.label);
+    Cur.leave(r.win);
     for (const g of gs) {
       clearTimeout(g.saveT); g.saveT = null;
       if (g.sim) cancelAnimationFrame(g.sim);      // a graph's machinery, as collapseGroup retires it

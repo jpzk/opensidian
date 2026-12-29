@@ -77,7 +77,7 @@
     if (!app) return null;
     if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) {
       const k = window.devicePixelRatio || 1;
-      return boardAt(document.elementFromPoint(at.x / k, at.y / k));
+      return boardAt(Cur.doc.elementFromPoint(at.x / k, at.y / k));
     }
     return activeBoard();
   }
@@ -304,7 +304,7 @@
      Census: [cvdropbm:<kind>|n=<cards added>|ref=<refused entries>|cap=<cap>] */
   function boardUnder(x, y) {
     if (!app || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-    const c = boardAt(document.elementFromPoint(x, y));
+    const c = boardAt(Cur.doc.elementFromPoint(x, y));
     return c && !ro(c) ? c : null;
   }
   const isPathNode = o => !!o && typeof o === "object" && typeof o.path === "string" && o.path !== "" &&
@@ -425,13 +425,13 @@
     catcher.tabIndex = -1;
     catcher.style.cssText = "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;opacity:0";
     catcher.addEventListener("paste", onPaste);
-    document.body.appendChild(catcher);
+    Cur.body.appendChild(catcher);
     return catcher;
   }
   function giveBack() {
     const p = pasteFor; pasteFor = null;
     if (catcher) catcher.textContent = "";
-    if (p && p.back && p.back.isConnected && document.activeElement === catcher) try { p.back.focus({ preventScroll: true }); } catch (_) {}
+    if (p && p.back && p.back.isConnected && Cur.active === catcher) try { p.back.focus({ preventScroll: true }); } catch (_) {}
   }
   /* goal cvf-drop: the OS clipboard wins (stock, CVR-A-035/036, C-057/058/059). Ctrl+V on a board: cv-history's key entry asks
      pasteKey() first (coordinator grant 2026-10-26): text -> a 250x60 text card centred on the view, opened for editing (the literal
@@ -444,11 +444,11 @@
     if (!app || !c || !c.selection || !c.selection.size) return;
     const ids = new Set([...c.selection].map(n => n.id));
     const txt = JSON.stringify({ nodes: [...c.selection].map(n => n.data), edges: [...c.edges.values()].filter(x => ids.has(x.fromNode) && ids.has(x.toNode)) });
-    const k = catcherEl(), back = document.activeElement;
+    const k = catcherEl(), back = Cur.active;
     let ok = false;
     try {
       k.textContent = txt; k.focus({ preventScroll: true });
-      const r = document.createRange(); r.selectNodeContents(k); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      const r = document.createRange(); r.selectNodeContents(k); const s = Cur.sel(); s.removeAllRanges(); s.addRange(r);
       ok = document.execCommand("copy");
       s.removeAllRanges();
     } catch (_) { ok = false; }
@@ -498,11 +498,11 @@
      cv-history pastes it (old road). */
   function pasteKey(c) {
     if (!app || !c || ro(c) || copyFailed) return false;
-    pasteFor = { c, back: document.activeElement };
+    pasteFor = { c, back: Cur.active };
     const k = catcherEl();
     k.textContent = "";
     k.focus({ preventScroll: true });
-    try { const r = document.createRange(); r.selectNodeContents(k); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (_) {}
+    try { const r = document.createRange(); r.selectNodeContents(k); const s = Cur.sel(); s.removeAllRanges(); s.addRange(r); } catch (_) {}
     last.paste = "key|armed";
     setTimeout(() => {   // the paste (if any) ran inside this key's default action
       if (pasteFor && pasteFor.wantImg) return imgPaste(pasteFor);   // the engine put the image INTO the catcher (below)
@@ -514,7 +514,7 @@
   function onPasteKey(e) {   // only a key cv-history cannot see: focus on body, a board up
     if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== "v") return;
     if (!app) { last.paste = "key|no-app"; return; }
-    if (e.target !== document.body && e.target !== document.documentElement) return;
+    if (e.target !== Cur.body && e.target !== Cur.doc.documentElement) return;
     const c = activeBoard();
     if (!c || ro(c)) { last.paste = "key|no-board"; return ping(c); }
     if (!pasteKey(c)) { internalPaste(c); ping(c); }
@@ -659,20 +659,20 @@
   }
   const invG = () => { try { return typeof inv === "function" ? inv : null; } catch (_) { return null; } };   // main.js (global lexical)
   function ping(c) { try { if (typeof updateTitle === "function") updateTitle(); } catch (_) {} }
-  document.addEventListener("keydown", onPasteKey);
+  Cur.on("keydown", onPasteKey);
   // the paste lands where the engine puts it: the catcher when the focus move took, else the old focus (body / the
   // board wrapper) — a paste outside any editor while a board is up is the board's
-  document.addEventListener("paste", e => {
+  Cur.on("paste", e => {
     if (!app || e.defaultPrevented || (catcher && e.target === catcher) || inEd(e.target)) return;
-    const top = e.target === document.body || e.target === document.documentElement;
+    const top = e.target === Cur.body || e.target === Cur.doc.documentElement;
     const c = (pasteFor && pasteFor.c) || boardAt(e.target) || (top ? activeBoard() : null);
     if (!c) return;
     if (!pasteFor) pasteFor = { c, back: null };
     onPaste(e);
   });
 
-  document.addEventListener("dragover", onDragOver);   // the drop itself: canvas-menus' wrapper onDrop hands it to drop() (coordinator grant)
-  document.addEventListener("pointermove", e => {
+  Cur.on("dragover", onDragOver);   // the drop itself: canvas-menus' wrapper onDrop hands it to drop() (coordinator grant)
+  Cur.on("pointermove", e => {
     const w = e.target && e.target.closest ? e.target.closest(".canvas-wrapper") : null;
     if (w) ptr = { x: e.clientX, y: e.clientY, w };
   }, true);

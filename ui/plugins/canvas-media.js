@@ -179,7 +179,7 @@
     const focus = () => {
       try { const ed = node.editorApi(); if (ed && typeof ed.focus === "function") ed.focus(); } catch (_) {}
       const cm = node.contentEl.querySelector(".cm-content");
-      if (cm && !node.containerEl.contains(document.activeElement)) try { cm.focus(); } catch (_) {}
+      if (cm && !node.containerEl.contains(Cur.active)) try { cm.focus(); } catch (_) {}
       ping(ctx);
     };
     focus(); setTimeout(focus, 80); setTimeout(focus, 250);
@@ -290,7 +290,7 @@
     const go = n => { const ps = pages(), b = box(); if (!b || !ps.length || !(n >= 1)) return sync(); const im = ps[Math.min(ps.length, n) - 1]; b.scrollTop = im.offsetTop; sync(); };
     const sync = () => {
       const n = parseInt(s.dataset.of, 10) || 0;
-      if (document.activeElement !== inp) inp.value = s.dataset.cur || "1";
+      if (Cur.active !== inp) inp.value = s.dataset.cur || "1";
       of.textContent = "of " + n;
       if (list.childElementCount !== n) {
         list.textContent = "";
@@ -325,7 +325,7 @@
   }
 
   // a double-click on a media / PDF / missing card only selects it; on a canvas card it opens that canvas here
-  window.addEventListener("dblclick", e => {
+  Cur.onWin("dblclick", e => {
     let node = null;
     for (const el of (document.elementsFromPoint ? document.elementsFromPoint(e.clientX, e.clientY) : [])) {
       const c = el.closest && el.closest(".canvas-node");
@@ -369,7 +369,7 @@
         const bs = [...n.contentEl.querySelectorAll(".cvm-missing-btns button")].filter(vis);
         if (bs.length) t += " [cvmb:" + id + "|" + bs.map(b => b.dataset.cvm + "@" + c(b)).join("|") + "]";
       } else if (m.k === "note") {
-        s += "|ed=" + (n.isEditing ? 1 : 0) + "|fo=" + (n.containerEl.contains(document.activeElement) ? 1 : 0);
+        s += "|ed=" + (n.isEditing ? 1 : 0) + "|fo=" + (n.containerEl.contains(Cur.active) ? 1 : 0);
       } else if (m.k === "pdf" && m.s && m.s.isConnected) {
         const S = m.s, bar = S.querySelector(".pdf-toolbar"), parts = [];
         const at = (name, el) => { if (vis(el)) parts.push(name + "@" + c(el)); };

@@ -63,6 +63,7 @@ fn line(src: &str, head: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     let prelude = r#"
       var I18N = { m: function (s) { return s; } };
       var DIS_WIN = "single window";

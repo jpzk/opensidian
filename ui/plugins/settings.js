@@ -685,7 +685,7 @@
 
   /* the dropdown: our own small menu under the control (no native popup — the census sees its options) */
   let spMenu = null;
-  function closeSpMenu() { if (spMenu) { spMenu.remove(); spMenu = null; document.removeEventListener("mousedown", spAway, true); } }
+  function closeSpMenu() { if (spMenu) { spMenu.remove(); spMenu = null; Cur.off("mousedown", spAway, true); } }
   function spAway(ev) { if (spMenu && !spMenu.contains(ev.target)) closeSpMenu(); }
   function dropdown(ctl, key, opts, st) {
     // goal excal-settings: st = another options store (get / set / norm / rebuild / ds = the census data key); default Canvas
@@ -719,14 +719,14 @@
         it.onclick = e => { e.stopPropagation(); closeSpMenu(); st.set({ [key]: sv(o) }); st.rebuild(); };
         m.appendChild(it);
       }
-      document.body.appendChild(m); spMenu = m;
+      Cur.body.appendChild(m); spMenu = m;
       // goal excal-settings: a dropdown low in the window opened its list past the bottom edge, so the last options
       // (Pen mode "Always") could not be clicked: open upwards when there is no room below, else keep it on screen
-      const mh = m.getBoundingClientRect().height, vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const mh = m.getBoundingClientRect().height, vh = Cur.win.innerHeight || document.documentElement.clientHeight || 0;
       if (vh && b.bottom + 2 + mh > vh - 4) {
         m.style.top = Math.round(b.top - 2 - mh >= 4 ? b.top - 2 - mh : Math.max(4, vh - 4 - mh)) + "px";
       }
-      document.addEventListener("mousedown", spAway, true);
+      Cur.on("mousedown", spAway, true);
       if (typeof updateTitle === "function") updateTitle();
     };
     d.onmousedown = ev => ev.stopPropagation();

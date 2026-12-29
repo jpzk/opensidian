@@ -149,7 +149,7 @@
     const ctl = () => [cb, no, later, now];
     const keys = ev => {
       if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); close(); return; }
-      const c = ctl(), at = c.indexOf(document.activeElement);
+      const c = ctl(), at = c.indexOf(Cur.active);
       if (ev.key === "Tab") {
         ev.preventDefault(); ev.stopImmediatePropagation();
         c[at < 0 ? 1 : (at + (ev.shiftKey ? c.length - 1 : 1)) % c.length].focus();
@@ -158,7 +158,7 @@
       if (at < 0) { ev.preventDefault(); ev.stopImmediatePropagation(); no.focus(); }
     };
     const close = () => {
-      ldOpen = false; window.removeEventListener("keydown", keys, true); box.remove();
+      ldOpen = false; Cur.offWin("keydown", keys, true); box.remove();
       if (typeof updateTitle === "function") updateTitle();
     };
     const go = async restart => {
@@ -169,8 +169,8 @@
     };
     no.onclick = close; later.onclick = () => go(false); now.onclick = () => go(true);
     box.onmousedown = ev => { if (ev.target === box) ev.preventDefault(); };   // a scrim click keeps focus in the card
-    window.addEventListener("keydown", keys, true);
-    document.body.appendChild(box);
+    Cur.onWin("keydown", keys, true);
+    Cur.body.appendChild(box);
     // PR #193 review: the default (Enter) is the SAFE choice — Cancel, never "restart now"
     no.focus();
     if (typeof updateTitle === "function") updateTitle();
@@ -189,7 +189,7 @@
       // the bar it squeezed the name to an ellipsis); body (fixed) only if the bar does not exist.
       const vb = document.getElementById("vbar");
       if (vb && vb.parentNode) vb.parentNode.insertBefore(m, vb);
-      else document.body.appendChild(m);
+      else Cur.body.appendChild(m);
     }
     if (m) m.hidden = !R.lockdown;
     try { if (typeof pushTitle === "function" && tWant) pushTitle(tWant); } catch (_) {}
@@ -303,7 +303,7 @@
     let ld = " [secl:" + (R.lockdown ? 1 : 0) + "/" + (R.stored.lockdown ? 1 : 0) + "/" + (ldOpen ? 1 : 0) + "]";
     ld += sbTok(); // #293: only while the Security pane is open
     // [secd:<id of the focused control>] while the confirm is up (default focus = ld-no)
-    if (ldOpen) { const a = document.activeElement; ld += " [secd:" + (a && a.id ? a.id : "-") + "]"; }
+    if (ldOpen) { const a = Cur.active; ld += " [secd:" + (a && a.id ? a.id : "-") + "]"; }
     // [secm:<marker rect>|<vault-name rect>] x,y,w,h while the marker shows: the harness intersects them
     const m = document.getElementById("seclock"), vs = document.getElementById("vswitch");
     if (R.lockdown && m && !m.hidden) {

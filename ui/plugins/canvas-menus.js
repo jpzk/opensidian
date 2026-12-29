@@ -175,7 +175,7 @@
     let typed = false;
     input.addEventListener("keydown", () => { typed = true; }, { once: true });
     const grab = sel => {
-      if (!m.containerEl.isConnected || typed || document.activeElement === input) return;
+      if (!m.containerEl.isConnected || typed || Cur.active === input) return;
       try { input.focus(); if (sel) input.select(); } catch (_) {}
     };
     setTimeout(() => { grab(true); later(c); }, 0);
@@ -304,20 +304,20 @@
   }
   function makeGroup(c, nodes) { const g = groupAround(c, nodes); if (g) editLabel(c, g); return g; }
   function copyText(t) {
-    const back = document.activeElement, ta = el("textarea", "", document.body);
+    const back = Cur.active, ta = el("textarea", "", Cur.body);
     ta.value = t; ta.setAttribute("readonly", "");
     ta.style.cssText = "position:fixed;left:-10000px;top:0;width:10px;height:10px;opacity:0";
     const on = e => { try { e.clipboardData.setData("text/plain", t); e.preventDefault(); } catch (_) {} };
-    document.addEventListener("copy", on, true);
+    Cur.on("copy", on, true);
     try { ta.focus(); ta.select(); document.execCommand("copy"); } catch (_) {}
-    document.removeEventListener("copy", on, true);
+    Cur.off("copy", on, true);
     ta.remove();
     try { if (back && back.focus) back.focus({ preventScroll: true }); } catch (_) {}
   }
   // the app's external-link gate: main.js hands a click on an a.ext to the OS browser
   function openExt(url) {
     if (!/^https?:\/\//i.test(String(url || ""))) return;
-    const a = el("a", "ext", document.body);
+    const a = el("a", "ext", Cur.body);
     a.href = url; a.hidden = true;
     a.addEventListener("click", e => e.preventDefault());
     try { a.click(); } finally { a.remove(); }
@@ -438,8 +438,8 @@
         if (o.off || !fn) return;
         // the click on the menu row left the focus on <body>: give it back to the board first, so its
         // keys (Ctrl+Z after Paste) work and a prompt the action opens returns the focus there
-        const a = document.activeElement;
-        if ((!a || a === document.body) && c.wrapperEl && c.wrapperEl.isConnected) try { c.wrapperEl.focus({ preventScroll: true }); } catch (_) {}
+        const a = Cur.active;
+        if ((!a || a === Cur.body) && c.wrapperEl && c.wrapperEl.isConnected) try { c.wrapperEl.focus({ preventScroll: true }); } catch (_) {}
         try { const r = fn(); if (r && typeof r.catch === "function") r.catch(er => console.error("[canvas] menu:", er)); } catch (er) { console.error("[canvas] menu:", er); }
       });
     });
@@ -555,8 +555,8 @@
       ev.preventDefault(); ev.stopImmediatePropagation();
       m.hide(); later(c);
     };
-    window.addEventListener("keydown", esc, true);
-    m.onHide(() => { window.removeEventListener("keydown", esc, true); later(c); });
+    Cur.onWin("keydown", esc, true);
+    m.onHide(() => { Cur.offWin("keydown", esc, true); later(c); });
     later(c);
   }
 

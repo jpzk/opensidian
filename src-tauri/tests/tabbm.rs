@@ -52,6 +52,7 @@ fn func(src: &str, name: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // PLG stub: one live Excalidraw leaf whose view.file is the board's .md, one live canvas leaf
     ctx.evaluate(
         "var bmCache = []; var bmTree = [];\

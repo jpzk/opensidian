@@ -338,7 +338,7 @@ const EdMenu = (() => {
     const g = (typeof gOf === "function" && gOf(P)) || fg(), x = e.clientX, y = e.clientY;
     const go = fn => () => { closeMenu(); fn(); };
     const a = e.target.closest("a.wiki, a.internal-link, a.ext");
-    const s = getSelection(), st = s && !s.isCollapsed && P.contains(s.anchorNode) ? s.toString() : "";
+    const s = Cur.sel(), st = s && !s.isCollapsed && P.contains(s.anchorNode) ? s.toString() : "";
     let rows = null, mt = "";
     if (a && a.classList.contains("ext")) {
       const u = a.getAttribute("href");

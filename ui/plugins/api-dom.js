@@ -17,7 +17,7 @@
       if (o == null) return el;
       if (typeof o === "string") { el.className = o; return el; }
       if (o.cls) el.className = Array.isArray(o.cls) ? o.cls.join(" ") : o.cls;
-      if (o.text != null) { if (o.text instanceof Node) el.appendChild(o.text); else el.textContent = String(o.text); }
+      if (o.text != null) { if (Cur.isNode(o.text)) el.appendChild(o.text); else el.textContent = String(o.text); }
       if (o.attr) for (const [k, v] of Object.entries(o.attr)) { if (v == null || v === false) el.removeAttribute(k); else el.setAttribute(k, v === true ? "" : String(v)); }
       if (o.title != null) el.title = o.title;
       if (o.value != null && "value" in el) el.value = o.value;
@@ -69,7 +69,7 @@
       }
       const E = Element.prototype;
       def(E, "getText", function () { return this.textContent; });
-      def(E, "setText", function (v) { if (v instanceof Node) { this.empty(); this.appendChild(v); } else this.textContent = v == null ? "" : String(v); });
+      def(E, "setText", function (v) { if (Cur.isNode(v)) { this.empty(); this.appendChild(v); } else this.textContent = v == null ? "" : String(v); });
       def(E, "addClass", function (...c) { this.classList.add(...c.flat().filter(Boolean)); });
       def(E, "addClasses", function (c) { this.classList.add(...c.filter(Boolean)); });
       def(E, "removeClass", function (...c) { this.classList.remove(...c.flat().filter(Boolean)); });
@@ -179,8 +179,8 @@
       def(g, "sleep", ms => new Promise(r => setTimeout(r, ms)));
       def(g, "nextFrame", () => new Promise(r => requestAnimationFrame(() => r())));
       def(g, "isBoolean", v => typeof v === "boolean");
-      defGet(g, "activeWindow", () => window);
-      defGet(g, "activeDocument", () => document);
+      defGet(g, "activeWindow", () => Cur.win);
+      defGet(g, "activeDocument", () => Cur.doc);
       /* XMLHttpRequest helpers. ajax({method, url, success, error, data,
          headers, withCredentials, req}); a plain-object body is sent as JSON.
          The app's CSP (connect-src) still decides what may be reached: a

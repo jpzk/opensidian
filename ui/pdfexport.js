@@ -6,7 +6,7 @@
 (function () {
   "use strict";
   const T = window.__TAURI__;
-  const $ = id => document.getElementById(id);
+  const $ = id => Cur.id(id);
   const t = (id, args, fallback) => (window.I18N ? I18N.t(id, args) : fallback);
   let noteName = null, busy = false, lastFocus = null, noticeT = 0;
   const OPTS_KEY = "opensidian.pdf-export-options";
@@ -131,7 +131,7 @@
   function openPdfExport(name) {
     if (!name) return;
     noteName = String(name);
-    lastFocus = document.activeElement;
+    lastFocus = Cur.active;
     const base = noteName.split("/").pop().replace(/\.md$/i, "");
     $("pdfdesc").textContent = t("pdf-export-desc", { name: base }, 'Export "' + base + '" to PDF with the following settings.');
     applyOpts(savedOpts);
@@ -140,7 +140,7 @@
     syncScale();
     syncFontSize();
     setBusy(false);
-    $("pdfbox").hidden = false;
+    Cur.bring("pdfbox"); $("pdfbox").hidden = false;
     setTimeout(() => { const b = $("pdf-export"); if (b) b.focus(); }, 0);
   }
 
@@ -210,7 +210,7 @@
     $("pdfx").addEventListener("click", closePdfExport);
     $("pdf-export").addEventListener("click", runExport);
     box.addEventListener("mousedown", e => { if (e.target === box) closePdfExport(); });
-    document.addEventListener("keydown", e => {
+    Cur.on("keydown", e => {
       if (box.hidden) return;
       if (e.key === "Escape") { e.preventDefault(); closePdfExport(); return; }
       if (e.key === "Enter" && !e.shiftKey && e.target && e.target.tagName === "INPUT" && e.target.type === "range") {
@@ -220,7 +220,7 @@
       if (e.key === "Tab") {
         const f = [...$("pdfcard").querySelectorAll("button, select, input")].filter(el => !el.disabled && el.offsetParent !== null);
         if (!f.length) return;
-        const i = f.indexOf(document.activeElement);
+        const i = f.indexOf(Cur.active);
         if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
         else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
       }

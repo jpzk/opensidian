@@ -179,7 +179,7 @@ var FR = null;
     right.append(head, body, empty);
     m.append(left, right, x);
     root.appendChild(m);
-    document.body.appendChild(root);
+    Cur.body.appendChild(root);
     mo = { root, m, input, pick, list, head, title, body, empty, diffT, copy, rest, x, files: [], file: null, vers: [], sel: -1, text: "", diff: false, dl: null, conf: null, picks: [] };
     root.addEventListener("mousedown", e => { if (e.target === root) close(); });
     root.addEventListener("keydown", e => {
@@ -212,7 +212,7 @@ var FR = null;
     if (!mo) return;
     const ta = mo.body.querySelector("textarea");
     const stops = (mo.head.hidden ? [] : [mo.diffT, mo.copy, mo.rest]).filter(b => !b.disabled).concat(ta ? [ta] : [], [mo.input]);
-    const i = stops.indexOf(document.activeElement);
+    const i = stops.indexOf(Cur.active);
     const n = i < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length;
     stops[n].focus();
     ut();
@@ -241,7 +241,7 @@ var FR = null;
         mo.pick.appendChild(d);
       });
     }
-    mo.pick.hidden = !mo.picks.length || document.activeElement !== mo.input;
+    mo.pick.hidden = !mo.picks.length || Cur.active !== mo.input;
     [...mo.pick.children].forEach((d, i) => d.classList.toggle("is-selected", i === pickIx));
     const sel = mo.pick.children[pickIx];
     if (sel && !mo.pick.hidden) sel.scrollIntoView({ block: "nearest" });
@@ -287,7 +287,7 @@ var FR = null;
     mo.sel = -1;
     /* FR-ENTRY-28: the newest row takes the focus on open — unless the user went to the picker while the rows were
        loading (FR-TYPES-14: a click + query typed then must stay in the input, not land on the row) */
-    if (mo.vers.length) { await select(0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild && document.activeElement !== mo.input) mo.list.firstChild.focus(); }
+    if (mo.vers.length) { await select(0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild && Cur.active !== mo.input) mo.list.firstChild.focus(); }
     else paintRight();
   }
   async function select(i) {
@@ -417,7 +417,7 @@ var FR = null;
       if (mo && mo.file === p) await choose(p, true);   // A15: the restore added a snapshot, listed on top
       // editsync (098) FR-CONC-04: the keyboard stays on the Restore button (a WebKitGTK click may leave it on <body>,
       // outside the modal's keydown) so Ctrl+Z right after Restore reaches the modal and undoes the restore
-      if (mo && mo.rest && document.activeElement !== mo.rest && !mo.rest.disabled) mo.rest.focus({ preventScroll: true });
+      if (mo && mo.rest && Cur.active !== mo.rest && !mo.rest.disabled) mo.rest.focus({ preventScroll: true });
     } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
   }
   async function refreshFiles() {
@@ -435,7 +435,7 @@ var FR = null;
     if (!on()) return false;
     // editsync (098): pending edits reach disk (and the list) before the modal opens; while it is open the autosave is held
     if (!mo && typeof EdSync !== "undefined") await EdSync.openFlush();
-    if (!mo) { const prev = document.activeElement; build(); mo.prev = prev; }
+    if (!mo) { const prev = Cur.active; build(); mo.prev = prev; }
     pickIx = 0;
     mo.root.hidden = false;
     mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.input.value = ""; mo.list.innerHTML = ""; mo.title.textContent = "";
@@ -447,7 +447,7 @@ var FR = null;
       if (!mo) return true;
       // FR-TYPES-14: a user who already went to the picker (click / typing while the list loaded) keeps it: no pick of
       // the active note over the query being typed
-      if (path && mo.files.includes(nfc(path)) && document.activeElement !== mo.input) await choose(nfc(path));
+      if (path && mo.files.includes(nfc(path)) && Cur.active !== mo.input) await choose(nfc(path));
       else { mo.input.focus(); paintPick(); }
     } finally { m0.loading = false; }
     ut();
@@ -459,7 +459,7 @@ var FR = null;
     const prev = mo.prev;
     mo.root.remove(); mo = null;
     /* FR-ENTRY-28: focus goes back where it was when the modal opened (the editor), if that element is still there */
-    if (prev && prev.isConnected && typeof prev.focus === "function" && prev !== document.body && prev.getClientRects().length) try { prev.focus(); } catch (_) {}
+    if (prev && prev.isConnected && typeof prev.focus === "function" && prev !== Cur.body && prev.getClientRects().length) try { prev.focus(); } catch (_) {}
     if (typeof EdSync !== "undefined") EdSync.release();   // editsync (098): the held autosaves run now
     ut();
   }
@@ -479,7 +479,7 @@ var FR = null;
       const yes = el("button", "mod-cta mod-destructive fr-yes", "Clear"), no = el("button", "mod-cancel fr-no", "Cancel");
       yes.type = no.type = "button";
       bs.append(yes, no); m.appendChild(bs); root.appendChild(m);
-      document.body.appendChild(root); conf = root; if (mo) mo.conf = root;
+      Cur.body.appendChild(root); conf = root; if (mo) mo.conf = root;
       const done = v => { closeConf(); res(v); };
       yes.onclick = () => done(true); no.onclick = () => done(false);
       root.addEventListener("mousedown", e => { if (e.target === root) done(false); });

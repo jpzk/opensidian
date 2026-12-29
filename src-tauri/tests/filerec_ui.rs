@@ -12,6 +12,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/filerec.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate("var window = {}; var document = { addEventListener() {}, body: {} };");
     ctx.evaluate(&src);
     if let Some(e) = ctx.exception() { panic!("filerec.js did not load: {}", e.to_str()); }
@@ -117,6 +118,7 @@ fn switcher_exact_name_beats_an_mru_prefix_match() {
         ui[i..i + end].to_string()
     };
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     c.evaluate("var Q = ''; var $ = () => ({ value: Q }); var modalKind = 'qs'; var mdItems = [], mdSel = 0;\
                 var renderModal = () => {}; var SRC = []; var mdSrc = () => SRC.map(l => ({ label: l }));");
     c.evaluate(&grab("function fuzzy(q, s) {"));

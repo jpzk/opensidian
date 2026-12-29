@@ -165,7 +165,7 @@
     }
     const cardEls = () => [...box.querySelectorAll(".bases-kanban-card")];
     function focused() {
-      const a = typeof document !== "undefined" ? document.activeElement : null;
+      const a = typeof document !== "undefined" ? Cur.active : null;
       if (!a || !box.contains(a)) return null;
       if (a.classList.contains("bases-kanban-card")) return { path: a.dataset.path };
       if (a.classList.contains("bases-kanban-column-header")) { const c = cols[+a.dataset.ix]; return { colKey: c ? c.key : undefined, has: !!c }; }
@@ -225,7 +225,7 @@
         g.removeAttribute("tabindex");
         g.style.width = Math.round(r.width) + "px";
         drag.dx = drag.x0 - r.left; drag.dy = drag.y0 - r.top;
-        document.body.appendChild(g);
+        Cur.body.appendChild(g);
         drag.ghost = g;
         drag.src.classList.add("is-dragging");
         box.classList.add("is-dragging");
@@ -248,8 +248,8 @@
       if (typeof o.changed === "function") o.changed();
     }
     function endDrag() {
-      document.removeEventListener("mousemove", onMove, true);
-      document.removeEventListener("mouseup", onUp, true);
+      Cur.off("mousemove", onMove, true);
+      Cur.off("mouseup", onUp, true);
       if (!drag) return null;
       const d = drag; drag = null;
       if (d.ghost) d.ghost.remove();
@@ -276,8 +276,8 @@
       drag = { kind: c ? "card" : "column", ix: +(c ? c.dataset.col : h.dataset.ix), path: c ? c.dataset.path : null, x0: e.clientX, y0: e.clientY, started: false, ghost: null, src, target: -1 };
       if (!near(e.target, "a")) e.preventDefault();   // no text selection while dragging; a link keeps its own click
       try { src.focus({ preventScroll: true }); } catch (_) {}
-      document.addEventListener("mousemove", onMove, true);
-      document.addEventListener("mouseup", onUp, true);
+      Cur.on("mousemove", onMove, true);
+      Cur.on("mouseup", onUp, true);
     });
     box.addEventListener("click", e => {
       if (swallow) { e.preventDefault(); e.stopPropagation(); return; }

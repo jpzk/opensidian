@@ -160,7 +160,7 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", register, { once: true });
   else setTimeout(register, 0);
   // a late registry (or a failed first try): retry when the user first reaches a board
-  document.addEventListener("pointerdown", e => { if (!done && e.target && e.target.closest && e.target.closest(".canvas-wrapper")) register(); }, true);
+  Cur.on("pointerdown", e => { if (!done && e.target && e.target.closest && e.target.closest(".canvas-wrapper")) register(); }, true);
 
   /* ---------------------------------------------- the multi-selection toolbar (goal cvf-arrange)
      Two or more selected cards add two buttons to the selection toolbar canvas-select.js
@@ -229,16 +229,16 @@
     // Escape closes the menu and only the menu: the board's own keydown would take it first
     // (it clears the selection and stops it), so catch it on the way down while the menu is up
     const esc = e => { if (e.key === "Escape" && m.dom) { e.preventDefault(); e.stopPropagation(); m.hide(); } };
-    document.addEventListener("keydown", esc, true);
-    m.onHide(() => document.removeEventListener("keydown", esc, true));
+    Cur.on("keydown", esc, true);
+    m.onHide(() => Cur.off("keydown", esc, true));
   }
   const reach = e => {
     if (!app) app = (window.__osPluginHost && window.__osPluginHost.app) || null;
     const c = boardAt(e.target);
     if (c && !c._cva) tbInstall(c);
   };
-  document.addEventListener("pointerdown", reach, true);
-  document.addEventListener("keydown", reach, true);
+  Cur.on("pointerdown", reach, true);
+  Cur.on("keydown", reach, true);
 
   const api = { run: (c, key) => !!(c && OPS[key] && run(c, key)), ops: () => Object.keys(OPS) };
   Object.defineProperty(window, "CanvasArrange", { configurable: true, enumerable: false, writable: false, value: Object.freeze(api) });

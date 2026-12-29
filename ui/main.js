@@ -176,7 +176,7 @@ function pspan(name, attrs, fn) {
 }
 /* perfhunt: first_paint = page start -> first committed frame (boot ends at the first note rendered) */
 requestAnimationFrame(() => setTimeout(() => perf.mark("first_paint", 0), 0));
-const $ = id => document.getElementById(id);
+const $ = id => Cur.id(id);          // #763: an overlay may be in the window the user is in
 /* R20: an uncaught error / rejected action left the UI mid-mutation and the
    census silently STALE (the title only moves in updateTitle) — smoke then
    reports the symptom, never the cause. Surface it as [jserr:...]. */
@@ -232,8 +232,8 @@ let rlwOn = true;   // goal/minimalmargin: app.json readableLineLength mirror (r
 const fg = () => state.focused;
 // a visible text field outside group g's editor holds the keyboard (quick switcher, palette, rename prompt, settings)
 function typingElsewhere(g) {
-  const a = document.activeElement;
-  if (!a || a === document.body || (g.lp && g.lp.contains(a))) return false;
+  const a = Cur.active;
+  if (!a || a === Cur.body || (g.lp && g.lp.contains(a))) return false;
   if (!(a.matches && a.matches("input, textarea, [contenteditable=''], [contenteditable='true']"))) return false;
   return a.getClientRects().length > 0;
 }
@@ -742,7 +742,7 @@ async function rBacklinks(n) {
    title/line, ut=/ul= unlinked title/line, ';'-joined per kind. Only while the right
    sidebar shows Backlinks or Outgoing. */
 function aeWhere(g) {
-  const a = document.activeElement;
+  const a = Cur.active;
   let ae = a ? a.tagName.toLowerCase() : "-";
   if (g && a && (a === g.lp || g.lp.contains(a))) ae = "lp";
   else if (g && a && g.preview.contains(a)) ae = "rv";
@@ -762,7 +762,7 @@ function olfTok() {
   return " [olf:" + nm + "|ae:" + aeWhere(g) + "]";
 }
 // census refresh for [olf:ae] — same reason as the [tj:ae] listener below
-document.addEventListener("focusout", () => { if (rightOpen && (rTab === "bl" || rTab === "out")) setTimeout(updateTitle, 0); }, true);
+Cur.on("focusout", () => { if (rightOpen && (rTab === "bl" || rTab === "out")) setTimeout(updateTitle, 0); }, true);
 /*#census-fn*/
 function olxyTok() {
   if (!rightOpen || (rTab !== "bl" && rTab !== "out")) return "";
@@ -1071,7 +1071,7 @@ function tjTok() {
     g.preview.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach((el, i) => { if (el.offsetTop - g.preview.offsetTop <= st + 2) k = i; });
     top = k >= 0 && tocHeads[k] ? tocHeads[k].line : 0;
   }
-  const car = g.lpActive ? g.lpActive.l0 : -1, a = document.activeElement;
+  const car = g.lpActive ? g.lpActive.l0 : -1, a = Cur.active;
   let ae = a ? a.tagName.toLowerCase() : "-";
   if (a && (a === g.lp || g.lp.contains(a))) ae = "lp";
   else if (a && g.preview.contains(a)) ae = "rv";
@@ -1091,7 +1091,7 @@ function tjTok() {
    reserved blank slot (- if neither is painted). */
 // census refresh for [tj:ae]: a click on a non-focusable surface (the explorer) blurs
 // the editor without any handler that repaints the title — the token would go stale.
-document.addEventListener("focusout", () => { if (rightOpen && rTab === "toc") setTimeout(updateTitle, 0); }, true);
+Cur.on("focusout", () => { if (rightOpen && rTab === "toc") setTimeout(updateTitle, 0); }, true);
 /*#census-fn*/
 function tjxyTok() {
   if (!rightOpen || rTab !== "toc") return "";
@@ -1161,43 +1161,43 @@ $("ldiv").onmousedown = e => {
   treeFreeze();                            // ftree-fast (c): off-screen tree rows sit out the drag
   let w = 0;
   const f = pzRaf(ev => {
-    const x = document.documentElement.dir === "rtl" ? window.innerWidth - ev.clientX : ev.clientX;   // RTL: the left sidebar sits on the right edge
+    const x = document.documentElement.dir === "rtl" ? Cur.win.innerWidth - ev.clientX : ev.clientX;   // RTL: the left sidebar sits on the right edge
     w = Math.max(150, Math.min(600, x - 44 + 3));
     $("side").style.width = w + "px";
     if (PZ.on) PZ.c.wr++;
   }), move = f.move;
   const up = () => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
+    Cur.offWin("mousemove", move);
+    Cur.offWin("mouseup", up);
     f.flush();                             // the last move lands before the width is persisted
     treeThaw();
     pzEnd(); pzUnpin(pins);
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
     pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  Cur.onWin("mousemove", move);
+  Cur.onWin("mouseup", up);
 };
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
   const pins = pzPin($("main"));
   pzBegin("r");
   const f = pzRaf(ev => {
-    const x = document.documentElement.dir === "rtl" ? window.innerWidth - ev.clientX : ev.clientX;   // RTL: the right sidebar sits on the left edge
-    const w = Math.max(140, Math.min(600, window.innerWidth - x - 3));
+    const x = document.documentElement.dir === "rtl" ? Cur.win.innerWidth - ev.clientX : ev.clientX;   // RTL: the right sidebar sits on the left edge
+    const w = Math.max(140, Math.min(600, Cur.win.innerWidth - x - 3));
     $("rside").style.width = w + "px";
     if (PZ.on) PZ.c.wr++;
   }), move = f.move;
   const up = () => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
+    Cur.offWin("mousemove", move);
+    Cur.offWin("mouseup", up);
     f.flush();
     pzEnd(); pzUnpin(pins);
     pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
     placeRToggle();                        // #580: the width decides which row #rtoggle wraps to -> re-measure [rt:]/[rty:]
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  Cur.onWin("mousemove", move);
+  Cur.onWin("mouseup", up);
 };
 const SPANES = { files: "pane-files", search: "pane-search", bm: "pane-bm", agent: "pane-agent" };   // agent-core: the Agent view (ui/agentchat.js)
 function setPane(p) {
@@ -2594,7 +2594,7 @@ function bmFbPaint(z, nd) {                // -> {line, hl}: the pane feedback f
     fb.line.style.left = z.box.left + "px";
     fb.line.style.width = z.box.width + "px";
     fb.line.style.top = (nd.y - 1) + "px";
-    document.body.appendChild(fb.line);
+    Cur.body.appendChild(fb.line);
   }
   return fb;
 }
@@ -2610,8 +2610,8 @@ function bmDragStart(e, ix) {
   // text-selected the rows it crossed (and the next press on that selection would start a native
   // text drag). Same guard as treeDragStart; removed on mouseup.
   const own = ev => ev.preventDefault();
-  document.addEventListener("selectstart", own, true);
-  document.addEventListener("dragstart", own, true);
+  Cur.on("selectstart", own, true);
+  Cur.on("dragstart", own, true);
   const sx = e.clientX, sy = e.clientY;
   const label = src.label ?? (src.kind === "g" ? src.name : src.name.split("/").pop());
   // cv-dragin: the row as pressed (bmTree may repaint mid-drag), plus a group's painted file rows — CanvasDrop's
@@ -2654,7 +2654,7 @@ function bmDragStart(e, ix) {
       ghost = document.createElement("div");
       ghost.id = "tabghost";
       ghost.textContent = label;
-      document.body.appendChild(ghost);
+      Cur.body.appendChild(ghost);
       cacheZones();
       if (src.kind === "f") pz = nDropZones();   // issue #40: a note bookmark can open on a pane
       bmDropTok = "none";
@@ -2692,10 +2692,10 @@ function bmDragStart(e, ix) {
   };
   const move = ev => { last = ev; if (!raf) raf = requestAnimationFrame(step); };
   const up = async uev => {             // cv-dragin: the release point decides the board drop
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
-    document.removeEventListener("selectstart", own, true);
-    document.removeEventListener("dragstart", own, true);
+    Cur.offWin("mousemove", move);
+    Cur.offWin("mouseup", up);
+    Cur.off("selectstart", own, true);
+    Cur.off("dragstart", own, true);
     if (raf) { cancelAnimationFrame(raf); raf = 0; if (last) step(); }
     disarm();                              // R5: a release before 0.85s opens nothing
     const d = bmDrop, dragged = !!ghost;
@@ -2719,8 +2719,8 @@ function bmDragStart(e, ix) {
     }
     await bmApply("bm_drag", { ix, parent: d.parent, pos: d.pos });
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  Cur.onWin("mousemove", move);
+  Cur.onWin("mouseup", up);
 }
 /* ---------- R4X.7 the Edit bookmark modal — the MOVE route ----------
    Obsidian's `Edit...` opens a modal whose `Bookmark group` dropdown lists the
@@ -2760,7 +2760,7 @@ function openBmEdit(ix) {
   const cur = opts.findIndex(o => o.ix === p);
   sel.value = String(cur < 0 ? 0 : cur);
   $("bme-path").value = r.name;            // read-only: a bookmark IS the vault-relative name (R9.4), there is no title to edit
-  $("bmebox").hidden = false;
+  Cur.bring("bmebox"); $("bmebox").hidden = false;
   sel.focus();
   updateTitle();
 }
@@ -2844,7 +2844,7 @@ function openBmAdd(gix, vt) {            // vt: the tab whose own menu asked (is
   $("bme-title").placeholder = base;
   $("bme-trow").hidden = false;
   $("bme-x").hidden = false;
-  $("bmebox").hidden = false;
+  Cur.bring("bmebox"); $("bmebox").hidden = false;
   $("bme-title").focus();
   updateTitle();
 }
@@ -2881,7 +2881,7 @@ function bmAddTok() {
   }).join(";");
   return " [modal:bmadd] [bmadd:" + q(bmAdd.name) + "|" + q(cur.title) + "|" + q($("bme-title").value) + "|" +
          bmAdd.opts.map(o => q(o.title)).join("|") + "] [bmax:" + xs + "] [bmafocus:" +
-         (document.activeElement === $("bme-title") ? "title" : "-") + "]";
+         (Cur.active === $("bme-title") ? "title" : "-") + "]";
 }
 $("bme-no").onclick = () => (bmAdd ? closeBmAdd() : closeBmEdit());   // Cancel writes nothing
 $("bme-yes").onclick = () => (bmAdd ? bmAddSave() : bmEditSave());
@@ -3223,6 +3223,7 @@ const SAVE_MAX_MS = 2000;
 const errStr = e => String((e && e.message) || e);
 function saveFailed(name, e) {
   saveErr = String(name).replace(/[\[\]|]/g, "").slice(0, 60);
+  Cur.bring("saveerr");
   const b = $("saveerr");
   b.textContent = "Save failed — " + name + ": " + errStr(e).slice(0, 120);
   b.hidden = false;
@@ -4261,7 +4262,7 @@ async function wsmOpenModal(focusSave) {
   // paint WITH the modal. Draw them from the cache (boot wsmRefresh + every wsmOp keep it current) before
   // the box shows; the wsm_list round trip below only corrects an outside edit of workspaces.json.
   wsmRender();
-  $("wsmbox").hidden = false;
+  Cur.bring("wsmbox"); $("wsmbox").hidden = false;
   await wsmRefresh();
   if (focusSave && wsmActive && !$("wsmname").value) $("wsmname").value = wsmActive;
   $("wsmname").focus();
@@ -4279,7 +4280,7 @@ $("wsmname").oninput = () => updateTitle();
 $("wsmbox").addEventListener("keydown", e => {
   if (!wsmOpen) return;
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (wsmRen) { wsmRen = null; wsmRender(); } else wsmClose(); return; }
-  if (e.key === "Enter" && document.activeElement === $("wsmname")) {
+  if (e.key === "Enter" && Cur.active === $("wsmname")) {
     e.preventDefault(); e.stopPropagation();
     wsmSave($("wsmname").value).then(ok => { if (ok) $("wsmname").value = ""; });
     return;
@@ -4470,9 +4471,9 @@ addEventListener("resize", () => {                 // the census must follow the
    same shape Ed.census() uses, so the title write can never land inside a
    key_to_paint span. */
 let rvSelT = null;
-document.addEventListener("selectionchange", () => {
+Cur.on("selectionchange", () => {
   if (!CENSUS_ON) return;        // census-gate: only republishes [rvsel:]
-  const s = window.getSelection(), n = s && s.anchorNode;
+  const s = Cur.sel(), n = s && s.anchorNode;
   if (!n) return;
   const e = n.nodeType === 1 ? n : n.parentNode;
   if (!e || !e.closest || !e.closest(".preview")) return;
@@ -5028,7 +5029,7 @@ function utBuild() {             // pane/focus census in the window title (headl
        exactly the change that could quietly take selectability with it.
        <chars> = the length of the live DOM selection when BOTH its ends sit
        inside this pane's .preview (0 = nothing selected there, "-" = no
-       preview in this view), read with window.getSelection() — never from
+       preview in this view), read with Cur.sel() — never from
        CSS, which would only re-assert what the stylesheet already says.
        <x0>,<y>,<x1> = the first paragraph's first painted line box (range
        client rect, so generated content and hidden runs cannot move it),
@@ -5048,7 +5049,7 @@ function utBuild() {             // pane/focus census in the window title (headl
     };
     let rvsl = "-", rvsx = "-";
     if (rvp) {
-      const ss = window.getSelection();
+      const ss = Cur.sel();
       rvsl = (ss && ss.rangeCount && ss.anchorNode && ss.focusNode &&
               rvp.contains(ss.anchorNode) && rvp.contains(ss.focusNode))
              ? String(ss.toString().length) : "0";
@@ -5626,7 +5627,7 @@ function closeMenu() { if (menuEl) { if (menuEl.dataset.om) OMenu.closeSub(menuE
    clampMenu re-runs it after the menu's contents change (R13.1 pick list). */
 function placeMenu(m, x, y) {
   m.style.left = "0px"; m.style.top = "0px";
-  document.body.appendChild(m);
+  Cur.body.appendChild(m);
   m.dataset.x = x; m.dataset.y = y;
   menuEl = m;
   /* R38: Obsidian's note-tab menu is long, TALLER than
@@ -5641,18 +5642,18 @@ function placeMenu(m, x, y) {
   updateTitle();                  // census [menu:1]
 }
 function clampMenu(m) {
-  m.style.left = Math.max(0, Math.min(+m.dataset.x, innerWidth - m.offsetWidth)) + "px";
-  m.style.top = Math.max(0, Math.min(+m.dataset.y, innerHeight - m.offsetHeight)) + "px";
+  m.style.left = Math.max(0, Math.min(+m.dataset.x, Cur.win.innerWidth - m.offsetWidth)) + "px";
+  m.style.top = Math.max(0, Math.min(+m.dataset.y, Cur.win.innerHeight - m.offsetHeight)) + "px";
 }
-document.addEventListener("contextmenu", e => {   // app-like: native menu never
+Cur.on("contextmenu", e => {   // app-like: native menu never
   e.preventDefault();
-  if (!(e.target instanceof Element)) return;
+  if (!(Cur.isEl(e.target))) return;
   if (e.target.closest(".preview")) { EdMenu.openReading(e); return; }   // #37 C3-4: reading-view link menus + selection Copy
   if (!e.target.closest(".cm-editor")) return;
   if (EdMenu.open(e)) return;                       // #37 C3-3: the core editor menu (ui/edmenu.js), plugin rows appended
   if (PMENU) PMENU.editorMenu(e);                   // plugin-views: workspace "editor-menu" (an editor EdMenu declines)
 });
-document.addEventListener("mousedown", e => {
+Cur.on("mousedown", e => {
   if (menuEl && menuEl.dataset.fesort && e.target.closest && e.target.closest("#fesortbtn")) return;   // #626: the sort button's click toggles its own menu
   if (menuEl && !(menuEl.dataset.om ? OMenu.owns(menuEl, e.target) : menuEl.contains(e.target))) closeMenu();   // #37: an OMenu submenu is a SIBLING div.menu — a press in it is in the menu
 }, true);
@@ -5663,7 +5664,7 @@ document.addEventListener("mousedown", e => {
 // spawns xdg-open. [ext:N] census counts the attempts (headless probe).
 let extCount = 0;
 for (const ev of ["mousedown", "click"])
-  document.addEventListener(ev, e => {
+  Cur.on(ev, e => {
     const a = e.target && e.target.closest && e.target.closest("a.ext");
     if (!a) return;
     e.preventDefault(); e.stopPropagation();
@@ -6064,11 +6065,11 @@ const mswpTs = e => {   // event.timeStamp is a DOMHighResTimeStamp in WebKit; r
   const n = performance.now(), t = e && e.timeStamp;
   return typeof t === "number" && t > 0 && t <= n + 1 && n - t < 5000 ? t : n;
 };
-window.addEventListener("keydown", e => {
+Cur.onWin("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "e" || e.key === "E"))
     mswp.arm = { kind: "key", t0: mswpTs(e) };
 }, true);
-window.addEventListener("click", e => {
+Cur.onWin("click", e => {
   if (e.target && e.target.closest && e.target.closest(".modebtn") && !e.ctrlKey && !e.metaKey)
     mswp.arm = { kind: "clk", t0: mswpTs(e) };
 }, true);
@@ -6188,7 +6189,7 @@ function applyMode(g, keep) {  // exactly ONE of lp / preview fills the pane
   if (vk) {
     keep.style.display = ""; keep.classList.add("vkeep");
     // a caret left inside the hidden kept view must not keep typing into it
-    const ae = document.activeElement; if (ae && keep.contains(ae) && ae.blur) ae.blur();
+    const ae = Cur.active; if (ae && keep.contains(ae) && ae.blur) ae.blur();
     // opt10 hides it off the pane, which (unlike visibility:hidden) leaves it focusable:
     // a Tab / programmatic focus landing inside a kept view is refused the same way
     if (!keep._vkFocus) {
@@ -6603,7 +6604,7 @@ function tabDragStart(e, g, i) {
       ghost.id = "tabghost";
       label = g.tabs[i] ? g.tabs[i].name.split("/").pop() : "";
       ghost.textContent = label;
-      document.body.appendChild(ghost);
+      Cur.body.appendChild(ghost);
       zones = groups().map(h => ({ g: h, pr: h.pane.getBoundingClientRect(), tb: h.tabsEl.getBoundingClientRect().bottom }));
       // tab-bookmark: the bookmarks pane is a target only while it is SHOWING
       // (sidebar open, Bookmarks the active side pane, #bmlist laid out)
@@ -6663,12 +6664,12 @@ function tabDragStart(e, g, i) {
   // press on a tab then starts a native selection DnD that swallows every
   // mousemove (measured on the box, rside drag positive control, 2026-09-30).
   const noSel = ev => ev.preventDefault();
-  window.addEventListener("selectstart", noSel, true);
+  Cur.onWin("selectstart", noSel, true);
   const move = ev => { last = ev; if (!raf) raf = requestAnimationFrame(step); };
   const up = async () => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
-    window.removeEventListener("selectstart", noSel, true);
+    Cur.offWin("mousemove", move);
+    Cur.offWin("mouseup", up);
+    Cur.offWin("selectstart", noSel, true);
     if (raf) { cancelAnimationFrame(raf); raf = 0; if (last) step(); }
     const t = target;
     const refused = ghost && tabBmTok.startsWith("no:") ? bmWhy : null;   // tab-bookmark: released on a refusal
@@ -6676,7 +6677,7 @@ function tabDragStart(e, g, i) {
     clearHl();
     bmFbClear(bmFb);
     if (tabBmTok) { tabBmTok = ""; updateTitle(); }
-    if (ghost) { const s = getSelection(); if (s && !s.isCollapsed) s.removeAllRanges(); }
+    if (ghost) { const s = Cur.sel(); if (s && !s.isCollapsed) s.removeAllRanges(); }
     if (refused) { say(refused.msg, "tabbm"); return; }   // NO backend call: bookmarks.json keeps its bytes
     if (!ghost || !t) return;                // plain click, or dropped nowhere
     if (t.kind === "bm") {                   // tab-bookmark: ONE write; the tab stays where it is
@@ -6706,8 +6707,8 @@ function tabDragStart(e, g, i) {
     }
     });
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  Cur.onWin("mousemove", move);
+  Cur.onWin("mouseup", up);
 }
 
 /* issue #40: a NOTE dragged out of the FILE EXPLORER or the BOOKMARKS pane lands on a
@@ -6857,7 +6858,7 @@ const tpKids = lp => {
   return lp.children.length + ":" + tpHash(sig) + ":" + sig.slice(0, 90);
 };
 function tpInstall() {       // the three chords, capture-phase so a focused contenteditable cannot eat them
-  window.addEventListener("keydown", e => {
+  Cur.onWin("keydown", e => {
     if (!(e.ctrlKey && e.altKey && e.shiftKey)) return;
     if (e.key === "1" || e.code === "Digit1") {          // PERTURB the caret surface's type
       tpPerturb = "31px";
@@ -6921,7 +6922,7 @@ function openTitleEdit(g, host, x, y) {
   titling = { g, host, wrap, el, name, orig: titleOf(name) };
   el.focus();
   const rng = typeof x === "number" && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
-  const sel = window.getSelection();
+  const sel = Cur.sel();
   if (sel) {
     const r = rng && el.contains(rng.startContainer) ? rng : document.createRange();
     if (!(rng && el.contains(rng.startContainer))) r.selectNodeContents(el), r.collapse(false);
@@ -7001,7 +7002,7 @@ function onTitleRepress(e) {
   titling.press = null;
   if (e.detail < 2 && !(p && e.timeStamp - p.t < 500 && Math.abs(e.clientX - p.x) < 5 && Math.abs(e.clientY - p.y) < 5)) return;
   e.preventDefault();
-  const sel = window.getSelection(), r = document.createRange();
+  const sel = Cur.sel(), r = document.createRange();
   r.selectNodeContents(titling.el);
   sel.removeAllRanges(); sel.addRange(r);
 }
@@ -7104,6 +7105,7 @@ let ulPending = null, noticeTxt = "", noticeT = 0, noticeSrc = "";
 let delPending = null;
 
 function say(msg, src) {                     // R34.12/R34.13: a refusal is VISIBLE
+  if (msg) Cur.bring("notice");
   const b = $("notice");
   b.textContent = msg;
   b.classList.remove("ostpl-n");               // goal tpl-parity: only a Templater notice sits top right (templates.js terr)
@@ -7147,7 +7149,7 @@ const ulSentence = (links, files) =>
 function openUpdateLinks(old, nn, links, files) {
   ulPending = { old, nn, links, files };
   $("ulsay").textContent = ulSentence(links, files);
-  $("ulbox").hidden = false;
+  Cur.bring("ulbox"); $("ulbox").hidden = false;
   $("ul-always").focus();                    // R34.6/R34.7: the DEFAULT is the leftmost, measured in pixels
   updateTitle();
 }
@@ -7204,7 +7206,7 @@ $("ulbox").addEventListener("keydown", e => {
   if (e.key === "Tab" || e.keyCode === 9) {  // a focus TRAP: three buttons, and the ring never leaves them
     e.preventDefault();
     const b = [$("ul-always"), $("ul-once"), $("ul-no")];
-    const i = b.indexOf(document.activeElement);
+    const i = b.indexOf(Cur.active);
     b[(i < 0 ? 0 : i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
     updateTitle();
     return;
@@ -7224,7 +7226,7 @@ $("ulbox").addEventListener("mousedown", e => { if (e.target === $("ulbox")) e.p
 /*#census-fn*/
 function ulTok() {
   const b = [$("ul-always"), $("ul-once"), $("ul-no")];
-  const f = b.indexOf(document.activeElement);
+  const f = b.indexOf(Cur.active);
   const xs = b.map(e => {
     const r = e.getBoundingClientRect();
     return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2);
@@ -7273,7 +7275,7 @@ function openDelete(nm, files, lines) {
   $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
   $("delsay").textContent = delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
-  $("delbox").hidden = false;
+  Cur.bring("delbox"); $("delbox").hidden = false;
   $("del-no").focus();                       // the DEFAULT is Cancel — see style.css
   updateTitle();
 }
@@ -7334,7 +7336,7 @@ $("delbox").addEventListener("keydown", e => {
   if (e.key === "Tab" || e.keyCode === 9) {
     e.preventDefault();
     const b = [$("del-no"), $("del-yes")];
-    const i = b.indexOf(document.activeElement);
+    const i = b.indexOf(Cur.active);
     b[(i < 0 ? 0 : i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
     updateTitle();
     return;
@@ -7351,7 +7353,7 @@ $("delbox").addEventListener("mousedown", e => { if (e.target === $("delbox")) e
 /*#census-fn*/
 function delTok() {
   const b = [$("del-no"), $("del-yes")];
-  const f = b.indexOf(document.activeElement);
+  const f = b.indexOf(Cur.active);
   const xs = b.map(e => {
     const r = e.getBoundingClientRect();
     return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2);
@@ -7579,7 +7581,7 @@ async function switchTab(g, i) {
   // view goes display:none (attachView), which drops the focus to <body>: arrow keys after Ctrl+1 did nothing.
   // Stock 1.13.7 black-box (harness recon ctrlenterstock, S5/S6): after Ctrl+1 the editor has focus and
   // Down/End/Left move its caret. Focus elsewhere (explorer, a prompt) is left alone.
-  const kb = !!(g.lp && document.activeElement && g.lp.contains(document.activeElement));
+  const kb = !!(g.lp && Cur.active && g.lp.contains(Cur.active));
   twHold++;
   try {
     await act("tab_switch", { kind: g.tabs[i].kind || "note", tabs: g.tabs.length }, async () => {
@@ -7888,7 +7890,7 @@ async function histGo(d, from) {
 // row/pane handler sees them; the matching auxclick/mouseup are swallowed the same way
 function histBtn(e) { return e.button === 3 ? -1 : e.button === 4 ? 1 : 0; }
 for (const ev of ["mousedown", "mouseup", "auxclick", "click"])
-  document.addEventListener(ev, e => {
+  Cur.on(ev, e => {
     const d = histBtn(e); if (!d) return;
     e.preventDefault(); e.stopPropagation();
     if (ev !== "mousedown") return;
@@ -8774,7 +8776,7 @@ function treePlgDragFiles(paths) {          // cv-journeys: a multi-row selectio
 function treePlgDrop(pd, ev) {
   try {
     if (!ev) return false;
-    const el = document.elementFromPoint(ev.clientX, ev.clientY);
+    const el = Cur.doc.elementFromPoint(ev.clientX, ev.clientY);
     if (!el || !el.closest(".workspace-leaf-content")) return false;
     const ini = { bubbles: true, cancelable: true, composed: true, clientX: ev.clientX, clientY: ev.clientY, screenX: ev.screenX, screenY: ev.screenY, dataTransfer: pd.dt };
     const fire = type => {
@@ -8796,8 +8798,8 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
   // across the panes, and the NEXT press on that selection started a native text drag that
   // swallowed the release (dragManager.draggable stayed set, the plugin view never got a drop).
   const own = ev => ev.preventDefault();
-  document.addEventListener("selectstart", own, true);
-  document.addEventListener("dragstart", own, true);
+  Cur.on("selectstart", own, true);
+  Cur.on("dragstart", own, true);
   const sx = e.clientX, sy = e.clientY;
   const base = nm.split("/").pop();
   const par = nm.includes("/") ? nm.slice(0, nm.lastIndexOf("/")) : "";
@@ -8815,7 +8817,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       multi = treeSel.length > 1 && treeSel.includes(dir === "file" || dir === true ? nm : wsPathOut(nm)) ? treeSel.slice() : null;
       mtxt = multi ? multi.length + " " + (multi.some(p => document.querySelector("#tree .trow.folder[data-folder=\"" + CSS.escape(p) + "\"]")) ? I18N.m("items") : I18N.m("files")) : "";   // #579: a selection with a folder is "N items"
       ghost.textContent = multi ? mtxt : base;
-      document.body.appendChild(ghost);
+      Cur.body.appendChild(ghost);
       dragTok = "-:" + ghost.textContent;   // a drag is UP with no destination yet
       treePlgDrag = multi ? treePlgDragFiles(multi) : treePlgDragStart(nm, dir);
       updateTitle();
@@ -8867,10 +8869,10 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
   };
   const move = ev => { last = ev; if (!raf) raf = requestAnimationFrame(step); };
   const up = async ev => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
-    document.removeEventListener("selectstart", own, true);
-    document.removeEventListener("dragstart", own, true);
+    Cur.offWin("mousemove", move);
+    Cur.offWin("mouseup", up);
+    Cur.off("selectstart", own, true);
+    Cur.off("dragstart", own, true);
     if (raf) { cancelAnimationFrame(raf); raf = 0; if (last) step(); }
     const t = target;
     if (ghost) ghost.remove();
@@ -8896,8 +8898,8 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
     else if (dir === "file") await fileMoveTo(nm, t.f);   // #485: an image / PDF / audio / any other file
     else await moveNoteTo(nm, t.f);
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  Cur.onWin("mousemove", move);
+  Cur.onWin("mouseup", up);
 }
 
 /* The commit. Refusals are the rename's refusals (say(), nothing moves) and
@@ -9086,7 +9088,7 @@ async function fopsAskDelete(paths) {
   $("delq").textContent = I18N.m("Are you sure you want to delete") + " " + label + " (" + plan.nd + " " + I18N.m("folders") + ", " + plan.ops.length + " " + I18N.m("files") + ")? " + I18N.m("They will be moved to .trash in this vault.");
   $("delsay").textContent = "";
   $("delsay").classList.remove("mod-warning");
-  $("delbox").hidden = false;
+  Cur.bring("delbox"); $("delbox").hidden = false;
   $("del-no").focus();                       // the DEFAULT is Cancel
   updateTitle();
 }
@@ -9142,7 +9144,7 @@ let fopsRenamePending = null;
 function fopsRename(dir) {
   const inp = $("rninput");
   fopsRenamePending = dir;
-  $("rnbox").hidden = false;
+  Cur.bring("rnbox"); $("rnbox").hidden = false;
   inp.value = dir.split("/").pop();
   inp.focus();
   inp.select();
@@ -9165,11 +9167,11 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
    ONLY while the explorer owns the keyboard — the last press landed in #tree and nothing editable holds focus — and
    only when a folder is among the targets (a note keeps its own F2 = the active tab's rename). F2 is single-only. */
 let fopsKeyOwn = false;
-document.addEventListener("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
+Cur.on("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
 function fopsKeyTargets() {
   if (!fopsKeyOwn) return null;
-  const a = document.activeElement;
-  if (a && a !== document.body && !$("tree").contains(a)) return null;
+  const a = Cur.active;
+  if (a && a !== Cur.body && !$("tree").contains(a)) return null;
   if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
   const t = treeSel.length ? treeSel.slice() : treeAnchor != null ? [treeAnchor] : [];
   const isDir = p => [...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === p);
@@ -10071,7 +10073,7 @@ function openModal(kind, src) {
   $("minput").value = "";
   $("minput").placeholder = kind === "qs" ? (qsCreateOff ? "Open note..." : "Find or create a note...") : kind === "wsl" ? "Type the name of a workspace layout..." : kind === "mv" ? "Type a folder" : "Run command...";
   qsFoot(kind === "qs");
-  $("modal").hidden = false;
+  Cur.bring("modal"); $("modal").hidden = false;
   mdFilter();
   $("minput").focus();
   updateTitle();
@@ -10092,12 +10094,12 @@ function closeModal() {
    .prompt-input within 0.3 s, the typed "Home" lands in the prompt and Return opens it. So a focus that
    lands outside the modal is handed back to its input — not one inside another layer (a plugin modal, a
    menu, the settings window), and never once the modal is closed. */
-document.addEventListener("focusin", e => {
+Cur.on("focusin", e => {
   const m = $("modal"), t = e.target;
   if (!modalKind || m.hidden || !t || m.contains(t)) return;
   if (t.closest && t.closest(".modal-container, .menu, .ctxmenu, #settings")) return;
   setTimeout(() => {
-    const a = document.activeElement;
+    const a = Cur.active;
     if (modalKind && !m.hidden && !(a && (m.contains(a) || (a.closest && a.closest(".modal-container, .menu, .ctxmenu, #settings")))))
       $("minput").focus({ preventScroll: true });
   }, 0);
@@ -10712,9 +10714,9 @@ const exShown = el => !!(el && el.isConnected && el.getClientRects().length && g
   let mc = 0, pr = 0, aiv = 0, sel = "-";
   try { for (const e of document.querySelectorAll(".modal-container")) if (exShown(e)) mc++; } catch (_) {}
   try { for (const e of document.querySelectorAll(".prompt, .prompt-input")) if (exShown(e)) pr++; } catch (_) {}
-  const a = document.activeElement;
+  const a = Cur.active;
   try { for (const h of document.querySelectorAll(".os-excalidraw-host")) if (exShown(h) && a && h.contains(a)) aiv = 1; } catch (_) {}
-  try { const s = getSelection(); sel = s ? s.rangeCount + "/" + Math.min(String(s).length, 9999) : "-"; } catch (_) {}
+  try { const s = Cur.sel(); sel = s ? s.rangeCount + "/" + Math.min(String(s).length, 9999) : "-"; } catch (_) {}
   let hf = "-"; try { hf = document.hasFocus() ? 1 : 0; } catch (_) {}
   return " [exfx:mk=" + (modalKind || "-") + ",mh=" + ($("modal").hidden ? 1 : 0) + ",mc=" + mc + ",pr=" + pr + ",ae=" + dsc(a) +
     ",aiv=" + aiv + ",hf=" + hf + ",sel=" + sel + ",cl=" + exFx.closed + "]";
@@ -10924,7 +10926,7 @@ let AREC = null;
   const ind = document.createElement("div");
   ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.textContent = "Recording";
   ind.title = "Stop recording"; ind.addEventListener("click", () => stop());
-  document.body.appendChild(ind);
+  Cur.body.appendChild(ind);
   const paint = () => {
     if (btn) { btn.hidden = !st.on; btn.classList.toggle("is-active", !!st.rec); }
     ind.hidden = !st.rec;
@@ -11623,7 +11625,7 @@ window.__osCvRetarget = (old, np) => cvRetarget(old, np);   // goal cvf-create C
 function cvRename(p) {
   const inp = $("rninput");
   cvRenamePending = p;
-  $("rnbox").hidden = false;
+  Cur.bring("rnbox"); $("rnbox").hidden = false;
   inp.value = p.split("/").pop().replace(/\.canvas$/i, "");
   inp.focus();
   inp.select();
@@ -12060,7 +12062,7 @@ function canvasTok() {
         const big = l => { let m = fpx(l); for (const x of l.querySelectorAll("*")) if (String(x.textContent).trim()) m = Math.max(m, fpx(x)); return Math.round(m); };
         let cl = 0, fo = 0;
         try { const w = VW.EditorView.findFromDOM(cme); cl = w.state.doc.lineAt(w.state.selection.main.head).number; fo = w.hasFocus ? 1 : 0; } catch (_) {}
-        const ae = document.activeElement, aen = ae ? esc(String(ae.tagName || "").toLowerCase() + "." + String(ae.className || "").split(/\s+/)[0]).slice(0, 30) : "";
+        const ae = Cur.active, aen = ae ? esc(String(ae.tagName || "").toLowerCase() + "." + String(ae.className || "").split(/\s+/)[0]).slice(0, 30) : "";
         s += "|bd=" + Math.round(fpx(cc)) + "|mono=" + (/mono/i.test(getComputedStyle(cc).fontFamily) ? 1 : 0) + "|h1=" + (ls[0] ? big(ls[0]) : 0) +
              "|cl=" + cl + "|l1=" + (ls[0] ? txt(ls[0]) : "") + "|l2=" + (ls[1] ? txt(ls[1]) : "") + "|fo=" + fo + "|ae=" + aen;
       }
@@ -12260,6 +12262,7 @@ function linkAtCaret() {   // [[target]] spanning the caret of the edited field,
    refusal sentence come back from attach_files -> attach_drop. Anything that
    looks like policy down here would be a second copy of the rules.  */
 function dropSay(msg) {           // R31.5 a refusal is VISIBLE or it is a bug report
+  if (msg) Cur.bring("dropmsg");
   const b = $("dropmsg");
   b.textContent = msg;
   b.hidden = !msg;
@@ -12279,7 +12282,7 @@ function dropSay(msg) {           // R31.5 a refusal is VISIBLE or it is a bug r
 function dropAt(at) {
   if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return false;
   const k = window.devicePixelRatio || 1, x = at.x / k, y = at.y / k;
-  const el = document.elementFromPoint(x, y);
+  const el = Cur.doc.elementFromPoint(x, y);
   const pane = el && el.closest ? el.closest(".pane") : null, g = pane ? pane._g : null;
   if (!g) return false;
   focusGroup(g);
@@ -12403,6 +12406,7 @@ function attachPaste(g, e) {
    which is the same entry point the `drop-files` event calls. */
 function cmdAttach() {
   const box = $("anew");
+  if (box.hidden) Cur.bring("anew");
   box.hidden = !box.hidden;
   if (!box.hidden) { $("apath").value = ""; $("apath").focus(); }
   updateTitle();
@@ -13007,9 +13011,9 @@ function qfsSetAction(on) {               // the Settings ▸ Appearance toggle
   qfsPersist({ size: null, action: qfsAct });
   updateTitle();
 }
-window.addEventListener("wheel", e => {
+Cur.onWin("wheel", e => {
   if (!e.ctrlKey) return;                                   // plain wheel: untouched (REQ-15)
-  const t = e.target instanceof Element ? e.target : null;
+  const t = Cur.isEl(e.target) ? e.target : null;
   if (t && t.closest("canvas")) return;                     // graph keeps its own wheel (REQ-10)
   e.preventDefault();                                       // never scroll on Ctrl+wheel (REQ-3/8/9/12)
   if (!qfsAct || !e.deltaY) return;
@@ -13031,7 +13035,7 @@ window.addEventListener("wheel", e => {
   // reading view: keep the TOP VISIBLE LINE while the text grows/shrinks (REQ-8): anchor on
   // the element under the scroller's top edge and restore its offset after
   const r = sc.getBoundingClientRect();
-  let a = document.elementFromPoint(r.left + Math.min(40, r.width / 2), r.top + 2);
+  let a = Cur.doc.elementFromPoint(r.left + Math.min(40, r.width / 2), r.top + 2);
   if (a && (!sc.contains(a) || a === sc)) a = null;
   const before = a ? a.getBoundingClientRect().top : 0;
   qfsSteps++;
@@ -13197,15 +13201,15 @@ function renderFontSel() {           // REQ-4 description + REQ-7 selected rows
     grip.onmousedown = ev => {       // D4: press on a handle, release over another row = move there
       ev.preventDefault();
       const up = e2 => {
-        document.removeEventListener("mouseup", up);
-        const t = e2.target instanceof Element ? e2.target.closest(".fselrow") : null;
+        Cur.off("mouseup", up);
+        const t = Cur.isEl(e2.target) ? e2.target.closest(".fselrow") : null;
         if (!t || !fontPage) return;
         const j = Number(t.dataset.i), v = fontNames(fontVal[fontPage]);
         if (j === i || !(j >= 0 && j < v.length)) return;
         v.splice(j, 0, v.splice(i, 1)[0]);
         fontSetR(fontPage, v);
       };
-      document.addEventListener("mouseup", up);
+      Cur.on("mouseup", up);
     };
     row.append(info, del, grip);
     box.appendChild(row);
@@ -13371,16 +13375,16 @@ function accPickOpen() {
   const drag = (box, f) => box.onmousedown = ev => {
     ev.preventDefault(); ev.stopPropagation();
     const mv = e => { const b = box.getBoundingClientRect(); f(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), Math.max(0, Math.min(1, (e.clientY - b.top) / b.height))); accPickInput(); };
-    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
-    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); mv(ev);
+    const up = () => { Cur.off("mousemove", mv); Cur.off("mouseup", up); };
+    Cur.on("mousemove", mv); Cur.on("mouseup", up); mv(ev);
   };
   drag(sv, (x, y) => { accPk.s = x; accPk.v = 1 - y; });
   drag(hue, x => { accPk.h = Math.min(359.9, x * 360); });
-  document.body.appendChild(el);
+  Cur.body.appendChild(el);
   const b = inp.getBoundingClientRect(), w = el.offsetWidth, ht = el.offsetHeight;
-  el.style.left = Math.max(4, Math.min(innerWidth - w - 4, Math.round(b.right - w))) + "px";
-  el.style.top = Math.round(b.bottom + 6 + ht > innerHeight - 4 ? b.top - 6 - ht : b.bottom + 6) + "px";
-  document.addEventListener("mousedown", accPickOutside, true);
+  el.style.left = Math.max(4, Math.min(Cur.win.innerWidth - w - 4, Math.round(b.right - w))) + "px";
+  el.style.top = Math.round(b.bottom + 6 + ht > Cur.win.innerHeight - 4 ? b.top - 6 - ht : b.bottom + 6) + "px";
+  Cur.on("mousedown", accPickOutside, true);
   accPickPaint(); updateTitle();
 }
 function accPickOutside(ev) {        // R5: a click outside the picker commits
@@ -13390,7 +13394,7 @@ function accPickOutside(ev) {        // R5: a click outside the picker commits
 function accPickClose(commit) {
   const p = accPk; if (!p) return;
   accPk = null;
-  document.removeEventListener("mousedown", accPickOutside, true);
+  Cur.off("mousedown", accPickOutside, true);
   p.el.remove();
   if (commit && p.inp.value !== p.start) p.inp.dispatchEvent(new Event("change", { bubbles: true }));
   else if (!commit) p.inp.value = p.start;            // R5: Escape reverts, writes nothing
@@ -13904,7 +13908,7 @@ function cmdRename() {
   }
   if (!t || t.kind) return;                 // notes only, no graph tabs
   const inp = $("rninput");
-  $("rnbox").hidden = false;
+  Cur.bring("rnbox"); $("rnbox").hidden = false;
   inp.value = t.name;
   inp.focus();
   inp.select();
@@ -13975,7 +13979,7 @@ async function floorProbe(n = 30) {
     }
   }
 }
-document.addEventListener("keydown", e => {
+Cur.on("keydown", e => {
   if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === "F" || e.key === "f")) { e.preventDefault(); floorProbe(); return; }
   if (FR && FR.isOpen()) { if (e.key === "Escape") { e.preventDefault(); FR.close(); } return; }   // goal fh098: the File recovery modal (also above Settings) owns the keyboard
   if (settingsOpen) return hkKey(e);       // R14: settings modal owns the keyboard (chord capture)
@@ -14439,7 +14443,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
       let drag = false;
       const mv = ev => { if (!drag && Math.abs(ev.clientY - y0) > 4) { drag = true; row.classList.add("gc-drag"); } };
       const up = async ev => {
-        document.removeEventListener("mousemove", mv, true); document.removeEventListener("mouseup", up, true);
+        Cur.off("mousemove", mv, true); Cur.off("mouseup", up, true);
         row.classList.remove("gc-drag");
         if (!drag) return;
         gcDragEat = true; setTimeout(() => { gcDragEat = false; }, 300);
@@ -14451,7 +14455,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
         save(s); gcGroupsRender(g); updateTitle();
         await refresh();                 // precedence follows the order (R§3.5)
       };
-      document.addEventListener("mousemove", mv, true); document.addEventListener("mouseup", up, true);
+      Cur.on("mousemove", mv, true); Cur.on("mouseup", up, true);
     });
     box.addEventListener("dragstart", e => e.preventDefault());
   }
@@ -14503,7 +14507,7 @@ function gfSync(g) {               // controls + readouts <- the live sim's F (a
     row.querySelector("input").value = String(F[r[0]]);
     row.querySelector(".slider-value").textContent = gfFmt(r, F[r[0]]);
   }
-  { const inp = p.querySelector('[data-k="search"] input'); if (document.activeElement !== inp) inp.value = s.st.f.search; }
+  { const inp = p.querySelector('[data-k="search"] input'); if (Cur.active !== inp) inp.value = s.st.f.search; }
   gcGroupsRender(g);
   for (const r of GC_DROWS) {
     const row = p.querySelector('[data-k="' + r[0] + '"]');
@@ -15700,8 +15704,8 @@ async function startGraph(g, cfg) {
   if (!window.__graphRelWired) {        // once per window; whichever graph holds a node registers itself
     window.__graphRelWired = true;
     const rel = () => { const f = window.__graphHeld; if (f) f(); };
-    window.addEventListener("mouseup", rel, true);
-    window.addEventListener("blur", rel);
+    Cur.onWin("mouseup", rel, true);
+    Cur.onWin("blur", rel);
   }
   cv.onmousedown = e => {
     if (e.button !== 0) return;          // graphctx GC29: a right press opens the node menu; it neither drags nor pans
@@ -16106,7 +16110,7 @@ function pRowMenu(li, btn, x, y) {
   item("rename", "F2", () => pRename(li), "rename");
   item("forget", "", () => pForget(li), "delete");
   m.addEventListener("keydown", e => {
-    const its = [...m.querySelectorAll('[role="menuitem"]')], i = its.indexOf(document.activeElement);
+    const its = [...m.querySelectorAll('[role="menuitem"]')], i = its.indexOf(Cur.active);
     if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();
     else if (e.key === "ArrowUp") its[(i - 1 + its.length) % its.length].focus();
     else if (e.key === "Home") its[0].focus();
@@ -16124,7 +16128,7 @@ function pRowMenu(li, btn, x, y) {
   if (btn) btn.setAttribute("aria-expanded", "true");
   // place: under the ⋮ button (end-aligned), at the pointer for a right-click; kept inside the window
   const r = btn ? btn.getBoundingClientRect() : null, rtl = getComputedStyle($("picker")).direction === "rtl";
-  const mw = m.offsetWidth, mh = m.offsetHeight, W = innerWidth, H = innerHeight;
+  const mw = m.offsetWidth, mh = m.offsetHeight, W = Cur.win.innerWidth, H = Cur.win.innerHeight;
   let left = r ? (rtl ? r.left : r.right - mw) : (rtl ? x - mw : x), top = r ? r.bottom + 4 : y;
   if (top + mh > H - 8) top = Math.max(8, (r ? r.top - 4 : y) - mh);
   left = Math.min(Math.max(8, left), W - mw - 8);
@@ -16132,7 +16136,7 @@ function pRowMenu(li, btn, x, y) {
   m.querySelector('[role="menuitem"]').focus();
   if (vaultPath) { try { updateTitle(); } catch (_) {} }
 }
-document.addEventListener("pointerdown", e => { if (pMenuEl && !pMenuEl.contains(e.target)) pMenuClose(false); }, true);
+Cur.on("pointerdown", e => { if (pMenuEl && !pMenuEl.contains(e.target)) pMenuClose(false); }, true);
 addEventListener("resize", () => pMenuClose(false));
 $("p-recent").addEventListener("scroll", () => pMenuClose(false), { passive: true });
 /* a notice under the list that is NOT an error (copy done, removed): the same live region */
@@ -16187,7 +16191,7 @@ function pRename(li) {
       const r = pRows(true).find(x => x.dataset.path === np); if (r) r.focus();
     }
   };
-  inp.onblur = () => { if (!busy) setTimeout(() => { if (inp.isConnected && document.activeElement !== inp && !busy) end(false); }, 0); };
+  inp.onblur = () => { if (!busy) setTimeout(() => { if (inp.isConnected && Cur.active !== inp && !busy) end(false); }, 0); };
   inp.focus(); inp.select();
 }
 /* a folder dropped onto the screen (tip under the list): Rust takes the drop's one-shot ticket and
@@ -16666,6 +16670,13 @@ async function quitFlush(why) {
   inv("quit_ready", { dirty: lost.length }).catch(() => {});
 }
 Popout.init();   // #763
+/* #763: the user went to another window. What is tied to the place it was opened at closes; a dialog that
+   waits for an answer (and a notice) comes along, so it is never left behind in a window nobody looks at. */
+Cur.moved.push(() => {
+  closeMenu(); closeModal();
+  if (Cur.win === window && state && state.focused && state.focused.pop) { const m = leaves(state.root); focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); }   // back in the main window: its pane is the active one again, so a hotkey never acts on the pop-out
+  for (const id of ["saveerr", "dropmsg", "notice", "anew", "settings", "rnbox", "ulbox", "delbox", "bmebox", "wsmbox", "pdfbox"]) { const e = $(id); if (e && !e.hidden) Cur.bring(id); }
+});
 TAURI.event.listen("app-quit", e => quitFlush(e.payload || "quit")).then(() => inv("quit_arm")).catch(() => {});
 /* plug-val G1: window.close() closes the app window as in stock (obsidian-git "commit-and-sync and
    close" calls it). The webview's own close only blanks the page and leaves the window up, and the
@@ -16691,7 +16702,7 @@ function sgearTok() {
   const R = e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); };
   const r = g.getBoundingClientRect(), vis = r.width > 0 && r.height > 0 && getComputedStyle(g).visibility !== "hidden" ? 1 : 0;
   return " [sgear:" + vis + "|" + R(g) + "|bar=" + R(b) + "|nm=" + Math.round(n.getBoundingClientRect().right) + "," + (n.scrollWidth > n.clientWidth ? "ell" : "fit") +
-    "|f=" + (document.activeElement === g ? 1 : 0) + "]";
+    "|f=" + (Cur.active === g ? 1 : 0) + "]";
 }
 
 (async () => {
@@ -16890,7 +16901,7 @@ function snavlTok() {
     else if (c.classList.contains("snavi")) out.push(t);
     else out.push("?" + (c.className || c.tagName.toLowerCase()));
   }
-  const a = document.activeElement;
+  const a = Cur.active;
   const f = a && a.classList && a.classList.contains("snavi") ? a.dataset.pane :
             a ? (a.tagName.toLowerCase() + (a.id ? "#" + a.id : "")) : "-";
   // #425: [snava:<pane>] = the nav entry painted active (.is-active), "-" when none is
@@ -16900,7 +16911,7 @@ function snavlTok() {
 /* [snavf:] = where keyboard focus sits while settings is open (pane id of a focused
    nav entry, else tag#id). Instrument only: repaint the census on focus moves so a
    phase can assert keyboard navigation of the nav. */
-document.addEventListener("focusin", () => { if (settingsOpen) updateTitle(); });
+Cur.on("focusin", () => { if (settingsOpen) updateTitle(); });
 /* [sqf:<centre x>,<centre y>,<on 1|0>] — the Quick font size toggle (Appearance
    ▸ Font, fontwheel REQ-1), published like [ssn:] so the phase clicks its
    measured rect and reads its drawn state. */
@@ -16944,7 +16955,7 @@ async function openSettings() {
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
-  $("settings").hidden = false;
+  Cur.bring("settings"); $("settings").hidden = false;
   buildSettingsNav();
   if (window.__osPluginSettings) __osPluginSettings.tabsChanged();   // #425: the Core plugins group follows a core switch flipped outside Settings (command, boot read)
   showSettingsPage(sPane);
@@ -17151,13 +17162,13 @@ function sactCtl(r) {
                                 (#577: the picker close sits in the full-window #picker under the window-controls
                                 strip, so its card = #picker with the top edge at the strip's bottom) */
 let buiSelMax = 0, buiPress = 0;
-document.addEventListener("selectionchange", () => {
+Cur.on("selectionchange", () => {
   if (!CENSUS_ON) return;        // census-gate: feeds [bui:sel=] only
-  const n = String(getSelection() || "").length;
+  const n = String(Cur.sel() || "").length;
   if (n > buiSelMax) buiSelMax = n;
 });
-document.addEventListener("mousedown", e => {
-  if (e.target && e.target.closest && e.target.closest("#bmlist")) { buiSelMax = String(getSelection() || "").length; buiPress++; }
+Cur.on("mousedown", e => {
+  if (e.target && e.target.closest && e.target.closest("#bmlist")) { buiSelMax = String(Cur.sel() || "").length; buiPress++; }
 }, true);
 /*#census-fn*/
 function buiTok() {
@@ -17175,7 +17186,7 @@ function buiTok() {
     const gn = document.querySelector('#snav .snavi[data-pane="general"]');   // the General entry (home of Check for updates): the phase clicks it from here, never OCR
     if (vis(gn)) { const r = gn.getBoundingClientRect(); out.push("gen=" + Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2)); }
   }
-  out.push("sel=" + String(getSelection() || "").length + "," + buiSelMax + "," + buiPress);
+  out.push("sel=" + String(Cur.sel() || "").length + "," + buiSelMax + "," + buiPress);
   out.push("bmsrc=" + document.querySelectorAll("#bmlist .bmdrop-src, #bmlist .bmdrop-into").length);
   const cx = (n, b, card, top) => {
     if (!vis(b) || !vis(card)) return;
@@ -17245,7 +17256,7 @@ function updToast(version, url) {
     updAuto.state = "dismissed"; el.remove(); updateTitle();
   };
   el.append(msg, open, close);
-  document.body.appendChild(el);
+  Cur.body.appendChild(el);
   updAuto.state = "shown"; updAuto.version = version; updateTitle();
 }
 function updAutoCtl() {
@@ -17446,7 +17457,7 @@ function vimConfirm() {
     bs.append(yes, no);
     card.append(x, t, c, bs);
     bg.appendChild(card);
-    const prev = document.activeElement;
+    const prev = Cur.active;
     const close = ok => {
       if (!vimConf) return;
       vimConf = null;
@@ -17468,7 +17479,7 @@ function vimConfirm() {
       else if (ev.key === "Enter" && !ev.isComposing && (ev.target === inp || ev.target === yes)) { ev.preventDefault(); submit(); }
       else if ((ev.key === "Enter" || ev.key === " ") && ev.target === x) { ev.preventDefault(); close(false); }   // x.onkeydown never sees it (capture stops it)
       else if (ev.key === "Tab") {
-        const f = [inp, yes, no, x], i = f.indexOf(document.activeElement);
+        const f = [inp, yes, no, x], i = f.indexOf(Cur.active);
         ev.preventDefault(); f[(i < 0 ? 0 : i + (ev.shiftKey ? f.length - 1 : 1)) % f.length].focus();
       }
     };
@@ -17477,7 +17488,7 @@ function vimConfirm() {
     bg.addEventListener("mousedown", ev => { ev.stopPropagation(); if (ev.target === bg) { ev.preventDefault(); close(false); } });
     vimConf = { close };
     addEventListener("keydown", key, true);
-    document.body.appendChild(bg);
+    Cur.body.appendChild(bg);
     inp.focus();
     updateTitle();
   });
@@ -17702,7 +17713,7 @@ function baseSchemeCtl() {
       m.appendChild(it);
     }
     m.addEventListener("keydown", e => {
-      const its = [...m.querySelectorAll('[role="menuitemradio"]')], i = its.indexOf(document.activeElement);
+      const its = [...m.querySelectorAll('[role="menuitemradio"]')], i = its.indexOf(Cur.active);
       if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();
       else if (e.key === "ArrowUp") its[(i - 1 + its.length) % its.length].focus();
       else if (e.key === "Home") its[0].focus();
@@ -18507,7 +18518,7 @@ function wfArm() {
   addEventListener("keydown", ev => {
     const bs = Array.from(document.querySelectorAll("#wframe button"));
     if (!bs.length) return;
-    const at = bs.indexOf(document.activeElement);
+    const at = bs.indexOf(Cur.active);
     const take = () => { ev.preventDefault(); ev.stopPropagation(); };
     /* TWO chords, and the second one is not belt-and-braces: it is the only one that
        works on a real desktop. Alt+Space is the classic window-menu chord, which is
@@ -18522,7 +18533,7 @@ function wfArm() {
                     (ev.key === "F10" && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey);
     if (wfChord) {
       take();
-      if (at < 0) wfRet = document.activeElement;   // remember, so Escape can give it back
+      if (at < 0) wfRet = Cur.active;   // remember, so Escape can give it back
       bs[0].focus();
       return;
     }
@@ -18570,7 +18581,7 @@ function wrzTok() {
   const pts = [[W >> 1, 1], [W >> 1, H - 2], [W - 2, H >> 1], [1, H >> 1], [1, 1], [W - 2, 1], [1, H - 2], [W - 2, H - 2]];
   let n = 0;
   for (const [x, y] of pts) {
-    const e = document.elementFromPoint(x, y);
+    const e = Cur.doc.elementFromPoint(x, y);
     if (e && (e.closest("#wrz") || /resize$/.test(getComputedStyle(e).cursor))) n++;
   }
   return " [wrz:" + (wrzOff() ? "off" : "on") + "," + n + "]";
@@ -18579,7 +18590,7 @@ function wrzTok() {
 function wfTok() {
   const b = document.querySelectorAll("#wframe button").length;
   const g = document.querySelectorAll("#wrz i").length;
-  const a = document.activeElement;
+  const a = Cur.active;
   const k = a && a.id && a.id.indexOf("wf-") === 0 ? a.id : "-";
   return " [wf:" + b + (wfArmed ? "d" : "-") + g + "] [wfm:" + (wfMax ? 1 : 0) + "] [wfk:" + k + "] [wfg:" + wfLast + "] [wfl:" + wfLogA.join(">") + "] [wfp:" + wfProto + "] [wfd:" + wfEv.dn + "," + wfEv.up + "," + wfEv.cx + "," + wfEv.lc + "," + wfEv.mvb + "] [hdr:" + wfHdrTok() + "] [hdra:" + hdrActTok() + "]";
 }
@@ -18946,8 +18957,8 @@ function fReveal(g, done) {   // done(): called once the reveal has finished (sy
   const onS = () => { const tp = Math.round(P.get.call(sc)); if (tp !== lastE) { fRv += "|e" + tp; lastE = tp; } };
   sc.addEventListener("scroll", onS);
   // native scrollers: focus() and DOM-selection writes reveal their target
-  const ae = () => { const a = document.activeElement; return a ? a.tagName.toLowerCase() + "." + String(a.className || "").split(" ")[0] : "-"; };
-  const sel0 = document.getSelection(), anc = () => { const n = sel0 && sel0.anchorNode; return !n ? "-" : sc.contains(n) ? "in" : "out"; };
+  const ae = () => { const a = Cur.active; return a ? a.tagName.toLowerCase() + "." + String(a.className || "").split(" ")[0] : "-"; };
+  const sel0 = Cur.sel(), anc = () => { const n = sel0 && sel0.anchorNode; return !n ? "-" : sc.contains(n) ? "in" : "out"; };
   fRv += "|a" + ae() + "|sel" + anc();
   const saved = [];
   const hookP = (proto, m, tag) => { const o = proto[m]; saved.push([proto, m, o]);
@@ -19155,7 +19166,7 @@ function fTok(g) {
   const surf = fSurf(g);
   const marks = surf ? [...surf.querySelectorAll("span." + F_MARK)] : [];
   const cur = marks.filter(m => m.classList.contains(F_CUR));
-  const a = document.activeElement;
+  const a = Cur.active;
   const q = s => String(s == null ? "" : s).replace(/[[\]|]/g, "").slice(0, 60);
   const cnt = bar.querySelector(".findcount").textContent;
   const row = bar.querySelector(".findrow");
@@ -19291,7 +19302,7 @@ function nobTok() {
    a community plugin's tab starts below the fold of the 800px test window, and a driver that wheels #snav to reach
    it needs the moved centre (T2 plgi18n / plgsettings). Census builds only (CENSUS_ON = test builds): a shipped
    build publishes no census, so it never rebuilds the title on a nav scroll. */
-document.addEventListener("scroll", e => { if ((nobProbe || CENSUS_ON) && e.target && e.target.id === "snav") updateTitle(); }, true);
+Cur.on("scroll", e => { if ((nobProbe || CENSUS_ON) && e.target && e.target.id === "snav") updateTitle(); }, true);
 /* perfhunt: scroll smoothness probe. Scrolling has no action to wrap, so a
    burst of scroll events (any scroller, capture phase) arms a rAF loop that
    records frame intervals until 250 ms pass without a scroll event, then emits
@@ -19313,7 +19324,7 @@ document.addEventListener("scroll", e => { if ((nobProbe || CENSUS_ON) && e.targ
     }
     ivs = []; prev = 0;
   }
-  document.addEventListener("scroll", e => {
+  Cur.on("scroll", e => {
     last = performance.now();
     if (on) return;
     const el = e.target && e.target.closest ? e.target : null;
@@ -19455,10 +19466,10 @@ function introTok() {
   const mn = vis(m) ? psgR(m) + "@" + [...m.querySelectorAll('[role="menuitem"]')].map(b => b.dataset.act + ":" + C(b)).join(",") : "-";
   const ren = document.querySelector("#p-recent .p-ren");
   const nt = $("p-note");
-  const a = document.activeElement;
+  const a = Cur.active;
   let fo = "-", fv = 0;
   const vs = [...document.head.querySelectorAll(PICKER_CSS)];
-  if (a && a !== document.body) {
+  if (a && a !== Cur.body) {
     const li = a.closest && a.closest("#p-recent li"), i = li ? [...ul.children].indexOf(li) : -1;
     fo = li ? "row" + i + (a === li ? "" : a.classList.contains("p-newwin") ? ".nw" : a.classList.contains("p-more") ? ".more" : a.classList.contains("p-ren") ? ".ren" : "." + a.tagName.toLowerCase())
       : a.closest && a.closest("#p-menu") ? "menu." + (a.dataset.act || "-") : (a.id || a.tagName.toLowerCase());
@@ -19484,4 +19495,4 @@ function introTok() {
   if (t === psgLast) return;
   psgLast = t; document.title = t; pushTitle(t);
 }
-inv("psg_probe").then(v => { psgProbe = !!v; if (psgProbe) { setInterval(psgPublish, 200); document.addEventListener("focusin", () => setTimeout(psgPublish, 0)); } }).catch(() => {});
+inv("psg_probe").then(v => { psgProbe = !!v; if (psgProbe) { setInterval(psgPublish, 200); Cur.on("focusin", () => setTimeout(psgPublish, 0)); } }).catch(() => {});

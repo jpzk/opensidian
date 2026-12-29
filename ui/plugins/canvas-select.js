@@ -88,9 +88,9 @@
       ".canvas-node.canvas-node.is-selected > .canvas-node-container { border-color: var(--interactive-accent, #7f6df2); box-shadow: none }",
     ].join("\n");
     document.head.appendChild(s);
-    window.addEventListener("keydown", e => { if (e.key === " " || e.code === "Space") space = true; }, true);
-    window.addEventListener("keyup", e => { if (e.key === " " || e.code === "Space") space = false; }, true);
-    window.addEventListener("blur", () => { space = false; });
+    Cur.onWin("keydown", e => { if (e.key === " " || e.code === "Space") space = true; }, true);
+    Cur.onWin("keyup", e => { if (e.key === " " || e.code === "Space") space = false; }, true);
+    Cur.onWin("blur", () => { space = false; });
   }
 
   /* ---------------------------------------------- install (from wire(), once per board) */

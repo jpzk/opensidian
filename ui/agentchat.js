@@ -226,7 +226,7 @@
     bg.onmousedown = ev => { if (ev.target === bg) cancel(); };
     bg.onkeydown = ev => { if (ev.key === "Escape") { ev.stopPropagation(); cancel(); } };
     btns.append(no, yes); box.appendChild(btns); bg.appendChild(box);
-    document.body.appendChild(bg);
+    Cur.body.appendChild(bg);
     no.focus({ preventScroll: true });   // the safe button has the focus: Enter cancels
     census();
   }
@@ -402,7 +402,7 @@
     const pane = byId("pane-agent"); if (!pane) return;
     // a repaint (every run event) must not eat what the user is typing: the draft, the rename text,
     // the focus and the selection survive it
-    const a = document.activeElement, keepId = a && pane.contains(a) && (a.id === "agc-input" || a.id === "agc-hinput") ? a.id : "";
+    const a = Cur.active, keepId = a && pane.contains(a) && (a.id === "agc-input" || a.id === "agc-hinput") ? a.id : "";
     const sel = keepId ? [a.selectionStart, a.selectionEnd] : null;
     const ren = byId("agc-hinput"), renVal = renaming && ren ? ren.value : null;
     // the log sticks to its end (new output scrolls in) unless the user scrolled up in THIS session (logMoved): then a
@@ -820,7 +820,7 @@
   let downRow = "";
   const rowAt = ev => {
     if (view !== "list" || ev.button !== 0) return "";
-    const t = document.elementFromPoint(ev.clientX, ev.clientY);
+    const t = Cur.doc.elementFromPoint(ev.clientX, ev.clientY);
     if (!t || !t.closest || t.closest("button")) return "";
     const r = t.closest("#pane-agent .agc-row");
     return r && !r.classList.contains("agc-confirm") ? r.dataset.path || "" : "";
@@ -828,12 +828,12 @@
   // the same for a popover option and a tool group's header (agent-ux): a named action runs on press+release
   // over the same name (any node carrying it, so a repaint in between does not eat it); a keyboard click
   // (detail 0) or a click the release did not handle runs it as well, never twice
-  const actKey = ev => { const t = ev.type === "mousedown" ? ev.target : document.elementFromPoint(ev.clientX, ev.clientY); const a = t && t.closest ? t.closest("#pane-agent [data-act]") : null; return a ? a.dataset.act || "" : ""; };
+  const actKey = ev => { const t = ev.type === "mousedown" ? ev.target : Cur.doc.elementFromPoint(ev.clientX, ev.clientY); const a = t && t.closest ? t.closest("#pane-agent [data-act]") : null; return a ? a.dataset.act || "" : ""; };
   function pressAct(node, key, f) {
     node.dataset.act = key; ACTS.set(key, f);
     node.onclick = ev => { ev.stopPropagation(); if (ev.detail && Date.now() - actAt < 1000) return; f(); };
   }
-  document.addEventListener("mousedown", ev => {
+  Cur.on("mousedown", ev => {
     downRow = rowAt(ev);
     downAct = ev.button === 0 ? actKey(ev) : "";
     // a press outside the open popover (and outside its button) closes it
@@ -842,11 +842,11 @@
       if (!(t && t.closest && t.closest("#pane-agent .agc-pop, #pane-agent .agc-mbtn, #pane-agent .agc-modebtn"))) { pop = ""; const n = document.querySelector("#pane-agent .agc-pop"); if (n) n.remove(); census(); }   // no repaint: the press goes on to its target
     }
   }, true);
-  document.addEventListener("keydown", ev => {
+  Cur.on("keydown", ev => {
     if (ev.key === "Escape" && byId("agc-dlg")) { ev.stopPropagation(); ev.preventDefault(); confirmDel = ""; closeDlg(); if (view === "list") paintList(); census(); }
     else if (ev.key === "Escape" && pop && view === "chat" && visible()) { ev.stopPropagation(); pop = ""; paint(); }
   }, true);
-  document.addEventListener("mouseup", ev => {
+  Cur.on("mouseup", ev => {
     const p = downRow; downRow = "";
     if (p && rowAt(ev) === p) openSession(p);
     const k = downAct; downAct = "";
@@ -854,7 +854,7 @@
   }, true);
 
   // a link in the chat log never navigates the webview: a wiki link opens its note, nothing else follows
-  document.addEventListener("click", ev => {
+  Cur.on("click", ev => {
     const a = ev.target && ev.target.closest ? ev.target.closest("#pane-agent a") : null;
     if (!a) return;
     ev.preventDefault();

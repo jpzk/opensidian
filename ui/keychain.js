@@ -92,7 +92,7 @@ const KC = (() => {
   }
   function paint() {
     if (!live()) return;
-    const keepFocus = document.activeElement && document.activeElement.id === "kcfind";
+    const keepFocus = Cur.active && Cur.active.id === "kcfind";
     root.textContent = "";
     const head = el("div", "kc-head");
     head.appendChild(el("div", "ssec kc-title", "Secrets"));
@@ -167,7 +167,7 @@ const KC = (() => {
       else e.stopPropagation();
     });
     ov.addEventListener("mousedown", e => { e.stopPropagation(); if (e.target === ov) closeForm(); });
-    document.body.appendChild(ov);
+    Cur.body.appendChild(ov);
     (idIn || valIn || cancel).focus();
     tick();
   }

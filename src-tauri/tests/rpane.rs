@@ -163,6 +163,7 @@ fn ev(ctx: &javascriptcore::Context, js: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(DOM);
     if let Some(e) = ctx.exception() { panic!("DOM stub did not load: {}", e.to_str()); }
     let chev = src.lines().find(|l| l.starts_with("const CHEV = ")).expect("CHEV in ui/main.js");

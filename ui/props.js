@@ -164,7 +164,7 @@
     });
     const r = input.getBoundingClientRect();
     box.style.left = Math.round(r.left) + "px"; box.style.top = Math.round(r.bottom + 2) + "px";
-    document.body.appendChild(box);
+    Cur.body.appendChild(box);
     sugEl = box; sugEl._input = input;
     if (typeof updateTitle === "function") updateTitle();
   }
@@ -217,7 +217,7 @@
     item(I18N.m("Delete"), () => remove(cm, row.key), "delete");
     const r = anchor.getBoundingClientRect();
     if (typeof placeMenu === "function") placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
-    else { m.style.left = r.left + "px"; m.style.top = r.bottom + "px"; document.body.appendChild(m); }
+    else { m.style.left = r.left + "px"; m.style.top = r.bottom + "px"; Cur.body.appendChild(m); }
   }
 
   // ---- value widgets ----
@@ -537,8 +537,8 @@
       if (vi && vis(vi)) xy.push("v:" + k + "=" + ctr(vi));
     }
     const d = c.querySelector(".is-draft .metadata-property-key-input");
-    if (d && vis(d)) xy.push("draft=" + ctr(d) + (document.activeElement === d ? "*" : ""));
-    const a = document.activeElement;
+    if (d && vis(d)) xy.push("draft=" + ctr(d) + (Cur.active === d ? "*" : ""));
+    const a = Cur.active;
     if (a && c.contains(a)) { const r = a.closest(".metadata-property"); xy.push("focus=" + (r ? safe(r.dataset.propertyKey || "draft") : "-") + "/" + (a.classList.contains("metadata-property-key-input") ? "key" : "value")); }
     return out + " [propsxy:" + xy.join("|") + "]";
   };
@@ -753,7 +753,7 @@
       ki.addEventListener("click", e => e.stopPropagation());
     }, "rename");
     if (typeof placeMenu === "function") placeMenu(m, ev.clientX, ev.clientY);
-    else { m.style.left = ev.clientX + "px"; m.style.top = ev.clientY + "px"; document.body.appendChild(m); }
+    else { m.style.left = ev.clientX + "px"; m.style.top = ev.clientY + "px"; Cur.body.appendChild(m); }
   }
   // census [pview:<key>=<type>/<count>@x,y|...] the rows of a showing Properties view
   /*#census-fn*/
