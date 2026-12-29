@@ -141,11 +141,12 @@ fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
     ev(&c, DOM);
-    for l in ["titling", "titleEditing", "titleOf", "curOf", "fg", "TITLE_ILLEGAL"] {
+    ev(&c, "var OS_MAC = false, SHIFT_BASE = {}, keymap = {}, ulPending = null, delPending = null");
+    for l in ["titling", "titleEditing", "titleOf", "curOf", "fg", "TITLE_ILLEGAL", "TITLE_APP", "modKey"] {
         ev(&c, &line(&src, l));
     }
     ev(&c, APP);
-    for f in ["titleBox", "openTitleEdit", "onTitleScroll", "closeTitleEdit", "onTitleKey", "onTitleBlur", "commitTitleEdit", "titleCheck",
+    for f in ["titleBox", "openTitleEdit", "onTitleScroll", "closeTitleEdit", "onTitleKey", "titleChord", "titleLeave", "chordOf", "onTitleBlur", "commitTitleEdit", "titleCheck",
               "onTitleInput", "typingElsewhere", "openNewNoteTitle", "newFileId", "cmdNewNote", "folderMenuFull"] {
         ev(&c, &func(&src, "", f));
     }
@@ -234,6 +235,47 @@ fn enter_escape_blur_and_shift_tab_are_unchanged() {
     for e in ["key('Unidentified', {keyCode: 9, shiftKey: true})", "key('Tab', {keyCode: 9, shiftKey: true})",
               "key('Tab', {ctrlKey: true})", "key('Tab', {altKey: true})", "key('Tab', {isComposing: true})", "key('a')"] {
         assert_eq!((ev(&c, e), ev(&c, "where()")), ("native".into(), "title".into()), "{e}");
+    }
+}
+
+#[test]
+fn an_app_shortcut_keeps_the_typed_name_and_then_runs() {
+    let c = ctx();
+    ev(&c, r#"for (const [ch, id] of [['ctrl+w', 'workspace:close'], ['ctrl+n', 'file-explorer:new-file'], ['ctrl+p', 'command-palette:open'],
+                ['ctrl+o', 'switcher:open'], ['ctrl+s', 'editor:save-file'], ['ctrl+tab', 'workspace:next-tab'], ['ctrl+b', 'editor:toggle-bold'],
+                ['f1', 'app:open-help'], ['f2', 'workspace:edit-file-title'], ['a', 'user:plain'], ['shift+a', 'user:shift']])
+                keymap[ch] = { id, run: () => LOG.push('run:' + ch) };"#);
+    for (k, ch) in [("w", "ctrl+w"), ("n", "ctrl+n"), ("p", "ctrl+p"), ("o", "ctrl+o"), ("s", "ctrl+s"), ("Tab", "ctrl+tab")] {
+        ev(&c, "LOG = []; G.tabs = []; open('Old'); type('Named')");
+        assert_eq!(ev(&c, &format!("key('{k}', {{ctrlKey: true}})")), "handled", "{ch}");
+        assert_eq!(ev(&c, "LOG.join('|')"), format!("flush|rename:Old>Named|run:{ch}"), "{ch}: one rename, and the command only after it");
+        assert_eq!(ev(&c, "titleEditing()"), "false", "{ch}");
+    }
+    ev(&c, "LOG = []; open('Old'); key('w', {ctrlKey: true})");
+    assert_eq!(ev(&c, "LOG.join('|')"), "run:ctrl+w", "nothing typed: no rename");
+    ev(&c, "LOG = []; open('Old'); key('F1')");
+    assert_eq!(ev(&c, "LOG.join('|')"), "run:f1", "a function key is no text");
+    // a refused name goes the way of a click elsewhere: notice, old name, and the command still runs
+    ev(&c, "LOG = []; open('Old'); type('Taken'); key('w', {ctrlKey: true})");
+    assert_eq!((ev(&c, "LOG.join('|')"), ev(&c, "titleEditing()")), ("say:There's a|run:ctrl+w".into(), "false".into()));
+    // the command waits for the move to END, not only to start
+    ev(&c, "var MOVED = null, plain = renameThenAsk; renameThenAsk = (o, n) => new Promise(r => { MOVED = r; }); LOG = []; open('Old'); type('Slow'); key('w', {ctrlKey: true})");
+    assert_eq!(ev(&c, "LOG.join('|')"), "flush");
+    ev(&c, "MOVED(true)");
+    assert_eq!(ev(&c, "LOG.join('|')"), "flush|run:ctrl+w");
+    // R34.6: the rename asked "Update links?" -> the prompt owns the keyboard, nothing opens above it
+    ev(&c, "renameThenAsk = async () => { ulPending = {}; }; LOG = []; open('Old'); type('Asked'); key('p', {ctrlKey: true})");
+    assert_eq!(ev(&c, "LOG.join('|')"), "flush");
+}
+
+#[test]
+fn keys_that_are_no_app_shortcut_stay_with_the_title() {
+    let c = ctx();
+    ev(&c, r#"for (const [ch, id] of [['ctrl+w', 'workspace:close'], ['ctrl+b', 'editor:toggle-bold'], ['f2', 'workspace:edit-file-title'], ['a', 'user:plain'], ['shift+a', 'user:shift']])
+                keymap[ch] = { id, run: () => LOG.push('run:' + ch) }; open('Old'); type('Named')"#);
+    for e in ["key('a')", "key('A', {shiftKey: true})", "key('b', {ctrlKey: true})", "key('F2')", "key('a', {ctrlKey: true})", "key('c', {ctrlKey: true})",
+              "key('v', {ctrlKey: true})", "key('z', {ctrlKey: true})", "key('w', {ctrlKey: true, isComposing: true})"] {
+        assert_eq!((ev(&c, e), ev(&c, "where()"), ev(&c, "LOG.join('|')")), ("native".into(), "title".into(), "".into()), "{e}");
     }
 }
 

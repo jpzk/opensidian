@@ -6973,7 +6973,27 @@ function onTitleKey(e) {
     commitTitleEdit();
     return;
   }
+  if (titleChord(e)) return;
   e.stopPropagation();                       // a filename contains characters the R14 keymap binds
+}
+
+/* An app shortcut while the title is edited (#623: a new note opens there, and Ctrl+N then Ctrl+W must still close the
+   tab). The title is left as by a click elsewhere (onTitleBlur): the typed name is kept, a refused one reverts with its
+   notice. The command runs once the file has its new name: during the move it would save, close or list the note under
+   the old one. Left to the title: a key without Ctrl/Cmd/Alt (text; F-keys aside), a key the IME composes with, the
+   commands that edit the note's text (Ctrl+B ...), and Rename file, which this box already is. */
+const TITLE_APP = new Set(["editor:save-file", "editor:open-search", "editor:open-search-replace"]);
+function titleChord(e) {
+  const ch = e.isComposing ? null : chordOf(e), c = ch && keymap[ch];
+  if (!c || !/^(ctrl|alt)\+|^(shift\+)?f\d+$/.test(ch)) return false;
+  if (c.id === "workspace:edit-file-title" || (c.id.startsWith("editor:") && !TITLE_APP.has(c.id))) return false;
+  e.preventDefault(); e.stopPropagation();
+  titleLeave().then(() => { if (!ulPending && !delPending) c.run(); });   // R34.6: the Update links question comes first
+  return true;
+}
+async function titleLeave() {
+  if (titleCheck()) await commitTitleEdit();
+  else closeTitleEdit();
 }
 
 /* #159: stock 1.13.7 COMMITS the inline title when it loses focus (a click into the body renamed
@@ -13961,7 +13981,7 @@ document.addEventListener("keydown", e => {
   if (bmEdit) return;                      // R4X.7: and the Edit bookmark modal (its own handler: Escape = Cancel, Enter = Save)
   if (bmAdd) return;                       // bmactive: and its Add mode (Escape = Cancel, Enter = Save, typing = the Title input)
   if (wsmOpen) { if (e.key === "Escape") { e.preventDefault(); wsmClose(); } return; }   // #94: the workspace manager owns the keyboard (its box handler: Escape closes, Enter saves)
-  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords)
+  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords); titleChord there lets the app shortcuts through
   if (e.key === "Escape") {
     if (menuEl) { closeMenu(); return; }   // bmmenu: Obsidian closes an open context menu on Escape (recon 15-escape.png); the guards above keep settings' own Escape (R14) first
     if (modalKind) { closeModal(); return; }
