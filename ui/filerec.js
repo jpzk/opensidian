@@ -431,7 +431,7 @@ var FR = null;
     mo.files = [...raw.keys()];
   }
   /* open(path): the palette passes the active note ("Note" -> "Note.md"); Settings' View passes nothing (A3: empty picker) */
-  async function open(path) {
+  async function openHist(path) {
     if (!on()) return false;
     // editsync (098): pending edits reach disk (and the list) before the modal opens; while it is open the autosave is held
     if (!mo && typeof EdSync !== "undefined") await EdSync.openFlush();
@@ -498,7 +498,7 @@ var FR = null;
   function openActive() {
     let n = null;
     try { const g = fg(); n = g ? curOf(g) : null; } catch (_) { n = null; }
-    return open(n ? n + ".md" : null);
+    return openHist(n ? n + ".md" : null);
   }
   /* A6: a note loaded into an editor gets its baseline snapshot (backend dedups) */
   /* gated on enabled only: the vault's first note opens BEFORE boot() (main.js), and the backend reads core-plugins.json itself */
@@ -537,5 +537,5 @@ var FR = null;
   /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
-  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, commitField, pairWords, wordMarks, pickHits };
+  FR = { plugin, cfg, boot, on, open: openHist, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, commitField, pairWords, wordMarks, pickHits };
 }

@@ -7408,7 +7408,9 @@ async function loadActive(g) {
   }
   // R20 (#d): the tab's retained view is swapped in; read + render only on
   // first activation or when the file changed underneath (t.stale)
-  const v = t ? viewOf(g, t) : g.view;
+  // #763: a pane left without a tab whose view moved out WITH that tab (move to a pop-out) gets a view of its own:
+  // the empty text loaded below would otherwise wipe the moved note in its new window, and the next save the file
+  const v = t ? viewOf(g, t) : g.view && g.view.g !== g ? mkView(g) : g.view;
   attachView(g, v);
   showEditor(g);
   const n = curOf(g);
@@ -7428,6 +7430,7 @@ async function loadActive(g) {
     // starts at the top like stock; CM6 setState keeps the scroller's px, so the new note opened scrolled
     const other = !!(v.loaded && v.name && n && v.name !== n);
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
+    if (!t) v.loaded = false;        // #763: this view holds no note now (the save guard in saveBuf1 reads it)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
     if (n) Ed.hfRestore(v);          // fold-heading (R7): the note's folded headings, from the app-local record
@@ -16427,6 +16430,8 @@ async function saveBuf1(g) {
   const n = curOf(g);
   if (!n) return false;
   const t = g.active >= 0 ? g.tabs[g.active] : null;
+  // #763: in a pop-out only an editor that has read this very note may write it
+  if (g.pop && !(t && t.view && t.view === g.view && t.view.loaded)) { console.error("[popout] refused to save an editor that is not loaded:", n); return false; }
   let buf = bufOf(g);
   const own = t && !t.kind && t.base != null;
   /* pf-save: the disk still holds exactly the bytes this tab last wrote (its stamp,

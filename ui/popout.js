@@ -110,6 +110,7 @@ const Popout = {
     const mg = leaves(state.root)[0];
     if (!saved && g.tabs.length) {
       const keep = g.tabs.splice(0);
+      for (const t of keep) if (t.view && !t.view.loaded) { t.view.lp.remove(); t.view.editor.remove(); t.view.preview.remove(); t.view = null; }   // never read: the main window reads the file again
       g.active = -1;
       mg.tabs.push(...keep); mg.active = mg.tabs.length - 1;
       await loadActive(mg);
