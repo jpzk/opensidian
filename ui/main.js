@@ -9665,7 +9665,7 @@ async function pvWikiClick(a, e) {
   } else navigate(g, n, an);
 }
 
-function scheduleSave(g) {
+function scheduleSave(g, carried) {        // carried (#763): the edit was made in another pane of the note, which saves it
   // R26: an edit moves every match after it. Ed.after() re-renders the touched
   // rows (dropping their marks) and every edit path lands here, so this is where
   // an open bar re-scans. Guarded on `open` so the closed case — i.e. the whole
@@ -9679,6 +9679,7 @@ function scheduleSave(g) {
   if (scHits(g).length) scMarks(g);
   // editsync (098): the File recovery modal is open -> hold the autosave (released on close), so an
   // edit typed right before Restore is merged on top of the restored version instead of racing it
+  if (carried) return;
   if (EdSync.held()) { clearTimeout(g.saveT); g.saveT = null; g.saveDl = null; g.saveHeld = true; return; }
   // save-maxwait: a pure trailing debounce never fires while keys keep arriving
   // < SAVE_MS apart, so a long burst sat in RAM until it ended (a crash mid-burst
@@ -16548,7 +16549,7 @@ function bufOf(g) {          // R17: the model IS the buffer (g.editor is its mi
 // wire, and a quit must still wait for it (quitFlush).
 const savesInFlight = new Set();
 function saveBuf(g) {
-  const p = (g.saveQ || Promise.resolve()).then(() => saveBuf1(g));
+  const p = (g.saveQ || Promise.resolve()).then(() => EdSync.turn(() => curOf(g), () => saveBuf1(g)));   // and one per note (#763)
   const q = p.catch(() => false);
   g.saveQ = q;
   savesInFlight.add(q);
@@ -16570,6 +16571,9 @@ async function saveBuf1(g) {
   let ok = own && t.stamp && t.stampOf === t.base ? await saveNote(n, buf, t.stamp) : null;
   if (ok === null && own) {
     const disk = await inv("read_note", { name: n });
+    // #763: what was typed while the disk was read belongs to this save too; the merge below would put the text of before the read over it
+    const here = curOf(g) === n && g.tabs[g.active] === t;
+    if (here) buf = bufOf(g);
     // FR-TYPES-06: line breaks compare as LF (the editor holds a CRLF note as LF; base may be either form)
     const lf = EdSync.lf;
     if (lf(disk) !== lf(t.base) && disk !== buf) {
@@ -16583,7 +16587,11 @@ async function saveBuf1(g) {
       // as an append), and overwritten by setBase below on success. Passed
       // INTO reloadInPlace: assigned after its await, base == buf for the
       // whole render (that render publishes the census) = a dirty tab read clean.
-      if (merged !== buf) { await reloadInPlace(g, merged, disk); buf = merged; }
+      if (merged !== buf) {
+        if (here) { EdSync.carry(g.view, merged, disk); await reloadInPlace(g, merged, disk); }
+        else t.stale = true;                 // another tab is in front now: never put this note's text into it
+        buf = merged;
+      }
     }
   }
   if (ok === null) ok = await saveNote(n, buf);
@@ -16673,9 +16681,12 @@ async function onVaultChanged(c) {
   const openMod = new Set();
   for (const g of groups()) for (const x of g.tabs) if (!x.kind && mod.has(x.name) && x.view && x.view.loaded) openMod.add(x.name);
   for (const n of openMod) {
-    let ext;
-    try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
-    const dg = await EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
+    // in the note's turn (#763): a save that lands between this read and follow() would be undone by the older bytes
+    const dg = await EdSync.turn(() => n, async () => {
+      let ext;
+      try { ext = await inv("read_note", { name: n }); } catch (e) { return []; }
+      return EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
+    });
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it

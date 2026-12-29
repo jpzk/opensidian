@@ -3468,6 +3468,7 @@ Object.assign(Ed, {
       Ed.viewTheme || (Ed.viewTheme = CMv.EditorView.theme({ "&.cm-focused": { outline: "none" }, ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
                              ".cm-content": { padding: "0" }, ".cm-line": { padding: "0" } })),
       CMv.EditorView.updateListener.of(u => Ed.onUpdate(G(), v, u)),
+      CMv.EditorView.updateListener.of(u => { if (typeof EdSync !== "undefined") EdSync.live(v, u); }),   // #763: the other editors of this note
       // #241: this editor paints the NATIVE caret (no drawSelection). When an edit
       // changes the line's syntax tree (Backspace into `**strong**` / `[[link]]`, the
       // mark stops parsing), CM6 re-renders the line's inline DOM and re-collapses the
@@ -3522,9 +3523,10 @@ Object.assign(Ed, {
       let tt = Ed._tt ? performance.now() : 0;         // #128 sub-timings (task_toggle)
       Ed.sync(g);
       if (tt) { Ed.ttAdd("sync_ms", tt); tt = performance.now(); }
-      if (typeof scheduleSave === "function") scheduleSave(g);
+      const far = typeof EdSync !== "undefined" && EdSync.carried(u);   // #763: typed in another editor of this note
+      if (typeof scheduleSave === "function") scheduleSave(g, far);
       if (tt) { Ed.ttAdd("save_ms", tt); tt = performance.now(); }
-      if (typeof showAc === "function") showAc(g);
+      if (!far && typeof showAc === "function") showAc(g);
       if (tt) Ed.ttAdd("ac_ms", tt);
       if (v._sp) { const sp = v._sp; v._sp = null; if (otel.paint) otel.paint(sp); }
       if (typeof perf !== "undefined" && perf.mark) {

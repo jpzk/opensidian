@@ -78,39 +78,153 @@ const EdSync = {
     return true;
   },
   MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
+  /* ---------- #763 live sync: one note, several editors, one text ----------
+     Every edit goes into the other open editors of the note in the same task, in memory, before any save
+     (stock 1.15.0: the other window shows it after 24 ms, and Ctrl+Z there takes it back).
+     - only between editors that held the SAME text before the edit. One that differs (it is loading, a merge
+       ended in a conflict) is left alone and catches up through follow(), as before.
+     - undo is shared: the edit is a step of the other editor's own history too, grouped as in the editor it was
+       typed in; an undo or redo pops the same step there. Where that history cannot give the same text (the
+       editor was opened later) the change goes in as it is and is no step of its own.
+     - one saver: the pane the edit was made in. The others are dirty until its save lands (follow, first pass). */
+  LIVE: typeof CMs !== "undefined" && CMs && CMs.Annotation ? CMs.Annotation.define() : null,   // value: the source pane saves it
+  _mute: 0,                              // follow() gives every editor its text itself
+  _tok: typeof WeakMap === "function" ? new WeakMap() : null,   // CM text -> token; two texts with one token are equal (no O(note) compare per key)
+  same(a, b) {
+    if (a === b) return true;
+    const T = EdSync._tok, x = T.get(a);
+    if (x && x === T.get(b)) return true;
+    if (a.length !== b.length || !a.eq(b)) return false;
+    EdSync.pair(a, b);
+    return true;
+  },
+  pair(a, b) { const T = EdSync._tok, x = T.get(a) || {}; T.set(a, x); T.set(b, x); },
+  /* the other loaded editors of view v's note: [{h, t, v}] */
+  others(v) {
+    const all = [];
+    let name = null;
+    for (const h of groups()) for (const t of h.tabs) {
+      if (t.kind || !t.view || !t.view.cm || !t.view.loaded) continue;
+      if (t.view === v) name = t.name; else all.push({ h, t, v: t.view });
+    }
+    return name == null ? [] : all.filter(o => o.t.name === name);
+  },
+  peers(v) { const d = v && v.cm && v.cm.state.doc; return d ? EdSync.others(v).filter(o => EdSync.same(d, o.v.cm.state.doc)) : []; },
+  /* CM6 update listener of every note editor */
+  live(v, u) {
+    if (!u.docChanged || EdSync._mute || !EdSync.LIVE || !v.loaded || typeof groups !== "function") return;
+    if (u.transactions.some(tr => tr.annotation(EdSync.LIVE) !== undefined)) return;
+    const to = EdSync.others(v);
+    if (!to.length) return;
+    const g = Ed.G(v), saves = !!(g && g.view === v);     // a background editor has no autosave: the pane that gets the edit saves it
+    for (const o of to) {
+      const cm = o.v.cm;
+      if (!EdSync.same(u.startState.doc, cm.state.doc)) continue;
+      try {
+        for (const tr of u.transactions) if (tr.docChanged) EdSync.mirror(cm, tr, saves);
+        EdSync.pair(u.state.doc, cm.state.doc);
+      } catch (e) { console.error("[editsync] live:", e); }   // the texts differ now: follow() brings the saved text
+    }
+  },
+  mirror(cm, tr, saves) {
+    const ev = tr.annotation(CMs.Transaction.userEvent), A = [EdSync.LIVE.of(saves)];
+    const back = tr.isUserEvent("undo"), fwd = tr.isUserEvent("redo");
+    if (back || fwd) {
+      let own = null;
+      (back ? CMc.undo : CMc.redo)({ state: cm.state, dispatch: x => { own = x; } });
+      if (own && own.docChanged && own.newDoc.eq(tr.newDoc)) {
+        // the history's own annotations, without its selection and scroll: this pane's caret and view stay where they are
+        cm.dispatch({ changes: own.changes, annotations: own.annotations.concat(A), filter: false });
+        return;
+      }
+      A.push(CMs.Transaction.addToHistory.of(false));
+    } else if (tr.annotation(CMs.Transaction.addToHistory) === false) A.push(CMs.Transaction.addToHistory.of(false));
+    else if (CMc.undoDepth(tr.startState) !== CMc.undoDepth(tr.state)) A.push(CMc.isolateHistory.of("before"));   // a new step there = a new step here
+    if (ev) A.push(CMs.Transaction.userEvent.of(ev));
+    A.push(CMs.Transaction.time.of(tr.annotation(CMs.Transaction.time)));
+    if (Ed.PLUGIN_EDIT && tr.annotation(Ed.PLUGIN_EDIT)) A.push(Ed.PLUGIN_EDIT.of(true));
+    cm.dispatch({ changes: tr.changes, annotations: A, filter: false });
+  },
+  /* does this update come from another editor whose pane saves it? */
+  carried: u => !!EdSync.LIVE && u.transactions.some(tr => tr.annotation(EdSync.LIVE) === true),
+  /* one save at a time per NOTE: two panes hold the same unsaved text now, and a save that read the disk between
+     the other one's write and its base would merge the text into itself ("x" -> "xx") */
+  _noteQ: new Map(),
+  async turn(nameOf, run) {
+    for (let n, q; (n = nameOf()) && (q = EdSync._noteQ.get(n));) await q;
+    const n = nameOf(), p = run();         // no await since the check
+    if (n) {
+      const q = Promise.resolve(p).then(() => {}, () => {}).then(() => { if (EdSync._noteQ.get(n) === q) EdSync._noteQ.delete(n); });
+      EdSync._noteQ.set(n, q);
+    }
+    return p;
+  },
+  /* a save found foreign bytes and merged them: the editors that held this pane's text take the merged one with it */
+  carry(v, text, disk) {
+    for (const o of EdSync.peers(v)) {
+      EdSync.fresh(o.v, text);
+      o.t.base = disk; o.t.stale = false;
+      if (o.h.view === o.v) EdSync.shown(o.h, o.t).catch(e => console.error("[editsync]", e));
+    }
+  },
+  async shown(h, t) { Ed.sync(h); if (t.mode !== "reading") await lpRender(h, -1, 0); },   // the reloadInPlace render (dirty rows), caret kept
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose
      ACTIVE editor is dirty after the merge (the caller saves them). */
   async follow(name, text, src, ext) {   // ext: the bytes came from another process (onVaultChanged, no Restore open)
-    const dirty = [];
-    for (const h of groups()) for (const t of h.tabs.slice()) {
-      if (t.kind || t.name !== name) continue;
-      const v = t.view;
-      if (!v || v === src || !v.loaded || !v.cm) continue;
-      const active = h.tabs[h.active] === t && h.view === v;
-      // nothing new on disk for this editor. A repeated event (watcher echo of the same write, markStale of a
-      // save) re-flagged it stale: it is NOT — a re-read on activation would wipe its undo history (FR-CONC-08)
-      if (t.base === text) { if (!active) t.stale = false; continue; }
-      const cur = v.cm.state.doc.toString();
-      const base = t.base == null ? cur : t.base;
-      const lf = EdSync.lf, clean = lf(cur) === lf(base);   // FR-TYPES-06: CRLF on disk vs the LF buffer is not "dirty"
-      const r = clean ? { text, conflict: false } : EdSync.merge3(lf(base), cur, lf(text));
-      const same = lf(r.text) === lf(text);                // the editor now holds exactly the disk text (as LF)
-      // base = the bytes on disk (dirty iff buffer differs); a CLEAN editor of a CRLF note keeps the LF form the editor
-      // holds (as a fresh load does, main.js: base = editor value), so bufDirty() stays false and no flush re-saves it as LF
-      t.base = same ? lf(text) : text;
-      if (!active) t.stale = false;                       // its view IS current: no fresh-state re-read on activation
-      if (ext) EdSync.fresh(v, r.text);   // R17.8: another process's write = fresh history (17.8a / 17.8b)
-      else EdSync.apply(v.cm, r.text);    // Restore / another pane of this app = ONE undo step (FR-CONC-03 / -08)
-      if (active) {
-        if (ext) { Ed.sync(h); if (t.mode !== "reading") await lpRender(h, -1, 0); }   // the reloadInPlace render (dirty rows), caret kept
-        if (same) { clearTimeout(h.saveT); h.saveT = null; h.saveDl = null; h.saveHeld = false; }
-        else dirty.push(h);
-        if (t.mode === "reading") await preview(h);
-        updateStatus(h);
-      } else if (!same) {                       // a dirty background view: its merge goes to disk now
-        if (await saveNote(name, r.text)) { t.base = r.text; await EdSync.follow(name, r.text, v); }
+    const dirty = [], post = [], bg = [], lf = EdSync.lf;
+    // #763 first pass: an editor in live sync with the pane that saved holds these bytes already, or these plus what
+    // was typed since. Only its base moves. A merge would put the same typing in twice.
+    const done = new Set(src && src.cm ? EdSync.peers(src).map(o => o.v) : []);
+    // every editor gets its text in ONE task, the renders and saves come after: typing in between would go into
+    // one of them only
+    EdSync._mute++;
+    try {
+      for (const h of groups()) for (const t of h.tabs.slice()) {
+        if (t.kind || t.name !== name) continue;
+        const v = t.view;
+        if (!v || v === src || !v.loaded || !v.cm) continue;
+        const active = h.tabs[h.active] === t && h.view === v;
+        // nothing new on disk for this editor. A repeated event (watcher echo of the same write, markStale of a
+        // save) re-flagged it stale: it is NOT — a re-read on activation would wipe its undo history (FR-CONC-08)
+        if (t.base === text && !done.has(v)) { if (!active) t.stale = false; continue; }
+        const cur = v.cm.state.doc.toString();
+        const base = t.base == null ? cur : t.base;
+        const clean = lf(cur) === lf(base);                  // FR-TYPES-06: CRLF on disk vs the LF buffer is not "dirty"
+        const r = done.has(v) ? { text: cur } : clean ? { text, conflict: false } : EdSync.merge3(lf(base), cur, lf(text));
+        const same = lf(r.text) === lf(text);                // the editor now holds exactly the disk text (as LF)
+        // base = the bytes on disk (dirty iff buffer differs); a CLEAN editor of a CRLF note keeps the LF form the editor
+        // holds (as a fresh load does, main.js: base = editor value), so bufDirty() stays false and no flush re-saves it as LF
+        t.base = same ? lf(text) : text;
+        if (!active) t.stale = false;                       // its view IS current: no fresh-state re-read on activation
+        if (done.has(v)) { /* the text is there */ }
+        else if (ext) EdSync.fresh(v, r.text);   // R17.8: another process's write = fresh history (17.8a / 17.8b)
+        else EdSync.apply(v.cm, r.text);    // Restore / another pane of this app = ONE undo step (FR-CONC-03 / -08)
+        if (active) {
+          if (same) { clearTimeout(h.saveT); h.saveT = null; h.saveDl = null; h.saveHeld = false; }
+          else if (!done.has(v)) dirty.push(h);              // live: what was typed since has its own timer, in the pane it was typed in
+          post.push(async () => {
+            if (h.view !== v) return;                        // another tab came to the front meanwhile
+            if (ext) await EdSync.shown(h, t);
+            if (t.mode === "reading") await preview(h);
+            updateStatus(h);
+          });
+        } else if (!same && !done.has(v)) bg.push(v);
       }
+    } finally { EdSync._mute--; }
+    for (const f of post) await f();
+    // a dirty background view: its merge goes to disk now, unless a pane in front holds the same text and saves it
+    for (const v of bg) {
+      const at = () => { for (const h of groups()) for (const t of h.tabs) if (t.view === v && t.name === name) return t; return null; };
+      // not awaited: the save this follow belongs to may hold the note's turn itself
+      const p = EdSync.turn(() => name, async () => {
+        const t = at();
+        if (!t || dirty.some(h => h.view && h.view.cm && EdSync.same(h.view.cm.state.doc, v.cm.state.doc))) return;
+        const now = v.cm.state.doc.toString();
+        if (now === t.base) return;                          // saved with an earlier one of these
+        if (await saveNote(name, now)) { t.base = now; await EdSync.follow(name, now, v); }
+      }).catch(e => console.error("[editsync]", e));
+      if (typeof savesInFlight !== "undefined") { savesInFlight.add(p); p.then(() => savesInFlight.delete(p)); }   // a quit waits for it
     }
     return dirty;
   },

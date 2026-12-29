@@ -5,7 +5,7 @@
    context (stock works the same way). It is only another document that holds panes: its split tree is a
    root next to state.root (main.js roots()), its groups are part of groups(), its editors are the same
    kind of CM6 view, and every save goes through the same per-group queue. So there is one writer, and a
-   note open in two windows follows through EdSync exactly like two split panes.
+   note open in two windows is ONE text (EdSync live sync), exactly like two split panes.
 
    The backend opens a window only against a one-shot grant (src-tauri/src/popout.rs), and a pop-out
    cannot call the backend. */
@@ -363,6 +363,9 @@ const Popout = {
     if (!r) { inv("popout_close", { label }).catch(() => {}); return; }
     if (r.closing) return;
     r.closing = true;
+    // live sync: text typed in ANOTHER window sits in this window's editors too, unsaved for a moment. Its pane saves it first.
+    const names = new Set(leaves(r.root).flatMap(g => g.tabs.filter(t => !t.kind).map(t => t.name)));
+    for (const h of groups()) if (h.pop !== label && names.has(curOf(h)) && bufDirty(h)) { try { await saveBuf(h); } catch (e) { console.error("[popout] save:", e); } }
     const keep = [];
     for (const g of leaves(r.root)) {
       try { await flushSave(g); await (g.saveQ || Promise.resolve()); } catch (e) { console.error("[popout] save:", e); }
