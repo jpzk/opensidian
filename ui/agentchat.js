@@ -49,7 +49,7 @@
   let firstShow = true;
   let pop = "";                        // the open composer popover: "" | "model" | "mode"
   let renaming = false;                // the chat header's title is an inline input
-  let stickEnd = false;                // the next paint scrolls the log to its end (the user just sent)
+  let follow = true, logTop = 0, logOwe = 0, logHid = false;   // #716: the log follows its end; the scrollTop last seen; a reading place to get back to; the log was hidden
   const S = new Map();                 // path -> { items, live, running, waiting, unread, model, title, loaded, retry, ... }
 
   function st(path) {
@@ -238,7 +238,7 @@
     const m = modelByName(s.model) || defModel();
     s.items.push({ kind: "user", text });
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
-    ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; stickEnd = true; paint();
+    ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; follow = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
@@ -381,11 +381,12 @@
     const a = document.activeElement, keepId = a && pane.contains(a) && (a.id === "agc-input" || a.id === "agc-hinput") ? a.id : "";
     const sel = keepId ? [a.selectionStart, a.selectionEnd] : null;
     const ren = byId("agc-hinput"), renVal = renaming && ren ? ren.value : null;
-    // the log sticks to its end (new output scrolls in) unless the user scrolled up in THIS session: then a
+    // the log sticks to its end (new output scrolls in) unless the user scrolled up in THIS session (logMoved): then a
     // repaint (a run event, folding a tool group) keeps the place they are reading
     const ol = pane.querySelector(".agc-log"), same = view === "chat" && cur && pane.dataset.session === cur;
-    const keepTop = same && ol && !stickEnd && ol.scrollHeight - ol.scrollTop - ol.clientHeight > 24 ? ol.scrollTop : null;
-    stickEnd = false;
+    if (!same) { follow = true; logOwe = 0; }
+    else if (ol && ol.clientHeight) logMoved(ol);
+    const keepTop = follow ? 0 : logOwe || (ol && ol.clientHeight && !logHid ? ol.scrollTop : logTop);
     pane.textContent = "";
     pane.dataset.session = view === "chat" && cur ? cur : "";   // the open session (harness phases read it; the page holds it anyway)
     pane.dataset.mode = view === "chat" && cur ? st(cur).mode : "";
@@ -483,8 +484,47 @@
     pane.appendChild(log);
     pane.appendChild(inputBox(s));
     const ta = byId("agc-input"); if (ta) fitInput(ta);   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
-    log.scrollTop = keepTop != null ? keepTop : log.scrollHeight;
+    logTop = 0; logOwe = keepTop; logPlace(log);
+    log.addEventListener("scroll", () => { if (log.isConnected && log.clientHeight) logMoved(log); }, { passive: true });
+    log.addEventListener("wheel", ev => logWheel(log, ev), { passive: true });
+    log.addEventListener("load", () => logPlace(log), true);   // an image in a reply got its height
+    if (logRO) { logRO.disconnect(); logRO.observe(log); }
   }
+
+  /* #716: the log FOLLOWS its end (streamed text, tool calls, permission cards) until the user scrolls up,
+     and again once they are back at the end or send a message. What the user did is read from the scroll
+     itself: output only makes the log longer, so a scrollTop that went DOWN is the user. The distance to
+     the end does not tell: a reply that grows by a table is far from its end with nobody touching it. */
+  const LOG_END = 24;   // px from the end that still count as "at the end"
+  function logMoved(l) {
+    if (logHid) return;   // just shown again: its scrollTop is the engine's, not the user's
+    const t = l.scrollTop, end = l.scrollHeight - t - l.clientHeight <= LOG_END;
+    if (t < logTop && !end) { follow = false; logOwe = 0; }
+    else if (t > logTop && end) { follow = true; logOwe = 0; }
+    logTop = t;
+  }
+  // the wheel says it before the first (animated) scroll step, which the next delta would undo
+  function logWheel(l, ev) {
+    if (!(ev.deltaY < 0) || l.scrollTop <= 0) return;
+    const p = ev.target && ev.target.closest ? ev.target.closest(".agc-pre") : null;
+    if (p && p.scrollTop > 0) return;   // it scrolls a tool result inside the log
+    follow = false; logOwe = 0;
+  }
+  // after every change of the log: to its end, or back to the reading place once the log is long enough again
+  // (a repaint starts from plain text, which can be shorter than the rendered markdown)
+  function logPlace(l) {
+    if (!l) return;
+    if (!l.clientHeight) { logHid = true; return; }   // hidden: the ResizeObserver comes back here when it shows
+    if (logHid) { logHid = false; if (!follow && !logOwe) logOwe = logTop; } else logMoved(l);
+    if (follow) l.scrollTop = l.scrollHeight;
+    else if (logOwe) { l.scrollTop = logOwe; if (l.scrollTop >= logOwe - 1) logOwe = 0; }
+    else return;
+    logTop = l.scrollTop;
+  }
+  const logBox = () => document.querySelector("#pane-agent .agc-log");
+  const logRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => logPlace(logBox())) : null;
+  let placeT = 0;   // a long session renders all its messages at once: one placement per frame
+  function logPlaceSoon() { if (!placeT) placeT = requestAnimationFrame(() => { placeT = 0; logPlace(logBox()); }); }
 
   /* agent-ux item 1: the new session's empty state — what the agent can do here and up to three
      suggestions from the open notes; a suggestion fills the input (nothing is sent by itself). */
@@ -681,22 +721,24 @@
   function fitInput(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }   // #648 mock: one line, grows with its text up to max-height (CSS)
   function focusInput() { const t = byId("agc-input"); if (t) t.focus({ preventScroll: true }); }
 
-  function bubble(who, text, live) {
+  function bubble(who, text, live, it) {
     const b = el("div", "agc-msg agc-" + who);
     if (who === "user") { b.textContent = text; return b; }
     const md = el("div", "agc-md markdown-rendered"); b.appendChild(md);
-    md.textContent = text;                 // plain text first, the rendered markdown replaces it
-    renderMd(md, text, live);
+    // plain text first, the rendered markdown replaces it; a repaint starts from what was rendered (same height)
+    if (it && typeof it.html === "string") { md.innerHTML = it.html; md.dataset.md = "1"; } else md.textContent = text;
+    renderMd(md, text, live, it);
     return b;
   }
   let rq = 0;
-  function renderMd(node, text, live) {
-    const seq = ++rq; node.dataset.seq = String(seq);
+  function renderMd(node, text, live, it) {
+    const had = it ? it.html : undefined, seq = ++rq; node.dataset.seq = String(seq);
     inv("render", { content: String(text) }).then(html => {
-      if (node.dataset.seq !== String(seq) || !node.isConnected) return;
+      if (it) it.html = html;              // only ever what Rust rendered; asked again on each paint (a link may resolve by now)
+      if (node.dataset.seq !== String(seq) || !node.isConnected || html === had) return;
       node.innerHTML = html;               // Rust render: raw HTML demoted to text, links are the app's own anchors
       node.dataset.md = "1";
-      if (live) { const log = node.closest(".agc-log"); if (log) log.scrollTop = log.scrollHeight; }
+      if (live) logPlace(node.closest(".agc-log")); else logPlaceSoon();
     }, () => {});
   }
   // a delta for the visible session: update the live bubble only (throttled markdown render)
@@ -705,13 +747,13 @@
     const md = liveNode.querySelector(".agc-md"); if (!md) return false;
     if (!md.dataset.md) md.textContent = s.live.text;
     if (!liveT) liveT = setTimeout(() => { liveT = 0; if (s.live !== null && liveNode && liveNode.isConnected) renderMd(md, s.live.text, true); }, 120);
-    const log = liveNode.closest(".agc-log"); if (log) log.scrollTop = log.scrollHeight;
+    logPlace(liveNode.closest(".agc-log"));
     return true;
   }
   function item(it) {
     switch (it.kind) {
       case "user": return bubble("user", it.text);
-      case "assistant": return bubble("assistant", it.text);
+      case "assistant": return bubble("assistant", it.text, false, it);
       case "tool": {
         const d = el("details", "agc-tool" + (it.error ? " agc-terr" : "") + (it.done ? "" : " agc-trun"));
         const sm = el("summary", "agc-tsum");
