@@ -46,10 +46,12 @@
 #pane-agent .agc-errcard { border: 1px solid var(--text-error); color: var(--text-error); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere }
 #pane-agent .agc-warn { font-size: 12px; color: var(--text-warning, var(--text-muted)); border-left: 2px solid currentColor; padding-left: 6px }
 #pane-agent .agc-foot { margin: 4px 24px 10px 14px; padding: 8px 8px 6px 12px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock */
-#pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: hidden; scrollbar-width: none; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
-#pane-agent .agc-input::-webkit-scrollbar { display: none }   /* #712: never a scrollbar in the prompt; past max-height it still scrolls (wheel, caret, touch) */
-#pane-agent .agc-input.agc-over { overflow-y: auto }
+#pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: auto; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
 #pane-agent .agc-input::placeholder { color: var(--text-faint, var(--text-muted)) }
+/* #712: never a scrollbar in the prompt. It scrolls (wheel, caret, touch) only once its text is past max-height: agentchat.js fitInput sets .agc-over */
+#pane-agent .agc-input { scrollbar-width: none }
+#pane-agent .agc-input::-webkit-scrollbar { display: none }
+#pane-agent .agc-input:not(.agc-over) { overflow-y: hidden }
 #pane-agent .agc-frow { display: flex; align-items: center; gap: 6px }
 #pane-agent .agc-model { flex: 1; min-width: 0; font-size: 12px }
 #pane-agent .agc-send, #pane-agent .agc-stop { border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; display: flex; background: var(--interactive-accent); color: var(--text-on-accent, #fff) }
