@@ -1220,7 +1220,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             neutral_colors,
             page_numbers,
         };
-        pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
+        span_timed!("export_pdf_render", pdfexport::render_html_with(&content, &title, &mut img, &render_opts))
     };
     let Some((chosen, rendered)) = pdfexport::render_after_dialog(ask, render)? else {
         return Ok(None);
@@ -1242,7 +1242,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // Link annotations: the print paints each link box in an encoded colour,
     // pdflinks turns the boxes into /Link annotations. A failure here keeps
     // the PDF, just without clickable links.
-    let bytes = match pdflinks::add(&bytes, &rendered.marks) {
+    let bytes = match span_timed!("export_pdf_links", pdflinks::add(&bytes, &rendered.marks)) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("[pdf] link annotations skipped: {e}");
@@ -1685,9 +1685,10 @@ async fn attach_typed(win: tauri::Window, v: State<'_, Vault>, note: String, pat
     if !consent::ask(slot, win, consent::Kind::Attach, consent::attach_question(&path, &note)).await? {
         return Err("attach cancelled".into());
     }
-    let a = attach_drop(&root, &note, &[PathBuf::from(&path)]).map_err(|e| e.say())?;
-    index_attached(&v, &a);
-    Ok(a)
+    // #696: timed from here, after the native question (its wait is the user's)
+    span_timed!("attach_typed", {
+        attach_drop(&root, &note, &[PathBuf::from(&path)]).map_err(|e| e.say()).inspect(|a| index_attached(&v, a))
+    })
 }
 
 /* gh-paste (#19) THE WRAPPER — the clipboard twin of attach_files. The editor's
@@ -2175,7 +2176,7 @@ fn list_images(v: State<Vault>, otel: Option<perf::Ctx>) -> Vec<String> {
 /// bounded (QS_FILES_MAX). Picking one opens its view, if the app has one.
 #[tauri::command]
 fn qs_files(v: State<Vault>) -> Vec<String> {
-    cur_vault(&v).map(|r| qs_files_in(&r)).unwrap_or_default()
+    span_timed!("qs_files", cur_vault(&v).map(|r| qs_files_in(&r)).unwrap_or_default())
 }
 
 const QS_FILES_MAX: usize = 20_000;
@@ -2242,7 +2243,7 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
 #[tauri::command]
 fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    let r = canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref());
+    let r = span_timed!("excal_io", canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref()));
     // goal excal-export (#606): an exported image joins the image index at once, so the
     // explorer (list_images) lists it and embeds resolve it without a re-walk
     if let (true, Ok(serde_json::Value::String(p))) = (op == "export", &r) {
@@ -2260,15 +2261,17 @@ fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Stri
 #[allow(clippy::too_many_arguments)]
 fn bases_open(v: State<Vault>, path: String, handle: Option<u64>, view: Option<String>, from: Option<usize>, to: Option<usize>, tz: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    let mut j = basescmd::open(&root, &path, handle)?;
-    if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
-        let h = j["handle"].as_u64().unwrap_or(0);
-        j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
-            Ok(q) => q,
-            Err(e) => serde_json::json!({ "qerr": e }),
-        };
-    }
-    Ok(j)
+    span_timed!("bases_open", (|| {
+        let mut j = basescmd::open(&root, &path, handle)?;
+        if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
+            let h = j["handle"].as_u64().unwrap_or(0);
+            j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
+                Ok(q) => q,
+                Err(e) => serde_json::json!({ "qerr": e }),
+            };
+        }
+        Ok(j)
+    })())
 }
 
 /// Bases P5 (BASES-UI-32 / FMT-43): a handle on the `nth` (0-based) ```base fence of the note
@@ -2278,15 +2281,17 @@ fn bases_open(v: State<Vault>, path: String, handle: Option<u64>, view: Option<S
 #[allow(clippy::too_many_arguments)]
 fn bases_open_src(v: State<Vault>, path: String, nth: usize, handle: Option<u64>, view: Option<String>, from: Option<usize>, to: Option<usize>, tz: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    let mut j = basescmd::open_src(&root, &path, nth, handle)?;
-    if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
-        let h = j["handle"].as_u64().unwrap_or(0);
-        j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
-            Ok(q) => q,
-            Err(e) => serde_json::json!({ "qerr": e }),
-        };
-    }
-    Ok(j)
+    span_timed!("bases_open_src", (|| {
+        let mut j = basescmd::open_src(&root, &path, nth, handle)?;
+        if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
+            let h = j["handle"].as_u64().unwrap_or(0);
+            j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
+                Ok(q) => q,
+                Err(e) => serde_json::json!({ "qerr": e }),
+            };
+        }
+        Ok(j)
+    })())
 }
 
 /// Bases P2 (SPEC §4.3, §4.6): one window `lines[from..to]` of a view's rendered rows (cell
@@ -2296,7 +2301,7 @@ fn bases_open_src(v: State<Vault>, path: String, nth: usize, handle: Option<u64>
 #[allow(clippy::too_many_arguments)]
 fn bases_query(v: State<Vault>, handle: u64, view: Option<String>, this: Option<String>, from: usize, to: usize, search: Option<String>, tz: Option<String>, fresh: Option<bool>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    bases_window(&root, handle, view.as_deref(), this.as_deref(), from, to, search.as_deref(), tz.as_deref(), fresh.unwrap_or(false))
+    span_timed!("bases_query", bases_window(&root, handle, view.as_deref(), this.as_deref(), from, to, search.as_deref(), tz.as_deref(), fresh.unwrap_or(false)))
 }
 
 /// bases_query and bases_open's first window: one window of a view (census probe on fresh).
@@ -2332,7 +2337,7 @@ fn bases_window(root: &Path, handle: u64, view: Option<&str>, this: Option<&str>
 fn bases_warm(v: State<Vault>, tz: Option<String>, rescan: Option<bool>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-    Ok(basescmd::warm(&root, tz.as_deref().unwrap_or("UTC"), now_ms, rescan.unwrap_or(false)))
+    Ok(span_timed!("bases_warm", basescmd::warm(&root, tz.as_deref().unwrap_or("UTC"), now_ms, rescan.unwrap_or(false))))
 }
 
 /// Bases P2 (D-1): may Bases load remote images in the open vault? `granted` = the per-vault
@@ -2378,7 +2383,7 @@ async fn bases_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Res
 #[tauri::command]
 fn bases_list(v: State<Vault>) -> Result<Vec<String>, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    Ok(basescmd::list(&root))
+    Ok(span_timed!("bases_list", basescmd::list(&root)))
 }
 
 /// Bases P2 (BASES-UI-1..4): a new empty `Untitled[ N].base` in `folder` ("" = vault root), O_EXCL
@@ -2386,7 +2391,7 @@ fn bases_list(v: State<Vault>) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn bases_create(v: State<Vault>, folder: Option<String>) -> Result<String, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::create(&root, folder.as_deref().unwrap_or(""))
+    span_timed!("bases_create", basescmd::create(&root, folder.as_deref().unwrap_or("")))
 }
 
 /// Bases P3 (SPEC §4.3, D-3, D-5): one toolbar write of the open base (an op object or a list
@@ -2395,14 +2400,14 @@ fn bases_create(v: State<Vault>, folder: Option<String>) -> Result<String, Strin
 #[tauri::command]
 fn bases_edit(v: State<Vault>, handle: u64, op: serde_json::Value) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::edit::edit(&root, handle, &op)
+    span_timed!("bases_edit", basescmd::edit::edit(&root, handle, &op))
 }
 
 /// Bases P3 (BASES-UI-11, FMT-44/45): the filter editor rows of All views + the view at `index`.
 #[tauri::command]
 fn bases_filter_rows(v: State<Vault>, handle: u64, index: usize) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::edit::filter_rows(&root, handle, index)
+    span_timed!("bases_filter_rows", basescmd::edit::filter_rows(&root, handle, index))
 }
 
 /// Bases P3 (BASES-UI-11): the filter row `</>` toggle — row -> expression / expression -> row. Reads types.json only.
@@ -2424,7 +2429,7 @@ fn bases_formula_check(expr: String) -> serde_json::Value {
 fn bases_view_conf(v: State<Vault>, handle: u64, view: Option<String>, tz: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-    basescmd::edit::conf(&root, handle, view.as_deref(), tz.as_deref().unwrap_or("UTC"), now_ms)
+    span_timed!("bases_view_conf", basescmd::edit::conf(&root, handle, view.as_deref(), tz.as_deref().unwrap_or("UTC"), now_ms))
 }
 
 /// Bases P3 (BASES-FMT-38 / UI-19): the Summarize… list of a column with each applicable
@@ -2433,7 +2438,7 @@ fn bases_view_conf(v: State<Vault>, handle: u64, view: Option<String>, tz: Optio
 fn bases_summary_preview(v: State<Vault>, handle: u64, view: Option<String>, col: String, tz: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-    basescmd::edit::summary_preview(&root, handle, view.as_deref(), &col, tz.as_deref().unwrap_or("UTC"), now_ms)
+    span_timed!("bases_summary_preview", basescmd::edit::summary_preview(&root, handle, view.as_deref(), &col, tz.as_deref().unwrap_or("UTC"), now_ms))
 }
 
 /// Bases P3 (BASES-UI-13): the view's rows as CSV (Export CSV…) or, with `tsv`, as TSV (Copy).
@@ -2453,7 +2458,7 @@ fn bases_csv(v: State<Vault>, handle: u64, view: Option<String>, search: Option<
         now_ms,
         remote_ok: false,
     };
-    basescmd::edit::csv(&root, &a, tsv.unwrap_or(false))
+    span_timed!("bases_csv", basescmd::edit::csv(&root, &a, tsv.unwrap_or(false)))
 }
 
 /// Bases P3 (BASES-UI-13): Export CSV… — the view's rows (search applied) as CSV, written where
@@ -2468,7 +2473,8 @@ async fn bases_csv_export(app: tauri::AppHandle, win: tauri::Window, handle: u64
         let root = cur_vault(&v).ok_or("no vault open")?;
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
         let a = basescmd::Ask { handle, view: view.as_deref(), this: None, from: 0, to: 0, search: search.as_deref().unwrap_or(""), tz: tz.as_deref().unwrap_or("UTC"), fresh: false, now_ms, remote_ok: false };
-        let j = basescmd::edit::csv(&root, &a, false)?;
+        // #696: two spans, the rows and the write; the Save dialog between them is the user's time
+        let j = span_timed!("bases_csv_export", basescmd::edit::csv(&root, &a, false), serde_json::json!({"part": "rows"}))?;
         let text = j["text"].as_str().unwrap_or("").to_string();
         let stem = j["base"].as_str().unwrap_or("export").to_string();
         let lang = ui_lang();
@@ -2476,16 +2482,18 @@ async fn bases_csv_export(app: tauri::AppHandle, win: tauri::Window, handle: u64
         let accept = i18n::tr(lang, "bases-export-csv-save", &[]);
         let dir = pdfsave::downloads_dir(app.path());
         let Some(chosen) = pdfsave::save_dialog(&win, &title, &accept, &dir, &format!("{stem}.csv"))? else { return Ok(None) };
-        let saved = match pdfsave::save_dest(&root, &chosen).map_err(|e| e.to_string())? {
-            pdfsave::SaveDest::InVault(rel) => {
-                vaultfs::write_atomic(&root, &rel, text.as_bytes()).map_err(|e| e.to_string())?;
-                vaultfs::rel_slash(&rel)
-            }
-            pdfsave::SaveDest::Outside(out) => {
-                pdfsave::write_atomic_outside(&out, text.as_bytes()).map_err(|e| e.to_string())?;
-                out.to_string_lossy().into_owned()
-            }
-        };
+        let saved = span_timed!("bases_csv_export", (|| -> Result<String, String> {
+            Ok(match pdfsave::save_dest(&root, &chosen).map_err(|e| e.to_string())? {
+                pdfsave::SaveDest::InVault(rel) => {
+                    vaultfs::write_atomic(&root, &rel, text.as_bytes()).map_err(|e| e.to_string())?;
+                    vaultfs::rel_slash(&rel)
+                }
+                pdfsave::SaveDest::Outside(out) => {
+                    pdfsave::write_atomic_outside(&out, text.as_bytes()).map_err(|e| e.to_string())?;
+                    out.to_string_lossy().into_owned()
+                }
+            })
+        })(), serde_json::json!({"part": "write"}))?;
         Ok(Some(saved))
     })
     .await
@@ -2498,7 +2506,7 @@ async fn bases_csv_export(app: tauri::AppHandle, win: tauri::Window, handle: u64
 #[tauri::command]
 fn bases_new_item(v: State<Vault>, handle: u64, index: usize, name: Option<String>, fallback: Option<String>, column: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::edit::new_item(&root, handle, index, name.as_deref(), fallback.as_deref().unwrap_or(""), column.as_ref())
+    span_timed!("bases_new_item", basescmd::edit::new_item(&root, handle, index, name.as_deref(), fallback.as_deref().unwrap_or(""), column.as_ref()))
 }
 
 /// Bases P2: the leaf showing a base closed — drop its handle and cached result.
@@ -2546,7 +2554,7 @@ async fn excal_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Res
 #[tauri::command]
 fn excal_font(app: tauri::AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
     let key = canvasfs::font_asset(&path)?;
-    let a = app.asset_resolver().get(key).ok_or_else(|| format!("ENOENT: no bundled font, excalidraw font '{path}'"))?;
+    let a = span_timed!("excal_font", app.asset_resolver().get(key)).ok_or_else(|| format!("ENOENT: no bundled font, excalidraw font '{path}'"))?;
     Ok(tauri::ipc::Response::new(a.bytes().to_vec()))
 }
 /// canvas_attach (canvasfs::attach): a NEW png/jpg/jpeg/gif/webp file in the
@@ -2681,8 +2689,10 @@ async fn bases_cell(app: tauri::AppHandle, name: String, expect: String, content
     tauri::async_runtime::spawn_blocking(move || {
         let v = app.state::<Vault>();
         let root = cur_vault(&v).ok_or("no vault open")?;
-        let mut ix = v.index.lock().unwrap();
-        bases_cell_in(&root, &mut ix, &name, &expect, &content)
+        span_timed!("bases_cell", {
+            let mut ix = v.index.lock().unwrap();
+            bases_cell_in(&root, &mut ix, &name, &expect, &content)
+        })
     })
     .await
     .map_err(|e| format!("bases_cell: {e}"))?
@@ -2989,7 +2999,7 @@ fn move_file(v: State<Vault>, old: String, new: String) -> Result<usize, String>
 /// #485: the explorer rows "Detect all file extensions" adds (filemove::extra_files_in)
 #[tauri::command]
 fn tree_extra_files(v: State<Vault>) -> Vec<String> {
-    cur_vault(&v).map(|r| filemove::extra_files_in(&r)).unwrap_or_default()
+    span_timed!("tree_extra_files", cur_vault(&v).map(|r| filemove::extra_files_in(&r)).unwrap_or_default())
 }
 
 /* #626 explorer sort: [vault path, modified ms, created ms] for every listed file, so the explorer can order
@@ -3277,8 +3287,10 @@ fn set_prop_type(v: State<Vault>, name: String, ty: Option<String>) -> Result<()
 /// #119: the notes whose frontmatter holds `key` (the Properties view's Rename)
 #[tauri::command]
 fn props_notes(v: State<Vault>, key: String) -> Vec<String> {
-    let ix = v.index.lock().unwrap();
-    props::notes_with(ix.docs().map(|(n, c, _)| (n, c)), &key)
+    span_timed!("props_notes", {
+        let ix = v.index.lock().unwrap();
+        props::notes_with(ix.docs().map(|(n, c, _)| (n, c)), &key)
+    })
 }
 
 /// #119: every vault property (key, notes holding it, distinct values) off the index
@@ -3534,14 +3546,14 @@ fn hist_open_rel(name: &str) -> Option<PathBuf> {
 #[tauri::command]
 fn filehist_opened(v: State<Vault>, name: String) {
     if let (Some(root), Some(rel)) = (cur_vault(&v), hist_open_rel(&name)) {
-        FILEHIST.opened(&root, &hist_locate, &rel);
+        span_timed!("filehist_opened", FILEHIST.opened(&root, &hist_locate, &rel));
     }
 }
 
 /// stock G6 / A9: every path with a listed snapshot (deleted files included).
 #[tauri::command]
 fn filehist_files(v: State<Vault>) -> Result<Vec<String>, String> {
-    hist_run(&v, |h| filehist::visible_files(&h.store))
+    span_timed!("filehist_files", hist_run(&v, |h| filehist::visible_files(&h.store)))
 }
 
 /// FR-TYPES-S1/S2: the modal's read-only queries hash-verify whole blobs (a
@@ -3558,7 +3570,7 @@ async fn hist_bg<R: Send + 'static>(root: Option<PathBuf>, f: impl FnOnce(&mut f
 /// stock A5: the listed snapshots of `path`, newest first (date + size).
 #[tauri::command]
 async fn filehist_versions(v: State<'_, Vault>, path: String) -> Result<Vec<filehist::Row>, String> {
-    hist_bg(cur_vault(&v), move |h| filehist::version_rows(&h.store, &path)).await
+    span_timed!("filehist_versions", hist_bg(cur_vault(&v), move |h| filehist::version_rows(&h.store, &path)).await)
 }
 
 /// The text of snapshot `seq` (lossy UTF-8: a preview / Copy source).
@@ -3567,7 +3579,7 @@ async fn filehist_versions(v: State<'_, Vault>, path: String) -> Result<Vec<file
 /// IPC into the webview (FR-TYPES-S2: that froze the modal).
 #[tauri::command]
 async fn filehist_read(v: State<'_, Vault>, seq: u64, max: Option<usize>) -> Result<String, String> {
-    let mut b = hist_bg(cur_vault(&v), move |h| h.store.read_version(seq)).await?.map_err(|e| e.to_string())?;
+    let mut b = span_timed!("filehist_read", hist_bg(cur_vault(&v), move |h| h.store.read_version(seq)).await)?.map_err(|e| e.to_string())?;
     if let Some(m) = max.filter(|m| *m < b.len()) {
         let mut cut = m;
         while cut > 0 && (b[cut] & 0xc0) == 0x80 {
@@ -3581,7 +3593,7 @@ async fn filehist_read(v: State<'_, Vault>, seq: u64, max: Option<usize>) -> Res
 /// stock A12 "Show changes": line diff of `seq` vs the next older snapshot.
 #[tauri::command]
 async fn filehist_diff(v: State<'_, Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
-    hist_bg(cur_vault(&v), move |h| filehist::diff_prev(&h.store, seq)).await?.map_err(|e| e.to_string())
+    span_timed!("filehist_diff", hist_bg(cur_vault(&v), move |h| filehist::diff_prev(&h.store, seq)).await)?.map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -3602,22 +3614,24 @@ struct Restored {
 fn filehist_restore(app: tauri::AppHandle, v: State<Vault>, seq: u64, as_path: Option<String>) -> Result<Restored, String> {
     use tauri::Emitter as _;
     let root = cur_vault(&v).ok_or("no vault open")?;
-    let mut ix = v.index.lock().unwrap();
-    let (path, ts_ms) = FILEHIST
-        .with(&root, &hist_locate, |h| -> Result<(String, u64), String> {
-            let ts = h.store.entry(seq).map(|e| e.ts_ms).ok_or_else(|| format!("no snapshot {seq}"))?;
-            let e = h.restore_as(seq, as_path.as_deref(), filehist::now_ms()).map_err(|e| e.to_string())?;
-            Ok((e.path, ts))
-        })
-        .ok_or("file recovery is off")??;
-    let name = path.strip_suffix(".md").filter(|n| safe_rel(n).is_some()).map(str::to_string);
-    if let Some(n) = &name {
-        if let Some(text) = note_rel(n).and_then(|r| read_capped_in(&root, &r)) {
-            let key = safe_rel(n).map(|p| p.display().to_string()).unwrap_or_default();
-            ix.upsert(&key, &text);
+    let (path, ts_ms, name) = span_timed!("filehist_restore", (|| -> Result<(String, u64, Option<String>), String> {
+        let mut ix = v.index.lock().unwrap();
+        let (path, ts_ms) = FILEHIST
+            .with(&root, &hist_locate, |h| -> Result<(String, u64), String> {
+                let ts = h.store.entry(seq).map(|e| e.ts_ms).ok_or_else(|| format!("no snapshot {seq}"))?;
+                let e = h.restore_as(seq, as_path.as_deref(), filehist::now_ms()).map_err(|e| e.to_string())?;
+                Ok((e.path, ts))
+            })
+            .ok_or("file recovery is off")??;
+        let name = path.strip_suffix(".md").filter(|n| safe_rel(n).is_some()).map(str::to_string);
+        if let Some(n) = &name {
+            if let Some(text) = note_rel(n).and_then(|r| read_capped_in(&root, &r)) {
+                let key = safe_rel(n).map(|p| p.display().to_string()).unwrap_or_default();
+                ix.upsert(&key, &text);
+            }
         }
-    }
-    drop(ix);
+        Ok((path, ts_ms, name))
+    })())?;
     if let Some(n) = name {
         // own write, invisible to the watcher: tell the window so an open tab re-reads it
         let _ = app.emit("vault-changed", &watcher::Change { modified: vec![n], ..Default::default() });
@@ -3628,7 +3642,7 @@ fn filehist_restore(app: tauri::AppHandle, v: State<Vault>, seq: u64, as_path: O
 /// stock A19 "Clear history": every snapshot of this vault gone.
 #[tauri::command]
 fn filehist_clear(v: State<Vault>) -> Result<(), String> {
-    hist_run(&v, |h| h.clear())?.map_err(|e| e.to_string())
+    span_timed!("filehist_clear", hist_run(&v, |h| h.clear()))?.map_err(|e| e.to_string())
 }
 
 /// The settings tab / core plugin switch wrote a vault config file: the open
@@ -4139,7 +4153,7 @@ fn same_dev(_: &Path, _: &Path) -> bool {
 /// Rename...: the vault folder, inside its parent. Ok = the new path (as the list shows it)
 #[tauri::command]
 fn rename_vault(path: String, name: String) -> Result<String, String> {
-    let r = rename_vault_in(&vaultlock::env_lock_dir(), &path, &name);
+    let r = span_timed!("rename_vault", rename_vault_in(&vaultlock::env_lock_dir(), &path, &name));
     match &r {
         Ok(to) => eprintln!("[introscreen] rename {path:?} -> {to:?}"),
         Err(e) => eprintln!("[introscreen] rename refused {path:?} -> {name:?}: {e}"),
@@ -7997,7 +8011,7 @@ async fn plugins_pin_ack(win: tauri::Window, v: State<'_, Vault>, ids: Vec<Strin
     let vid = tk.id.clone().ok_or(plugins::NO_IDENTITY)?;
     let cfg = cfg_value();
     let damaged = plugin_pins::table(&cfg, Some(&vid)).is_err();
-    let items = pin_ack_items(&cfg, &vid, &root, ids);
+    let items = span_timed!("plugins_pin_ack", pin_ack_items(&cfg, &vid, &root, ids));
     if items.is_empty() {
         return Ok(plugins_state_of(&root));
     }
@@ -8270,12 +8284,15 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
     sw.token = spawn::restart_token();
     sw.check()?;
     let (p2, sw2) = (p.clone(), sw.clone());
-    let pid = tauri::async_runtime::spawn_blocking(move || match spawner::client() {
-        Some(c) => c.open(&p2, Some(&sw2)),
-        None => spawn_checked(&p2, Some(&sw2)),
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let pid = span_timed!(
+        "security_restart",
+        tauri::async_runtime::spawn_blocking(move || match spawner::client() {
+            Some(c) => c.open(&p2, Some(&sw2)),
+            None => spawn_checked(&p2, Some(&sw2)),
+        })
+        .await
+        .map_err(|e| e.to_string())
+    )??;
     eprintln!("[sec] restart: pid={} hands {} to pid={pid} token={}", std::process::id(), p.display(), sw.token);
     // app.exit fires no CloseRequested: save this vault's rect here (as await_switch does)
     winsize_save(&win, r, "restart");
@@ -8633,7 +8650,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     }
     // in force now: on binds, off closes every session and removes the socket, a policy
     // change reaches every live session (mcp/server.rs)
-    agent_sync(&app);
+    span_timed!("agent_set", agent_sync(&app));
     Ok(agent_report(&key, &p))
 }
 
@@ -12880,6 +12897,31 @@ mod tests {
         assert_eq!(r.matches("fetch_remote(").count(), 1);
         assert!(r.contains("self.remote.fetch(url, &mut |u: &str, cap: u64| pdfexport::fetch_remote(u, cap))?"));
         assert_eq!(src.matches(&format!("{}{}", "pdfexport::fetch_", "remote(")).count(), 2, "only resolve_uncached (+ this test's literal) call it");
+    }
+
+    /// #696: a span over a native dialog would time the user, not the app. The timed part of a
+    /// command that asks starts after the answer (or ends before the question).
+    #[test]
+    fn spans_of_commands_that_ask_leave_the_dialog_out() {
+        let src = include_str!("main.rs");
+        let body = |sig: &str| {
+            let a = src.find(sig).unwrap_or_else(|| panic!("{sig}"));
+            &src[a..a + src[a..].find("\n}\n").expect("end")]
+        };
+        for (sig, span, ask) in [
+            ("async fn attach_typed(", "span_timed!(\"attach_typed\"", "consent::ask("),
+            ("async fn agent_set(", "span_timed!(\"agent_set\"", "consent::ask_page_sync("),
+        ] {
+            let b = body(sig);
+            assert!(b.find(ask).expect(ask) < b.find(span).expect(span), "{sig} times its question");
+        }
+        let b = body("async fn plugins_pin_ack(");
+        let span = "span_timed!(\"plugins_pin_ack\", pin_ack_items(&cfg, &vid, &root, ids));";
+        assert!(b.find(span).expect(span) < b.find("consent::ask(").expect("ask"));
+        let b = body("async fn bases_csv_export(");
+        let at: Vec<usize> = b.match_indices("span_timed!(\"bases_csv_export\"").map(|(i, _)| i).collect();
+        let dialog = b.find("pdfsave::save_dialog(").expect("dialog");
+        assert!(at.len() == 2 && at[0] < dialog && dialog < at[1], "rows, dialog, write");
     }
 
     #[test]
