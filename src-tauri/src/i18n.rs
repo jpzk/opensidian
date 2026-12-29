@@ -667,7 +667,7 @@ mod tests {
     fn agent_chat_strings_are_extracted() {
         let args: &[(&str, &str)] = &[("n", "N"), ("error", "E"), ("name", "N"), ("v", "V"), ("path", "P"), ("date", "D"), ("vault", "V"), ("text", "T")];
         let (mut n, mut bad) = (0, vec![]);
-        for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js"))] {
+        for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js")), ("agentcomplete.js", include_str!("../../ui/agentcomplete.js"))] {
             for pre in ["agc-", "acs-", "agent-"] {
                 for part in js.split(&format!("tr(\"{pre}")).skip(1) {
                     let Some((id, tail)) = part.split_once('"') else { continue };

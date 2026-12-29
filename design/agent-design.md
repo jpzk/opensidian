@@ -326,6 +326,10 @@ Done.
   permission cards inline, error cards), the prompt box, the model picker
   (whitelist only; changes the session's model, stored in its frontmatter),
   Stop while running.
+- Mentions (#714): `[[` in the prompt box lists the files of the vault (`list_notes`, the canvases,
+  `qs_files`; hidden files are never listed). A pick writes `[[<vault path with extension>]]`, the
+  exact path the tools take (VaultPath). It is text: a mention reads nothing and grants nothing,
+  the tool policy and the permission cards decide as for any other path (`ui/agentcomplete.js`).
 - Leaving a session does not stop it.
 - Strings: Fluent, ids `agc-*` in every locale.
 - Implementation (item 7): `ui/agentchat.js` + `ui/agentchat.css`; tab `#stab-agent` (hidden

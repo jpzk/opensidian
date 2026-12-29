@@ -169,3 +169,11 @@
 #pane-agent .agc-trun .agc-tst { color: var(--interactive-accent) }
 #pane-agent .agc-tsum .agc-tmeta { margin-left: auto; float: none }
 #pane-agent .agc-pop { border: 0 }
+/* #714: the prompt box's completion list (ui/agentcomplete.js), above the composer like its popovers */
+#pane-agent .agc-ac { position: absolute; left: 6px; right: 6px; bottom: calc(100% - 4px); z-index: 5; background: var(--background-primary); border-radius: 8px; box-shadow: var(--shadow-s, 0 4px 14px rgba(0, 0, 0, .2)); padding: 4px; max-height: 260px; overflow-y: auto }
+#pane-agent .agc-acopt { display: flex; align-items: center; gap: 8px; border-radius: 5px; padding: 5px 8px; font-size: 13px; color: var(--text-normal); cursor: pointer }
+#pane-agent .agc-acopt.is-sel, #pane-agent .agc-acopt:hover { background: var(--background-modifier-hover) }
+#pane-agent .agc-acic { display: flex; flex: none; color: var(--text-muted) }
+#pane-agent .agc-acic svg { width: 14px; height: 14px }
+#pane-agent .agc-acname { flex: 0 1 auto; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#pane-agent .agc-acdir { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-size: 11px; color: var(--text-muted) }
