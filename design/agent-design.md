@@ -200,6 +200,7 @@ cfgstore (`Op::AgentChat`); a generic write naming the key is refused like
 ```
 agentChat: {
   endpoints: [{id, name, base}],             // id: [a-z0-9-], base: https or loopback http
+                                             // key absent = never edited: the presets (#761)
   models:    [{id, endpoint, model, name}],  // the whitelist the picker offers
   defaultModel: <model entry id>,
   prompt:    {mode: "text"|"note", text?: string, note?: "agent/SYSTEM.md"},
@@ -220,6 +221,12 @@ agentChat: {
   `app.secretStorage` of a trusted vault cannot read it. The page only ever
   sees `keySet: bool`; Replace / Clear. Changing the base URL of an endpoint
   that has a key needs the native window (the key would go to the new host).
+  A fresh Agent lists three local servers (`cfg::PRESETS`, #761): vLLM
+  `http://localhost:8000/v1`, LM Studio `http://localhost:1234/v1`, Ollama
+  `http://localhost:11434/v1`. None is active and none is contacted until the
+  user picks it. They are shown while `endpoints` was never written; the first
+  endpoint or model change stores them with it. A stored list, also an empty
+  one, is never touched, so a removed preset stays removed.
 - b) Models: endpoint + model id + display name; "Fetch models" asks
   `{base}/models` in Rust and offers the ids. One default.
 - c) System prompt: a shipped default (Rust constant), editable text,
