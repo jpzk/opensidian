@@ -49,7 +49,7 @@
 #pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: auto; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
 #pane-agent .agc-input::placeholder { color: var(--text-faint, var(--text-muted)) }
 /* #712: never a scrollbar in the prompt. It scrolls (wheel, caret, touch) only once its text is past max-height: agentchat.js fitInput sets .agc-over */
-#pane-agent .agc-input { scrollbar-width: none }
+#pane-agent .agc-input { scrollbar-width: none; overflow-x: hidden; overflow-wrap: anywhere }   /* overflow-y alone leaves overflow-x at auto: the empty prompt slid sideways under a horizontal bar */
 #pane-agent .agc-input::-webkit-scrollbar { display: none }
 #pane-agent .agc-input:not(.agc-over) { overflow-y: hidden }
 #pane-agent .agc-frow { display: flex; align-items: center; gap: 6px }
