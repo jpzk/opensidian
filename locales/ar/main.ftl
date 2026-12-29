@@ -688,6 +688,7 @@ cal-credit = مستوحى من إضافة Calendar من تأليف { $author } (
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = الإعدادات
 snav-security = الأمان
+snav-licenses = التراخيص
 snav-core = الإضافات الأساسية
 snav-community = إضافات المجتمع
 snavh-core-plugins = الإضافات الأساسية
@@ -1396,3 +1397,10 @@ bases-kanban-move = نقل
 bases-kanban-cancel = إلغاء
 bases-kanban-derived = هذه الأعمدة مأخوذة من خاصية محسوبة؛ نقل بطاقة لا يغيّر شيئًا.
 bases-kanban-not-note = يمكن نقل الملاحظات فقط بين الأعمدة.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = يتضمن Opensidian هذه المكونات مفتوحة المصدر. اختر مكونًا لقراءة ترخيصه.
+lic-search = ابحث بالاسم أو الترخيص...
+lic-count = المكونات: { $n }
+lic-none = لا يوجد مكون يطابق بحثك.
+lic-error = تعذرت قراءة التراخيص: { $error }

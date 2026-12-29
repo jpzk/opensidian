@@ -688,6 +688,7 @@ cal-credit = الهام‌گرفته از افزونهٔ Calendar ساختهٔ {
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = تنظیمات
 snav-security = امنیت
+snav-licenses = مجوزها
 snav-core = افزونه‌های اصلی
 snav-community = افزونه‌های انجمن
 snavh-core-plugins = افزونه‌های اصلی
@@ -1396,3 +1397,10 @@ bases-kanban-move = انتقال
 bases-kanban-cancel = لغو
 bases-kanban-derived = این ستون‌ها از یک ویژگی محاسبه‌شده می‌آیند؛ جابه‌جایی کارت چیزی را تغییر نمی‌دهد.
 bases-kanban-not-note = فقط یادداشت‌ها را می‌توان بین ستون‌ها جابه‌جا کرد.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian شامل این اجزای متن‌باز است. برای خواندن مجوز هر جزء، آن را انتخاب کنید.
+lic-search = جستجو بر اساس نام یا مجوز...
+lic-count = اجزا: { $n }
+lic-none = هیچ جزئی با جستجوی شما مطابقت ندارد.
+lic-error = خواندن مجوزها ممکن نشد: { $error }

@@ -139,12 +139,13 @@
       if (typeof sPane !== "undefined" && sPane === pane) d.classList.add("sel", "is-active");
       n.appendChild(d);
     };
-    // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
+    // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security and Licenses stay last
     const nk = (id, en) => (window.I18N ? I18N.tk(id, en) : en);   // app-i18n: these nav labels are not in the settings table (snav-* / snavh-*)
     entry("core", nk("snav-core", "Core plugins"));
     entry("community", nk("snav-community", "Community plugins"));
     // agent access (MCP) is a core plugin: its row in Core plugins, its page (pane "agent", ui/agent.js) in the Core plugins group below while on
     entry("security", nk("snav-security", "Security"));   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
+    entry("licenses", nk("snav-licenses", "Licenses"));   // #727: Options > Licenses (ui/licenses.js), below Security; stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
     if (cg.length) {
@@ -199,6 +200,13 @@
       closeSpMenu(); leaveTab();
       const pg = clearPage("security", "rows");
       __osSecurity.build(pg);
+      updateTitle();
+      return true;
+    }
+    if (id === "licenses" && window.__osLicenses) {   // #727: Settings › Licenses (ui/licenses.js); not an app.setting tab
+      closeSpMenu(); leaveTab();
+      const pg = clearPage("licenses", "rows");
+      __osLicenses.build(pg);
       updateTitle();
       return true;
     }

@@ -688,6 +688,7 @@ cal-credit = { $author } کے Calendar پلگ اِن سے متاثر ({ $license
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = سیٹنگز
 snav-security = سیکیورٹی
+snav-licenses = لائسنس
 snav-core = بنیادی پلگ انز
 snav-community = کمیونٹی پلگ انز
 snavh-core-plugins = بنیادی پلگ انز
@@ -1396,3 +1397,10 @@ bases-kanban-move = منتقل کریں
 bases-kanban-cancel = منسوخ کریں
 bases-kanban-derived = یہ کالم ایک محسوب خاصیت سے آتے ہیں؛ کارڈ منتقل کرنے سے کچھ نہیں بدلتا۔
 bases-kanban-not-note = کالموں کے درمیان صرف نوٹ منتقل کیے جا سکتے ہیں۔
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian میں یہ اوپن سورس اجزاء شامل ہیں۔ کسی جزو کا لائسنس پڑھنے کے لیے اسے منتخب کریں۔
+lic-search = نام یا لائسنس سے تلاش کریں...
+lic-count = اجزاء: { $n }
+lic-none = آپ کی تلاش سے کوئی جزو مماثل نہیں۔
+lic-error = لائسنس پڑھے نہیں جا سکے: { $error }

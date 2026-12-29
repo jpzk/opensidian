@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #[path = "census_strip.rs"]
 mod census_strip;
+#[path = "licenses_gen.rs"]
+mod licenses_gen;
 
 fn main() {
+    licenses();
     tauri_build::build();
     census_ui(); // after tauri-build: this TAURI_CONFIG rustc-env is the last word
 }
@@ -34,4 +37,17 @@ fn census_ui() {
     let p = out.to_str().expect("census-rel: OUT_DIR is not UTF-8");
     let q: String = p.chars().flat_map(|c| match c { '\\' | '"' => vec!['\\', c], c => vec![c] }).collect();
     println!("cargo:rustc-env=TAURI_CONFIG={{\"build\":{{\"frontendDist\":\"{q}\"}}}}");
+}
+
+/// #727 Settings › Licenses: OUT_DIR/licenses.json (embedded by src/licenses.rs) from the
+/// lock files and licence texts in the repository. A component without a text stops the build.
+fn licenses() {
+    let dir = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("licenses.json");
+    println!("cargo:rerun-if-changed=licenses_gen.rs");
+    let (items, inputs) = licenses_gen::collect(&dir.join("..")).unwrap_or_else(|e| panic!("licenses: {e}"));
+    for p in inputs {
+        println!("cargo:rerun-if-changed={}", p.display());
+    }
+    std::fs::write(&out, licenses_gen::to_json(&items)).unwrap_or_else(|e| panic!("licenses: {}: {e}", out.display()));
 }

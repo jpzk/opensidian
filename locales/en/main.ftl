@@ -690,6 +690,7 @@ cal-credit = Inspired by the Calendar plugin by { $author } ({ $license }).
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = Settings
 snav-security = Security
+snav-licenses = Licenses
 snav-core = Core plugins
 snav-community = Community plugins
 snavh-core-plugins = Core plugins
@@ -1398,3 +1399,10 @@ bases-kanban-move = Move
 bases-kanban-cancel = Cancel
 bases-kanban-derived = These columns come from a computed property; moving a card changes nothing.
 bases-kanban-not-note = Only notes can be moved between columns.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian includes these open-source components. Select one to read its license.
+lic-search = Search by name or license...
+lic-count = Components: { $n }
+lic-none = No component matches your search.
+lic-error = The licenses could not be read: { $error }

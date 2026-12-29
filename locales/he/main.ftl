@@ -688,6 +688,7 @@ cal-credit = בהשראת התוסף Calendar מאת { $author } ({ $license }).
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = הגדרות
 snav-security = אבטחה
+snav-licenses = רישיונות
 snav-core = תוספי ליבה
 snav-community = תוספים קהילתיים
 snavh-core-plugins = תוספי ליבה
@@ -1396,3 +1397,10 @@ bases-kanban-move = העברה
 bases-kanban-cancel = ביטול
 bases-kanban-derived = עמודות אלה מגיעות ממאפיין מחושב; העברת כרטיס אינה משנה דבר.
 bases-kanban-not-note = ניתן להעביר בין עמודות רק פתקים.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian כולל את רכיבי הקוד הפתוח האלה. בחרו רכיב כדי לקרוא את הרישיון שלו.
+lic-search = חיפוש לפי שם או רישיון...
+lic-count = רכיבים: { $n }
+lic-none = אין רכיב שתואם לחיפוש.
+lic-error = לא ניתן היה לקרוא את הרישיונות: { $error }

@@ -684,6 +684,7 @@ cal-credit = 灵感来自 { $author } 的 Calendar 插件（{ $license }）。
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = 设置
 snav-security = 安全
+snav-licenses = 许可证
 snav-core = 核心插件
 snav-community = 社区插件
 snavh-core-plugins = 核心插件
@@ -1392,3 +1393,10 @@ bases-kanban-move = 移动
 bases-kanban-cancel = 取消
 bases-kanban-derived = 这些列来自计算属性；移动卡片不会改变任何内容。
 bases-kanban-not-note = 只有笔记可以在列之间移动。
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian 包含以下开源组件。选择一个组件即可阅读其许可证。
+lic-search = 按名称或许可证搜索...
+lic-count = 组件：{ $n }
+lic-none = 没有与搜索匹配的组件。
+lic-error = 无法读取许可证：{ $error }

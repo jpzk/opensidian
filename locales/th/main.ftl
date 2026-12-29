@@ -688,6 +688,7 @@ cal-credit = ได้แรงบันดาลใจจากปลั๊ก�
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = การตั้งค่า
 snav-security = ความปลอดภัย
+snav-licenses = สัญญาอนุญาต
 snav-core = ปลั๊กอินหลัก
 snav-community = ปลั๊กอินชุมชน
 snavh-core-plugins = ปลั๊กอินหลัก
@@ -1396,3 +1397,10 @@ bases-kanban-move = ย้าย
 bases-kanban-cancel = ยกเลิก
 bases-kanban-derived = คอลัมน์เหล่านี้มาจากคุณสมบัติที่คำนวณ การย้ายการ์ดจะไม่เปลี่ยนแปลงอะไร
 bases-kanban-not-note = ย้ายได้เฉพาะโน้ตระหว่างคอลัมน์
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian มีคอมโพเนนต์โอเพนซอร์สเหล่านี้ เลือกรายการเพื่ออ่านสัญญาอนุญาต
+lic-search = ค้นหาตามชื่อหรือสัญญาอนุญาต...
+lic-count = คอมโพเนนต์: { $n }
+lic-none = ไม่มีคอมโพเนนต์ที่ตรงกับการค้นหา
+lic-error = อ่านสัญญาอนุญาตไม่ได้: { $error }

@@ -688,6 +688,7 @@ cal-credit = { $author } tarafından geliştirilen Calendar eklentisinden esinle
 # "Ayarlar › Güvenlik › …" yolunun ilk adımı olarak Ayarlar penceresinin kendisi
 settings-name = Ayarlar
 snav-security = Güvenlik
+snav-licenses = Lisanslar
 snav-core = Yerleşik eklentiler
 snav-community = Topluluk eklentileri
 snavh-core-plugins = Yerleşik eklentiler
@@ -1396,3 +1397,10 @@ bases-kanban-move = Taşı
 bases-kanban-cancel = İptal
 bases-kanban-derived = Bu sütunlar hesaplanan bir özellikten gelir; bir kartı taşımak hiçbir şeyi değiştirmez.
 bases-kanban-not-note = Sütunlar arasında yalnızca notlar taşınabilir.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian bu açık kaynaklı bileşenleri içerir. Lisansını okumak için birini seçin.
+lic-search = Ada veya lisansa göre ara...
+lic-count = Bileşenler: { $n }
+lic-none = Aramanızla eşleşen bileşen yok.
+lic-error = Lisanslar okunamadı: { $error }

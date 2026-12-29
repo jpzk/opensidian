@@ -684,6 +684,7 @@ cal-credit = { $author } による Calendar プラグインに着想を得てい
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = 設定
 snav-security = セキュリティ
+snav-licenses = ライセンス
 snav-core = コアプラグイン
 snav-community = コミュニティプラグイン
 snavh-core-plugins = コアプラグイン
@@ -1392,3 +1393,10 @@ bases-kanban-move = 移動
 bases-kanban-cancel = キャンセル
 bases-kanban-derived = これらの列は計算プロパティから作られています。カードを移動しても何も変わりません。
 bases-kanban-not-note = 列間で移動できるのはノートだけです。
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian には以下のオープンソースコンポーネントが含まれています。選択するとライセンスを読めます。
+lic-search = 名前またはライセンスで検索...
+lic-count = コンポーネント: { $n }
+lic-none = 検索に一致するコンポーネントはありません。
+lic-error = ライセンスを読み込めませんでした: { $error }

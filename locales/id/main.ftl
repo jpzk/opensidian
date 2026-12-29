@@ -688,6 +688,7 @@ cal-credit = Terinspirasi dari plugin Calendar oleh { $author } ({ $license }).
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = Pengaturan
 snav-security = Keamanan
+snav-licenses = Lisensi
 snav-core = Plugin inti
 snav-community = Plugin komunitas
 snavh-core-plugins = Plugin inti
@@ -1396,3 +1397,10 @@ bases-kanban-move = Pindahkan
 bases-kanban-cancel = Batal
 bases-kanban-derived = Kolom ini berasal dari properti terhitung; memindahkan kartu tidak mengubah apa pun.
 bases-kanban-not-note = Hanya catatan yang dapat dipindahkan antar kolom.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian menyertakan komponen sumber terbuka ini. Pilih salah satu untuk membaca lisensinya.
+lic-search = Cari berdasarkan nama atau lisensi...
+lic-count = Komponen: { $n }
+lic-none = Tidak ada komponen yang cocok dengan pencarian Anda.
+lic-error = Lisensi tidak dapat dibaca: { $error }

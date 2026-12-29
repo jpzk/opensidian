@@ -341,6 +341,9 @@ The draft has 15 CI assets: the ten packages, SHA256SUMS, and `opensidian-<ver>-
 ## Adding or updating a dependency
 
 1. Change `Cargo.toml` and commit the updated `Cargo.lock`.
+   Then run `scripts/supply-chain/crate-licenses.sh` (needs the network; fetches only the changed crates and
+   checks each `.crate` against the lock file) and commit `src-tauri/data/licenses/crates.json`. It feeds
+   Settings › Licenses; `build.rs` stops the build while a locked crate has no licence text there (#727).
 2. Run the checks locally with the latest tools, like CI does, **before** merging (CI only checks
    after landing):
    ```sh

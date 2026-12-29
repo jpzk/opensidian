@@ -688,6 +688,7 @@ cal-credit = Inspirado no plugin Calendar de { $author } ({ $license }).
 # a própria janela de Configurações, como primeiro passo de um caminho "Configurações › Segurança › …"
 settings-name = Configurações
 snav-security = Segurança
+snav-licenses = Licenças
 snav-core = Plugins principais
 snav-community = Plugins da comunidade
 snavh-core-plugins = Plugins principais
@@ -1396,3 +1397,10 @@ bases-kanban-move = Mover
 bases-kanban-cancel = Cancelar
 bases-kanban-derived = Estas colunas vêm de uma propriedade calculada; mover um cartão não altera nada.
 bases-kanban-not-note = Somente notas podem ser movidas entre colunas.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = O Opensidian inclui estes componentes de código aberto. Selecione um para ler sua licença.
+lic-search = Pesquisar por nome ou licença...
+lic-count = Componentes: { $n }
+lic-none = Nenhum componente corresponde à pesquisa.
+lic-error = Não foi possível ler as licenças: { $error }

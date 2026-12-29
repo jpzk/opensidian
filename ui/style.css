@@ -3604,3 +3604,18 @@ html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 
 #vswitch svg { width: 16px; height: 16px; vertical-align: -3px; margin-inline-end: 8px; color: var(--text-chrome-muted) }
 #sgear { flex: 0 0 28px; width: 28px; height: 28px; margin-inline-end: 0 }
 #sgear svg { width: 18px; height: 18px }
+/* #727 Settings › Licenses (ui/licenses.js): a dense list; a row opens its licence texts below itself */
+.licintro { margin: 0 0 10px }
+#licsearch { width: 100%; color: var(--text-chrome) }
+.liccount { margin: 8px 0 }
+.licrow { min-height: 0; padding-block: 10px; content-visibility: auto; contain-intrinsic-block-size: auto 58px }
+.licrow .slabel { overflow-wrap: anywhere }
+.licver { color: var(--text-chrome-muted); margin-inline-start: 6px }
+.licchev { margin-inline-end: 0 }
+.licrow[aria-expanded="true"] > .licchev { transform: rotate(180deg) }
+.lictexts { padding: 12px 17px; border-bottom: 1px solid var(--bg-surface) }
+.scard > .lictexts:last-child { border-bottom: 0 }
+.licfile { font-size: 12px; font-weight: var(--font-semibold, 600); color: var(--text-chrome-muted); margin-bottom: 4px }
+.lictext { margin: 0 0 12px; font-family: var(--font-monospace); font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+           color: var(--text-chrome); user-select: text; -webkit-user-select: text; text-align: left }
+.lictext:last-child { margin-bottom: 0 }

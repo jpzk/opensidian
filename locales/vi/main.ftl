@@ -688,6 +688,7 @@ cal-credit = Lấy cảm hứng từ plugin Calendar của { $author } ({ $licen
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = Cài đặt
 snav-security = Bảo mật
+snav-licenses = Giấy phép
 snav-core = Plugin cốt lõi
 snav-community = Plugin cộng đồng
 snavh-core-plugins = Plugin cốt lõi
@@ -1396,3 +1397,10 @@ bases-kanban-move = Di chuyển
 bases-kanban-cancel = Hủy
 bases-kanban-derived = Các cột này đến từ một thuộc tính được tính; di chuyển thẻ không thay đổi gì.
 bases-kanban-not-note = Chỉ ghi chú mới có thể di chuyển giữa các cột.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian bao gồm các thành phần mã nguồn mở này. Chọn một thành phần để đọc giấy phép của nó.
+lic-search = Tìm theo tên hoặc giấy phép...
+lic-count = Thành phần: { $n }
+lic-none = Không có thành phần nào khớp với tìm kiếm.
+lic-error = Không thể đọc giấy phép: { $error }
