@@ -237,12 +237,14 @@
     const s = st(cur), path = cur;
     if (s.running) return;
     const m = modelByName(s.model) || defModel();
-    s.items.push({ kind: "user", text });
+    const said = { kind: "user", text };
+    s.items.push(said);
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
     ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; stickEnd = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
+      if (r && r.text) { said.text = r.text; if (cur === path && view === "chat") paint(); }   // #723: "/name" was sent as its saved prompt
     } catch (e) {
       s.running = false;
       s.items.push({ kind: "error", text: errStr(e) });

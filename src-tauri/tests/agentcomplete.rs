@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! #714: ui/agentcomplete.js, the [[ list of the Agent's prompt box, run in JavaScriptCore (webkit2gtk's own
+//! #714, #723: ui/agentcomplete.js, the [[ and / lists of the Agent's prompt box, run in JavaScriptCore (webkit2gtk's own
 //! engine, as tests/qsenter.rs) over a stand-in text box and the lists the backend would return.
 #![cfg(target_os = "linux")]
 
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 const STUBS: &str = r##"
 var window = this, setTimeout = function (f) { f(); };
 function Event(t) { this.type = t; }
-var LISTS = { list_notes: ['Plan', 'work/Agent notes', 'work/Plan', 'zz/bad]]name'], qs_files: ['img/plan.png', 'Tasks.base', 'a\nb.txt', 'c\\d.txt'] };
+var LISTS = { agentchat_prompts: [{ name: 'summarize', hint: 'Summarize the note' }, { name: 'sum', hint: '' }, { name: 'tidy', hint: '' }], list_notes: ['Plan', 'work/Agent notes', 'work/Plan', 'zz/bad]]name'], qs_files: ['img/plan.png', 'Tasks.base', 'a\nb.txt', 'c\\d.txt'] };
 window.__TAURI__ = { core: { invoke: function (c) { return Promise.resolve(LISTS[c]); } } };
 var qsCanvasList = function () { return Promise.resolve(['Agent Canvas.canvas']); };
 var mruList = [], state = null;
@@ -20,11 +20,11 @@ function node(tag) {
     appendChild: function (c) { n.children.push(c); c.parent = n; }, append: function () { for (var i = 0; i < arguments.length; i++) n.appendChild(arguments[i]); },
     remove: function () { n.parent.children = n.parent.children.filter(function (c) { return c !== n; }); },
     addEventListener: function (t, f) { (n.on[t] = n.on[t] || []).push(f); }, dispatchEvent: function (e) { (n.on[e.type] || []).forEach(function (f) { f(e); }); },
-    scrollIntoView: function () {} };
+    scrollIntoView: function () {}, classList: { add: function (k) { n.className += ' ' + k; } } };
   return n;
 }
 var document = { activeElement: null, createElement: node, execCommand: function () { return false; },
-  querySelectorAll: function () { return FOOT ? FOOT.children.filter(function (c) { return c.className === 'agc-ac'; }) : []; } };
+  querySelectorAll: function () { return FOOT ? FOOT.children.filter(function (c) { return c.className.indexOf('agc-ac') === 0; }) : []; } };
 var FOOT = null, TA = null;
 function box(session, text) {
   FOOT = node('div'); TA = node('textarea'); TA.value = text || ''; TA.selectionStart = TA.selectionEnd = TA.value.length;
@@ -127,4 +127,35 @@ fn the_list_survives_a_repaint_of_the_same_session_only() {
     assert_eq!(ev(&c, "rows()"), "Plan.md|*img/plan.png|work/Plan.md", "a run event repaints: same rows, same mark");
     ev(&c, "box('s2', '[[plan')");
     assert_eq!(ev(&c, "rows()"), "-", "another session's draft opens nothing by itself");
+}
+
+#[test]
+fn a_slash_as_the_first_word_lists_the_saved_prompts() {
+    let c = ctx();
+    ev(&c, "type('/')");
+    assert_eq!(ev(&c, "rows()"), "*sum|tidy|summarize");
+    ev(&c, "type('/summ')");
+    assert_eq!(ev(&c, "rows()"), "*summarize");
+    assert_eq!(ev(&c, "press('Enter')"), "true/true", "a part of a name is completed, not sent");
+    assert_eq!((ev(&c, "TA.value"), ev(&c, "rows()")), ("/summarize ".into(), "-".into()));
+    ev(&c, "type('/summarize')");
+    assert_eq!(ev(&c, "press('Enter')"), "false/false", "a full name is sent by Enter");
+    ev(&c, "type('/su the plan', 3); press('Tab')");
+    assert_eq!(ev(&c, "TA.value"), "/sum the plan", "the rest stays, no second space");
+    for t in ["see /su", "/etc/ho", "a\\n/su", "/su x"] {
+        ev(&c, &format!("type('{t}')"));
+        assert_eq!(ev(&c, "rows()"), "-", "{t}");
+    }
+    ev(&c, "type('/sum [[agent c')");
+    assert_eq!(ev(&c, "rows()"), "*Agent Canvas.canvas", "a mention after the command");
+}
+
+#[test]
+fn without_saved_prompts_a_slash_says_where_they_live() {
+    let c = ctx();
+    ev(&c, "LISTS.agentchat_prompts = []; type('/')");
+    assert!(ev(&c, "document.querySelectorAll()[0].textContent").contains("agent/prompts"));
+    assert_eq!(ev(&c, "press('Enter')"), "false/false");
+    ev(&c, "type('/x')");
+    assert_eq!(ev(&c, "rows()"), "-");
 }

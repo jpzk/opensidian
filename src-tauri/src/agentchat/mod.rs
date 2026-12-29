@@ -19,6 +19,7 @@ Design and threat model: design/agent-design.md.
 - md.rs:    sessions as markdown in the vault: file name, format (render/parse), history for the
            model, the session list, the debounced Writer on the run's Emit seam
 - pmode.rs: the per-session permission mode (Ask first / Auto edit / Read only), in-process only
+- prompts.rs: saved prompts, "/name" -> the note agent/prompts/name.md (#723)
 - sess.rs:  the chat session commands (list, new, open, send, stop, model, delete, move, rename,
            mode)
 */
@@ -39,4 +40,5 @@ pub mod perm;
 #[allow(dead_code)]
 pub mod md;
 pub mod pmode;
+pub mod prompts;
 pub mod sess;

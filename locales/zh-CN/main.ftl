@@ -1086,6 +1086,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = 要提及的文件
+agc-ac-prompts = 已保存的提示词
+agc-ac-no-prompts = 还没有已保存的提示词。agent/prompts 中的笔记会成为 / 命令。
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = 智能体

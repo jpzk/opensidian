@@ -1090,6 +1090,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = پرونده‌ها برای اشاره
+agc-ac-prompts = پرامپت‌های ذخیره‌شده
+agc-ac-no-prompts = هنوز پرامپت ذخیره‌شده‌ای نیست. هر یادداشت در agent/prompts یک فرمان / می‌شود.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = عامل

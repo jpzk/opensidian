@@ -269,6 +269,10 @@ Secret Service: gnome-keyring, KWallet or KeePassXC. Secrets are never written t
 a running keyring, secret storage reports that it is unsupported and those plugins cannot save
 secrets.
 
+## Agent prompts
+Notes in the vault folder `agent/prompts` are commands in the Agent's prompt box: `/summarize` sends the text of
+`agent/prompts/summarize.md`. Details: [docs/agent-prompts.md](docs/agent-prompts.md).
+
 ## MCP (agent access)
 Off by default, per vault. **Settings ▸ MCP ▸ MCP for this vault** lets a program you run (an AI agent, through the
 `opensidian mcp` bridge or the vault's TCP port) read one vault and, if you allow it, propose or

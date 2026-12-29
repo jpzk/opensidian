@@ -1086,6 +1086,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = Файлы для упоминания
+agc-ac-prompts = Сохранённые промпты
+agc-ac-no-prompts = Сохранённых промптов пока нет. Заметка в agent/prompts становится командой /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Агент

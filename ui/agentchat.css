@@ -177,3 +177,7 @@
 #pane-agent .agc-acic svg { width: 14px; height: 14px }
 #pane-agent .agc-acname { flex: 0 1 auto; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #pane-agent .agc-acdir { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-size: 11px; color: var(--text-muted) }
+/* #723: the saved prompts of the same list: /name, then the first line of the note */
+#pane-agent .agc-ac[data-kind="prompt"] .agc-acname { flex: none; min-width: 0; max-width: 60% }
+#pane-agent .agc-ac[data-kind="prompt"] .agc-acdir { text-align: start }
+#pane-agent .agc-ac-none { padding: 8px 12px; font-size: 12px; color: var(--text-muted) }

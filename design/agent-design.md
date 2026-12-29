@@ -330,6 +330,12 @@ Done.
   `qs_files`; hidden files are never listed). A pick writes `[[<vault path with extension>]]`, the
   exact path the tools take (VaultPath). It is text: a mention reads nothing and grants nothing,
   the tool policy and the permission cards decide as for any other path (`ui/agentcomplete.js`).
+- Saved prompts (#723, prompts.rs, docs/agent-prompts.md): `/` as the first word lists the notes
+  directly in `agent/prompts` (`agentchat_prompts`: name + first line). `agentchat_send` replaces
+  `/name` with the text of that note + the rest of the message, once, before it is stored: the
+  file, the chat and the model have the same text. The typed name is only compared with names of
+  the index and never becomes a path; the read is vaultfs (no symlink, 64 KB). No match = sent as
+  typed. It is a user message and grants nothing.
 - Leaving a session does not stop it.
 - Strings: Fluent, ids `agc-*` in every locale.
 - Implementation (item 7): `ui/agentchat.js` + `ui/agentchat.css`; tab `#stab-agent` (hidden

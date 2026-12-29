@@ -1090,6 +1090,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = ไฟล์ที่จะกล่าวถึง
+agc-ac-prompts = พรอมต์ที่บันทึกไว้
+agc-ac-no-prompts = ยังไม่มีพรอมต์ที่บันทึกไว้ โน้ตใน agent/prompts จะกลายเป็นคำสั่ง /
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = เอเจนต์

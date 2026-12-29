@@ -12,7 +12,7 @@ run and the window keeps the file. Nothing a session file says can grant anythin
 come only from config + the inline answer (perm.rs).
 */
 use super::pmode::{self, ChatMode};
-use super::{cfg, cmds, keys, md, net, perm, run, tools};
+use super::{cfg, cmds, keys, md, net, perm, prompts, run, tools};
 use crate::{vaultfs, Vault};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -250,10 +250,15 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     let c = cmds::stored(&key);
     let rel = session_rel(&c.vault(&key.id).folder, &path)?;
     not_running(&rel)?;
-    let text = text.trim().to_string();
-    if text.is_empty() {
+    let typed = text.trim().to_string();
+    if typed.is_empty() {
         return Err("agent: an empty message".into());
     }
+    // #723: "/name" -> the note agent/prompts/name.md. The whole text goes into the file and the chat, so the
+    // history the model gets later is what it got now
+    let index = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
+    let expanded = prompts::expand(&typed, &index, &|rel| prompts::read(&p, rel))?;
+    let text = expanded.clone().unwrap_or_else(|| typed.clone());
     let mut s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
     let m = pick_model(&c, model.as_deref(), &s.meta.model)?.clone();
     let ep = c.endpoint(&m.endpoint).cloned().ok_or("agent: the model's endpoint is gone (Settings › Agent)")?;
@@ -268,6 +273,9 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     s.meta.model = m.name.clone();
     s.meta.endpoint = ep.name.clone();
     s.meta.system_prompt_sha = sha_hex(&system);
+    if expanded.is_some() && s.meta.title.trim().is_empty() {
+        s.meta.title = md::title_of(&typed); // "/summarize …", not the prompt's first line
+    }
     let label = win.label().to_string();
     let inner: Arc<dyn run::Emit> = Arc::new(run::WinEmit { app: app.clone(), label: label.clone() });
     if let Some(w) = warn {
@@ -298,7 +306,7 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     WRITERS.lock().unwrap_or_else(|e| e.into_inner()).insert((key.id.clone(), rel.clone()), Arc::downgrade(&writer));
     writer.user(&text);
     run::spawn(Arc::clone(&RUNS), job, Arc::new(net::Os), Arc::new(agent_tools), emit, Box::new(|_| {}))?;
-    Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name}))
+    Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name, "text": expanded}))
 }
 
 /* Stop a running session. gate: core plugin on; session_rel. */

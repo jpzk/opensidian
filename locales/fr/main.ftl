@@ -1090,6 +1090,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = Fichiers à mentionner
+agc-ac-prompts = Prompts enregistrés
+agc-ac-no-prompts = Aucun prompt enregistré. Une note dans agent/prompts devient une commande /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agent

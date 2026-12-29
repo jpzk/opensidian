@@ -1090,6 +1090,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = उल्लेख के लिए फ़ाइलें
+agc-ac-prompts = सहेजे गए प्रॉम्प्ट
+agc-ac-no-prompts = अभी कोई सहेजा गया प्रॉम्प्ट नहीं है। agent/prompts का नोट एक / कमांड बन जाता है।
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = एजेंट

@@ -4,7 +4,9 @@
 /* #714: completion in the Agent's prompt box (ui/agentchat.js). "[[" lists the vault's files (notes, canvases,
    and every other file the quick switcher knows); typing narrows the list; Enter, Tab or a click writes
    [[<vault path with extension>]], the exact path the Agent's tools take (mcp-core VaultPath). Arrows move, Escape
-   closes and keeps the text. Nothing is sent and no file is read here: it only edits the draft.
+   closes and keeps the text. #723: "/" as the first word lists the saved prompts (the notes in agent/prompts); a
+   pick writes "/<name> ", and Rust puts the note's text in its place when the message is sent (agentchat/prompts.rs).
+   Nothing is sent and no file is read here: it only edits the draft.
    agentchat.js repaints its whole pane on every run event, so the open list lives here and is drawn again on the
    new box: bind(box, foot, session) while painting, sync() once the focus and the selection are back.
    Strings: agc-* (locales/<lang>/main.ftl). */
@@ -19,12 +21,15 @@
 
   let ta = null, foot = null, sess = "";   // the box on screen
   let open = null;                         // { kind, from, to, q, rows, sel }
-  let off = -1;                            // Escape closed the list of the [[ at this offset: it stays closed
-  let files = null, loading = 0;           // the vault's files; read again each time a list opens (the last ones show meanwhile)
+  let off = -1;                            // Escape closed the list of the [[ or / at this offset: it stays closed
+  let files = null, prompts = null, loading = 0;   // the vault's files, the saved prompts ([{name, hint}]); read again each time a list opens (the last ones show meanwhile)
 
-  /* what the caret is in: an open [[ on its line -> the text a pick replaces. A caret inside a finished [[x]]
-     replaces all of it, so a pick never leaves half a link behind. */
+  /* what the caret is in -> the text a pick replaces. #723: the first word of the message, "/name" -> a saved
+     prompt. #714: an open [[ on the caret's line -> a file; a caret inside a finished [[x]] replaces all of it, so
+     a pick never leaves half a link behind. */
   function context(text, caret) {
+    const cmd = /^\s*\/([^\s/]*)$/.exec(text.slice(0, caret));
+    if (cmd) return { kind: "prompt", from: caret - cmd[1].length - 1, to: caret + /^\S*/.exec(text.slice(caret))[0].length, q: cmd[1] };
     const line = text.slice(0, caret).split("\n").pop(), at = line.lastIndexOf("[[");
     if (at < 0) return null;
     const q = line.slice(at + 2);
@@ -67,8 +72,15 @@
     } catch (_) {}
     return [...new Set(out)];
   }
-  async function load() {
+  async function load(kind) {
     const n = ++loading, none = () => [];
+    if (kind === "prompt") {
+      const got = await inv("agentchat_prompts").catch(none);
+      if (n !== loading) return;
+      prompts = got;
+      if (open) update();
+      return;
+    }
     const [notes, boards, rest] = await Promise.all([
       inv("list_notes").catch(none), typeof qsCanvasList === "function" ? qsCanvasList().catch(none) : [], inv("qs_files").catch(none)]);
     if (n !== loading) return;
@@ -85,9 +97,9 @@
     if (c.from === off) return close();
     off = -1;
     if (!open && !typed) return;
-    if (!open) load();
-    const rows = rank(c.q, files || [], recent(), MAX);
-    const same = open && open.from === c.from && open.q === c.q ? rows.indexOf(open.rows[open.sel]) : -1;   // a repaint keeps the marked row
+    if (!open || open.kind !== c.kind) load(c.kind);
+    const rows = c.kind === "prompt" ? rank(c.q, (prompts || []).map(p => p.name), [], MAX) : rank(c.q, files || [], recent(), MAX);
+    const same = open && open.kind === c.kind && open.from === c.from && open.q === c.q ? rows.indexOf(open.rows[open.sel]) : -1;   // a repaint keeps the marked row
     open = { ...c, rows, sel: Math.max(0, same) };
     draw();
   }
@@ -104,22 +116,26 @@
       : /^(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(e) ? "image" : "file";
   }
   function row(p, i) {
-    const d = document.createElement("div"), cut = p.lastIndexOf("/");
+    const d = document.createElement("div"), cut = p.lastIndexOf("/"), saved = open.kind === "prompt" ? prompts.find(x => x.name === p) : null;
     d.className = "agc-acopt" + (i === open.sel ? " is-sel" : ""); d.id = "agc-ac-" + i; d.dataset.path = p;
     d.setAttribute("role", "option"); d.setAttribute("aria-selected", i === open.sel ? "true" : "false");
     const ic = document.createElement("span"), name = document.createElement("span"), dir = document.createElement("span");
-    ic.className = "agc-acic"; ic.innerHTML = icon(rowIcon(p));
-    name.className = "agc-acname"; name.textContent = p.slice(cut + 1).replace(/\.md$/, "");
-    dir.className = "agc-acdir"; dir.textContent = cut > 0 ? p.slice(0, cut) : "";
+    ic.className = "agc-acic"; ic.innerHTML = icon(saved ? "text" : rowIcon(p));
+    name.className = "agc-acname"; name.textContent = saved ? "/" + p : p.slice(cut + 1).replace(/\.md$/, "");
+    dir.className = "agc-acdir"; dir.textContent = saved ? saved.hint : cut > 0 ? p.slice(0, cut) : "";
     d.append(ic, name, dir);
     d.onmousedown = ev => { ev.preventDefault(); if (ev.button === 0) pick(i); };   // preventDefault: the box keeps the focus
     return d;
   }
   function draw() {
     undraw();
-    if (!open || !open.rows.length || !foot) return;
+    if (!open || !foot) return;
+    const none = open.kind === "prompt" && prompts && !prompts.length && !open.q;   // "/" alone and no saved prompt: say where they live
+    if (!open.rows.length && !none) return;
     const box = document.createElement("div");
-    box.className = "agc-ac"; box.id = "agc-ac"; box.setAttribute("role", "listbox"); box.setAttribute("aria-label", tr("agc-ac-files", "Files to mention"));
+    box.className = "agc-ac"; box.id = "agc-ac"; box.dataset.kind = open.kind;
+    if (none) { box.classList.add("agc-ac-none"); box.textContent = tr("agc-ac-no-prompts", "No saved prompts yet. A note in agent/prompts becomes a / command."); foot.appendChild(box); return; }
+    box.setAttribute("role", "listbox"); box.setAttribute("aria-label", open.kind === "prompt" ? tr("agc-ac-prompts", "Saved prompts") : tr("agc-ac-files", "Files to mention"));
     open.rows.forEach((p, i) => box.appendChild(row(p, i)));
     foot.appendChild(box);
     ta.setAttribute("aria-controls", "agc-ac"); ta.setAttribute("aria-activedescendant", "agc-ac-" + open.sel);
@@ -127,9 +143,9 @@
   }
   function pick(i) {
     const p = open && open.rows[i]; if (!p) return;
-    const { from, to } = open, text = "[[" + p + "]]";
+    const { from, to } = open, text = open.kind === "file" ? "[[" + p + "]]" : "/" + p + (/^\s/.test(ta.value.slice(to)) ? "" : " ");
     ta.focus({ preventScroll: true }); ta.setSelectionRange(from, to);
-    // insertText keeps the box's undo history and fires "input", which closes the list (the caret is past the ]])
+    // insertText keeps the box's undo history and fires "input", which closes the list (the caret is past the ]] or the name)
     if (!document.execCommand("insertText", false, text)) {
       ta.setRangeText(text, from, to, "end");
       ta.dispatchEvent(new Event("input"));
@@ -139,6 +155,8 @@
   /* a keydown of the box; true = it belonged to the list */
   function key(ev) {
     if (!open || !open.rows.length || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return false;
+    // a prompt name typed out in full is ready: Enter sends it (Tab still writes the space after it)
+    if (ev.key === "Enter" && open.kind === "prompt" && open.rows[open.sel] === open.q) return false;
     const n = open.rows.length;
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { open.sel = (open.sel + (ev.key === "ArrowDown" ? 1 : n - 1)) % n; draw(); }
     else if (ev.key === "Enter" || ev.key === "Tab") pick(open.sel);

@@ -1086,6 +1086,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = メンションするファイル
+agc-ac-prompts = 保存したプロンプト
+agc-ac-no-prompts = 保存したプロンプトはまだありません。agent/prompts のノートが / コマンドになります。
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = エージェント

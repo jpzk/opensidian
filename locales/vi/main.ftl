@@ -1090,6 +1090,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = Tệp để nhắc đến
+agc-ac-prompts = Prompt đã lưu
+agc-ac-no-prompts = Chưa có prompt nào được lưu. Ghi chú trong agent/prompts trở thành lệnh /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Tác tử
