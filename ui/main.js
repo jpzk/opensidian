@@ -3405,24 +3405,12 @@ function mkView(g) {
     if ((e.target !== lp && e.target !== sc) || g.graphOn) return;
     // R34.15: the ::before is not an event target — a click on the title's ink
     // reports .lp itself, so the title band is identified by GEOMETRY. Inside
-    // it a single press is inert and the DOUBLE click opens the rename surface (R34.1, issue #142); anywhere else below the
+    // it a press opens the rename surface (R34.1, #624: one click); anywhere else below the
     // last row keeps R17's "caret at the end of the note".
-    // issue #142 (operator 2026-11-16, diverges from stock on purpose): a SINGLE press on the band opens
-    // nothing and moves no caret; only the double click below opens the rename surface.
-    if (titleHit(sc, e.clientX, e.clientY)) { e.preventDefault(); return; }
+    if (titleHit(sc, e.clientX, e.clientY)) { e.preventDefault(); titlePress(g, sc, e); return; }
     e.preventDefault();
     const L = Ed.lines(g);
     Ed.place(g, L.length - 1, L[L.length - 1].length);
-  });
-  // issue #142: DOUBLE CLICK on the title band = the R34 rename surface, caret at the click point
-  // (openTitleEdit maps (x, y) into the editor with caretRangeFromPoint).
-  lp.addEventListener("dblclick", e => {
-    const g = v.g;
-    const sc = Ed.scOf(lp);              // approach B: the CM6 scroller fills .lp and carries the title band
-    if (!g || (e.target !== lp && e.target !== sc) || g.graphOn || e.button !== 0) return;
-    if (!titleHit(sc, e.clientX, e.clientY)) return;
-    e.preventDefault();
-    openTitleEdit(g, sc, e.clientX, e.clientY);
   });
   return v;
 }
@@ -5012,7 +5000,7 @@ function utBuild() {             // pane/focus census in the window title (headl
           "|img=" + rvc(rvq(rvp, "img")) +
           "|lprow=" + rvc(rvq(rvl, ".lprow")) + "]";
     /* issue #142 -> [tcur:tab=<cursor>|ttl=<cursor>|rvttl=<cursor>|ted=<cursor>] — the computed cursor of the focused
-       group's ACTIVE tab header, of the live-preview title band (.lp::before, the double-click target), of
+       group's ACTIVE tab header, of the live-preview title band (.lp::before: a click puts a caret in it, #624), of
        the reading view's title band and of an open tab rename field (.tab .exren, the caret surface). "-" = not in the DOM (no active tab / no title on this note). */
     const tcAct = rvg.tabsEl && rvg.tabsEl.querySelector(".tab.active");
     const tcPs = el => el && el.dataset.title ? String(getComputedStyle(el, "::before").cursor || "?").replace(/[[\]|=]/g, "").slice(0, 24) : "-";
@@ -6924,6 +6912,7 @@ function openTitleEdit(g, host, x, y) {
   el.addEventListener("input", onTitleInput);   // R34.12/R34.13: refuse WHILE typing, as Obsidian does
   el.addEventListener("blur", onTitleBlur);   // #159: leaving the title COMMITS (stock 1.13.7); only Escape reverts
   host.addEventListener("scroll", onTitleScroll);
+  wrap.addEventListener("mousedown", e => onTitleRepress(e));   // #624: the second press of a double click
   updateTitle();
   return true;
 }
@@ -6968,6 +6957,34 @@ function onTitleBlur() {
   if (!titling) return;
   if (!titleCheck()) { closeTitleEdit(); return; }
   commitTitleEdit();
+}
+
+/* #624 (replaces #142's "only a double click opens it"): ONE press on the title band opens the rename surface with the
+   caret at the click point, a DOUBLE click selects the whole name. The surface opens on the press, so the second press
+   of a double click lands on the surface itself (onTitleRepress), not on the band. Only the left button opens it.
+   A title that is still open in another pane is left the way every click elsewhere leaves it: #159 commits it.
+   openTitleEdit alone would drop what was typed there. */
+function titlePress(g, host, e) {
+  if (e.button !== 0) return;
+  if (titling) {
+    const same = titling.name === curOf(g), typed = (titling.el.textContent || "").trim() !== titling.orig;
+    onTitleBlur();
+    if (same && typed) return;               // this very note is being renamed right now: its old name must not open again
+  }
+  if (openTitleEdit(g, host, e.clientX, e.clientY)) titling.press = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+}
+/* A press inside the open surface. A single one is the browser's (caret, drag selection). The second one of a double
+   click selects the whole name, where the browser would take one word. `detail` counts the clicks; an engine that starts
+   counting again because the first press hit another element (the band) is covered by the time and place of that press. */
+function onTitleRepress(e) {
+  if (!titling || e.button !== 0) return;
+  const p = titling.press;
+  titling.press = null;
+  if (e.detail < 2 && !(p && e.timeStamp - p.t < 500 && Math.abs(e.clientX - p.x) < 5 && Math.abs(e.clientY - p.y) < 5)) return;
+  e.preventDefault();
+  const sel = window.getSelection(), r = document.createRange();
+  r.selectNodeContents(titling.el);
+  sel.removeAllRanges(); sel.addRange(r);
 }
 
 /* R34.1 — ENTER RENAMES THE FILE. The order is Obsidian's, measured, and it is
