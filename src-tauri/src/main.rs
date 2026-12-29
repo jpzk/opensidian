@@ -34,6 +34,9 @@ mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_
 #[cfg(test)]
 #[path = "../census_strip.rs"]
 mod census_strip; // census-rel: the release ui/ strip of build.rs, unit-tested on the real ui/
+#[cfg(test)]
+#[path = "../frontend_dist.rs"]
+mod frontend_dist; // #732: the frontendDist value of build.rs, unit-tested with Windows paths on every OS
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
