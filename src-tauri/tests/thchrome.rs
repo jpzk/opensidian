@@ -99,7 +99,7 @@ fn i345_explorer_delete_is_a_warning_row() {
     // #726: one entry for every file type; a note still goes through askDelete, a canvas through cvDelete
     assert!(fr.contains("run(() => askDeletePath(p)), null, \"delete\");   // #345: danger, every type"), "#345: the explorer Delete row is not .is-warning");
     let ad = func(&src, "askDeletePath");
-    assert!(ad.contains(r"if (/\.md$/.test(p)) return askDelete(wsPathIn(p));") && ad.contains(r"if (/\.canvas$/i.test(p)) return cvDelete(p);") && ad.contains("openDelete(p, 0, 0);"),
+    assert!(ad.contains(r"if (/\.md$/.test(p)) return askDelete(wsPathIn(p));") && ad.contains(r"if (/\.canvas$/i.test(p)) return cvDelete(p);") && ad.contains("openDelete(p, 0, 0, true);"),
         "#726: a file type does not reach its delete confirmation: {ad}");
     let c = css();
     let r = rule(&c, ".ctxmenu div.is-warning");

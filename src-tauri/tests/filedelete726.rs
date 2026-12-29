@@ -74,7 +74,8 @@ fn ctx() -> javascriptcore::Context {
       var FOCUS = null, ELS = {};
       function $(id) { if (!ELS[id]) { ELS[id] = mk(); ELS[id].id = id; ELS[id].contains = function () { return false; }; } return ELS[id]; }
       var delPending = null, treeFileFocus = null, treeSel = [], treeAnchor = null, fopsKeyOwn = true, fopsTok = "";
-      function updateTitle() {} function say(m) { LOG.push("say:" + m); } function fg() { return null; } function groups() { return []; }
+      var SAID = []; function updateTitle() { if (delPending) SAID.push($("delsay").textContent); } function setTimeout(f) { f(); }
+      function say(m) { LOG.push("say:" + m); } function fg() { return null; } function groups() { return []; }
       function flushSave() { return Promise.resolve(); } function afterDelete() { return Promise.resolve(); }
       function refreshTree() { return Promise.resolve(); } function refreshBm() { return Promise.resolve(); }
       function treeSelClear() { treeSel = []; } function cvCloseLeaves() { return Promise.resolve(0); }
@@ -98,7 +99,7 @@ fn ctx() -> javascriptcore::Context {
     run(src.lines().find(|l| l.starts_with("const treeRowPath = ")).expect("treeRowPath"));
     let sen = src.find("\nconst delSentence = ").expect("delSentence");
     run(&src[sen..sen + src[sen..].find(";\n").expect("end") + 1]);
-    for f in ["openDelete", "closeDelete", "delAnswer", "askDeletePath", "cvDelete", "fileTrash", "fopsListing", "fopsRoots",
+    for f in ["openDelete", "closeDelete", "delAnswer", "delKeepFocus", "askDeletePath", "cvDelete", "fileTrash", "fopsListing", "fopsRoots",
               "fopsDeletePlan", "fopsAskDelete", "fopsDeleteRun", "fopsKeyTargets", "fopsKey"] {
         run(&func(&src, f));
     }
@@ -180,6 +181,36 @@ fn i726_a_selection_and_a_folder_with_other_files_are_deleted_whole() {
     ev(&c, "delAnswer('yes')");
     let l = ev(&c, "LOG.join()");
     assert!(l.starts_with("delete_note:dir/In,say:Delete stopped: dir/in.png: refused dir/in.png") && !l.contains("remove_empty_dir"), "{l}");
+}
+#[test]
+fn i726_the_dialog_is_never_published_with_a_link_count_for_a_file() {
+    let c = ctx();
+    for p in FILES {
+        // every state the window title sees, not only the last: a sentence that is set and then removed moves the buttons
+        ev(&c, &format!("reset(); SAID = []; askDeletePath({p:?})"));
+        assert_eq!(ev(&c, "SAID.length > 0 && SAID.every(function (s) { return s === ''; })"), "true", "{p}: {}", ev(&c, "SAID.join('|')"));
+    }
+    ev(&c, "reset(); SAID = []; askDeletePath('Note.md')");
+    assert!(!ev(&c, "SAID[0]").is_empty(), "a note's dialog lost its link sentence");
+}
+#[test]
+fn i726_a_view_that_mounts_late_does_not_take_the_keyboard_from_the_dialog() {
+    let c = ctx();
+    // the drawing focuses itself while the question is open: the focus goes back to Cancel, never to Delete
+    ev(&c, "function el(sel) { return { closest: function (s) { return sel && s.indexOf(sel) >= 0 ? this : null; } }; }
+            function steal(e) { FOCUS = 'view'; document.activeElement = e; delKeepFocus({ target: e }); return FOCUS; }");
+    ev(&c, "reset(); askDeletePath('draw.excalidraw')");
+    assert_eq!(ev(&c, "steal(el(null))"), "del-no");
+    // another layer over the dialog keeps what it asked for
+    assert_eq!(ev(&c, "steal(el('.menu'))"), "view");
+    // a focus inside the dialog (Delete, by Tab) is left alone
+    assert_eq!(ev(&c, "var y = $('del-yes'); $('delbox').contains = function (x) { return x === y; }; steal(y)"), "view");
+    // no question open: a view may focus itself
+    ev(&c, "$('delbox').contains = function () { return false; }; delAnswer('no')");
+    assert_eq!(ev(&c, "steal(el(null))"), "view");
+    let src = ui("main.js");
+    assert!(src.contains("\ndocument.addEventListener(\"focusin\", delKeepFocus, true);"), "delKeepFocus is not wired");
+    assert!(src.contains("\n$(\"delcard\").tabIndex = -1;"), "a press on the dialog's text drops the keyboard focus to the page");
 }
 #[test]
 fn i726_the_file_menu_and_the_command_are_wired() {

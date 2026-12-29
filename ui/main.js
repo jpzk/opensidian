@@ -7232,10 +7232,10 @@ async function askDelete(nm) {
   const files = bl.length, lines = bl.reduce((a, b) => a + b.lines.length, 0);
   openDelete(nm, files, lines);
 }
-function openDelete(nm, files, lines) {
-  delPending = { name: nm, files, lines };
+function openDelete(nm, files, lines, file) {   // file (#726): not a note, so no link count is stated
+  delPending = { name: nm, files, lines, file: !!file };
   $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
-  $("delsay").textContent = delSentence(files, lines);
+  $("delsay").textContent = file ? "" : delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
   $("del-no").focus();                       // the DEFAULT is Cancel — see style.css
@@ -7278,10 +7278,7 @@ async function delAnswer(kind) {
 function askDeletePath(p) {
   if (/\.md$/.test(p)) return askDelete(wsPathIn(p));
   if (/\.canvas$/i.test(p)) return cvDelete(p);
-  openDelete(p, 0, 0);
-  delPending.file = true;
-  $("delsay").textContent = "";
-  updateTitle();
+  openDelete(p, 0, 0, true);
 }
 /* one file to .trash. A drawing's pending edit lands first, so the trashed copy is the newest; the views on the file
    close only once it is gone from its place (a refused delete keeps them). Throws the backend's reason. */
@@ -7336,6 +7333,19 @@ $("delbox").addEventListener("keydown", e => {
   e.stopPropagation();
 });
 $("delbox").addEventListener("mousedown", e => { if (e.target === $("delbox")) e.preventDefault(); });  // click-off is not an answer
+$("delcard").tabIndex = -1;   // a press on the dialog's text keeps the keyboard in the dialog: Escape and Tab still answer
+/* #726: a drawing opened from its row mounts late and focuses itself. When Delete was pressed before that, the drawing
+   took the keyboard from the open question: Escape did nothing. As for the switcher (focusin, above), a focus that lands
+   outside the dialog goes back to Cancel, unless another layer (a plugin modal, a menu, the settings) asked for it. */
+function delKeepFocus(e) {
+  const box = $("delbox"), layer = a => !!(a && a.closest && a.closest(".modal-container, .menu, .ctxmenu, #settings"));
+  if (!delPending || !e.target || box.contains(e.target) || layer(e.target)) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (delPending && !(a && (box.contains(a) || layer(a)))) $("del-no").focus({ preventScroll: true });
+  }, 0);
+}
+document.addEventListener("focusin", delKeepFocus, true);
 
 /* [modal:del] + [del:<name>/<files>/<lines>/<focused button 0=Cancel,1=Delete>]
    + [delsay:<the stated sentence>] + [delx:<cx,cy>;<cx,cy>].
