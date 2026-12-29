@@ -67,10 +67,17 @@ fn ctx() -> javascriptcore::Context {
          var otel = { cancel: function () {} };\
          function navigate(h, n) { LOG.push('nav:' + h.id + ':' + n); }\
          function openNewTab(n, h) { LOG.push('new:' + h.id + ':' + n); if (h === G) G.active = 1; }\
+         function mkTab(n) { return { name: n }; } function linkMembers() { return []; }\
+         async function splitWith(h, d, x) { LOG.push('split:' + h.id + ':' + d + ':' + x.name); }\
          function renderTabs() {} function updateTitle() {} function refreshTree() {} function refreshBm() {}\
          function hfMove() {} function setInlineTitle() {} function say() {}\
          var PLGNM = null, PLGNW = null, mruList = [], window = {};",
     );
+    for name in ["lgOrphan", "lgMod"] {        // one-line arrow consts: var, so later evaluate calls see them
+        let l = src.lines().find(|l| l.starts_with(&format!("const {name} = "))).unwrap_or_else(|| panic!("const {name} not in ui/main.js"));
+        ctx.evaluate(&l.replacen("const", "var", 1));
+        if let Some(e) = ctx.exception() { panic!("{name} did not load: {}", e.to_str()); }
+    }
     for f in ["rTrack", "lgPaneOf", "lgOrphanSpot", "lgOrphanOpen", "lgRecenter", "graphsRefresh", "applyRename"] {
         ctx.evaluate(&func(&src, f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
@@ -95,11 +102,15 @@ fn a_click_opens_the_note_in_the_other_pane() {
     let c = ctx();
     assert_eq!(click(&c, "null"), "nav:2:B centre=B kind=lg");
     assert_eq!(ev(&c, "LG.name + '|' + REFRESHED"), "Graph of B|1");
-    // Ctrl/Cmd, and a pinned tab: a new tab in that pane
-    assert_eq!(click(&c, "{ ctrlKey: true }"), "new:2:B centre=B kind=lg");
-    assert_eq!(click(&c, "{ metaKey: true }"), "new:2:B centre=B kind=lg");
+    // Ctrl/Cmd, a middle click and a pinned note tab: a new tab next to the graph; Ctrl+Alt: split right
+    for e in ["{ ctrlKey: true }", "{ metaKey: true }", "{ button: 1 }", "{ button: 1, altKey: true, ctrlKey: true }"] {
+        ev(&c, "G.active = 0");
+        assert_eq!(click(&c, e), "new:1:B centre=B kind=lg", "{e}");
+    }
+    ev(&c, "G.active = 0");
+    assert_eq!(click(&c, "{ ctrlKey: true, altKey: true }"), "split:1:row:B centre=B kind=lg");
     ev(&c, "A.pinned = true");
-    assert_eq!(click(&c, "{}"), "new:2:B centre=B kind=lg");
+    assert_eq!(click(&c, "{}"), "new:1:B centre=B kind=lg");
 }
 
 #[test]
