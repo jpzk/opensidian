@@ -7,7 +7,7 @@
    asked in a NATIVE window by Rust (Cancel changes nothing); this page only redraws from the answer.
    Sections (#648 settings steer): a) endpoints (radio = active, Edit, Add with an optional key),
    a2) New chats (default model + refresh, default permission mode), then Advanced: e), b), c), d).
-   b) models (whitelist, default, Fetch /models helper), c) system
+   b) models (whitelist, default, Fetch /models helper), b2) web search server (empty = off), c) system
    prompt (text + Reset, or a vault note), d) sessions folder (+ the offer to move existing sessions),
    e) tools / permissions (MCP's rows over the Agent's OWN policy, one Save = one native window) and
    the permanent grants made from chat, each revocable. */
@@ -242,6 +242,18 @@
     if (fetched[sel.value]) info.appendChild(el("div", "sdesc", tr("acs-fetched", "Models offered: " + n, { n: String(n) })));
   }
 
+  /* b2) web search (#731): the address of a SearXNG server; empty = off (the default), the tool is
+     then not offered to the model. Rust checks the address and asks in the chat before every search */
+  function webSearch(pg) {
+    const card = section(pg, "acs-sec-websearch", "Web search");
+    row(card, null, tr("acs-web-desc", "Lets the Agent search the web through a SearXNG server you choose. It asks before every search and sends only the search words. Leave empty to turn it off."));
+    const [r, info] = row(card, tr("acs-web-server", "SearXNG server"), tr("acs-web-server-desc", "https:// address; plain http:// only to this machine. The server must allow the JSON format."));
+    r.dataset.acs = "websearch"; r.dataset.on = R.webSearch ? "1" : "0";
+    const wi = input("websearch", R.webSearch || "", tr("acs-web-server", "SearXNG server"));
+    wi.placeholder = "https://searxng.example.com"; wi.classList.add("acs-mono");
+    info.appendChild(ctl(wi, btn(tr("acs-save", "Save"), "mod-cta", () => setCfg({ webSearch: wi.value }, () => { delete keep.websearch; }), "websave")));
+  }
+
   /* c) system prompt: the editable text (shipped default + Reset) or a vault note. The tool schemas are
      added by Rust and are not part of this text */
   function prompt(pg) {
@@ -386,7 +398,7 @@
     // Advanced (open unless folded; the fold is kept across redraws): the tool policy, the model whitelist, the prompt, the sessions folder
     const adv = el("details", "agentadv acs-adv"); adv.open = keep.advOpen !== false; adv.ontoggle = () => { keep.advOpen = adv.open; };
     adv.dataset.acs = "advanced"; adv.appendChild(el("summary", "ssec acs-advsum", tr("agent-advanced", "Advanced"))); pg.appendChild(adv);
-    tools(adv); models(adv); prompt(adv); folder(adv);
+    tools(adv); webSearch(adv); models(adv); prompt(adv); folder(adv);
     if (typeof updateTitle === "function") updateTitle();
   }
 

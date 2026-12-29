@@ -147,6 +147,10 @@ pub(crate) fn change_from_page(v: &Value, vault: &str) -> Result<cfg::Change, St
         let note = p["note"].as_str().unwrap_or(cfg::DEFAULT_NOTE).to_string();
         return Ok(cfg::Change::Prompt(cfg::Prompt { note_mode: p["mode"].as_str() == Some("note"), text, note }));
     }
+    if let Some(w) = v.get("webSearch") {
+        let b = w.as_str().ok_or("agent: webSearch must be a string")?.trim();
+        return Ok(cfg::Change::WebSearch { base: (!b.is_empty()).then(|| b.to_string()) });
+    }
     if let Some(f) = v["folder"].as_str() {
         return Ok(cfg::Change::Folder { vault, folder: f.into() });
     }
@@ -298,7 +302,7 @@ pub(crate) async fn agentchat_key_clear(win: tauri::Window, v: tauri::State<'_, 
 pub(crate) fn fetch_models(t: &dyn super::net::Transport, base: &str, key: Option<&keys::Key>) -> Result<Vec<String>, String> {
     let mut body = Vec::new();
     let cancel = super::net::Cancel::new();
-    let req = super::net::Req { url: format!("{}/models", base.trim_end_matches('/')), key, body: None };
+    let req = super::net::Req { url: format!("{}/models", base.trim_end_matches('/')), key, body: None, io_timeout_s: super::net::IO_TIMEOUT_S };
     let mut sink = |c: &[u8]| -> Result<(), String> {
         if body.len() + c.len() > 4 * 1024 * 1024 {
             return Err("Agent: /models answer too large".into());
@@ -342,6 +346,9 @@ mod tests {
         assert_eq!(change_from_page(&json!({"defaultModel": null}), "v1").unwrap(), cfg::Change::DefaultModel { id: None });
         assert_eq!(change_from_page(&json!({"defaultMode": "edit", "vault": "other"}), "v1").unwrap(), cfg::Change::DefaultMode { vault: "v1".into(), mode: "edit".into() });
         assert!(cfg::validate(change_from_page(&json!({"defaultMode": "god"}), "v1").unwrap()).is_err(), "a mode outside ask/read/edit");
+        assert_eq!(change_from_page(&json!({"webSearch": " https://s.example "}), "v1").unwrap(), cfg::Change::WebSearch { base: Some("https://s.example".into()) });
+        assert_eq!(change_from_page(&json!({"webSearch": "  "}), "v1").unwrap(), cfg::Change::WebSearch { base: None }, "empty = off");
+        assert!(change_from_page(&json!({"webSearch": true}), "v1").is_err());
         assert!(change_from_page(&json!({"grantAdd": "mode:edit"}), "v1").is_err(), "a grant is never added from a page");
         assert!(change_from_page(&json!({"bind": "1:2"}), "v1").is_err());
         assert!(change_from_page(&json!({"prompt": {"text": 5}}), "v1").is_err());

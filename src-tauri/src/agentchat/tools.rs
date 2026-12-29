@@ -11,6 +11,7 @@ therefore enforced by the identical code; MCP itself may be off.
 On top, Agent-only:
 - `notify_user(title, message)`: an in-app notice + an OS notification + an unread badge
   (Notify), capped at 200 / 1000 chars and NOTIFY_PER_MIN per session.
+- `web_search(query)` (websearch.rs): only while a search server is set; asks on every call.
 - the sessions folder is write-protected: a write tool whose path (or move target) is inside
   it is refused BEFORE the executor runs, unless "Agent may write its own session files" is on.
 - a refused call is asked about inline: mcp-core's DeniedHook calls `Ask` (perm.rs, item 5)
@@ -19,9 +20,10 @@ On top, Agent-only:
 */
 use super::cfg::{self, Cfg};
 use super::llm::Call;
-use super::net::Cancel;
+use super::net::{Cancel, Transport};
 use super::pmode::{self, ChatMode};
 use super::run::{ToolOut, Tools};
+use super::websearch;
 use crate::index::Index;
 use crate::mcp::host::{AppHost, Shared};
 use opensidian_mcp_core::exec::VaultTools;
@@ -155,6 +157,8 @@ pub struct Ctx {
     pub cfg: Arc<dyn Fn() -> Cfg + Send + Sync>,
     pub notify: Arc<dyn Notify>,
     pub ask: Option<Ask>,
+    /// what web_search sends its request through
+    pub net: Arc<dyn Transport>,
     /// the run's session's permission mode (pmode.rs), read before every call and step
     pub mode: Arc<dyn Fn() -> ChatMode + Send + Sync>,
 }
@@ -275,6 +279,9 @@ impl Tools for AgentTools {
             .filter_map(|d| super::llm::fn_schema(d))
             .collect();
         v.push(notify_def());
+        if c.web_search.is_some() {
+            v.push(websearch::def());
+        }
         v
     }
 
@@ -289,6 +296,9 @@ impl Tools for AgentTools {
         };
         if call.name == NOTIFY {
             return self.notify_user(session, &args);
+        }
+        if call.name == websearch::TOOL {
+            return websearch::run(&*self.cx.net, &|| (self.cx.cfg)().web_search, self.cx.ask.as_ref(), session, call, &args, cancel);
         }
         if NOT_OFFERED.contains(&call.name.as_str()) || !TOOLS.iter().any(|t| t.name == call.name) {
             return ToolOut::err(format!("unknown tool: {}", call.name));
@@ -405,7 +415,7 @@ pub fn cap_chars(s: &str, max: usize) -> String {
     }
 }
 
-fn cap_bytes(s: &str, max: usize) -> String {
+pub fn cap_bytes(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }
@@ -546,6 +556,7 @@ mod tests {
             cfg: Arc::new(move || (*c).clone()),
             notify: n.clone(),
             ask,
+            net: Arc::new(crate::agentchat::net::fake::Fake::default()),
             mode: Arc::new(|| ChatMode::Ask),
         });
         (t, n)
@@ -576,6 +587,32 @@ mod tests {
         assert!(!names.iter().any(|n| NOT_OFFERED.contains(&n.as_str())));
         assert!(!names.contains(&"command_run".to_string()), "no allowlist = no command_run, as in MCP");
         assert!(defs.iter().all(|v| v["type"] == "function" && v["function"]["parameters"]["type"] == "object"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #731: without a search server web_search is neither offered nor callable; with one it is
+    /// offered and asks in every mode (Auto edit and an Edit policy too)
+    #[test]
+    fn web_search_is_offered_only_with_a_server_and_always_asks() {
+        let d = vault("web");
+        let has = |t: &AgentTools| t.defs().iter().any(|v| v["function"]["name"] == websearch::TOOL);
+        let (t, _) = tools(&d, cfg_with("v1", read_policy(), false), None);
+        assert!(!has(&t), "off by default");
+        assert!(t.call("s1", &call(websearch::TOOL, json!({"query": "x"})), &Cancel::new()).content.contains("unknown tool"));
+        for mode in [ChatMode::Ask, ChatMode::Auto, ChatMode::ReadOnly] {
+            let asked = Arc::new(Mutex::new(0usize));
+            let a2 = Arc::clone(&asked);
+            let ask: Ask = Arc::new(move |_: &Asked| {
+                *a2.lock().unwrap() += 1;
+                Decision::Deny
+            });
+            let c = Cfg { web_search: Some("http://127.0.0.1:8888".into()), ..cfg_with("v1", json!({"served": true, "mode": "edit"}), false) };
+            let t = tools_in(&d, c, Some(ask), mode);
+            assert!(has(&t), "{mode:?}");
+            let o = t.call("s1", &call(websearch::TOOL, json!({"query": "x"})), &Cancel::new());
+            assert!(o.is_error && o.content.contains(DECLINED), "{mode:?}: {}", o.content);
+            assert_eq!(*asked.lock().unwrap(), 1, "{mode:?}");
+        }
         let _ = fs::remove_dir_all(&d);
     }
 

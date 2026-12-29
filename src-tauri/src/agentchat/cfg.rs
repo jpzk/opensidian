@@ -11,6 +11,7 @@ agentChat: {
   models:    [{id, endpoint, model, name}],  // the whitelist the session picker offers
   defaultModel: <model entry id>,
   prompt:    {mode: "text"|"note", text?, note},
+  webSearch: {base},                         // the SearXNG server of web_search; absent = the tool is off
   vaults: { <filehist::vault_id>: {
       ident,                                 // folder identity the record is bound to
       folder: "agent",                       // the sessions folder
@@ -194,6 +195,8 @@ pub struct Cfg {
     pub models: Vec<ModelEntry>,
     pub default_model: Option<String>,
     pub prompt: Prompt,
+    /// the SearXNG server of websearch.rs; None = no web search (the default)
+    pub web_search: Option<String>,
     pub vaults: BTreeMap<String, VaultCfg>,
 }
 
@@ -321,7 +324,7 @@ impl Cfg {
             .as_object()
             .map(|o| o.iter().filter(|(k, _)| vault_ok(k)).map(|(k, v)| (k.clone(), vault_cfg_of(v))).collect())
             .unwrap_or_default();
-        Cfg { endpoints, models, default_model, prompt: prompt_of(&a["prompt"]), vaults }
+        Cfg { endpoints, models, default_model, prompt: prompt_of(&a["prompt"]), web_search: norm_base(s(&a["webSearch"]["base"])).ok(), vaults }
     }
 
     /// the state as the vault at `key` sees it: a record bound to another folder at the same
@@ -397,6 +400,8 @@ pub enum Change {
     ModelDel { id: String },
     DefaultModel { id: Option<String> },
     Prompt(Prompt),
+    /// the SearXNG server; None = web search off
+    WebSearch { base: Option<String> },
     /// bind the vault's record to its folder identity (Rust only, never from a page)
     Bind { vault: String, ident: String },
     Folder { vault: String, folder: String },
@@ -454,6 +459,13 @@ pub fn validate(c: Change) -> Result<Change, String> {
                 return Err(format!("agent: the system prompt is longer than {PROMPT_MAX} bytes"));
             }
             Change::Prompt(Prompt { note_mode: p.note_mode, text: p.text, note: norm_note(&p.note)? })
+        }
+        Change::WebSearch { base } => {
+            let base = base.map(|b| norm_base(&b)).transpose()?;
+            if let Some(b) = &base {
+                super::net::check(b)?; // the rule every request is held to (no private address)
+            }
+            Change::WebSearch { base }
         }
         Change::Bind { vault: v, ident } => {
             vault(&v)?;
@@ -585,6 +597,10 @@ pub fn apply(v: &mut Value, c: &Change) {
             }
             a["prompt"] = o;
         }
+        Change::WebSearch { base: Some(b) } => a["webSearch"] = json!({"base": b}),
+        Change::WebSearch { base: None } => {
+            a.as_object_mut().expect("object").remove("webSearch");
+        }
         Change::Bind { vault, ident } => {
             let r = rec(a, &vault);
             match r.get("ident").map(|f| f.as_str() == Some(ident.as_str())) {
@@ -687,6 +703,7 @@ pub fn report(c: &Cfg, vault: &str, key_set: &dyn Fn(&str) -> bool) -> Value {
             "note": c.prompt.note,
             "defaultText": DEFAULT_PROMPT,
         },
+        "webSearch": c.web_search,
         "folder": vc.folder,
         "ownFiles": vc.own_files,
         "defaultMode": vc.default_mode,
@@ -939,6 +956,25 @@ mod tests {
         assert_eq!(c.prompt.note, "agent/ME.md");
         apply(&mut v, &Change::Prompt(Prompt { note_mode: false, text: None, note: DEFAULT_NOTE.into() }));
         assert_eq!(Cfg::from_cfg(&v).prompt_text(), DEFAULT_PROMPT);
+    }
+
+    /// #731
+    #[test]
+    fn web_search_is_off_until_a_server_is_set_and_off_again_when_cleared() {
+        let mut v = json!({});
+        assert_eq!(Cfg::from_cfg(&v).web_search, None);
+        for bad in ["", "http://s.example", "https://192.168.1.5", "https://u:p@s.example", "https://s.example/?q=1", "file:///etc/passwd"] {
+            assert!(validate(Change::WebSearch { base: Some(bad.into()) }).is_err(), "{bad:?} accepted");
+            apply(&mut v, &Change::WebSearch { base: Some(bad.into()) });
+        }
+        assert_eq!(Cfg::from_cfg(&v).web_search, None, "{v}");
+        apply(&mut v, &Change::WebSearch { base: Some("http://127.0.0.1:8888/".into()) });
+        let c = Cfg::from_cfg(&v);
+        assert_eq!(c.web_search.as_deref(), Some("http://127.0.0.1:8888"));
+        assert_eq!(report(&c, V, &|_| false)["webSearch"], "http://127.0.0.1:8888");
+        apply(&mut v, &Change::WebSearch { base: None });
+        assert!(v[KEY].get("webSearch").is_none(), "{v}");
+        assert_eq!(report(&Cfg::from_cfg(&v), V, &|_| false)["webSearch"], Value::Null);
     }
 
     #[test]

@@ -139,6 +139,17 @@ One thread per running session; at most one run per session at a time.
   script and the texts as argv (model text is never AppleScript source),
   Windows = the in-app notice only. Sent from a helper thread, so a missing
   notification daemon never stalls the loop.
+- `web_search(query)` (websearch.rs, #731) is optional and OFF by default: it
+  is offered only while Settings › Agent › Web search holds the address of a
+  SearXNG server (`agentChat.webSearch.base`). Every call asks inline in every
+  mode, with the server and the exact query on the card and no "Always allow"
+  (the request has no grants; perm.rs refuses that answer). Allowed, Rust sends
+  one `GET <server>/search?q=<query>&format=json` through net.rs (offline
+  switch, https or loopback, no private address, no redirect, no key, no
+  cookie), at most 15 s and 1 MiB. The model controls only the value of `q`.
+  Up to 10 hits come back as plain text, marked as text from the web.
+  Prompt injection: a hit can still try to steer the model, but each further
+  search and every write outside Auto edit needs the user's click.
 - The seam for §3: mcp-core's `DeniedHook` is set per call to `tools::Ask`
   with the call's own parsed arguments and a `Stop` that the run's cancel
   fires, so a pending inline permission ends at once on Stop.
