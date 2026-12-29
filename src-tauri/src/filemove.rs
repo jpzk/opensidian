@@ -481,6 +481,36 @@ pub(crate) fn copy_file_in(root: &Path, ix: &mut Index, path: &str) -> Result<St
     Err("Could not find a free name for the copy".into())
 }
 
+/// #726 Delete for every file type the explorer lists (image, PDF, audio, video, drawing, .base, .txt, any other
+/// file): ONE file moves to the vault's .trash, the destination a note's and a canvas's Delete use. Same rules as
+/// delete_note_in: one rename inside the vault through the vault fd walk (a symlink, a folder or a hidden path is
+/// refused), onto a name claimed O_EXCL ("pic.png", "pic.1.png", ...), so no earlier trashed file is overwritten
+/// and the bytes are never copied or unlinked. A note is refused here: delete_note also keeps its history and
+/// index. Ok(the path in the trash).
+pub(crate) fn trash_file_in(root: &Path, ix: &mut Index, path: &str) -> Result<String, String> {
+    if path.contains('\0') {
+        return Err("invalid name".into());
+    }
+    let rel = crate::safe_rel(path).ok_or("invalid name")?;
+    let key = vaultfs::rel_slash(&rel);
+    if key.split('/').any(|c| c.is_empty() || c.starts_with('.')) {
+        return Err("invalid name".into());
+    }
+    if is_md(&key) {
+        return Err("a note is deleted through delete_note".into());
+    }
+    let lf = leaf(&key);
+    let (stem, ext) = match lf.rfind('.') {
+        Some(d) if d > 0 && d + 1 < lf.len() => (&lf[..d], &lf[d + 1..]),
+        _ => (lf, ""),
+    };
+    let dest = vaultfs::Vault::open(root)
+        .and_then(|vfs| vfs.trash(&rel, Path::new(crate::TRASH_DIR), stem, ext))
+        .map_err(|e| format!("cannot move the file to the vault trash: {e}"))?;
+    ix.move_image(&key, ""); // an image / PDF leaves the list list_images hands the explorer; "" never joins it
+    Ok(vaultfs::rel_slash(&dest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,6 +622,64 @@ mod tests {
             assert!(!root.join("ln 1.txt").exists());
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #726: every non-note type goes to .trash byte for byte, a second delete never overwrites the first, and
+    /// the image list matches a rebuild
+    #[test]
+    fn i726_trash_file_takes_every_type_and_never_overwrites() {
+        let root = std::env::temp_dir().join(format!("opensidian-trash726-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("att")).unwrap();
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        std::fs::write(root.join(".obsidian/app.json"), "{}").unwrap();
+        std::fs::write(root.join("Note.md"), "![[pic.png]]\n").unwrap();
+        let bin: Vec<u8> = (0..=255u8).cycle().take(9_000).collect();
+        let all = ["pic.png", "doc.pdf", "clip.mp3", "movie.mp4", "draw.excalidraw", "data.base", "notes.txt",
+                   "data.json", "a.tar.gz", "Makefile"];
+        for f in all {
+            std::fs::write(root.join("att").join(f), &bin).unwrap();
+        }
+        let mut ix = Index::build(&root);
+        for f in all {
+            assert_eq!(trash_file_in(&root, &mut ix, &format!("att/{f}")).unwrap(), format!(".trash/{f}"));
+            assert!(!root.join("att").join(f).exists(), "{f} is still there");
+            assert_eq!(std::fs::read(root.join(".trash").join(f)).unwrap(), bin, "{f}");
+        }
+        assert_eq!(ix.images(), Index::build(&root).images());
+        for (f, second) in [("pic.png", "pic.1.png"), ("Makefile", "Makefile.1")] {
+            std::fs::write(root.join("att").join(f), b"second").unwrap();
+            assert_eq!(trash_file_in(&root, &mut ix, &format!("att/{f}")).unwrap(), format!(".trash/{second}"));
+            assert_eq!(std::fs::read(root.join(".trash").join(f)).unwrap(), bin, "{f} was overwritten");
+        }
+        assert_eq!(std::fs::read_to_string(root.join("Note.md")).unwrap(), "![[pic.png]]\n", "a linking note was edited");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn i726_trash_file_refuses_notes_folders_links_and_paths_outside() {
+        let base = std::env::temp_dir().join(format!("opensidian-trash726r-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("vault");
+        std::fs::create_dir_all(root.join("dir.png")).unwrap();
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        std::fs::write(root.join(".obsidian/app.json"), "{}").unwrap();
+        std::fs::write(root.join("Note.md"), "keep\n").unwrap();
+        std::fs::write(base.join("out.png"), "outside").unwrap();
+        let mut ix = Index::build(&root);
+        let abs = base.join("out.png").to_string_lossy().into_owned();
+        for bad in ["Note.md", "dir.png", ".obsidian/app.json", "../out.png", abs.as_str(), "nope.png", "", "a\0b.png"] {
+            assert!(trash_file_in(&root, &mut ix, bad).is_err(), "trashed {bad:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(base.join("out.png"), root.join("ln.png")).unwrap();
+            assert!(trash_file_in(&root, &mut ix, "ln.png").is_err(), "took a symlink");
+            assert!(root.join("ln.png").symlink_metadata().is_ok());
+        }
+        assert_eq!(std::fs::read_to_string(base.join("out.png")).unwrap(), "outside");
+        assert!(root.join("Note.md").is_file() && root.join("dir.png").is_dir() && root.join(".obsidian/app.json").is_file());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// #626: every listed file with its modified and created time; hidden entries and links are not listed
