@@ -227,7 +227,7 @@ Most Obsidian community themes work as they are. Ships with **AnuPpuccin** (defa
 To add one, put its `manifest.json` and `theme.css` in `<vault>/.obsidian/themes/<Name>/` (folder name =
 `"name"` in the manifest) and pick it in **Settings ▸ Appearance ▸ Themes**. CSS snippets go in
 `.obsidian/snippets/`. Both reload live. A broken theme shows greyed out with the reason, and the app
-stays on AnuPpuccin.
+stays on AnuPpuccin. In the command palette, the arrow keys preview the "Use theme" rows; Enter keeps one, Escape goes back.
 
 ## Community plugins
 Off by default. Each vault starts in restricted mode: no community plugin code runs.
