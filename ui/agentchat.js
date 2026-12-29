@@ -127,7 +127,7 @@
      suggestions from the open notes) above the composer; nothing is written until the first message.
      A new session starts with the default model and in the mode Rust gave it (Settings › Agent ›
      New chats › Default permission mode, Ask first unless set): a chat's mode never carries over. */
-  async function newSession() {
+  async function newSession(quiet) {
     const d = new Date();
     const tm = { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds(), ms: d.getMilliseconds(), off: -d.getTimezoneOffset(), epoch_ms: d.getTime() };
     try {
@@ -135,11 +135,11 @@
       const s = st(v.path);
       s.items = []; s.loaded = true; s.title = ""; s.pendTitle = ""; s.model = (defModel() || {}).name || ""; s.mode = String(v.mode || "ask");
       cur = v.path; view = "chat"; s.unread = false; pop = ""; renaming = false;
-      paint(); focusInput();
+      paint(); if (quiet !== true) focusInput();
     } catch (e) { lastErr = errStr(e); view = "list"; paint(); }
   }
 
-  async function openSession(path) {
+  async function openSession(path, quiet) {
     const s = st(path);
     cur = path; view = "chat"; s.unread = false; confirmDel = ""; pop = ""; renaming = false; closeDlg();
     if (!s.loaded || (!s.running && s.live === null)) {
@@ -154,12 +154,36 @@
         s.loaded = true;
       } catch (e) { s.items = [{ kind: "error", text: errStr(e) }]; }
     }
-    paint(); focusInput();
+    paint(); if (quiet !== true) focusInput();
   }
   function fromFile(it) {
     if (it.kind === "tool") return { kind: "tool", name: it.name, args: it.args, result: it.result, error: !!it.error, done: true };
     if (it.kind === "perm") return { kind: "permlog", text: it.tool + (it.target ? " " + it.target : "") + " — " + it.outcome };
     return { kind: it.kind, text: it.text || "" };
+  }
+
+  /* #715: the Agent view in the vault's layout (main.js wsSide / wsSidesIn: workspace.json and the saved
+     Workspaces). Saved: the open session's path; {} = the session list, or a new session, which has no file yet.
+     Restored: a layout file is synced and editable, so its path is only matched against the sessions Rust
+     lists; anything else shows the list. A restore never takes the focus and never starts a run. */
+  function wsState() {
+    const s = view === "chat" && cur ? st(cur) : null;
+    return s && (s.items.length || !s.loaded) ? { session: cur } : {};
+  }
+  let wsRun = 0;
+  async function wsRestore(w) {
+    const n = ++wsRun, from = sidePane, stale = () => n !== wsRun || sidePane !== from;   // another layout, or the user picked a tab
+    if (!w) return;
+    if (!cfg) await refresh();
+    if (!enabled || stale()) return;
+    await loadList();
+    if (stale()) return;
+    firstShow = false;
+    if (list.some(r => r.path === w.session)) { if (view !== "chat" || cur !== w.session) await openSession(w.session, true); }
+    else if (!list.length && !lastErr) await newSession(true);
+    else { view = "list"; cur = null; confirmDel = ""; pop = ""; renaming = false; }
+    if (stale()) return;
+    if (visible()) paint(); else setPane("agent");
   }
 
   /* Back paints the list from a FRESH agentchat_sessions: the list kept from the last visit lacks the chat
@@ -823,7 +847,7 @@
   })();
 
   Object.defineProperty(window, "__osAgentChat", { value: Object.freeze({
-    refresh, show, tok,
+    refresh, show, tok, wsState, wsRestore,
     cfg: () => cfg, enabled: () => enabled,
   }), writable: false, configurable: false });
 })();

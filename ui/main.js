@@ -3559,7 +3559,7 @@ function renderLayout() {         // boot / vault switch only — every later ch
    R28.4 leaf ids are STABLE across restarts: an id is minted once per tab and
    then carried through the file, so a restore is a restore (the ids the next
    save writes are the ids the last one wrote) rather than a rebuild. */
-const WS_VIEW_L = { files: "file-explorer", search: "search", bm: "bookmarks" };
+const WS_VIEW_L = { files: "file-explorer", search: "search", bm: "bookmarks", agent: "opensidian-agent" };   // #715: the Agent view is ours, so is its leaf type
 const WS_VIEW_R = { bl: "backlink", out: "outgoing-link", tags: "tag", toc: "outline" };
 let wsWrites = 0;        // successful write_workspace calls THIS PROCESS (census [ws:])
 let wsRestored = 0;      // leaves rebuilt from the file on this launch
@@ -3698,7 +3698,8 @@ function wsSide(which) {
   // showing. Obsidian's search leaf comes back still holding its query, so the
   // query travels in the leaf's state where Obsidian puts it.
   const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value }
-    : view === "file-explorer" ? { sortOrder: feSortRaw } : {};   // #626: the explorer's order, where the reference app writes it
+    : view === "file-explorer" ? { sortOrder: feSortRaw }   // #626: the explorer's order, where the reference app writes it
+    : view === WS_VIEW_L.agent && window.__osAgentChat ? window.__osAgentChat.wsState() : {};   // #715: the open session
   if (wsSideRaw[which]) return wsSideKeep(which, view, open, lst);
   const o = { id: wsIdOf(wsIds, which), type: "split", direction: "horizontal",
               children: [{ id: wsIdOf(wsIds, which + "tabs"), type: "tabs",
@@ -3741,6 +3742,7 @@ function wsSideKeep(which, view, open, lst) {
     const ls = hit.tn.children[hit.i].state;
     ls.state = Object.assign({}, ls.state && typeof ls.state === "object" ? ls.state : {}, lst);
   }
+  if (hit && view === WS_VIEW_L.agent) hit.tn.children[hit.i].state.state = lst;   // #715: replaced, not merged: the session list has no session
   // #626: the file-explorer leaf carries the sort order whichever pane is showing; its other keys ride through
   if (which === "left") for (const tn of wsSideTabs(o)) for (const l of tn.children) {
     if (!l || !l.state || l.state.type !== "file-explorer") continue;
@@ -4104,6 +4106,9 @@ function wsSidesIn(doc) {
       runSearch();                     // fire+forget: results fill in, boot is not blocked on them
     }
   }
+  // #715: the Agent view comes back with its session once Rust said it is on and knows that session (null: any
+  // restore still on its way belongs to the layout this one replaces)
+  if (window.__osAgentChat) window.__osAgentChat.wsRestore(ls && ls.type === WS_VIEW_L.agent ? ls.state || {} : null);
   if (rs) {
     const t = WS_VIEW_R_IN[rs.type];
     if (t && t !== rTab) setRTab(t, false);
