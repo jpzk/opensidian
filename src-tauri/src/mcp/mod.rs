@@ -8,6 +8,7 @@ pub mod cfg;
 pub mod sock;
 pub mod bridge;
 pub mod host;
+pub mod uiask;
 pub mod http;
 pub mod server;
 #[cfg(windows)]

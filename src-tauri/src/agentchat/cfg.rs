@@ -8,6 +8,7 @@ read from a vault: turning the core plugin on in a synced vault grants nothing.
 ```text
 agentChat: {
   endpoints: [{id, name, base}],             // base: https, or http to a loopback host only
+                                             // key absent = never edited: PRESETS are shown, not stored
   models:    [{id, endpoint, model, name}],  // the whitelist the session picker offers
   defaultModel: <model entry id>,
   prompt:    {mode: "text"|"note", text?, note},
@@ -47,6 +48,16 @@ pub const ID_MAX: usize = 32;
 pub const AGENT_DIR: &str = "agent";
 pub const DEFAULT_FOLDER: &str = "agent/transcripts";
 pub const DEFAULT_NOTE: &str = "agent/SYSTEM.md";
+
+/// the local servers a fresh Agent comes with (#761): (id, name, base), each at its default port.
+/// They are only listed: no connection is opened and no key exists until the user picks one.
+/// Shown while `endpoints` was never written; the first endpoint or model change writes them along
+/// (`seed_presets`), so from then on the stored list rules and a removed preset stays removed.
+pub const PRESETS: [(&str, &str, &str); 3] = [
+    ("vllm", "vLLM", "http://localhost:8000/v1"),
+    ("lm-studio", "LM Studio", "http://localhost:1234/v1"),
+    ("ollama", "Ollama", "http://localhost:11434/v1"),
+];
 
 /// the shipped system prompt ("Reset to default"). The tool schemas are NOT part of it: Rust
 /// sends them in the request's `tools`, so editing this text can never remove or add a tool.
@@ -185,9 +196,10 @@ impl Default for VaultCfg {
     }
 }
 
-/// a fresh vault's Agent policy: tools usable, Read mode (design §1.5). Writes ask inline.
+/// the Agent policy of a vault that stored none: Read all off (#717), so every vault tool asks
+/// inline until the user turns it on (native confirm); Read mode. A stored policy is never touched.
 pub fn default_policy() -> Value {
-    json!({"served": true, "mode": Mode::Read.as_str()})
+    json!({"served": false, "mode": Mode::Read.as_str()})
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -307,7 +319,8 @@ impl Cfg {
         let a = &cfg[KEY];
         let list = |k: &str| a[k].as_array().cloned().unwrap_or_default();
         let mut endpoints: Vec<Endpoint> = Vec::new();
-        for e in list("endpoints").iter().filter_map(endpoint_of) {
+        let listed = if a.get("endpoints").is_none() { presets() } else { list("endpoints") };
+        for e in listed.iter().filter_map(endpoint_of) {
             if endpoints.len() < ENDPOINTS_MAX && !endpoints.iter().any(|x| x.id == e.id) {
                 endpoints.push(e);
             }
@@ -531,6 +544,19 @@ fn put(list: &mut Vec<Value>, x: Value, max: usize) -> bool {
     true
 }
 
+/// the presets as stored entries
+fn presets() -> Vec<Value> {
+    PRESETS.iter().map(|(id, name, base)| json!({"id": id, "name": name, "base": base})).collect()
+}
+
+/// before the first change of the endpoint list: store the presets it showed. A list that exists,
+/// also an empty one, is the user's and is left as it is.
+fn seed_presets(a: &mut Value) {
+    if a.get("endpoints").is_none() {
+        a["endpoints"] = Value::Array(presets());
+    }
+}
+
 /// THE writer of the key (cfgstore Op::AgentChat): re-validates, so a forged Op writes nothing else
 pub fn apply(v: &mut Value, c: &Change) {
     let c = match validate(c.clone()) {
@@ -545,11 +571,13 @@ pub fn apply(v: &mut Value, c: &Change) {
     let has_model = |a: &Value, id: &str| a["models"].as_array().is_some_and(|l| l.iter().any(|e| e["id"] == id));
     match c {
         Change::EndpointPut(e) => {
+            seed_presets(a);
             if !put(arr(a, "endpoints"), json!({"id": e.id, "name": e.name, "base": e.base}), ENDPOINTS_MAX) {
                 eprintln!("[cfg] refused: agent: more than {ENDPOINTS_MAX} endpoints");
             }
         }
         Change::EndpointDel { id } => {
+            seed_presets(a);
             arr(a, "endpoints").retain(|e| e["id"] != id.as_str());
             let gone: Vec<Value> = arr(a, "models").iter().filter(|m| m["endpoint"] == id.as_str()).map(|m| m["id"].clone()).collect();
             arr(a, "models").retain(|m| m["endpoint"] != id.as_str());
@@ -558,6 +586,9 @@ pub fn apply(v: &mut Value, c: &Change) {
             }
         }
         Change::ModelPut(m) => {
+            if PRESETS.iter().any(|p| p.0 == m.endpoint) {
+                seed_presets(a);
+            }
             if !has_endpoint(&*a, &m.endpoint) {
                 return eprintln!("[cfg] refused: agent: model {:?} names no endpoint", m.id);
             }
@@ -767,7 +798,7 @@ mod tests {
 
     #[test]
     fn endpoints_and_models_round_trip_and_cascade() {
-        let mut v = json!({});
+        let mut v = json!({KEY: {"endpoints": []}});
         run(
             &mut v,
             &[
@@ -797,13 +828,79 @@ mod tests {
         assert_eq!(Cfg::from_cfg(&v).default_model, None);
     }
 
+    fn ids(v: &Value) -> Vec<String> {
+        Cfg::from_cfg(v).endpoints.into_iter().map(|e| e.id).collect()
+    }
+
+    #[test]
+    fn a_fresh_agent_lists_the_three_local_presets_and_picks_none() {
+        for v in [json!({}), json!({KEY: {}}), json!({KEY: {"vaults": {V: {"folder": "chats"}}, "prompt": {"mode": "text"}}})] {
+            let c = Cfg::from_cfg(&v);
+            let got: Vec<_> = c.endpoints.iter().map(|e| (e.id.as_str(), e.name.as_str(), e.base.as_str())).collect();
+            assert_eq!(got, PRESETS, "{v}");
+            assert!(c.models.is_empty() && c.default_model.is_none(), "no model is invented, so no preset is the active one");
+            assert!(report(&c, V, &|_| false)["endpoints"].as_array().unwrap().iter().all(|e| e["keySet"] == json!(false)));
+        }
+        // a preset passes the rules every endpoint passes, unchanged, and is a loopback address
+        for (id, name, base) in PRESETS {
+            let e = Endpoint { id: id.into(), name: name.into(), base: base.into() };
+            assert_eq!(validate(Change::EndpointPut(e.clone())).unwrap(), Change::EndpointPut(e));
+            assert!(loopback(&url::Url::parse(base).unwrap()));
+        }
+    }
+
+    #[test]
+    fn a_stored_endpoint_list_never_gets_the_presets() {
+        let own = json!([{"id": "e1", "name": "own", "base": "https://a.example/v1"}]);
+        let mut v = json!({KEY: {"endpoints": own}});
+        assert_eq!(ids(&v), ["e1"]);
+        run(&mut v, &[Change::ModelPut(model("m1", "e1")), Change::ModelPut(model("m2", "ollama")), Change::EndpointDel { id: "vllm".into() }]);
+        assert_eq!(v[KEY]["endpoints"], own);
+        assert_eq!(Cfg::from_cfg(&v).models.len(), 1, "a model of a preset that is not in the list is refused");
+        apply(&mut v, &Change::EndpointDel { id: "e1".into() });
+        assert!(ids(&v).is_empty(), "the user emptied the list");
+        // a value that is no list is not replaced by the presets either
+        for bad in [json!([]), json!(null), json!("x"), json!({})] {
+            assert!(ids(&json!({KEY: {"endpoints": bad}})).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_removed_or_edited_preset_stays_that_way() {
+        let mut v = json!({});
+        apply(&mut v, &Change::EndpointDel { id: "lm-studio".into() });
+        assert_eq!(ids(&v), ["vllm", "ollama"]);
+        run(&mut v, &[Change::EndpointPut(ep("e1", "https://a.example/v1")), Change::EndpointPut(ep("vllm", "http://localhost:8001/v1"))]);
+        assert_eq!(ids(&v), ["vllm", "ollama", "e1"]);
+        assert_eq!(Cfg::from_cfg(&v).endpoint("vllm").unwrap().base, "http://localhost:8001/v1");
+        for id in ["vllm", "ollama", "e1"] {
+            apply(&mut v, &Change::EndpointDel { id: id.into() });
+        }
+        assert!(ids(&v).is_empty(), "{v}");
+    }
+
+    #[test]
+    fn the_presets_are_written_only_with_an_endpoint_or_model_change() {
+        let mut v = json!({});
+        run(&mut v, &[Change::Folder { vault: V.into(), folder: "chats".into() }, Change::DefaultModel { id: None }, Change::ModelPut(model("m0", "nope"))]);
+        assert!(v[KEY].get("endpoints").is_none(), "{v}");
+        // a refused change of a preset writes nothing: plain http stays on this computer
+        apply(&mut v, &Change::EndpointPut(ep("ollama", "http://192.168.1.5:11434/v1")));
+        assert!(v[KEY].get("endpoints").is_none(), "{v}");
+        run(&mut v, &[Change::ModelPut(model("m1", "ollama")), Change::DefaultModel { id: Some("m1".into()) }]);
+        assert_eq!(ids(&v), ["vllm", "lm-studio", "ollama"]);
+        assert_eq!(Cfg::from_cfg(&v).default_model.as_deref(), Some("m1"));
+        // a keyed preset pointed elsewhere asks like any keyed endpoint, also before the list is stored
+        assert!(rebase_lines(&Cfg::from_cfg(&json!({})), &ep("ollama", "https://b.example/v1"), true).is_some());
+    }
+
     #[test]
     fn a_bad_endpoint_writes_nothing() {
         let mut v = json!({});
         apply(&mut v, &Change::EndpointPut(ep("e1", "http://10.0.0.1/v1")));
         apply(&mut v, &Change::EndpointPut(ep("E1", "https://a.example")));
         apply(&mut v, &Change::EndpointPut(Endpoint { name: "two\nlines".into(), ..ep("e2", "https://a.example") }));
-        assert!(Cfg::from_cfg(&v).endpoints.is_empty(), "{v}");
+        assert_eq!(v, json!({}));
     }
 
     #[test]
@@ -846,6 +943,49 @@ mod tests {
         let other = mcfg::Change::Mode { vault: "vault-2".into(), mode: "edit".into() };
         assert!(validate(Change::Policy { vault: V.into(), change: other }).is_err(), "another vault's change");
         assert!(validate(Change::Policy { vault: V.into(), change: mcfg::Change::Mode { vault: V.into(), mode: "god".into() } }).is_err());
+    }
+
+    /// #717: Read all is off for a vault that stored no policy (a new one, or a record that only
+    /// holds other settings); what a user stored, on or off, is what counts
+    #[test]
+    fn read_all_is_off_until_stored_and_a_stored_choice_is_kept() {
+        let read = |v: &Value| {
+            let c = Cfg::from_cfg(v);
+            let r = report(&c, V, &|_| false);
+            let shown = r["policy"]["access"]["read"].as_bool().unwrap();
+            assert_eq!(c.policy(V).check_tool("note_read").is_ok(), shown, "the switch and the policy agree: {v}");
+            shown
+        };
+        assert!(!read(&json!({})), "a new vault");
+        assert!(!read(&json!({KEY: {"vaults": {V: {"folder": "chats", "defaultMode": "edit"}}}})), "a record without a policy");
+        assert!(read(&json!({KEY: {"vaults": {V: {"policy": {"served": true, "mode": "read"}}}}})), "stored on stays on");
+        assert!(!read(&json!({KEY: {"vaults": {V: {"policy": {"served": false, "mode": "read"}}}}})), "stored off stays off");
+        // another policy row changed first does not turn it on; the switch itself does
+        let mut v = json!({});
+        apply(&mut v, &Change::Policy { vault: V.into(), change: mcfg::Change::Mode { vault: V.into(), mode: "edit".into() } });
+        assert!(!read(&v), "{v}");
+        apply(&mut v, &Change::Policy { vault: V.into(), change: mcfg::Change::Access { vault: V.into(), read: true, write: false } });
+        assert!(read(&v), "{v}");
+        // a later change of something else keeps the stored choice
+        apply(&mut v, &Change::Folder { vault: V.into(), folder: "chats".into() });
+        assert!(read(&v), "{v}");
+    }
+
+    /// #710 / #713: Settings › Agent opens with Advanced folded and Advanced has no Save button;
+    /// its text fields save when left. (The endpoint form is not in Advanced and keeps its own.)
+    #[test]
+    fn advanced_starts_folded_and_has_no_save_button() {
+        let js = include_str!("../../../ui/agentchat-settings.js");
+        assert!(js.contains("adv.open = keep.advOpen === true;"), "folded unless opened");
+        let adv = &js[js.find("function prompt(pg)").unwrap()..js.find("function build(pg)").unwrap()];
+        for gone in ["polsave", "poldiscard", "psave", "fsave", "\"acs-save\"", "\"agent-save\"", "\"agent-discard\""] {
+            assert!(!adv.contains(gone), "{gone} is still in Advanced");
+        }
+        for field in ["autosave(ni, \"pnote\"", "autosave(ta, \"ptext\"", "autosave(fi, \"folder\"", "autosave(t, k, \"agentchat_policy_set\""] {
+            assert!(adv.contains(field), "{field} missing");
+        }
+        // a save whose args throw must not leave `cur` set: the next press would wait for it without end
+        assert!(js.contains("cur = (async () => {\n      await null;"), "cur is set before the call runs");
     }
 
     #[test]
@@ -917,7 +1057,12 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!(lines.iter().any(|l| l == "Mode: Read -> Edit"), "{lines:?}");
         assert!(policy_lines(&c, V, &[mcfg::Change::Mode { vault: V.into(), mode: "read".into() }]).unwrap().is_none());
-        let off = policy_lines(&c, V, &[mcfg::Change::Access { vault: V.into(), read: false, write: false }]).unwrap().unwrap().1;
+        let none = [mcfg::Change::Access { vault: V.into(), read: false, write: false }];
+        assert!(policy_lines(&c, V, &none).unwrap().is_none(), "Read all is off by default (#717)");
+        let on = policy_lines(&c, V, &[mcfg::Change::Access { vault: V.into(), read: true, write: false }]).unwrap().unwrap().1;
+        assert!(on.iter().any(|l| l == "Read all: off -> on"), "{on:?}");
+        let served = Cfg::from_cfg(&json!({KEY: {"vaults": {V: {"policy": {"served": true, "mode": "read"}}}}}));
+        let off = policy_lines(&served, V, &none).unwrap().unwrap().1;
         assert!(off.iter().any(|l| l.starts_with("Agent may use this vault's tools")), "{off:?}");
         assert!(policy_lines(&c, V, &[mcfg::Change::TcpOn { vault: V.into(), on: true }]).is_err());
     }
@@ -936,7 +1081,7 @@ mod tests {
 
     #[test]
     fn the_report_never_carries_a_key() {
-        let mut v = json!({});
+        let mut v = json!({KEY: {"endpoints": []}});
         apply(&mut v, &Change::EndpointPut(ep("e1", "https://a.example/v1")));
         let r = report(&Cfg::from_cfg(&v), V, &|id| id == "e1");
         assert_eq!(r["endpoints"][0]["keySet"], json!(true));
