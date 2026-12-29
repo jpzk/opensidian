@@ -184,6 +184,7 @@ const Popout = {
       else await splitWith(to.g, to.kind === "bottom" ? "col" : "row", t);
       await Popout.settle(g);
       const ng = groups().find(h => h.tabs.includes(t)) || to.g;
+      Cur.tell("tabs", null);
       focusGroup(ng); Popout.front(ng); Popout.titles();
       return true;
     } finally { Popout.busy = false; }
@@ -295,8 +296,8 @@ const Popout = {
   /* a new window holding ONE empty pane; -> its record, or null (said why). The caller fills the pane.
      place: { w, h, x, y } in logical px, any of them may be missing (popout.rs Place) */
   makeQ: Promise.resolve(),                        // one at a time: a grant is for the window.open that follows it
-  make(place, root) { const p = Popout.makeQ.then(() => Popout.make1(place, root)); Popout.makeQ = p.catch(() => {}); return p; },
-  async make1(place, root) {
+  make(place, root, item) { const p = Popout.makeQ.then(() => Popout.make1(place, root, item)); Popout.makeQ = p.catch(() => {}); return p; },
+  async make1(place, root, item) {                 // item: the plugin API's WorkspaceWindow when it exists before the window (views.js)
     let label;
     try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
     const win = window.open("about:blank", "_blank");
@@ -304,7 +305,7 @@ const Popout = {
     const doc = win.document, host = doc.createElement("div");
     root = root || { dir: "row", children: [mkGroup()], fractions: [1] };
     for (const g of leaves(root)) g.pop = label;
-    const r = { label, win, host, last: leaves(root)[0], root, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
+    const r = { label, win, host, item: item || null, last: leaves(root)[0], root, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
     host.id = "main";                              // style.css lays out #main > .split > .pane
     Popout.dress(r);
     const box = doc.createElement("div"); box.className = "app-container";   // as index.html: style.css and themes lay out .app-container > #main
@@ -314,25 +315,27 @@ const Popout = {
     Cur.join(win);                                 // before our own: menus, dialogs and every hotkey now work in it (ui/curdoc.js)
     win.addEventListener("focus", () => { if (!r.closing) focusGroup(leaves(r.root).includes(r.last) ? r.last : leaves(r.root)[0]); });
     Popout.watchOn();
+    Cur.tell("open", r);
     return r;
   },
 
   /* g's tab i in a window of its own. move: the tab leaves g (its view, undo history and unsaved text go
      with it); else a second tab of the same note, as Split right makes one. */
-  async open(g, i, move, place) {
+  async open(g, i, move, place, item) {
     const t = g.tabs[i];
     if (Popout.busy || !t) return false;
     Popout.busy = true;
     try {
       if (i === g.active) await flushSave(g);
-      const r = await Popout.make(place || { w: 680, h: 760 });   // stock 1.15.0, measured
+      const r = await Popout.make(place || { w: 680, h: 760 }, null, item);   // stock 1.15.0, measured
       if (!r) return false;
       const ng = r.last;
+      if (!g.tabs.includes(t)) { await Popout.close(r.label); return false; }   // closed while the window opened
       if (move) Popout.take(g, t);
       ng.tabs.push(move ? t : dupTab(t));
       ng.active = 0;
       await loadActive(ng);                        // first: a moved view leaves g before g paints its next tab
-      if (move) await Popout.settle(g);
+      if (move) { await Popout.settle(g); Cur.tell("tabs", r); }
       focusGroup(ng); Popout.title(r);
       return true;
     } finally { Popout.busy = false; }
@@ -371,6 +374,7 @@ const Popout = {
       await flushSave(mg);
       mg.tabs.push(...keep); mg.active = mg.tabs.length - 1;
       await loadActive(mg);
+      Cur.tell("tabs", null);
       say("The window closed before “" + titleOf(keep[0].name) + "” was saved. It is open here now.", "popout");
     }
     Popout.drop(r);
@@ -382,6 +386,7 @@ const Popout = {
     const gs = leaves(r.root);
     Popout.wins.delete(r.label);
     if (!quiet) Popout.gone.set(r.label, Object.assign({}, r.norm));
+    Cur.tell("close", r);                          // its panes are still there, as a plugin expects in window-close
     Cur.leave(r.win);
     clearTimeout(r.t1); clearTimeout(r.t2);
     for (const g of gs) {

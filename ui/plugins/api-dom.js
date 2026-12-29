@@ -35,14 +35,46 @@
     }
     const SVGNS = "http://www.w3.org/2000/svg";
     let domInstalled = false;
+    const added = [];                   // [object, name] of every helper put on the page
     function def(proto, name, value) {
       if (Object.prototype.hasOwnProperty.call(proto, name)) return;
       Object.defineProperty(proto, name, { value, configurable: true, writable: true, enumerable: false });
+      added.push([proto, name]);
     }
     function defGet(proto, name, get) {
       if (Object.prototype.hasOwnProperty.call(proto, name)) return;
       Object.defineProperty(proto, name, { get, configurable: true, enumerable: false });
+      added.push([proto, name]);
     }
+    /* #763: a pop-out window has DOM classes of its own; a node made by ITS document gets the same helpers */
+    const REALM = ["Node", "Element", "HTMLElement", "SVGElement", "Document", "DocumentFragment", "UIEvent"];
+    function dressWin(w) {
+      if (!domInstalled || w === window) return;
+      for (const [o, name] of added) {
+        const k = o === window ? null : REALM.find(n => window[n].prototype === o);
+        const to = o === window ? w : k && w[k] ? w[k].prototype : null;
+        if (to && !Object.prototype.hasOwnProperty.call(to, name)) Object.defineProperty(to, name, Object.getOwnPropertyDescriptor(o, name));
+      }
+    }
+    // x.instanceOf(HTMLElement): true for a node or event of ANY window (plain instanceof is false across windows)
+    function anyWinInstance(x, type) {
+      if (x instanceof type) return true;
+      const n = type && type.name, ws = [window, ...(Cur.wins ? Cur.wins() : [])];
+      return !!n && ws.some(w => w[n] === type) && ws.some(w => typeof w[n] === "function" && x instanceof w[n]);
+    }
+    /* onWindowMigrated(cb): cb(win) when the element arrived in another window */
+    const mig = new Set();
+    function migrated() {
+      for (const m of [...mig]) {
+        const el = m.el.deref();
+        if (!el) { mig.delete(m); continue; }
+        const w = el.ownerDocument.defaultView;
+        if (!w || w === m.win) continue;
+        m.win = w;
+        try { m.cb(w); } catch (e) { console.error("[plugin] onWindowMigrated:", e); }
+      }
+    }
+    Cur.seen.push((what, r) => { if (what === "open") dressWin(r.win); if (what === "tabs") migrated(); });
     function installDom() {
       if (domInstalled) return;
       domInstalled = true;
@@ -62,7 +94,7 @@
         def(proto, "indexOf", function (other) { return Array.prototype.indexOf.call(this.childNodes, other); });
         def(proto, "setChildrenInPlace", function (children) { this.empty(); for (const c of children) this.appendChild(c); });
         def(proto, "appendText", function (v) { this.appendChild(document.createTextNode(v)); });
-        def(proto, "instanceOf", function (type) { return this instanceof type; });
+        def(proto, "instanceOf", function (type) { return anyWinInstance(this, type); });
         defGet(proto, "doc", function () { return this.ownerDocument || document; });
         defGet(proto, "win", function () { return (this.ownerDocument || document).defaultView || window; });
         defGet(proto, "constructorWin", function () { return window; });
@@ -81,7 +113,7 @@
       def(E, "getAttr", function (k) { return this.getAttribute(k); });
       def(E, "matchParent", function (sel, last) { for (let e = this; e && e !== last; e = e.parentElement) if (e.matches(sel)) return e; return null; });
       def(E, "getCssPropertyValue", function (p, pseudo) { return getComputedStyle(this, pseudo).getPropertyValue(p); });
-      def(E, "isActiveElement", function () { return document.activeElement === this; });
+      def(E, "isActiveElement", function () { return this.ownerDocument.activeElement === this; });
       def(E, "find", function (s) { return this.querySelector(s); });
       def(E, "findAll", function (s) { return [...this.querySelectorAll(s)]; });
       def(E, "findAllSelf", function (s) { return [...(this.matches(s) ? [this] : []), ...this.querySelectorAll(s)]; });
@@ -100,7 +132,11 @@
         const fn = e => { if (e.animationName !== "node-inserted") return; l(); if (once) this.removeEventListener("animationstart", fn); };
         this.addEventListener("animationstart", fn); return () => this.removeEventListener("animationstart", fn);
       });
-      def(H, "onWindowMigrated", function () { return () => {}; });
+      def(H, "onWindowMigrated", function (cb) {
+        const m = { el: new WeakRef(this), cb, win: this.ownerDocument.defaultView };
+        mig.add(m);
+        return () => { mig.delete(m); };
+      });
       def(H, "trigger", function (t) { this.dispatchEvent(new Event(t)); });
       /* delegated listeners: on(type, selector, listener, options) calls
          listener.call(this, event, matchedElement) for events whose target is
@@ -144,7 +180,7 @@
       defGet(U, "targetNode", function () { const t = this.target; return t && typeof t.nodeType === "number" ? t : null; });
       defGet(U, "doc", function () { const t = this.targetNode; return (t && (t.nodeType === 9 ? t : t.ownerDocument)) || document; });
       defGet(U, "win", function () { return this.doc.defaultView || window; });
-      def(U, "instanceOf", function (type) { return this instanceof type; });
+      def(U, "instanceOf", function (type) { return anyWinInstance(this, type); });
       for (const proto of [Document.prototype, DocumentFragment.prototype]) {
         def(proto, "find", function (s) { return this.querySelector(s); });
         def(proto, "findAll", function (s) { return [...this.querySelectorAll(s)]; });
@@ -213,6 +249,7 @@
       });
       // fishing for append helpers on fragments too
       for (const n of ["createEl", "createDiv", "createSpan"]) def(DocumentFragment.prototype, n, Node.prototype[n]);
+      if (Cur.wins) for (const w of Cur.wins()) dressWin(w);   // a window restored before the first plugin ran
     }
 
     Object.assign(K, { installDom, mk });

@@ -35,6 +35,8 @@ const Cur = (() => {
 
   const C = {
     moved: [],                                     // f(): the user went to another window of the app
+    seen: [],                                      // f(what, rec): "open" | "close" a pop-out (ui/popout.js record), "tabs" = tabs changed window
+    tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } },
     get win() { return cur && !cur.closed ? cur : window; },
     get doc() { return cur && !cur.closed ? cur.document : document; },
     get body() { return C.doc.body; },
@@ -83,6 +85,7 @@ const Cur = (() => {
       wins.push(w);
       for (const r of reg) at(r.win, w).addEventListener(r.type, r.fn, r.opt);
     },
+    wins: () => wins.filter(w => !w.closed),       // the pop-outs' window objects
     /* w is about to go: the app's own overlays return to index.html, or they would die with it */
     leave(w) {
       const i = wins.indexOf(w);
