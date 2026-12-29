@@ -936,31 +936,6 @@ mod tests {
         assert!(rebase_lines(&c, &ep("e9", "https://b.example/v1"), true).is_none(), "a new endpoint has no key");
     }
 
-    #[test]
-    fn the_report_never_carries_a_key() {
-        let mut v = json!({});
-        apply(&mut v, &Change::EndpointPut(ep("e1", "https://a.example/v1")));
-        let r = report(&Cfg::from_cfg(&v), V, &|id| id == "e1");
-        assert_eq!(r["endpoints"][0]["keySet"], json!(true));
-        let s = r.to_string();
-        assert!(!s.contains("sk-") && !s.contains("\"key\"") && !s.contains("token"), "{s}");
-        assert!(r["policy"].get("tcp").is_none());
-        assert_eq!(r["prompt"]["text"], json!(DEFAULT_PROMPT));
-        assert_eq!(r["folder"], json!(DEFAULT_FOLDER));
-    }
-
-    #[test]
-    fn the_prompt_round_trips_and_resets() {
-        let mut v = json!({});
-        apply(&mut v, &Change::Prompt(Prompt { note_mode: true, text: Some("be brief".into()), note: "/agent/ME.md".into() }));
-        let c = Cfg::from_cfg(&v);
-        assert!(c.prompt.note_mode);
-        assert_eq!(c.prompt_text(), "be brief");
-        assert_eq!(c.prompt.note, "agent/ME.md");
-        apply(&mut v, &Change::Prompt(Prompt { note_mode: false, text: None, note: DEFAULT_NOTE.into() }));
-        assert_eq!(Cfg::from_cfg(&v).prompt_text(), DEFAULT_PROMPT);
-    }
-
     /// #764: the rules of the shipped prompt. Each line is a promise of the issue, so a rewrite
     /// of the text cannot lose one unnoticed.
     #[test]
@@ -985,6 +960,31 @@ mod tests {
         // it travels with every message
         assert!(DEFAULT_PROMPT.len() <= 3000, "{} bytes", DEFAULT_PROMPT.len());
         assert!(!DEFAULT_PROMPT.starts_with(char::is_whitespace) && !DEFAULT_PROMPT.contains("  "));
+    }
+
+    #[test]
+    fn the_report_never_carries_a_key() {
+        let mut v = json!({});
+        apply(&mut v, &Change::EndpointPut(ep("e1", "https://a.example/v1")));
+        let r = report(&Cfg::from_cfg(&v), V, &|id| id == "e1");
+        assert_eq!(r["endpoints"][0]["keySet"], json!(true));
+        let s = r.to_string();
+        assert!(!s.contains("sk-") && !s.contains("\"key\"") && !s.contains("token"), "{s}");
+        assert!(r["policy"].get("tcp").is_none());
+        assert_eq!(r["prompt"]["text"], json!(DEFAULT_PROMPT));
+        assert_eq!(r["folder"], json!(DEFAULT_FOLDER));
+    }
+
+    #[test]
+    fn the_prompt_round_trips_and_resets() {
+        let mut v = json!({});
+        apply(&mut v, &Change::Prompt(Prompt { note_mode: true, text: Some("be brief".into()), note: "/agent/ME.md".into() }));
+        let c = Cfg::from_cfg(&v);
+        assert!(c.prompt.note_mode);
+        assert_eq!(c.prompt_text(), "be brief");
+        assert_eq!(c.prompt.note, "agent/ME.md");
+        apply(&mut v, &Change::Prompt(Prompt { note_mode: false, text: None, note: DEFAULT_NOTE.into() }));
+        assert_eq!(Cfg::from_cfg(&v).prompt_text(), DEFAULT_PROMPT);
     }
 
     #[test]
