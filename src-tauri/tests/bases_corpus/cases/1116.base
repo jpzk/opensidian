@@ -1,0 +1,12 @@
+# filter fe0068
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+        - '(((file.name.startsWith("fx0")) || ((file.name.startsWith("fx0")) || (str == ""))) || !(lst.length > 1))'
+    order:
+      - file.name

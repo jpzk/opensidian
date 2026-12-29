@@ -1,0 +1,16 @@
+# corpus case 055. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  r1: 'str.replace("o", "0")'
+  r2: 'str.replace(/o/g, "0")'
+  r3: '"2024-01-31".replace(/(\d+)-(\d+)-(\d+)/, "$3.$2.$1")'
+views:
+  - type: table
+    name: Case 055
+    order:
+      - file.name
+      - formula.r1
+      - formula.r2
+      - formula.r3

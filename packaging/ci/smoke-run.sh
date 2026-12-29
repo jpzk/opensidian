@@ -48,6 +48,17 @@ bash packaging/ci/launch-smoke.sh "$TGT portable" 120 "$APPDIR/$P" "${RUN[@]}" |
 if [ -n "$PKG" ]; then
   case "$TGT" in
     ubuntu-26.04) if [ -f dist/host-dpkg-before.tsv ]; then bash packaging/ci/ubuntu-host-libs.sh restore; fi
+                  # The runner IMAGE ships a third-party apt source for packages.microsoft.com (runner
+                  # tooling, not Ubuntu). It is no part of "do the deb's dependency names resolve on stock
+                  # Ubuntu", and its 403 / "no longer signed" InRelease fails apt-get update (run
+                  # 49568907480). Exactly the sources.list.d files naming that host are renamed to
+                  # *.disabled (apt ignores that suffix) and logged; apt-get update stays fatal on any
+                  # other error, and a microsoft entry anywhere else still fails it.
+                  for s in /etc/apt/sources.list.d/*; do
+                    [ -f "$s" ] && grep -qE '^[^#]*packages\.microsoft\.com' "$s" || continue
+                    say "disable runner-image apt source $s: $(grep -m1 -E '^[^#]*packages\.microsoft\.com' "$s")"
+                    sudo mv "$s" "$s.disabled"
+                  done
                   sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "./$PKG" ;;
     fedora-44)    podman exec "$XC" rpm -i --test "/w/$PKG" && podman exec "$XC" rpm -i "/w/$PKG" ;;
     *) die "no package install for $TGT" ;;

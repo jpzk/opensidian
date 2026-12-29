@@ -12,13 +12,17 @@
 
    So main() starts THIS helper BEFORE sandbox::enforce: the same binary,
    re-executed as `opensidian --opensidian-spawner`, stdin = one end of a
-   socketpair. It never confines itself and does exactly four things, each a
+   socketpair. It never confines itself and does exactly these things, each a
    JSON line in, a JSON line out:
      Open{path}           validate (same vault_rules + lock probe the window
                           would run) and spawn::open_in_new_process -> Pid
      Create{parent,name}  make_vault_dir (mkdir + seed, binds nothing) -> Path
      Cfg{ops}             cfgstore::update_in (locked RMW, atomic rename)
      ReadCfg              cfgstore::read_value_in -> Value
+     UpdState{ops}        cfgstore::update_state_in on the update state file
+                          (dev-red3, updates::STATE_FILE next to the config):
+                          update-state Ops only, anything else = Err
+     ReadUpdState         that file's Value
    It exits on EOF, i.e. when the window that started it is gone (its socket
    end is CLOEXEC, so webkit's children never hold it open).
 
@@ -27,7 +31,8 @@
    web/network processes. A compromised main process can, through the helper,
    (a) start another opensidian process on any directory vault_rules accepts —
    that process is itself confined to that one directory — and (b) set keys in
-   ~/.opensidian.json. It cannot name any other path to write, read files, or
+   ~/.opensidian.json and (c) apply the update-state Ops (claim / raise only)
+   to the update state file. It cannot name any other path to write, read files, or
    run any program but this app's own entrypoint. */
 use crate::cfgstore::Op;
 use serde::{Deserialize, Serialize};
@@ -57,6 +62,10 @@ pub enum Req {
     Create { parent: String, name: String },
     Cfg { ops: Vec<Op> },
     ReadCfg,
+    /// dev-red3: the update check's bookkeeping file (updates::STATE_FILE). ONLY update-state
+    /// Ops (cfgstore::is_update_state); a request carrying any other Op is refused whole.
+    UpdState { ops: Vec<Op> },
+    ReadUpdState,
     /// the picker's directory listing for a confined window, which has NO
     /// right to list anything outside its vault (crit 5: the other vault's
     /// directory is EACCES). Same S4 rules (picker_allows), names only.
@@ -80,6 +89,8 @@ pub trait Handler {
     fn create(&self, parent: &str, name: &str) -> Result<PathBuf, String>;
     fn cfg(&self, ops: &[Op]) -> Result<(), String>;
     fn read_cfg(&self) -> Value;
+    fn upd_state(&self, ops: &[Op]) -> Result<(), String>;
+    fn read_upd_state(&self) -> Value;
     fn list_dirs(&self, path: &str) -> Vec<String>;
 }
 
@@ -92,6 +103,11 @@ pub fn handle(h: &dyn Handler, req: Req) -> Resp {
         Req::Create { parent, name } => h.create(&parent, &name).map(|p| Resp::Path(p.display().to_string())).unwrap_or_else(Resp::Err),
         Req::Cfg { ops } => h.cfg(&ops).map(|_| Resp::Done).unwrap_or_else(Resp::Err),
         Req::ReadCfg => Resp::Value(h.read_cfg()),
+        Req::UpdState { ops } => match ops.iter().find(|o| !crate::cfgstore::is_update_state(o)) {
+            Some(o) => Resp::Err(format!("spawner: refused {o:?} for the update state file")),
+            None => h.upd_state(&ops).map(|_| Resp::Done).unwrap_or_else(Resp::Err),
+        },
+        Req::ReadUpdState => Resp::Value(h.read_upd_state()),
         Req::ListDirs { path } => Resp::Names(h.list_dirs(&path)),
     }
 }
@@ -177,6 +193,22 @@ impl Client {
 
     pub fn read_cfg(&self) -> Result<Value, String> {
         match self.call(&Req::ReadCfg)? {
+            Resp::Value(v) => Ok(v),
+            Resp::Err(e) => Err(e),
+            r => Err(format!("spawner: unexpected {r:?}")),
+        }
+    }
+
+    pub fn upd_state(&self, ops: &[Op]) -> Result<(), String> {
+        match self.call(&Req::UpdState { ops: ops.to_vec() })? {
+            Resp::Done => Ok(()),
+            Resp::Err(e) => Err(e),
+            r => Err(format!("spawner: unexpected {r:?}")),
+        }
+    }
+
+    pub fn read_upd_state(&self) -> Result<Value, String> {
+        match self.call(&Req::ReadUpdState)? {
             Resp::Value(v) => Ok(v),
             Resp::Err(e) => Err(e),
             r => Err(format!("spawner: unexpected {r:?}")),
@@ -277,6 +309,13 @@ mod tests {
         fn read_cfg(&self) -> Value {
             serde_json::json!({"last": "/v/a"})
         }
+        fn upd_state(&self, ops: &[Op]) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("upd {ops:?}"));
+            Ok(())
+        }
+        fn read_upd_state(&self) -> Value {
+            serde_json::json!({"updateAutoLast": {"t": 1, "id": "1-1"}})
+        }
         fn list_dirs(&self, path: &str) -> Vec<String> {
             self.log.borrow_mut().push(format!("ls {path}"));
             vec!["A".into(), "B".into()]
@@ -305,6 +344,11 @@ mod tests {
         assert_eq!(c.cfg(&[Op::PushRecent("/v/b".into())]), Ok(()));
         assert_eq!(c.read_cfg(), Ok(serde_json::json!({"last": "/v/a"})));
         assert_eq!(c.list_dirs("/v"), Ok(vec!["A".to_string(), "B".into()]));
+        // dev-red3: the update state file takes update-state Ops only; a mixed request is refused whole
+        assert_eq!(c.upd_state(&[Op::UpdateAutoClaim(7, "1-2".into())]), Ok(()));
+        assert!(c.upd_state(&[Op::UpdateSeen("1.0.0".into()), Op::Set("theme".into(), serde_json::json!("x"))]).unwrap_err().contains("refused"));
+        assert!(c.upd_state(&[Op::UpdateForget]).unwrap_err().contains("refused"));
+        assert_eq!(c.read_upd_state(), Ok(serde_json::json!({"updateAutoLast": {"t": 1, "id": "1-1"}})));
         {
             let mut g = c.io.lock().unwrap();
             g.1.write_all(b"not json\n").unwrap();
@@ -315,7 +359,7 @@ mod tests {
         drop(c);
         drop(a); // EOF -> the server returns
         let log = srv.join().unwrap();
-        assert_eq!(log, vec!["open /v/b".to_string(), "open /v/c switch 800x600@5,6 max=false 9-a".into(), "open /v/busy".into(), format!("cfg {:?}", [Op::PushRecent("/v/b".into())]), "ls /v".into()]);
+        assert_eq!(log, vec!["open /v/b".to_string(), "open /v/c switch 800x600@5,6 max=false 9-a".into(), "open /v/busy".into(), format!("cfg {:?}", [Op::PushRecent("/v/b".into())]), "ls /v".into(), format!("upd {:?}", [Op::UpdateAutoClaim(7, "1-2".into())])]);
     }
 
     /// a dead helper is an Err for the caller, never a hang or a panic.

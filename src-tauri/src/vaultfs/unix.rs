@@ -888,6 +888,17 @@ impl Vault {
         pstat_of(rel, &self.p_lstat(rel)?)
     }
 
+    /// pf-save: an O(1) "is this still the file I wrote" fingerprint of a regular
+    /// file (lstat on the held parent): inode + size + mtime/ctime in ns. An
+    /// atomic replace is a new inode, an in-place write moves ctime.
+    pub fn note_stamp(&self, rel: &Path) -> io::Result<String> {
+        let st = self.p_lstat(rel)?;
+        if !is_reg(&st) {
+            return Err(refused(rel, "not a regular file"));
+        }
+        Ok(format!("{}:{}:{}:{}.{}:{}.{}", st.st_dev, st.st_ino, st.st_size, st.st_mtime, st.st_mtime_nsec, st.st_ctime, st.st_ctime_nsec))
+    }
+
     /// open the regular file `rel` (O_NOFOLLOW, non-blocking so a FIFO cannot
     /// hang us) and check the OPENED fd is a regular file
     fn p_open(&self, rel: &Path, flags: libc::c_int) -> io::Result<File> {

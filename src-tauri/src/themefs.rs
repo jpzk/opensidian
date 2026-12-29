@@ -234,6 +234,71 @@ pub fn set_font(root: &Path, kind: &str, value: &str) -> Result<(), String> {
     write_appearance(root, &m)
 }
 
+// ---------------------------------------------------------------------------
+// issue #439: Settings > Appearance > "Window corners" (Opensidian-only, Linux).
+// One string in the SAME appearance.json under an Opensidian-namespaced key the
+// reference app ignores: "round" | "square". ABSENT (or any other value) = round,
+// the operator's default; nothing is written until the user picks. Picking Round
+// after Edgy writes "round" (the key, once deviated, stays — the font rows' rule:
+// the smaller mutation, no key churn). Applied by ui/main.js wcApply.
+pub const WC_KEY: &str = "opensidianWindowCorners";
+
+/// "round" | "square" (absent / unknown / not a string = "round")
+pub fn window_corners(root: &Path) -> &'static str {
+    let m = read_appearance(root).unwrap_or_default();
+    match m.get("opensidianWindowCorners").and_then(|v| v.as_str()) {
+        Some("square") => "square",
+        _ => "round",
+    }
+}
+
+/// Merge-write the key; only "round" / "square" are accepted, a no-change write leaves the bytes alone.
+pub fn set_window_corners(root: &Path, value: &str) -> Result<(), String> {
+    if value != "round" && value != "square" {
+        return Err(format!("window corners {value:?} is not round or square"));
+    }
+    let mut m = read_appearance(root)?; // Err = refuse, never overwrite
+    if m.get(WC_KEY).and_then(|v| v.as_str()) == Some(value) {
+        return Ok(());
+    }
+    m.insert(WC_KEY.into(), Value::String(value.into()));
+    write_appearance(root, &m)
+}
+
+// ---------------------------------------------------------------------------
+// issue #538: Settings > Appearance > Font "Cursor style" (Opensidian-only, all platforms).
+// One integer in the SAME appearance.json under an Opensidian-namespaced key the reference
+// app ignores: the DECSCUSR numbering 0..6 — 0 Default (the native caret, unchanged),
+// 1 blinking block, 2 steady block, 3 blinking underline, 4 steady underline, 5 blinking bar,
+// 6 steady bar. ABSENT, not an integer, or out of range = 0 (migration-safe; such a value is
+// never rewritten on read). Nothing is written until the user picks. Applied by ui/main.js
+// csApply -> ui/editor.js Ed.setCaretStyle (a cursor-only CodeMirror layer).
+pub const CS_KEY: &str = "opensidianCaretStyle";
+
+/// 0..=6 (absent / unknown / not an integer = 0, Default)
+pub fn caret_style(root: &Path) -> u8 {
+    let m = read_appearance(root).unwrap_or_default();
+    match m.get("opensidianCaretStyle").and_then(|v| v.as_u64()) {
+        Some(n) if n <= 6 => n as u8,
+        _ => 0,
+    }
+}
+
+/// Merge-write the key; only "0".."6" (one ASCII digit) is accepted, a no-change write leaves
+/// the bytes alone.
+pub fn set_caret_style(root: &Path, value: &str) -> Result<(), String> {
+    let n = match value.as_bytes() {
+        [d @ b'0'..=b'6'] => u64::from(d - b'0'),
+        _ => return Err(format!("cursor style {value:?} is not 0..6")),
+    };
+    let mut m = read_appearance(root)?; // Err = refuse, never overwrite
+    if m.get(CS_KEY).and_then(|v| v.as_u64()) == Some(n) {
+        return Ok(());
+    }
+    m.insert(CS_KEY.into(), Value::from(n));
+    write_appearance(root, &m)
+}
+
 /// D2: the candidate list = the families `fc-list : family` prints (fixed
 /// argv, no shell; first name of each comma-separated alias line) + the two
 /// families the app bundles, de-duplicated case-insensitively and sorted
@@ -1176,6 +1241,61 @@ mod tests {
             assert_eq!(v[k], o[k], "unauthored key {k} must ride through");
         }
         assert_eq!(v["cssTheme"], "Minimal");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// #439: absent = round (and reading writes nothing), Edgy = "square" merged next to foreign
+    /// keys, Round afterwards = "round" (the key stays), junk is refused, a junk value reads round
+    #[test]
+    fn themefs_window_corners_default_round_merge_and_refusal() {
+        let root = tmp_vault("wcorners");
+        assert_eq!(window_corners(&root), "round");
+        assert!(!root.join(APPEARANCE_FILE).exists(), "reading the default created appearance.json");
+        fs::write(root.join(APPEARANCE_FILE), "{\n  \"zzKeep\": 1\n}").unwrap();
+        set_window_corners(&root, "square").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!((v["zzKeep"].clone(), v[WC_KEY].clone()), (serde_json::json!(1), serde_json::json!("square")));
+        assert_eq!(window_corners(&root), "square");
+        set_window_corners(&root, "round").unwrap();
+        assert_eq!(window_corners(&root), "round");
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v[WC_KEY], serde_json::json!("round"), "Round after Edgy keeps the key as \"round\"");
+        assert!(set_window_corners(&root, "oval").is_err());
+        fs::write(root.join(APPEARANCE_FILE), r#"{"opensidianWindowCorners": 7}"#).unwrap();
+        assert_eq!(window_corners(&root), "round");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// issue #538: Cursor style — absent = 0 and reading creates nothing; a pick merge-writes an
+    /// integer and keeps foreign keys; a no-change pick leaves the bytes alone; only one digit
+    /// 0..6 is accepted; unknown stored values (out of range, negative, string, float) read as 0
+    /// and a read never rewrites them.
+    #[test]
+    fn themefs_caret_style_default_merge_refusal_and_unknown_values() {
+        let root = tmp_vault("cstyle");
+        assert_eq!(caret_style(&root), 0);
+        assert!(!root.join(APPEARANCE_FILE).exists(), "reading the default created appearance.json");
+        fs::write(root.join(APPEARANCE_FILE), "{\n  \"zzKeep\": 1\n}").unwrap();
+        set_caret_style(&root, "5").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!((v["zzKeep"].clone(), v[CS_KEY].clone()), (serde_json::json!(1), serde_json::json!(5)));
+        assert_eq!(caret_style(&root), 5);
+        let before = bytes(&root);
+        set_caret_style(&root, "5").unwrap();
+        assert_eq!(bytes(&root), before, "a no-change pick rewrote appearance.json");
+        set_caret_style(&root, "0").unwrap();
+        assert_eq!(caret_style(&root), 0);
+        assert_eq!(serde_json::from_str::<Value>(&bytes(&root)).unwrap()[CS_KEY], serde_json::json!(0));
+        for bad in ["7", "-1", "", "05", "1 ", "bar", "\u{0665}", "+1"] {
+            assert!(set_caret_style(&root, bad).is_err(), "{bad:?} accepted");
+        }
+        assert_eq!(caret_style(&root), 0, "a refused value changed the setting");
+        for raw in ["9", "-1", "\"bar\"", "\"2\"", "2.5", "null", "[2]", "18446744073709551615"] {
+            let doc = format!("{{\"opensidianCaretStyle\": {raw}}}");
+            fs::write(root.join(APPEARANCE_FILE), &doc).unwrap();
+            assert_eq!(caret_style(&root), 0, "stored {raw} did not read as Default");
+            assert_eq!(bytes(&root), doc, "reading {raw} rewrote the file");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

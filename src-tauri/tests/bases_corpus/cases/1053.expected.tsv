@@ -1,0 +1,2 @@
+file name	g00301	g00302	g00303	g00304	g00305	g00306	g00307	g00308	g00309	g00310	g00311	g00312
+fx01	Type error in "max", parameter "inputs". Expected Number, given Boolean.		Type error in "min", parameter "inputs". Expected Number, given String.	100	Invalid operator between Boolean and Number	-2.5	Hello World	Invalid operator between String and String	Invalid operator between String and String	[x]	0.5	0

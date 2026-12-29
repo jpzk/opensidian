@@ -1,0 +1,4 @@
+count: 1 result
+tz: UTC
+case: plain formula containing ': ' -> error?
+write: UI sort menu Sort A->Z on file name, stock re-serialised -> 209.written.base

@@ -1,0 +1,14 @@
+# corpus case 073. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  tf: 'flt.toFixed(2)'
+  tf0: '(1.005).toFixed(2)'
+views:
+  - type: table
+    name: Case 073
+    order:
+      - file.name
+      - formula.tf
+      - formula.tf0

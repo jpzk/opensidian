@@ -1,0 +1,34 @@
+# batch d 0086
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01021: 'date("2024-03-30 12:00") + "-1h"'
+  d01022: '(date("2024-03-30 12:00") + "24h").format("YYYY-MM-DD HH:mm:ss")'
+  d01023: 'date("2024-03-30 12:00") + "24h"'
+  d01024: '(date("2024-03-30 12:00") + "-24h").format("YYYY-MM-DD HH:mm:ss")'
+  d01025: 'date("2024-03-30 12:00") + "-24h"'
+  d01026: '(date("2024-03-30 12:00") + "1d").format("YYYY-MM-DD HH:mm:ss")'
+  d01027: 'date("2024-03-30 12:00") + "1d"'
+  d01028: '(date("2024-03-30 12:00") + "-1d").format("YYYY-MM-DD HH:mm:ss")'
+  d01029: 'date("2024-03-30 12:00") + "-1d"'
+  d01030: '(date("2024-03-30 12:00") + "90m").format("YYYY-MM-DD HH:mm:ss")'
+  d01031: 'date("2024-03-30 12:00") + "90m"'
+  d01032: '(date("2024-03-30 12:00") + "1440m").format("YYYY-MM-DD HH:mm:ss")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01021
+      - formula.d01022
+      - formula.d01023
+      - formula.d01024
+      - formula.d01025
+      - formula.d01026
+      - formula.d01027
+      - formula.d01028
+      - formula.d01029
+      - formula.d01030
+      - formula.d01031
+      - formula.d01032

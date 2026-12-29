@@ -1,0 +1,2 @@
+file name	g00649	g00650	g00651	g00652	g00653	g00654	g00655	g00656	g00657	g00658	g00659	g00660
+fx01	2.5	Cannot find function "length" on type Boolean	Unable to negate true				Type error in "min", parameter "inputs". Expected Number, given String.	Type error in "slice", parameter "start". Expected Number, given Boolean.		0.25	Cannot find function "slice" on type Boolean	Type error in "min", parameter "inputs". Expected Number, given Boolean.

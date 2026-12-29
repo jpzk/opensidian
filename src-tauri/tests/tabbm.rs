@@ -65,14 +65,17 @@ fn ctx() -> javascriptcore::Context {
                 : t === 'canvas' ? [{ _t: CANVAS, view: { path: 'Boards/Board.canvas' } }]\
                 : t === 'image' ? [{ _t: IMG, view: { path: 'pics/photo.png' } }]\
                 : t === 'pdf' ? [{ _t: PDF, view: { path: 'Paper.pdf' } }]\
-                : t === 'audio' ? [{ _t: AUD, view: { path: 'Recording 1.webm' } }] : []; } } } };");
+                : t === 'audio' ? [{ _t: AUD, view: { path: 'Recording 1.webm' } }]\
+                : t === 'os-excalidraw' ? [{ _t: CORE, view: { path: 'Boards/Sketch.excalidraw' } }] : []; } } } };\
+         var EXCAL = { VIEW: 'os-excalidraw' };\
+         var CORE = { kind: 'unk', utype: 'os-excalidraw', name: 'Sketch' };");
     // bmHasPath / VF_TYPES / fileTabPath are top-level `const`s, not function declarations: load their one line
     for c in ["const bmHasPath = ", "const VF_TYPES = ", "const fileTabPath = "] {
         let l = src.lines().find(|l| l.starts_with(c)).unwrap_or_else(|| panic!("{c} not in ui/main.js"));
         ctx.evaluate(&l.replacen("const ", "var ", 1));
         if let Some(e) = ctx.exception() { panic!("{c} did not load: {}", e.to_str()); }
     }
-    for f in ["pvNoteName", "cvTabPath", "vfTabPath", "tabBmName", "tabBmWhy"] {
+    for f in ["pvNoteName", "cvTabPath", "vfTabPath", "exTabPath", "tabBmName", "tabBmWhy"] {
         ctx.evaluate(&func(&src, f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
     }
@@ -181,4 +184,19 @@ fn viewer_tabs_bookmark_their_path_once() {
     let ti = &src[src.find("\nasync function tabBmItem(").expect("tabBmItem")..];
     assert!(ti[..ti.find("\n}\n").unwrap()].contains("const cp = fileTabPath(t);"), "tabBmItem must build the item from fileTabPath");
     assert!(func(&src, "openBmAdd").contains("const cvp = fileTabPath(t);"), "openBmAdd must treat a viewer tab as a view");
+}
+
+/// A CORE Excalidraw drawing tab (os-excalidraw, a plain .excalidraw file) bookmarks its file PATH like a
+/// viewer tab — live leaf or restored state — and is a dup once that path is in the tree.
+#[test]
+fn core_drawing_tab_bookmarks_its_path_once() {
+    let c = ctx();
+    assert_eq!(ev(&c, "fileTabPath(CORE)"), "Boards/Sketch.excalidraw");
+    assert_eq!(ev(&c, &format!("{WHY}(CORE)")), "ok");
+    ev(&c, "bmTree = [{ path: true, name: 'Boards/Sketch.excalidraw' }]");
+    assert_eq!(ev(&c, &format!("{WHY}(CORE)")), "no:dup");
+    ev(&c, "bmTree = []");
+    // restored, not yet mounted: the persisted state's file; a non-drawing file is not a drawing tab
+    assert_eq!(ev(&c, "fileTabPath({kind:'unk', utype:'os-excalidraw', name:'r', raw:{state:{state:{file:'r.excalidraw'}}}})"), "r.excalidraw");
+    assert_eq!(ev(&c, "String(exTabPath({kind:'unk', utype:'os-excalidraw', name:'x', raw:{state:{state:{file:'x.md'}}}}))"), "null");
 }

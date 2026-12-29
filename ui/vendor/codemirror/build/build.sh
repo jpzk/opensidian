@@ -16,7 +16,7 @@
 # Never runs package install scripts. Writes only under a temp dir.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-CUTOFF=2026-09-01T23:59:59Z
+CUTOFF=2026-11-27T23:59:59Z # round 2: >= 7 days before 2026-12-04 (operator waiver of the 6-week rule)
 REG=${NPM_REGISTRY:-https://registry.npmjs.org}
 mode=${1:-build}
 case $mode in

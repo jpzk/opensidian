@@ -1,0 +1,12 @@
+file name	roll	bl	blm
+fx01	0	3	fx02,fx06,fx10
+fx02	10	2	fx01,fx06
+fx03		0	
+fx04		0	
+fx05	Cannot find function "asFile" on type URL	0	
+fx06	Cannot find function "asFile" on type List	0	
+fx07		0	
+fx08		0	
+fx09		0	
+fx10		0	
+fx11		0	

@@ -1,0 +1,19 @@
+# not-list minimal fn09
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      not:
+        - or:
+            - not:
+                - and:
+                    - 'true'
+                    - 'true'
+                - and:
+                    - 'true'
+                    - 'false'
+    order:
+      - file.name

@@ -1,0 +1,12 @@
+file name	num	Doubled	Ext 'x'	str
+fx01	10	20	md	Hello World
+fx02	0	0	md	
+fx03			md	
+fx04	-7	-14	md	Ünïcode 日本語 🚀
+fx05	42	Invalid operator between String and Number	md	padded
+fx06	1e+21	2e+21	md	a,b,,c
+fx07	9007199254740992	18014398509481984	md	MiXeD CaSe
+fx08	3	6	md	line1 line2
+fx09	5	10	md	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+fx10			md	
+fx11	11	22	md	in subfolder

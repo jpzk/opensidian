@@ -1,0 +1,34 @@
+# batch d 0001
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d00001: 'date("2023-01-31") + "1M"'
+  d00002: '(date("2023-01-31") + "1M").format("YYYY-MM-DD HH:mm:ss")'
+  d00003: 'date("2023-01-31") + "-1M"'
+  d00004: '(date("2023-01-31") + "-1M").format("YYYY-MM-DD HH:mm:ss")'
+  d00005: 'date("2023-01-31") + "1y"'
+  d00006: '(date("2023-01-31") + "1y").format("YYYY-MM-DD HH:mm:ss")'
+  d00007: 'date("2023-01-31") + "-1y"'
+  d00008: '(date("2023-01-31") + "-1y").format("YYYY-MM-DD HH:mm:ss")'
+  d00009: 'date("2023-01-31") + "1d"'
+  d00010: '(date("2023-01-31") + "1d").format("YYYY-MM-DD HH:mm:ss")'
+  d00011: 'date("2023-01-31") + "-1d"'
+  d00012: '(date("2023-01-31") + "-1d").format("YYYY-MM-DD HH:mm:ss")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d00001
+      - formula.d00002
+      - formula.d00003
+      - formula.d00004
+      - formula.d00005
+      - formula.d00006
+      - formula.d00007
+      - formula.d00008
+      - formula.d00009
+      - formula.d00010
+      - formula.d00011
+      - formula.d00012

@@ -34,7 +34,7 @@
      Justify horizontally / vertically every card takes B's width (x = B.left) / B's height (y = B.top) */
 (function () {
   "use strict";
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {
@@ -54,6 +54,14 @@
   const mv = (n, x, y) => n.moveTo({ x, y });
   const byX = (a, b) => a.data.x - b.data.x || a.data.y - b.data.y;
   const byY = (a, b) => a.data.y - b.data.y || a.data.x - b.data.x;
+
+  const ARRANGE_ICON = {
+    "align-left": "canvasAlignLeft", "align-centre": "canvasAlignCentre", "align-right": "canvasAlignRight",
+    "align-top": "canvasAlignTop", "align-middle": "canvasAlignMiddle", "align-bottom": "canvasAlignBottom",
+    "distribute-horizontal": "canvasDistributeHorizontal", "distribute-vertical": "canvasDistributeVertical",
+    "arrange-row": "canvasArrangeRow", "arrange-column": "canvasArrangeColumn", "arrange-grid": "canvasArrangeGrid",
+    "justify-horizontal": "canvasJustifyHorizontal", "justify-vertical": "canvasJustifyVertical",
+  };
 
   /* each op: (nodes, B) -> void; min = the fewest cards it means anything for */
   const OPS = {
@@ -211,6 +219,7 @@
       const op = OPS[key];
       m.addItem(i => {
         i.setTitle(op.name);
+        if (ARRANGE_ICON[key]) i.setIcon(MENU_ICON[ARRANGE_ICON[key]]);
         if (cards(c).length < op.min) i.setDisabled(true);
         i.onClick(() => { toBoard(c); run(c, key); });
       });

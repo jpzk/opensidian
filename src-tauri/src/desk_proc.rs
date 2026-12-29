@@ -52,7 +52,7 @@ pub fn plain_path(p: &Path) -> PathBuf {
     windows::plain(p)
 }
 #[cfg(windows)]
-pub use windows::{batch_name, child_path, disk_abs, exe_name, is_system_cmd, local_or_relative, pin, pin_dir, Ident, Pinned, NO_CWD_SEARCH};
+pub use windows::{batch_name, child_path, disk_abs, exe_name, is_system_cmd, local_or_relative, pin, pin_dir, plain, Ident, Pinned, NO_CWD_SEARCH};
 #[cfg(windows)]
 use windows::{build, ident_of};
 

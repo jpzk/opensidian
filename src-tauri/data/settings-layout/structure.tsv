@@ -6,7 +6,7 @@
 general	-	Version 1.13.7	Installer version: 1.13.7 | Read the changelog.	button	Check for updates	10-general-0
 general	-	Automatic updates	Turn this off to prevent the app from checking for updates.	toggle	on	10-general-0
 general	-	Receive early access versions	Auto-update to the latest early access version. These versions include new features but may be less stable.	none	-	10-general-0
-general	-	Language	Change the display language. | Learn how to add a new language to Opensidian.	dropdown	English	10-general-0
+general	-	Language	Change the display language.	dropdown	English	10-general-0
 general	-	Help	Learn how to use Opensidian and get help from the community.	button	Open	10-general-0
 general	Account	Your account	You're not logged in right now. An account is only needed for Opensidian Sync, Opensidian Publish, and early access versions.	buttons	Log in / Sign up	10-general-1
 general	Account	Commercial license	Help keep Opensidian 100% user-supported. | Learn more	buttons	Activate / Purchase	10-general-1

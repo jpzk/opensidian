@@ -37,7 +37,7 @@
    (one editable card). */
 (function () {
   "use strict";
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {
@@ -500,6 +500,7 @@
   }
 
   /* ---------------------------------------------- census (main.js canvasTok) */
+  /*#census-fn*/
   function census(v) {
     const c = v && v.canvas, s = c && S(c); if (!c) return "";
     const esc = x => String(x).replace(/[[\]|@,]/g, "_");
@@ -525,6 +526,7 @@
   // [cvklook:<id>|bw=<px>|hdl=<n>|acc=r,g,b] (goal cvf-keys, CVR-B-032): the first selected card's painted border
   // width, how many handle elements are visible on it (painted corner resizer + connection handles) and the
   // resolved accent colour, so a check can compare it with the screen pixels
+  /*#census-fn*/
   function look(c) {
     const n = [...c.selection][0]; if (!n || !n.containerEl || !n.containerEl.isConnected) return "";
     const box = n.containerEl.querySelector(":scope > .canvas-node-container") || n.containerEl;

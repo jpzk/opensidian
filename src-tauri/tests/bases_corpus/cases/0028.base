@@ -1,0 +1,16 @@
+# corpus case 028. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  l1: 'link("Fx/fx02.md")'
+  l2: 'link("Fx/fx02.md", "Two")'
+  l3: 'link("https://example.invalid", "web")'
+views:
+  - type: table
+    name: Case 028
+    order:
+      - file.name
+      - formula.l1
+      - formula.l2
+      - formula.l3

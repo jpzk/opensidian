@@ -91,7 +91,10 @@
       ".canvas-edge-hex-input.is-invalid { outline: 1px solid var(--text-error, #e93147) }",
       ".canvas-edge-menu { position: absolute; z-index: 20; min-width: 170px; padding: 4px; background: var(--background-secondary, #262626);" +
         " border: 1px solid var(--background-modifier-border, #444); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.35) }",
-      ".canvas-edge-menu-item { padding: 4px 10px; border-radius: 4px; cursor: pointer; color: var(--text-normal, #ddd) }",
+      ".canvas-edge-menu-item { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 4px; cursor: pointer; color: var(--text-normal, #ddd) }",
+      ".canvas-edge-menu-item .os-menu-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted, #aaa) }",
+      ".canvas-edge-menu-item .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }",
+      ".canvas-edge-menu-item.is-warning .os-menu-icon { color: inherit }",
       ".canvas-edge-menu-item:hover { background: var(--background-modifier-hover, rgba(255,255,255,.08)) }",
     ].join("\n");
     document.head.appendChild(s);
@@ -101,12 +104,13 @@
   function attach(c, ctx) {
     const S = c._cve || install(c);
     S.ctx = ctx || S.ctx || {};
-    S.geo.clear();
+    S.geo.clear(); S.gel.clear();
     return S;
   }
   function paint(c, e, g, geo) {
     const S = c._cve; if (!S) return;
     S.geo.set(e.id, geo);
+    S.gel.set(e.id, g); mark(S, g, e.id, true);   // a fresh group: only an edge in a state gets a class
     const line = g.querySelector(".canvas-edge-line");
     const hit = sv("path", { class: "canvas-edge-hit", d: line ? line.getAttribute("d") : "",
                              style: "fill: none; stroke: transparent; stroke-width: " + (HIT / (c.zoom || 1)) + "px; pointer-events: stroke" });
@@ -115,11 +119,17 @@
     if (lab) lab.style.pointerEvents = "auto";
   }
   function done(c) { const S = c._cve; if (S) refresh(c); }
+  const dragId = S => (S.drag && S.drag.kind === "end" && S.drag.moved ? S.drag.id : null);
+  function mark(S, g, id, fresh) {
+    const h = id === S.hover, s = id === S.sel, d = id === dragId(S);
+    if (fresh && !h && !s && !d) return;
+    g.classList.toggle("is-hovered", h); g.classList.toggle("is-selected", s); g.classList.toggle("is-dragging", d);
+  }
 
   /* ------------------------------------------------------------ state */
   function install(c) {
     style();
-    const S = c._cve = { ctx: {}, geo: new Map(), hover: null, sel: null, hnode: null, hside: null, drag: null, press: null,
+    const S = c._cve = { ctx: {}, geo: new Map(), gel: new Map(), on: [],hover: null, sel: null, hnode: null, hside: null, drag: null, press: null,
                          pop: null, menu: null, label: null, zoom: c.zoom };
     S.overlay = el("div", "canvas-edge-overlay", c.canvasEl);
     S.handlesEl = el("div", "canvas-edge-handles", S.overlay);
@@ -218,12 +228,10 @@
       S.zoom = z;
       for (const h of c.edgeEl.querySelectorAll(".canvas-edge-hit")) h.style.strokeWidth = (HIT / z) + "px";
     }
-    for (const g of c.edgeEl.querySelectorAll("g.canvas-edge")) {
-      const id = g.getAttribute("data-edge-id");
-      g.classList.toggle("is-hovered", id === S.hover);
-      g.classList.toggle("is-selected", id === S.sel);
-      g.classList.toggle("is-dragging", !!(S.drag && S.drag.kind === "end" && S.drag.id === id && S.drag.moved));
-    }
+    // only the edges whose state changed are touched (was: every edge, 3 class toggles each, on every drag move)
+    const on = [S.hover, S.sel, dragId(S)];
+    for (const id of new Set([...S.on, ...on])) { const g = id && S.gel.get(id); if (g) mark(S, g, id, false); }
+    S.on = on;
     const hs = HANDLE / z;
     const dot = (cls, parent, p, data) => {
       const d = el("div", cls, parent);
@@ -516,14 +524,17 @@
     const m = el("div", "canvas-edge-menu", c.wrapperEl);
     m.dataset.kind = "drop";
     m.style.left = (q.x - r.left) + "px"; m.style.top = (q.y - r.top) + "px";
-    const item = (act, txt, fn) => {
-      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act; i.textContent = txt;
+    const item = (act, txt, fn, icon) => {
+      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act;
+      const ic = icon ? menuIconEl(icon) : null;
+      if (ic && ic.firstChild) i.appendChild(ic);
+      i.appendChild(document.createTextNode(txt));
       i.addEventListener("click", e => { e.stopPropagation(); closeMenu(c); fn(); });
     };
-    item("card", I18N.m("Add card"), () => add(c.createTextNode({ pos: place(250, 60), size: { width: 250, height: 60 }, save: false })));
+    item("card", I18N.m("Add card"), () => add(c.createTextNode({ pos: place(250, 60), size: { width: 250, height: 60 }, save: false })), "canvasAddCard");
     const pick = window.CanvasMenus && window.CanvasMenus.pickNote;
     if (pick) item("note", I18N.m("Add note from vault"), () => pick(c, path =>
-      add(c.createFileNode({ file: path, pos: place(400, 400), size: { width: 400, height: 400 }, save: false }))));
+      add(c.createFileNode({ file: path, pos: place(400, 400), size: { width: 400, height: 400 }, save: false }))), "canvasAddNote");
     for (const ty of ["pointerdown", "dblclick", "wheel"]) m.addEventListener(ty, e => e.stopPropagation());
     S.menu = m;
     ping(c);
@@ -547,14 +558,18 @@
     const p = pt(c, ev), w = c.wrapperEl, r = w.getBoundingClientRect();
     const m = el("div", "canvas-edge-menu", w);
     m.style.left = (ev.clientX - r.left) + "px"; m.style.top = (ev.clientY - r.top) + "px";
-    const item = (act, txt, fn) => {
-      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act; i.textContent = txt;
+    const item = (act, txt, fn, icon) => {
+      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act;
+      const ic = icon ? menuIconEl(icon) : null;
+      if (ic && ic.firstChild) i.appendChild(ic);
+      i.appendChild(document.createTextNode(txt));
       i.addEventListener("click", e => { e.stopPropagation(); closeMenu(c); fn(); });
+      return i;
     };
     // edit first, navigation in the middle, the destructive action last
-    if (!c.readonly) item("label", I18N.m("Edit label"), () => { select(c, id); openLabel(c, id); });
-    item("follow", I18N.m("Follow connection"), () => follow(c, id, p));
-    if (!c.readonly) item("del", I18N.m("Remove"), () => removeEdge(c, id));
+    if (!c.readonly) item("label", I18N.m("Edit label"), () => { select(c, id); openLabel(c, id); }, "editLabel");
+    item("follow", I18N.m("Follow connection"), () => follow(c, id, p), "followConnection");
+    if (!c.readonly) item("del", I18N.m("Remove"), () => removeEdge(c, id), "remove").classList.add("is-warning");   // #471: red, as stock
     for (const ty of ["pointerdown", "dblclick", "wheel"]) m.addEventListener(ty, e => e.stopPropagation());
     S.menu = m;
     select(c, id);
@@ -578,6 +593,7 @@
   /* ------------------------------------------------------------ census
      main.js canvasTok -> census(view): this goal's tokens, client px, read off
      the geometry this file keeps and the DOM it paints. */
+  /*#census-fn*/
   function census(v) {
     const c = v && v.canvas, S = c && c._cve;
     if (!S) return "";
@@ -604,6 +620,8 @@
     if (S.label && vis(S.label.input)) t += " [cvelab:" + esc(S.label.id) + "]";
     if (S.hex && vis(S.hex.input)) t += " [cvehex:" + esc(S.hex.id) + "@" + ctr(S.hex.input) + "]";
     if (S.menu && vis(S.menu)) t += " [" + (S.menu.dataset.kind === "drop" ? "cvedrop" : "cvemenu") + ":" + [...S.menu.querySelectorAll(".canvas-edge-menu-item")].map(x => x.dataset.act + "@" + ctr(x)).join("|") + "]";
+    // pr619 all-menus: [cvemicon:<act>=<public Lucide name>|...] ("-" no glyph), read from the svg class like ui/main.js miconName
+    if (S.menu && vis(S.menu) && S.menu.dataset.kind !== "drop") t += " [cvemicon:" + [...S.menu.querySelectorAll(".canvas-edge-menu-item")].map(x => { const s = x.querySelector('svg[class*="lucide-"]'), k = s ? [...s.classList].find(y => /^lucide-/.test(y)) : null; return x.dataset.act + "=" + (k ? k.slice(7) : "-"); }).join("|") + "]";
     const fit = c.controlsEl && c.controlsEl.querySelector(".canvas-control.mod-zoom-fit");
     if (vis(fit)) t += " [cvefit:" + ctr(fit) + "]";
     return t;

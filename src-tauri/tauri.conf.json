@@ -1,7 +1,7 @@
 {
   "productName": "opensidian",
-  "version": "0.9.7",
-  "identifier": "dev.koto.opensidian",
+  "version": "1.0.0",
+  "identifier": "com.madewithtea.opensidian",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,

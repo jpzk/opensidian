@@ -1,0 +1,2 @@
+file name	g00709	g00710	g00711	g00712	g00713	g00714	g00715	g00716	g00717	g00718	g00719	g00720
+fx01	[x]	[x]		0.1	Cannot find function "replace" on type List	7	0.5	Cannot find function "length" on type List	Type error in "isType", parameter "type". Expected String, given Number.	Cannot find function "title" on type Number	Type error in "max", parameter "inputs". Expected Number, given Boolean.	Unable to convert "List" to a number.

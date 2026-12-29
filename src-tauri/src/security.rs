@@ -41,6 +41,8 @@ pub const FIELDS: &[(&str, bool, bool, &str)] = &[
     ("mermaid", true, false, "Mermaid"),
     ("lockdown", false, true, "Lockdown mode"),
     ("lockdownClipboard", false, true, "Lockdown mode › also turn off the clipboard"),
+    // #504: a vault reached through a symlink or on a mounted drive (/run/media, /media, /mnt)
+    ("linkedVaults", false, false, "Open symlinked or mounted vaults"),
 ];
 
 /// fields that are read once at process start (docs §0 "Restart-bound values")
@@ -64,6 +66,7 @@ pub struct Sec {
     pub mermaid: bool,
     pub lockdown: bool,
     pub lockdown_clipboard: bool,
+    pub linked_vaults: bool,
 }
 
 impl Default for Sec {
@@ -94,6 +97,7 @@ impl Sec {
             mermaid: b,
             lockdown: b,
             lockdown_clipboard: b,
+            linked_vaults: b,
         }
     }
     pub fn field_mut(&mut self, f: &str) -> Option<&mut bool> {
@@ -113,6 +117,7 @@ impl Sec {
             "mermaid" => &mut self.mermaid,
             "lockdown" => &mut self.lockdown,
             "lockdownClipboard" => &mut self.lockdown_clipboard,
+            "linkedVaults" => &mut self.linked_vaults,
             _ => return None,
         })
     }
@@ -1450,13 +1455,30 @@ mod tests {
         assert!(weakens(l, "lockdown", false));
     }
 
+    /// #504: Open symlinked or mounted vaults — default off, turning it on asks the native
+    /// consent window, lockdown forces it off
+    #[test]
+    fn linked_vaults_default_off_weakens_on_lockdown_forces_off() {
+        let d = Sec::default();
+        assert!(!d.linked_vaults, "default off");
+        assert!(weakens(d, "linkedVaults", true), "on lowers a protection: consent");
+        let mut s = d;
+        s.linked_vaults = true;
+        assert!(!weakens(s, "linkedVaults", false), "off never asks");
+        assert!(effective_with(s, Some(s)).sec.linked_vaults);
+        s.lockdown = true;
+        assert!(!effective_with(s, Some(s)).sec.linked_vaults, "lockdown forces it off");
+        assert!(Sec::from_cfg(&json!({"security": {"linkedVaults": true}})).linked_vaults);
+        assert!(weaken_text("linkedVaults", true).contains("Settings › Security › Open symlinked or mounted vaults\nNew value: on"));
+    }
+
     #[test]
     fn every_field_has_a_name_and_named_carries_it() {
         for (f, _, _, n) in FIELDS {
             assert!(Sec::default().field(f).is_some(), "{f} has no struct field");
             assert_eq!(named(f), format!("(Settings › Security › {n})"));
         }
-        assert_eq!(FIELDS.len(), 15);
+        assert_eq!(FIELDS.len(), 16);
         let r = report(&json!({}));
         assert_eq!(r["stored"]["offline"], json!(false));
         assert_eq!(r["effective"]["pluginNet"], json!(true));

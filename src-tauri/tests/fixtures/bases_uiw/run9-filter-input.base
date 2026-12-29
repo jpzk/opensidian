@@ -1,0 +1,40 @@
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: table
+    name: F1
+    filters:
+      or:
+        - 'num > 5'
+        - 'num == 10'
+        - 'num != 10'
+        - 'num >= 3'
+        - 'num <= 3'
+        - 'num < 3'
+        - 'str == "x"'
+        - 'str != "x"'
+        - 'str.contains("o")'
+        - '!str.contains("o")'
+        - 'str.startsWith("H")'
+        - 'str.endsWith("d")'
+        - 'str.isEmpty()'
+        - '!str.isEmpty()'
+        - 'ok == true'
+        - 'ok == false'
+        - 'day > date("2024-06-01")'
+        - 'day < "2024-06-01"'
+        - 'day == date("2024-01-31")'
+        - 'lst.contains(1)'
+        - 'lst.isEmpty()'
+        - 'tags.contains("a")'
+        - 'file.hasTag("a")'
+        - 'file.inFolder("Fx")'
+        - 'file.hasLink("fx01")'
+        - 'file.name == "fx01"'
+        - 'file.ext == "md"'
+        - 'num + 1 > 2'
+        - and:
+            - 'num > 1'
+            - not:
+                - 'ok'

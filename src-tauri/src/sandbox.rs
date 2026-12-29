@@ -97,7 +97,7 @@ pub fn write_roots(home: &Path, vault: &Path) -> Vec<PathBuf> {
     let mut rw: Vec<PathBuf> = ["/tmp", "/dev", "/run", "/var/tmp"].iter().map(PathBuf::from).collect();
     rw.extend([
         home.join(".cache"),
-        home.join(".local/share/dev.koto.opensidian"),
+        home.join(".local/share/com.madewithtea.opensidian"),
         vault.to_path_buf(),
     ]);
     rw
@@ -458,7 +458,7 @@ pub fn enforce(vault: &Path) -> Result<RulesetStatus, Box<dyn std::error::Error>
         Some(p) => p,
         None => return Ok(RulesetStatus::NotEnforced),
     };
-    for d in [home.join(".cache"), home.join(".local/share/dev.koto.opensidian")] {
+    for d in [home.join(".cache"), home.join(".local/share/com.madewithtea.opensidian")] {
         let _ = std::fs::create_dir_all(d);
     }
     let mut created = Ruleset::default()
@@ -618,7 +618,7 @@ mod tests {
         let allowed: Vec<PathBuf> = ["/tmp", "/dev", "/run", "/var/tmp"]
             .iter()
             .map(PathBuf::from)
-            .chain([home.join(".cache"), home.join(".local/share/dev.koto.opensidian"), vault.to_path_buf()])
+            .chain([home.join(".cache"), home.join(".local/share/com.madewithtea.opensidian"), vault.to_path_buf()])
             .collect();
         assert_eq!(w, allowed, "the writable set grew or shrank — say so in features.md before changing it");
         // no writable root may CONTAIN the home dir, the vault's parent or /
@@ -671,13 +671,84 @@ mod tests {
             return false; // we ARE the child: run the body
         }
         let exe = std::env::current_exe().expect("the test binary's own path");
-        let st = std::process::Command::new(exe)
+        /* sandbox-diag: the child's output used to be INHERITED, so a gate
+           that keeps only the parent's report lost it — these two tests
+           failed on every box run for months with nothing but "its output is
+           above" in the logs. Capture it and put it in the panic message,
+           where every runner keeps it. On success it is forwarded through
+           eprint! so libtest's own capture/--nocapture rules still apply. */
+        let out = std::process::Command::new(exe)
             .args([name, "--exact", "--nocapture", "--test-threads=1"])
             .env("OPENSIDIAN_LL_ALONE", "1")
-            .status()
+            .output()
             .expect("re-exec the test binary");
-        assert!(st.success(), "{name} FAILED in its own process (its output is above)");
+        let (so, se) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{name} FAILED in its own process ({}). Child output follows.\n--- child stdout ---\n{so}\n--- child stderr ---\n{se}\n--- end child output ---",
+            out.status
+        );
+        eprint!("{so}{se}");
         true
+    }
+
+    /* sandbox-diag: THE PREMISE, CHECKED. Both enforcing tests use $HOME as
+       the place with NO rights and assert that the kernel refuses it. That is
+       only true if $HOME lies under no read or write root. On the box the
+       lease HOME is /var/lib/boxd-tmp/boxd-lease/home/lN and /var/lib is a
+       read root, so every READ under it was legitimately allowed and the
+       tests failed with a bare tuple mismatch that looked like a Landlock
+       hole (#293) — it was not: every write was still EACCES. A broken
+       premise must say so by name, not masquerade as a product failure; the
+       assertions about the kernel's answers stay exactly as strict. */
+    fn assert_no_rights_at(p: &Path, home: &Path, vault: &Path) {
+        // canonical form of the nearest existing ancestor + the not-yet-created rest
+        let c = |q: &Path| {
+            let mut tail = Vec::new();
+            let mut cur = q.to_path_buf();
+            loop {
+                if let Ok(r) = cur.canonicalize() {
+                    return tail.iter().rev().fold(r, |acc: PathBuf, n: &std::ffi::OsString| acc.join(n));
+                }
+                match (cur.file_name().map(|n| n.to_os_string()), cur.parent()) {
+                    (Some(n), Some(par)) => {
+                        tail.push(n);
+                        cur = par.to_path_buf();
+                    }
+                    _ => return q.to_path_buf(),
+                }
+            }
+        };
+        let p = c(p);
+        for (kind, r) in read_roots(home).into_iter().map(|r| ("READ", r)).chain(write_roots(home, vault).into_iter().map(|r| ("WRITE", r))) {
+            assert!(
+                !p.starts_with(c(&r)),
+                "test premise broken: {} must have NO rights, but it lies under the {kind} root {} (sandbox.rs read_roots/write_roots). Run the enforcing tests with HOME outside every root (e.g. /home/<user>); the box rig does this with a private tmpfs /home.",
+                p.display(),
+                r.display()
+            );
+        }
+    }
+
+    /// sandbox-diag regression: the box lease HOME (under the /var/lib read
+    /// root) is named as a broken premise, not reported as a Landlock answer
+    #[test]
+    #[should_panic(expected = "lies under the READ root /var/lib")]
+    fn a_home_under_a_read_root_is_a_broken_premise() {
+        let home = Path::new("/var/lib/boxd-tmp/boxd-lease/home/l2");
+        assert_no_rights_at(&home.join(".opensidian-probe-1"), home, Path::new("/var/tmp/v"));
+    }
+
+    /// ... and a HOME under the WRITE root /tmp too; an ordinary /home HOME passes
+    #[test]
+    fn the_premise_check_names_write_roots_and_passes_an_ordinary_home() {
+        let home = Path::new("/home/u-sandbox-diag");
+        assert_no_rights_at(&home.join(".opensidian-ll-sp-1/B/secret.md"), home, &home.join("vault"));
+        let tmp_home = Path::new("/tmp/h-sandbox-diag");
+        let e = std::panic::catch_unwind(|| assert_no_rights_at(&tmp_home.join("x"), tmp_home, Path::new("/tmp/h-sandbox-diag/vault")))
+            .expect_err("a HOME under /tmp has write rights");
+        let msg = e.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("WRITE root /tmp"), "{msg}");
     }
 
     /// restrict_self is per-thread: enforce + probe in a child thread, the
@@ -690,9 +761,13 @@ mod tests {
         }
         let home = env_path("HOME").expect("HOME");
         let tmp = std::env::temp_dir().join(format!("opensidian-ll-{}", std::process::id()));
+        let probe = home.join(format!(".opensidian-probe-{}", std::process::id()));
+        // premise first, before anything is created that a panic would leak
+        for p in [&home, &probe] {
+            assert_no_rights_at(p, &home, &tmp.join("vault"));
+        }
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("vault")).unwrap();
-        let probe = home.join(format!(".opensidian-probe-{}", std::process::id()));
         fs::write(&probe, "secret").unwrap();
         let (vault, probe2) = (tmp.join("vault"), probe.clone());
         let res = std::thread::spawn(move || {
@@ -739,6 +814,12 @@ mod tests {
         fn read_cfg(&self) -> serde_json::Value {
             crate::cfgstore::read_value_in(&self.locks, &self.cfg)
         }
+        fn upd_state(&self, ops: &[crate::cfgstore::Op]) -> Result<(), String> {
+            crate::cfgstore::update_state_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE), ops).map(|_| ())
+        }
+        fn read_upd_state(&self) -> serde_json::Value {
+            crate::cfgstore::read_value_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE))
+        }
         fn list_dirs(&self, path: &str) -> Vec<String> {
             let mut v: Vec<String> = fs::read_dir(path).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
             v.sort();
@@ -757,6 +838,10 @@ mod tests {
         let base = home.join(format!(".opensidian-ll-sp-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let (a, b) = (base.join("A"), base.join("B"));
+        // premise first, before anything is created that a panic would leak
+        for p in [&base, &b, &b.join("secret.md"), &base.join(".opensidian.json")] {
+            assert_no_rights_at(p, &home, &a);
+        }
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();
         fs::write(b.join("secret.md"), "B's note").unwrap();
@@ -1049,14 +1134,14 @@ mod tests {
         assert!(rb.find("refused_dialog(&body)").unwrap() < rb.find("std::process::exit(REFUSED_EXIT)").unwrap(), "exit after the dialog, always");
     }
 
-    /// Settings › Security shows the state Rust reports, in all six locales: every secsb-* key is
+    /// Settings › Security shows the state Rust reports, in every shipped locale: every secsb-* key is
     /// in every locale file, the English text is the page's fallback, and the page knows exactly
     /// the three states state_of() can answer
     #[test]
     fn ll293_settings_row_strings_in_every_locale_and_the_page_reads_rust() {
         let keys = ["secsb-section", "secsb-label", "secsb-enforced", "secsb-not-enforced", "secsb-off", "secsb-desc-enforced", "secsb-desc-not-enforced", "secsb-desc-off"];
         let ui = include_str!("../../ui/security.js");
-        for lang in ["en", "zh-CN", "ko", "ru", "es", "ja"] {
+        for lang in crate::i18n::LANGS.iter().map(|l| l.0) {
             let src = crate::i18n::ftl(lang).unwrap_or_else(|| panic!("{lang}"));
             for k in keys {
                 let line = src.lines().find(|l| l.starts_with(&format!("{k} = "))).unwrap_or_else(|| panic!("{lang} lacks {k}"));
@@ -1073,7 +1158,7 @@ mod tests {
             assert!(ui.contains(&format!("\n    \"{s}\": [\"secsb-{s}\"")), "the page has no text for state {s}");
         }
         assert!(ui.contains("const S = R && R.sandbox, t = S && SB_TEXT[S.state];"), "the row is drawn from security_get .sandbox");
-        assert!(ui.contains("    sandboxRow(pg);\n  }\n  function tok() {"), "build() draws the row");
+        assert!(ui.contains("    sandboxRow(pg);\n  }\n  /*#census-fn*/\n  function tok() {"), "build() draws the row");
     }
 
     /// the boot's stderr line keeps its pre-#293 words: phases llpick / lloff match them verbatim

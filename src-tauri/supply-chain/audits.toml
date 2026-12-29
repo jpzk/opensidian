@@ -1,4 +1,22 @@
 
 # cargo-vet audits file
 
-[audits]
+[[audits.serde_json]]
+who = "jpzk <jendrik@madewithtea.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.154 -> 1.0.157"
+notes = """
+Security bump for RUSTSEC-2026-0649 (RawValue deserialized from a Map skipped
+JSON validation) and RUSTSEC-2026-0650 (stack overflow parsing an untrusted
+Value through nested fake RawValue tokens). Both .crate sha256 equal the
+crates.io index checksum (1.0.157: debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc),
+published by dtolnay from upstream commit fb0e0849 "Release 1.0.157".
+Full source diff (14 files, +444/-78) reviewed line by line: RawValue
+constructors now validate (0649); new iterative ignore_raw_value() rejects a
+nested RawValue token (0650); map-key bool fix (#1364); Value Display write
+buffering; arbitrary_precision-only test helper moved to a hidden trait.
+build.rs only adds two constant fs::write calls into OUT_DIR. No new unsafe
+(16 -> 16, same two transmutes renamed), no network/process/fs access in
+src, no new dependency or feature. Review: goal serde157 RESULT.md
+(PR fix/serde-json-157).
+"""

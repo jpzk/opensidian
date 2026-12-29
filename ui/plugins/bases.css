@@ -1,0 +1,433 @@
+/* opensidian, a vault-compatible markdown notes app.
+   Copyright (C) 2026 Jendrik Poloczek
+   SPDX-License-Identifier: GPL-3.0-or-later
+   Bases (goal bases-p2). BASES-UI-37: the --bases-* custom properties with the defaults observed on
+   stock (our recon ui/data/ui-f-vars-{light,dark}.json), light and dark. Every surface below reads
+   only these and the app's theme variables (BASES-UI-36: no hard-coded colours outside this block).
+   Class names = the stock DOM (BASES-UI-7/16/47), so community theme selectors apply. */
+body {
+  --bases-cards-background: #1C1C1C;
+  --bases-cards-border-width: 1px;
+  --bases-cards-container-background: transparent;
+  --bases-cards-corner-shape: round;
+  --bases-cards-cover-background: #232323;
+  --bases-cards-font-size: 0.875em;
+  --bases-cards-line-height: 24px;
+  --bases-cards-radius: 8px;
+  --bases-cards-scale: 1;
+  --bases-cards-shadow: 0 0 0 1px #333333;
+  --bases-cards-shadow-hover: 0 0 0 1px #3f3f3f;
+  --bases-embed-border-color: #333333;
+  --bases-embed-border-radius: 4px;
+  --bases-embed-border-width: 0px;
+  --bases-filter-input-background: #2e2e2e;
+  --bases-filter-menu-width: 520px;
+  --bases-group-heading-property-color: #b3b3b3;
+  --bases-group-heading-property-display: block;
+  --bases-group-heading-property-size: 12px;
+  --bases-group-heading-property-weight: 400;
+  --bases-group-heading-value-size: 0.875em;
+  --bases-group-heading-value-weight: 600;
+  --bases-header-border-width: 0 0 1px 0;
+  --bases-header-height: 40px;
+  --bases-header-padding-end: 8px;
+  --bases-header-padding-start: 8px;
+  --bases-table-border-color: #333333;
+  --bases-table-cell-background-active: #1C1C1C;
+  --bases-table-cell-background-disabled: #232323;
+  --bases-table-cell-background-selected: color-mix(in oklch, hsl(258, 88%, 66%) 10%, transparent);
+  --bases-table-cell-edge-padding: 4px;
+  --bases-table-cell-radius-active: 2px;
+  --bases-table-cell-radius-focus: 2px;
+  --bases-table-cell-shadow-active: 0 0 0 2px #555555;
+  --bases-table-cell-shadow-focus: 0 0 0 2px hsl(258, 88%, 66%);
+  --bases-table-column-border-width: 1px;
+  --bases-table-column-max-width: 300;
+  --bases-table-column-min-width: 40;
+  --bases-table-container-border-radius: 0;
+  --bases-table-container-border-width: 0;
+  --bases-table-font-size: 0.875em;
+  --bases-table-group-background: #232323;
+  --bases-table-group-gap: 10px;
+  --bases-table-header-background: #1C1C1C;
+  --bases-table-header-background-hover: color-mix(in oklch, white 6.7%, transparent);
+  --bases-table-header-color: #b3b3b3;
+  --bases-table-header-icon-display: flex;
+  --bases-table-header-sort-mask: linear-gradient(to left, transparent 24px, black 24px);
+  --bases-table-header-weight: 400;
+  --bases-table-row-background-hover: transparent;
+  --bases-table-row-border-width: 1px;
+  --bases-table-row-height: 30px;
+  --bases-table-summary-background: #1C1C1C;
+  --bases-table-summary-background-hover: color-mix(in oklch, white 6.7%, transparent);
+  --bases-toolbar-badge-display: none;
+  --bases-toolbar-label-display: block;
+  --bases-view-padding: 0 0 60px;
+}
+body.theme-light {
+  --bases-cards-background: #ffffff;
+  --bases-cards-cover-background: #fafafa;
+  --bases-cards-shadow: 0 0 0 1px #e4e4e4;
+  --bases-cards-shadow-hover: 0 0 0 1px #dadada;
+  --bases-embed-border-color: #e4e4e4;
+  --bases-filter-input-background: #ffffff;
+  --bases-group-heading-property-color: #5c5c5c;
+  --bases-table-border-color: #e4e4e4;
+  --bases-table-cell-background-active: #ffffff;
+  --bases-table-cell-background-disabled: #fafafa;
+  --bases-table-cell-shadow-active: 0 0 0 2px #bdbdbd;
+  --bases-table-cell-shadow-focus: 0 0 0 2px hsl(calc(258 - 1), calc(88% * 1.01), calc(66% * 1.075));
+  --bases-table-group-background: #fafafa;
+  --bases-table-header-background: #ffffff;
+  --bases-table-header-background-hover: color-mix(in oklch, black 6.7%, transparent);
+  --bases-table-header-color: #5c5c5c;
+  --bases-table-summary-background: #ffffff;
+  --bases-table-summary-background-hover: color-mix(in oklch, black 6.7%, transparent);
+}
+
+.bases-view-content { display: flex; flex-direction: column; padding: 0; overflow: hidden; position: relative; }
+.bases-header {
+  flex: 0 0 auto; height: var(--bases-header-height); box-sizing: border-box;
+  padding: 0 var(--bases-header-padding-end) 0 var(--bases-header-padding-start);
+  border-style: solid; border-color: var(--bases-table-border-color); border-width: var(--bases-header-border-width);
+  display: flex; align-items: center;
+}
+.bases-toolbar { display: flex; align-items: center; gap: 2px; width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; font-size: var(--font-ui-small, 13px); }
+.bases-toolbar-spacer { flex: 1 1 auto; }
+.bases-toolbar-item .text-icon-button {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 4px;
+  color: var(--text-muted); cursor: default; user-select: none;
+}
+.bases-toolbar-item .text-icon-button:hover { background: var(--bases-table-header-background-hover); color: var(--text-normal); }
+.bases-toolbar-item[aria-disabled="true"] .text-icon-button { opacity: .85; }
+.bases-toolbar-item .text-button-icon { display: inline-flex; width: 16px; height: 16px; }
+.bases-toolbar-item .text-button-icon:empty { display: none; }
+.bases-toolbar-item .text-button-icon svg { width: 16px; height: 16px; }
+.bases-toolbar-item .text-button-label { display: var(--bases-toolbar-label-display); }
+.bases-toolbar-views-menu .text-button-label { color: var(--text-normal); font-weight: 600; }
+.bases-toolbar-result-count .text-button-label { color: var(--text-muted); }
+.toolbar-badge { display: var(--bases-toolbar-badge-display); }
+/* BASES-UI-38: narrow window -> icon-only items except the switcher and the count */
+@media (max-width: 800px) {
+  .bases-toolbar-item:not(.bases-toolbar-views-menu):not(.bases-toolbar-result-count) .text-button-label { display: none; }
+}
+.bases-notice { flex: 0 0 auto; padding: 4px 12px; font-size: var(--font-ui-small, 13px); color: var(--text-muted); }
+.bases-error { flex: 0 0 auto; padding: 8px 12px; color: var(--text-error, var(--text-normal)); font-size: var(--font-ui-small, 13px); white-space: pre-wrap; }
+.bases-table-host { flex: 1 1 auto; min-height: 0; position: relative; display: flex; }
+.bases-table-host[hidden] { display: none; }
+
+/* the table (BASES-UI-16): .bases-view is THE scroll container */
+/* E2E-3 parity (goal bases-p7): stock computes --bases-view-padding 0 and --bases-embed-border-width 1px ON .bases-view;
+   the body defaults (0 0 60px / 0px) apply above it, e.g. on the toolbar. The view takes its padding from the value
+   its container computes, so the layout is unchanged and a theme override of --bases-view-padding still applies. */
+.bases-view-content { --os-bases-view-pad: var(--bases-view-padding); }
+/* theme sweep (goal bases-p7, ui-f13 at 800 px): stock's .bases-view spans the leaf's full width (cards 356..776 in a
+   344..800 pane = 2 columns at 800 px). The plugin-view host's 12 px side padding (.os-pv > .view-content) cost 24 px
+   and dropped the cards to 1 column; a Bases leaf keeps only the vertical 8 px. */
+.os-pv > .view-content.bases-view-content { padding: 8px 0; }
+.bases-view {
+  --bases-view-padding: 0; --bases-embed-border-width: 1px;
+  flex: 1 1 auto; min-height: 0; overflow: auto; position: relative;
+  font-size: var(--bases-table-font-size); padding: var(--os-bases-view-pad);
+  border: var(--bases-table-container-border-width) solid var(--bases-table-border-color);
+  border-radius: var(--bases-table-container-border-radius);
+  box-sizing: border-box;
+}
+.bases-thead, .bases-table-container, .bases-table-summary { min-width: var(--bases-min-width, 100%); }
+.bases-view .bases-tr { display: grid; grid-template-columns: var(--bases-grid, 1fr); height: var(--bases-table-row-height); box-sizing: border-box; width: 100%; }
+/* UI-17: sticky header while the view scrolls */
+.bases-thead { position: sticky; top: 0; z-index: 2; background: var(--bases-table-header-background); }
+.bases-thead .bases-tr { border-bottom: var(--bases-table-row-border-width) solid var(--bases-table-border-color); }
+.bases-thead .bases-td { position: relative; color: var(--bases-table-header-color); font-weight: var(--bases-table-header-weight); }
+.bases-thead .bases-td:hover { background: var(--bases-table-header-background-hover); }
+.bases-table-header { display: flex; align-items: center; height: 100%; padding: 0 8px; box-sizing: border-box; min-width: 0; }
+.bases-table-header-label { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.bases-table-header-icon { display: var(--bases-table-header-icon-display); font-style: italic; color: var(--text-faint); }
+.bases-table-header-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-table-header-sort { flex: 0 0 auto; }
+.bases-table-header-resizer { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; z-index: 1; }
+.bases-table-header-resizer.is-active { background: var(--interactive-accent, var(--text-accent)); }
+.bases-table { position: relative; }
+.bases-tbody { position: relative; width: 100%; }
+.bases-tbody > .bases-tr { position: absolute; top: 0; left: 0; right: 0; contain: layout paint; will-change: transform; }
+.bases-tbody > .bases-tr[hidden] { display: none; }
+.bases-view .bases-td { min-width: 0; overflow: hidden; border-right: var(--bases-table-column-border-width) solid var(--bases-table-border-color); box-sizing: border-box; }
+.bases-view .bases-td:last-child { border-right: 0; }
+.bases-tbody > .bases-tr { border-bottom: var(--bases-table-row-border-width) solid var(--bases-table-border-color); }
+.bases-tbody > .bases-tr:hover { background: var(--bases-table-row-background-hover); }
+.bases-table-cell {
+  height: 100%; display: flex; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-normal);
+}
+.bases-table-cell.mod-number { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.bases-table-cell .internal-link { color: var(--text-accent, var(--link-color)); text-decoration: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.bases-table-cell .internal-link:hover { text-decoration: underline; }
+.bases-table-cell .internal-link.is-unresolved { opacity: .7; cursor: default; }
+.bases-table-cell .multi-select-container { display: flex; gap: 4px; overflow: hidden; }
+.bases-table-cell .multi-select-pill { padding: 0 6px; border-radius: 10px; background: var(--bases-table-group-background); color: var(--text-normal); white-space: nowrap; line-height: 20px; }
+.bases-table-cell input[type=checkbox] { margin: 0; pointer-events: none; }
+.bases-table-cell .bases-image { max-height: calc(var(--bases-table-row-height) - 6px); max-width: 100%; object-fit: contain; }
+.bases-image-blocked { color: var(--text-faint); font-style: italic; border: 1px dashed var(--bases-table-border-color); border-radius: 3px; padding: 0 4px; line-height: 18px; }
+.bases-cell-error { color: var(--text-error, var(--text-muted)); }
+/* UI-23: non-md rows muted */
+.bases-tbody > .bases-tr.mod-muted .bases-table-cell { color: var(--text-faint); }
+.bases-tbody > .bases-tr.mod-muted .internal-link { color: var(--text-muted); }
+/* UI-47: grouped table, full-width group heading rows */
+.bases-tbody > .bases-tr.bases-group-heading { display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--bases-table-group-background); }
+.bases-group-property { display: var(--bases-group-heading-property-display); color: var(--bases-group-heading-property-color); font-size: var(--bases-group-heading-property-size); font-weight: var(--bases-group-heading-property-weight); }
+.bases-group-value { font-size: var(--bases-group-heading-value-size); font-weight: var(--bases-group-heading-value-weight); color: var(--text-normal); }
+/* UI-19: summaries aligned to the columns, at the bottom */
+.bases-table-summary { position: sticky; bottom: 0; z-index: 2; background: var(--bases-table-summary-background); border-top: var(--bases-table-row-border-width) solid var(--bases-table-border-color); }
+.bases-table-summary[hidden] { display: none; }
+.bases-table-summary-cell .summary-content, .bases-table-group-summary .summary-content { padding: 0 8px; height: 100%; display: flex; align-items: center; justify-content: flex-end; color: var(--text-muted); white-space: nowrap; overflow: hidden; }
+.bases-table-summary-cell:hover { background: var(--bases-table-summary-background-hover); }
+/* Settings › Bases */
+.bases-set-note { color: var(--text-muted); font-size: var(--font-ui-small, 13px); }
+
+/* goal bases-p3: toolbar menus (BASES-UI-8..14, 55; DOM = the stock menu captures, run8-menus.json).
+   Theme variables only (UI-36). */
+.bases-toolbar-item.has-active-menu .text-icon-button, .bases-toolbar-item.is-active .text-icon-button { background: var(--bases-table-header-background-hover); color: var(--text-normal); }
+.bases-toolbar-item.has-active-menu .text-icon-button { color: var(--text-accent, var(--interactive-accent)); }
+.menu.bases-toolbar-menu {
+  position: fixed; z-index: var(--layer-menu, 60); display: flex; flex-direction: column; box-sizing: border-box;
+  min-width: 220px; max-width: min(520px, 96vw); padding: 0;
+  background: var(--menu-background, var(--background-primary, var(--bg-base)));
+  border: var(--menu-border-width, 1px) solid var(--menu-border-color, var(--background-modifier-border, var(--border)));
+  border-radius: var(--menu-radius, 8px); box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover));
+  font-size: var(--font-ui-small, 13px); color: var(--text-normal);
+}
+.bases-toolbar-filter-menu { width: var(--bases-filter-menu-width); }
+.bases-toolbar-menu .menu-grabber, .bases-toolbar-menu .modal-header { display: none; }
+.bases-toolbar-menu .menu-scroll { overflow: hidden auto; padding: 6px; min-height: 0; }
+.bases-toolbar-menu-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; min-height: 26px; box-sizing: border-box; border-radius: var(--radius-s, 4px); cursor: default; }
+.bases-toolbar-menu-item:hover, .bases-toolbar-menu-item.is-selected { background: var(--background-modifier-hover, var(--bases-table-header-background-hover)); }
+.bases-toolbar-menu-item.mod-hidden { opacity: .5; pointer-events: none; }
+.bases-toolbar-menu-item.mod-warning { color: var(--text-error, var(--text-normal)); }
+.bases-toolbar-menu-item-info { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.bases-toolbar-menu-item-info-icon, .bases-toolbar-menu-item-icon { display: inline-flex; width: 16px; height: 16px; color: var(--text-muted); flex: 0 0 auto; }
+.bases-toolbar-menu-item-info-icon svg, .bases-toolbar-menu-item-icon svg, .bases-toolbar-menu .clickable-icon svg { width: 16px; height: 16px; }
+.bases-toolbar-menu-item-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bases-toolbar-menu-item.mod-implicit:not(:has(input:checked)) .bases-toolbar-menu-item-name { color: var(--text-muted); }
+.bases-toolbar-menu-item input[type="checkbox"] { margin: 0; flex: 0 0 auto; }
+.bases-toolbar-menu .search-input-container { position: relative; margin: 0 0 6px; }
+.bases-toolbar-menu .search-input-container input { width: 100%; box-sizing: border-box; padding: 4px 8px; }
+.bases-toolbar-menu .suggestion-group + .suggestion-group { border-top: 1px solid var(--background-modifier-border, var(--border)); margin-top: 4px; padding-top: 4px; }
+.bases-toolbar-menu-actions { border-top: 1px solid var(--background-modifier-border, var(--border)); margin-top: 4px; padding-top: 4px; }
+.bases-toolbar-menu-form .input-row { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 8px; }
+.bases-view-config .input-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.bases-toolbar-menu-form .input-row-label { color: var(--text-normal); }
+.bases-toolbar-menu-form input[type="number"], .bases-toolbar-menu-form input[type="text"] { width: 100%; box-sizing: border-box; }
+/* every lucide icon in a toolbar menu is 16 px (the svgs carry only a viewBox: unsized they fill the menu width) */
+.bases-toolbar-menu svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.bases-toolbar-menu .clickable-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; border-radius: var(--radius-s, 4px); color: var(--text-muted); }
+.bases-toolbar-section-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px 8px; font-weight: 600; }
+.bases-toolbar-section-header .collapse-icon { display: inline-flex; color: var(--text-muted); }
+.bases-toolbar-section-header .collapse-icon.is-collapsed svg { transform: rotate(-90deg); }
+.bases-toolbar-section-header .flair { margin-left: auto; color: var(--text-muted); font-weight: normal; }
+/* filter editor (BASES-UI-11): compact rows — conjunction | property operator value | actions */
+.bases-query-container { padding: 0 4px 6px; }
+.filter-group { display: flex; flex-direction: column; gap: 6px; }
+.filter-group-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.filter-group-header-actions, .filter-row-actions { display: flex; gap: 2px; flex: 0 0 auto; }
+.filter-group-statements { display: flex; flex-direction: column; gap: 6px; }
+.filter-group .filter-group { padding-left: 8px; border-left: 1px solid var(--background-modifier-border, var(--border)); }
+.filter-row { display: flex; align-items: flex-start; gap: 6px; }
+.filter-row > .conjunction { flex: 0 0 44px; line-height: 24px; color: var(--text-muted); }
+.filter-statement { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.filter-expression { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.filter-lhs-container, .filter-rhs-container { display: flex; flex: 1 1 0; min-width: 0; }
+.filter-expression select, .filter-expression input { min-width: 0; max-width: 100%; }
+.filter-rhs-container input { width: 100%; box-sizing: border-box; background: var(--bases-filter-input-background); }
+.formula-editor-container { flex: 1 1 auto; min-width: 0; }
+.formula-editor-container textarea, .formula-editor-container input { width: 100%; box-sizing: border-box; }
+.filter-row-error { flex-basis: 100%; color: var(--text-error, var(--text-normal)); font-size: var(--font-ui-smaller, 12px); }
+.filter-group-footer { display: flex; flex-wrap: wrap; gap: 4px; }
+.base-toolbar-sort-item { display: flex; align-items: center; gap: 6px; padding: 0 4px 6px; }
+.bases-sort-property-container { display: flex; gap: 0; flex: 1 1 auto; }
+.bases-sort-property-container select { min-width: 0; }
+.bases-sort-handle { cursor: grab; color: var(--text-faint, var(--text-muted)); }
+.bases-group-count { color: var(--text-muted); }
+.bases-add-group-input { margin: 4px 8px; width: calc(100% - 16px); box-sizing: border-box; }
+.bases-search-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: var(--bases-table-row-border-width) solid var(--bases-table-border-color); }
+.bases-search-row .search-input-container { flex: 1 1 auto; }
+.bases-search-row .search-input-container input { width: 100%; box-sizing: border-box; }
+.bases-search-count { color: var(--text-muted); font-size: var(--font-ui-small, 13px); white-space: nowrap; }
+/* properties picker (BASES-UI-12): the property list scrolls, Find or create stays on top and the actions
+   (Add formula / Hide all) stay at the bottom, always in view */
+.bases-toolbar-properties-menu .menu-scroll { display: flex; flex-direction: column; overflow: hidden; }
+.bases-toolbar-properties-menu .bases-toolbar-menu-container { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.bases-toolbar-properties-menu .bases-toolbar-items { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
+.bases-toolbar-properties-menu .bases-toolbar-menu-actions { flex: 0 0 auto; }
+/* goal bases-p4: cell editing (bases-cells.js, BASES-UI-20/43/59). The row has paint containment, so the editor,
+   its pills and its inline error stay inside the cell box */
+.bases-tbody .bases-td:focus { outline: none; }
+.bases-tbody .bases-td.is-selected { box-shadow: inset 0 0 0 2px var(--interactive-accent, var(--text-accent)); }
+.bases-tbody .bases-td.is-editing { box-shadow: inset 0 0 0 2px var(--interactive-accent, var(--text-accent)); background: var(--background-primary); }
+.bases-tbody .bases-td.is-readonly { cursor: default; }
+.bases-table-cell.bases-cell-editing { padding: 0 2px; position: relative; overflow: hidden; }
+.bases-cell-editor { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 100%; position: relative; }
+.bases-cell-editor input.metadata-input { width: 100%; min-width: 0; height: calc(100% - 4px); border: 0; outline: none; background: transparent; color: var(--text-normal); font: inherit; padding: 0 6px; box-shadow: none; }
+.bases-cell-editor .multi-select-container { display: flex; align-items: center; gap: 4px; overflow: hidden; flex: 1 1 auto; min-width: 0; padding: 0 4px; }
+.bases-cell-editor .multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 10px; background: var(--bases-table-group-background); white-space: nowrap; line-height: 20px; }
+.bases-cell-editor .multi-select-pill-remove-button { cursor: pointer; color: var(--text-muted); padding-left: 2px; }
+.bases-cell-editor .multi-select-input { flex: 1 1 40px; min-width: 40px; border: 0; outline: none; background: transparent; color: var(--text-normal); font: inherit; }
+.bases-cell-editor.has-error input { color: var(--text-error, var(--text-normal)); }
+.bases-cell-editor-error { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--font-ui-smaller, 12px); color: var(--text-on-accent, #fff); background: var(--background-modifier-error, var(--text-error, #c33)); border-radius: 4px; padding: 0 6px; line-height: 18px; pointer-events: none; }
+.bases-cell-editor-error[hidden] { display: none; }
+/* SEM-17 conflict prompt: keep mine / take theirs */
+.bases-cell-conflict { position: fixed; inset: 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; }
+.bases-cell-conflict .modal-bg { position: absolute; inset: 0; background: var(--background-modifier-cover, rgba(0, 0, 0, .4)); }
+.bases-cell-conflict .modal { position: relative; max-width: 420px; padding: 16px 20px; border-radius: 8px; background: var(--modal-background, var(--background-primary)); border: 1px solid var(--modal-border-color, var(--background-modifier-border)); }
+.bases-cell-conflict .modal-title { font-weight: 600; margin-bottom: 8px; }
+.bases-cell-conflict .modal-button-container { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* ---------------------------------------------------------------- cards (goal bases-p5, BASES-UI-24..29)
+   Geometry mirrors bases-cards.js (virtual flow: every card of a layout has the same height):
+   padding/gap 12 px, title block 35 px, one property (label + value) 48 px, cover = ratio × width. */
+.bases-cards-view, .bases-list-view { padding: 0; }
+.bases-flow-head { height: 0; overflow: hidden; }
+.bases-cards-container { background: var(--bases-cards-container-background); width: 100%; }
+.bases-cards-item {
+  box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--bases-cards-background); border-radius: var(--bases-cards-radius);
+  box-shadow: var(--bases-cards-shadow); font-size: var(--bases-cards-font-size);
+  corner-shape: var(--bases-cards-corner-shape);
+}
+.bases-cards-item:hover { box-shadow: var(--bases-cards-shadow-hover); }
+.bases-cards-item.is-loading { background: var(--bases-cards-background); }
+.bases-cards-cover {
+  flex: 0 0 auto; position: relative; overflow: hidden; width: 100%;
+  background-color: var(--bases-cards-cover-background);
+  border-bottom: var(--bases-cards-border-width) solid var(--bases-table-border-color);
+}
+.bases-cards-cover > img.bases-image { display: block; width: 100%; height: 100%; max-width: none; max-height: none; }
+.bases-cards-cover.mod-cover > img.bases-image { object-fit: cover; }
+.bases-cards-cover.mod-contain > img.bases-image { object-fit: contain; }
+.bases-cards-cover.mod-color { border-bottom-color: transparent; }
+.bases-image-blocked.mod-cover { display: block; position: absolute; inset: 0; border: 0; border-radius: 0; padding: 0; }
+.bases-cards-property { flex: 0 0 auto; padding: 0 8px; min-width: 0; }
+.bases-cards-property.mod-title { height: 35px; padding-top: 7px; box-sizing: border-box; cursor: pointer; }
+.bases-cards-property.mod-title .bases-cards-label { display: none; }
+.bases-cards-property.mod-title .bases-cards-line { font-weight: var(--font-semibold, 600); line-height: 24px; height: 24px; color: var(--text-normal); }
+.bases-cards-label { margin-top: 2px; line-height: 20px; height: 20px; font-size: var(--font-ui-smaller, 12px); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-cards-line { line-height: 20px; height: 20px; padding-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-normal); }
+.bases-cards-line.mod-empty { color: var(--text-faint); }
+.bases-cards-line.mod-checkbox { display: flex; align-items: center; }
+.bases-cards-line .multi-select-container { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+.bases-cards-item.mod-muted .bases-cards-property.mod-title .bases-cards-line { color: var(--text-muted); }
+
+/* ---------------------------------------------------------------- list (goal bases-p5, BASES-UI-30) */
+.bases-list-container { width: 100%; }
+.bases-list-item { box-sizing: border-box; font-size: var(--bases-table-font-size); line-height: 24px; overflow: hidden; }
+.bases-list-item-properties { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-list-item.mod-indent .bases-list-item-properties { white-space: normal; display: flex; flex-direction: column; }
+.bases-list-item.mod-indent .bases-list-property:not(.mod-first) { height: 24px; padding-left: 22px; margin-left: 5px; border-left: 1px solid var(--indentation-guide-color, var(--bases-table-border-color)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-list-property { display: inline; }
+.bases-list-property .list-bullet { display: inline-block; width: 22px; text-align: center; vertical-align: middle; }
+.bases-list-property .list-bullet::after { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--list-marker-color, var(--text-faint)); vertical-align: middle; }
+.bases-list-property .list-number { display: inline-block; min-width: 22px; padding-right: 4px; text-align: right; color: var(--list-marker-color, var(--text-muted)); }
+.bases-list-property .bases-rendered-value { display: inline; }
+.bases-list-property .bases-rendered-value.mod-checkbox input { vertical-align: middle; margin: 0; }
+.bases-list-separator { white-space: pre; color: var(--text-normal); }
+.bases-list-item.mod-muted .internal-link { opacity: 0.75; }
+.bases-cards-container > .bases-group-heading, .bases-list-container > .bases-group-heading {
+  display: flex; align-items: flex-end; gap: 8px; padding: 0 0 6px; box-sizing: border-box;
+}
+
+/* embeds (goal bases-p5, BASES-UI-32..35): a ```base fence or ![[x.base]] / ![[x.base#View]] inside a note, in live
+   preview and reading. The block grows to its content: no inner vertical scrollbar, the header is not sticky, the NOTE
+   scrolls and the rows are bound against the note scroller (§4.6). Theme variables only (UI-36) */
+.bases-embed {
+  display: block; position: relative; margin: 0.5em 0; text-align: start; white-space: normal;
+  border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m, 8px);
+  background: var(--background-primary); color: var(--text-normal); font-size: var(--font-text-size, 16px);
+}
+.bases-embed > .bases-view-content { display: block; overflow: visible; }
+.bases-embed .bases-table-host { display: block; }
+.bases-embed .bases-view.is-embedded { flex: none; height: auto; min-height: 0; overflow-x: auto; overflow-y: hidden; border: 0; border-radius: 0; padding: 0; }
+.bases-embed .is-embedded .bases-thead, .bases-embed .is-embedded .bases-table-summary { position: static; }
+/* goal bases-p5 UI-33: "Edit this block" (</>) = the last toolbar item of a fence embed, always visible (stock e00) */
+.bases-embed .edit-block-button {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; margin-inline-start: 4px;
+  width: 26px; height: 26px; border-radius: 4px; color: var(--text-muted); cursor: pointer;
+}
+.bases-embed .edit-block-button svg { width: 16px; height: 16px; }
+.bases-embed .edit-block-button:hover, .bases-embed .edit-block-button:focus-visible { color: var(--text-normal); background: var(--background-modifier-hover); }
+.bases-embed.is-cut { min-height: 0; border: 0; margin: 0; }
+
+/* Kanban (goal bases-p5a, BASES-UI-49..53). Geometry from the r5 1.15.0 stock shots (fmt-kb-KB1): 12 px board
+   padding, 280 px columns 8 px apart, full height with the + New footer at the bottom, 8 px column padding, cards
+   with the cards-view surface. Theme variables only (UI-36) */
+.bases-view.bases-kanban-view { display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 0; border-radius: 0; }
+.bases-kanban-head { flex: none; height: 0; }
+.bases-kanban-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bases-kanban-container {
+  flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; gap: 8px; padding: 12px;
+  overflow-x: auto; overflow-y: hidden; box-sizing: border-box; outline: none;
+}
+.bases-kanban-container.is-empty { align-items: center; justify-content: center; }
+.bases-kanban-column {
+  flex: 0 0 280px; width: 280px; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box;
+  background: var(--background-primary-alt); border: 1px solid var(--bases-table-border-color); border-radius: 8px;
+}
+.bases-kanban-column-header {
+  flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 8px 0 12px; box-sizing: border-box;
+  cursor: grab; border-radius: 8px 8px 0 0; outline: none;
+}
+.bases-kanban-column-header .bases-group-heading { display: block; min-width: 0; padding: 0; }
+.bases-kanban-column-header .bases-group-value {
+  font-size: var(--bases-group-heading-value-size); font-weight: var(--bases-group-heading-value-weight);
+  color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bases-kanban-column-count { font-size: var(--font-ui-small, 13px); color: var(--text-muted); }
+.bases-kanban-column-create { margin-inline-start: auto; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border-radius: 4px; color: var(--text-muted); cursor: pointer; opacity: 0; }
+.bases-kanban-column-create svg { width: 16px; height: 16px; }
+.bases-kanban-column:hover .bases-kanban-column-create, .bases-kanban-column-create:focus-visible { opacity: 1; }
+.bases-kanban-column-create:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.bases-kanban-column-header:focus-visible { box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus, var(--interactive-accent)); }
+.bases-kanban-column-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.bases-kanban-column-inner { display: flex; flex-direction: column; gap: 8px; padding: 0 8px 8px; }
+.bases-kanban-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 8px 9px 10px; box-sizing: border-box; cursor: grab;
+  background: var(--bases-cards-background); border-radius: var(--bases-cards-radius); box-shadow: var(--bases-cards-shadow);
+  font-size: var(--bases-cards-font-size); outline: none; user-select: none;
+}
+.bases-kanban-card:hover { box-shadow: var(--bases-cards-shadow-hover); }
+.bases-kanban-card:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--interactive-accent)); }
+.bases-kanban-card-property { display: flex; flex-direction: column; min-width: 0; }
+.bases-kanban-card-property.mod-title { font-size: 1.07em; font-weight: 600; color: var(--text-normal); }
+.bases-kanban-card-label { font-size: 0.93em; color: var(--text-muted); line-height: 19px; }
+.bases-kanban-card-line { line-height: 19px; color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bases-kanban-card-line .bases-rendered-value { display: inline; }
+.bases-kanban-card-line .bases-rendered-value.bases-table-cell { padding: 0; }
+.bases-kanban-card-property.mod-title .internal-link { color: var(--text-normal); text-decoration: none; }
+.bases-kanban-column-more { font-size: var(--font-ui-small, 13px); color: var(--text-muted); padding: 2px 4px; }
+.bases-kanban-column-footer { flex: none; padding: 6px 8px 8px; }
+.bases-kanban-column-footer .text-icon-button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px;
+  color: var(--text-muted); font-size: var(--font-ui-small, 13px); cursor: pointer; }
+.bases-kanban-column-footer .text-icon-button:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.bases-kanban-column-footer .text-button-icon svg { width: 16px; height: 16px; vertical-align: middle; }
+/* drag feedback (UI-52): the dragged element fades in place, a ghost follows the pointer, the target column is outlined */
+.bases-kanban-card.is-dragging, .bases-kanban-column-header.is-dragging { opacity: 0.4; }
+.bases-kanban-card.is-lifted { box-shadow: 0 0 0 2px var(--interactive-accent); }
+.bases-kanban-column.is-drop-target { box-shadow: 0 0 0 2px var(--interactive-accent); }
+.bases-kanban-column.is-drop-before { box-shadow: -5px 0 0 -2px var(--interactive-accent); }
+.bases-kanban-column.is-drop-after { box-shadow: 5px 0 0 -2px var(--interactive-accent); }
+.bases-kanban-container.is-dragging, .bases-kanban-container.is-dragging * { cursor: grabbing; }
+.bases-kanban-ghost { position: fixed; z-index: var(--layer-dragged-item, 80); pointer-events: none; opacity: 0.85; margin: 0;
+  background: var(--bases-cards-background); border-radius: var(--bases-cards-radius); box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.2)); }
+/* empty states (UI-51) */
+.bases-kanban-placeholder { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--text-muted); }
+.bases-kanban-placeholder-title { font-size: 1.1em; font-weight: 600; color: var(--text-normal); }
+.bases-kanban-placeholder-text { font-size: var(--font-ui-small, 13px); }
+.bases-kanban-placeholder .text-icon-button.mod-pill { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 4px 12px;
+  border-radius: 999px; border: 1px solid var(--background-modifier-border); color: var(--text-normal); cursor: pointer; font-size: var(--font-ui-small, 13px); }
+.bases-kanban-placeholder .text-icon-button.mod-pill svg { width: 14px; height: 14px; vertical-align: middle; }
+.bases-kanban-placeholder .text-icon-button.mod-pill:hover { background: var(--background-modifier-hover); }
+/* in an embed the board grows to its content (UI-35): columns as tall as their cards */
+.bases-embed .bases-view.bases-kanban-view.is-embedded { height: auto; }
+.bases-embed .is-embedded .bases-kanban-container { overflow-y: visible; }
+.bases-embed .is-embedded .bases-kanban-column-content { overflow: visible; }
+.bases-kanban-move .modal-content { margin-bottom: 12px; }

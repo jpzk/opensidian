@@ -297,12 +297,23 @@
           // plugin's half-done onload. The pane stays blank (loadActive hid the rest); mountHeld builds it after.
           if (!r && holdMount && heldTypes.has(t.utype)) return true;
           if (!r) { const st = t.raw && t.raw.state; r = makeView(t, t.utype, st && st.state); if (!r) return false; }
+          r.shown = true;                 // sweepShown: this view was its tab's content once
           const ce = r.view.containerEl;
           if (ce.parentNode !== g.content) g.content.appendChild(ce);
           for (const x of g.content.querySelectorAll(":scope > .os-pv")) x.hidden = x !== ce;
           ce.hidden = false;
           d.touch();
           return true;
+        },
+        /* main.js loadActive: a plugin-view tab the app CLOSED (ctrl+w, close others, group collapse) closes its view
+           (onClose + unload) now. focusTick sweeps too, but only while the plugin model is on: in restricted mode
+           (core plugins only) a closed tab's view stayed mounted for good. Only recs that were shown: a view still
+           being opened (makeView before its tab is inserted) is never touched here */
+        sweepShown() {
+          if (!recs.size) return;
+          const live = new Set();
+          for (const g of M().groups()) for (const t of g.tabs) live.add(t);
+          for (const [t, r] of [...recs]) if (r.shown && !r.side && !live.has(t)) closeRec(r);
         },
         hide(g, t) {                    // main.js loadActive: whatever g shows next, other plugin views go
           if (!g || !g.content || !recs.size) return;
@@ -456,7 +467,14 @@
         }
         get direction() { if (this._k === "free") return this._n.direction; const n = this._k === "split" ? this._n : this._k === "root" ? (S() || {}).root : null; return n && n.dir === "col" ? "horizontal" : "vertical"; }
       }
+      /* stock: a workspace container (the main window's WorkspaceRoot, a popout's WorkspaceWindow) carries a
+         .component, a loaded Component that lives as long as the window; plugins hang per-window helpers on it
+         (ophidian PerWindowComponent, hover-editor 0.11.31 forContainer: f.component.addChild(...), T2 0910-dev
+         plgi18nreal hover=0). Popouts are design-gated, so every container here is the main window: ONE
+         Component, made and loaded on first read, kept across a new root object (changeLayout / newRoot). */
+      let mainComp = null;
       class WorkspaceContainer extends WorkspaceSplit {
+        get component() { if (!mainComp) { mainComp = new Component(); mainComp.load(); } return mainComp; }
         get doc() { const el = this.containerEl; return (el && el.ownerDocument) || document; }
         get win() { return this.doc.defaultView || window; }
       }
@@ -1069,13 +1087,25 @@
           const ms = Number(waitTime) > 0 ? Number(waitTime) : 0;
           p.showT = setTimeout(() => popShow(this), ms);
         }
+        // hover-editor 0.11.31 (and any ophidian-style plugin) builds its popover WITHOUT this constructor:
+        // `class extends mixin(HoverPopover)` where the mixin returns Object.setPrototypeOf(new Component, new.target.prototype),
+        // then assigns this.hoverEl = createDiv(...) and reads it back. Stock's hoverEl / state are plain fields, so that
+        // works there; here the accessors had no record -> the write was dropped, hoverEl read undefined
+        // (J12g [pi18r-err] 'E.addEventListener', hover-editor main.js:14:24379). A write ADOPTS such an instance.
         get hoverEl() { const p = pops.get(this); return p ? p.el : undefined; }
-        set hoverEl(el) { const p = pops.get(this); if (p && el instanceof HTMLElement) p.el = el; }
+        set hoverEl(el) { const p = popRec(this); if (el instanceof HTMLElement) p.el = el; }
         get state() { const p = pops.get(this); return p ? p.state : undefined; }
-        set state(s) { const p = pops.get(this); if (p) p.state = s; }
+        set state(s) { popRec(this).state = s; }
         onShow() {}
         onHide() {}
         hide() { popHide(this); }
+      }
+      // the record of a popover that never ran the HoverPopover constructor (see hoverEl): no element, no timers,
+      // no target listeners of ours - the subclass owns all of that; popHide still releases it
+      function popRec(hp) {
+        let p = pops.get(hp);
+        if (!p) { p = { el: null, state: PopoverState.Showing, parent: null, target: null, pos: null, showT: null, hideT: null, off: [] }; pops.set(hp, p); }
+        return p;
       }
       function popShow(hp) {
         const p = pops.get(hp); if (!p) return;
@@ -1126,7 +1156,7 @@
         const shown = p.state !== PopoverState.Showing;
         p.state = PopoverState.Hidden;
         for (const f of p.off.splice(0)) try { f(); } catch (_) {}
-        p.el.remove();
+        if (p.el) p.el.remove();
         if (p.parent && p.parent.hoverPopover === hp) p.parent.hoverPopover = null;
         if (shown) safe("hover popover onHide", () => hp.onHide());
         safe("hover popover unload", () => hp.unload());
@@ -1135,6 +1165,7 @@
       // [pview:<n types>|<type>@<where><+ shown|- hidden>,...] — where: t<pane index> main-area tab, r / l sidebar
       // <n types> counts plugin view types: a core plugin's own (factory tagged opensidian.coreView) is not one
       const CORE_VIEW = Symbol.for("opensidian.coreView");
+      /*#census-fn*/
       function censusTok() {
         const nt = [...types.values()].filter(t => !(t.factory && t.factory[CORE_VIEW])).length;
         if (!nt && !recs.size && !sides.length) return "";
@@ -1720,6 +1751,12 @@
     const PM = {
       fileMenu(m, name, source) {
         const f = files.get(name + ".md");
+        return f instanceof TFile ? menuHook("file-menu", m, [f, source || "file-explorer-context-menu", null]) : 0;
+      },
+      /* #611: any vault FILE by its path (a note, a canvas, an image, audio, PDF, an unknown attachment): the one
+         file menu (main.js fileMenuRows) fires "file-menu" once per menu with that TFile, for every type */
+      filePathMenu(m, path, source) {
+        const f = files.get(normalizePath(String(path || "")));
         return f instanceof TFile ? menuHook("file-menu", m, [f, source || "file-explorer-context-menu", null]) : 0;
       },
       /* an explorer FOLDER row: "file-menu" with its TFolder (templater "Create new note from template") */

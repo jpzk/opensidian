@@ -145,7 +145,8 @@ struct FileAttributeTagInfo {
     reparse_tag: u32,
 }
 
-/// the reparse class of an OPENED object, read by handle (FILE_ATTRIBUTE_TAG_INFO)
+/// the reparse class of an OPENED object, read by handle (FILE_ATTRIBUTE_TAG_INFO, or the
+/// plain attributes where the volume has no tags: see `reparse_class`)
 fn reparse_of(f: &File) -> io::Result<Reparse> {
     #[link(name = "kernel32")]
     extern "system" {
@@ -161,13 +162,29 @@ fn reparse_of(f: &File) -> io::Result<Reparse> {
             std::mem::size_of::<FileAttributeTagInfo>() as u32,
         )
     };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+    let tag_info = if ok == 0 { Err(io::Error::last_os_error()) } else { Ok((info.file_attributes, info.reparse_tag)) };
+    reparse_class(tag_info, || f.metadata().map(|m| m.file_attributes()))
+}
+
+const ERROR_INVALID_PARAMETER: i32 = 87;
+
+/// `tag_info` = what FILE_ATTRIBUTE_TAG_INFO answered. A volume without reparse points (exFAT,
+/// FAT32: USB drives, SD cards) refuses that class with ERROR_INVALID_PARAMETER; it then falls
+/// back to the plain attributes (GetFileInformationByHandle, `attrs`), which every volume
+/// answers: no reparse bit = not a reparse point. A reparse bit whose tag cannot be read is
+/// taken as a link, so the open is refused (fail closed). Any other error stays an error.
+fn reparse_class(tag_info: io::Result<(u32, u32)>, attrs: impl FnOnce() -> io::Result<u32>) -> io::Result<Reparse> {
+    let (a, tag) = match tag_info {
+        Ok(t) => t,
+        Err(e) if e.raw_os_error() == Some(ERROR_INVALID_PARAMETER) => {
+            return Ok(if attrs()? & FILE_ATTRIBUTE_REPARSE_POINT == 0 { Reparse::No } else { Reparse::Link });
+        }
+        Err(e) => return Err(e),
+    };
+    if a & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
         return Ok(Reparse::No);
     }
-    Ok(tag_class(info.reparse_tag))
+    Ok(tag_class(tag))
 }
 
 /// 01-F2: open `path` with `open(flags)`, first with FILE_FLAG_OPEN_REPARSE_POINT so nothing is
@@ -865,6 +882,17 @@ pub struct PStat {
 }
 
 impl Vault {
+    /// pf-save: an O(1) "is this still the file I wrote" fingerprint (see unix.rs):
+    /// size + last-write and creation time in 100 ns ticks.
+    pub fn note_stamp(&self, rel: &Path) -> io::Result<String> {
+        let (d, leaf) = self.parent(rel, false)?;
+        let meta = fs::symlink_metadata(d.path.join(&leaf))?;
+        if is_reparse(&meta) || !meta.is_file() {
+            return Err(refused(rel, "not a regular file"));
+        }
+        Ok(format!("{}:{}:{}", meta.file_size(), meta.last_write_time(), meta.creation_time()))
+    }
+
     pub fn p_stat(&self, rel: &Path) -> io::Result<PStat> {
         let p = self.abs(rel);
         let meta = if rel.as_os_str().is_empty() {
@@ -1374,22 +1402,44 @@ struct SecurityAttributes {
     inherit: i32,
 }
 
+/// A security descriptor made from SDDL, freed on drop. `attrs()` is the SECURITY_ATTRIBUTES
+/// (not inheritable) a Create* call takes: the vault dirs here, the agent access pipe (mcp).
+pub struct Sddl {
+    sa: SecurityAttributes,
+}
+// SAFETY: the descriptor is only read after it is made, and freed once, on drop
+unsafe impl Send for Sddl {}
+unsafe impl Sync for Sddl {}
+
+impl Sddl {
+    pub fn new(sddl: &str) -> io::Result<Sddl> {
+        let s: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+        let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+        // SDDL_REVISION_1
+        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Sddl { sa: SecurityAttributes { n_length: std::mem::size_of::<SecurityAttributes>() as u32, sd, inherit: 0 } })
+    }
+    /// a pointer to the SECURITY_ATTRIBUTES, valid while `self` lives
+    pub fn attrs(&self) -> *const core::ffi::c_void {
+        &self.sa as *const SecurityAttributes as *const core::ffi::c_void
+    }
+}
+
+impl Drop for Sddl {
+    fn drop(&mut self) {
+        unsafe { LocalFree(self.sa.sd) };
+    }
+}
+
 fn create_dir_with_sddl(p: &Path, sddl: &str) -> io::Result<()> {
-    let s: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
-    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
-    // SDDL_REVISION_1
-    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+    let sd = Sddl::new(sddl)?;
+    let w = wide_z(p);
+    if unsafe { CreateDirectoryW(w.as_ptr(), sd.attrs() as *const SecurityAttributes) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    let sa = SecurityAttributes { n_length: std::mem::size_of::<SecurityAttributes>() as u32, sd, inherit: 0 };
-    let w = wide_z(p);
-    let ok = unsafe { CreateDirectoryW(w.as_ptr(), &sa) };
-    let err = if ok == 0 { Some(io::Error::last_os_error()) } else { None };
-    unsafe { LocalFree(sd) };
-    match err {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 /// Create a NEW vault directory (parents as needed, with their inherited ACL) whose own DACL is
@@ -1411,7 +1461,8 @@ const BROAD_SIDS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"]
 /// | WRITE_DAC | WRITE_OWNER | GENERIC_ALL | GENERIC_WRITE.
 const WRITE_BITS: u32 = 0x2 | 0x4 | 0x40 | 0x4_0000 | 0x8_0000 | 0x1000_0000 | 0x4000_0000;
 
-fn sid_string(sid: *const core::ffi::c_void) -> Option<String> {
+/// the string form ("S-1-5-21-…") of a SID; also the agent access pipe's owner checks (mcp)
+pub fn sid_string(sid: *const core::ffi::c_void) -> Option<String> {
     let mut out: *mut u16 = std::ptr::null_mut();
     if unsafe { ConvertSidToStringSidW(sid, &mut out) } == 0 || out.is_null() {
         return None;
@@ -1874,6 +1925,51 @@ mod tests {
         assert!(v.write_atomic(Path::new(&fs_), b"over", false).is_err());
         assert!(v.unlink(Path::new(&fs_)).is_err());
         assert_eq!(fs::read(root.join(".hidden-note.md")).unwrap(), b"hid");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// the fallback for a volume without reparse tags, on any machine: ERROR_INVALID_PARAMETER
+    /// reads the plain attributes (no reparse bit = No; the bit without a tag = Link, refused);
+    /// any other error, or a failing fallback, is still an error; a tag that was read decides
+    #[test]
+    fn a_volume_without_reparse_tags_falls_back_to_the_plain_attributes() {
+        let invalid = || Err(io::Error::from_raw_os_error(ERROR_INVALID_PARAMETER));
+        assert_eq!(reparse_class(invalid(), || Ok(0x20)).unwrap(), Reparse::No);
+        assert_eq!(reparse_class(invalid(), || Ok(0x20 | FILE_ATTRIBUTE_REPARSE_POINT)).unwrap(), Reparse::Link);
+        assert!(reparse_class(invalid(), || Err(io::Error::from_raw_os_error(5))).is_err());
+        let denied = reparse_class(Err(io::Error::from_raw_os_error(5)), || Ok(0x20)).unwrap_err();
+        assert_eq!(denied.raw_os_error(), Some(5), "only ERROR_INVALID_PARAMETER falls back");
+        assert_eq!(reparse_class(Ok((0x20, 0)), || panic!("not asked")).unwrap(), Reparse::No);
+        assert_eq!(reparse_class(Ok((FILE_ATTRIBUTE_REPARSE_POINT, 0xA000_000C)), || panic!("not asked")).unwrap(), Reparse::Link);
+        assert_eq!(reparse_class(Ok((FILE_ATTRIBUTE_REPARSE_POINT, 0x9000_001A)), || panic!("not asked")).unwrap(), Reparse::Data);
+    }
+
+    /// a vault on a volume without reparse points (exFAT, FAT32: USB drives, SD cards) is
+    /// read, written and listed. Such a volume answers FILE_ATTRIBUTE_TAG_INFO with
+    /// ERROR_INVALID_PARAMETER, which refused every open of the vault. Needs such a volume:
+    /// runs only with OPENSIDIAN_TEST_EXFAT_DIR set to a folder on one (it works in a fresh
+    /// sub-folder there and removes it).
+    #[test]
+    fn a_vault_on_a_volume_without_reparse_tags_reads_writes_and_lists() {
+        let Some(base) = std::env::var_os("OPENSIDIAN_TEST_EXFAT_DIR") else {
+            eprintln!("skipped: OPENSIDIAN_TEST_EXFAT_DIR is not set");
+            return;
+        };
+        let root = PathBuf::from(base).join(format!("opensidian-exfat-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("sub").join("a.md"), b"made outside").unwrap();
+        let v = Vault::open(&root).unwrap();
+        assert_eq!(v.read(Path::new("sub/a.md"), 64).unwrap(), b"made outside");
+        v.write_atomic(Path::new("sub/b.md"), b"written", false).unwrap();
+        assert_eq!(v.read(Path::new("sub/b.md"), 64).unwrap(), b"written");
+        let mut seen = Vec::new();
+        walk_tree(&root, 4, |e, _| {
+            seen.push(crate::vaultfs::rel_slash(&e.rel));
+            true
+        });
+        seen.sort();
+        assert_eq!(seen, ["sub", "sub/a.md", "sub/b.md"]);
         let _ = fs::remove_dir_all(&root);
     }
 }

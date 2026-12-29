@@ -1,0 +1,5 @@
+# corpus case 174: empty views list
+filters:
+  and:
+    - file.inFolder("Fx")
+views: []

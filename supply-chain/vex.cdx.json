@@ -127,200 +127,16 @@
       "name": "dompurify",
       "version": "3.4.17",
       "purl": "pkg:npm/dompurify@3.4.17"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cross-spawn@7.0.6",
+      "name": "cross-spawn",
+      "version": "7.0.6",
+      "purl": "pkg:npm/cross-spawn@7.0.6"
     }
   ],
   "vulnerabilities": [
-    {
-      "bom-ref": "vex:RUSTSEC-2024-0370",
-      "id": "RUSTSEC-2024-0370",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2024-0370.html"
-      },
-      "affects": [
-        {
-          "ref": "pkg:cargo/proc-macro-error@1.0.4"
-        }
-      ],
-      "analysis": {
-        "state": "in_triage",
-        "detail": "Unmaintained, transitive via gtk3-rs macros (build-time proc macro); no maintained drop-in upstream. Revisit by expiry.",
-        "response": [
-          "can_not_fix"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
-    {
-      "bom-ref": "vex:RUSTSEC-2025-0075",
-      "id": "RUSTSEC-2025-0075",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2025-0075.html"
-      },
-      "affects": [
-        {
-          "ref": "pkg:cargo/unic-char-range@0.9.0"
-        }
-      ],
-      "analysis": {
-        "state": "in_triage",
-        "detail": "Unmaintained, transitive via urlpattern (tauri). Revisit by expiry.",
-        "response": [
-          "can_not_fix"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
-    {
-      "bom-ref": "vex:RUSTSEC-2025-0080",
-      "id": "RUSTSEC-2025-0080",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2025-0080.html"
-      },
-      "affects": [
-        {
-          "ref": "pkg:cargo/unic-common@0.9.0"
-        }
-      ],
-      "analysis": {
-        "state": "in_triage",
-        "detail": "Unmaintained, transitive via urlpattern (tauri). Revisit by expiry.",
-        "response": [
-          "can_not_fix"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
-    {
-      "bom-ref": "vex:RUSTSEC-2025-0081",
-      "id": "RUSTSEC-2025-0081",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2025-0081.html"
-      },
-      "affects": [
-        {
-          "ref": "pkg:cargo/unic-char-property@0.9.0"
-        }
-      ],
-      "analysis": {
-        "state": "in_triage",
-        "detail": "Unmaintained, transitive via urlpattern (tauri). Revisit by expiry.",
-        "response": [
-          "can_not_fix"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
-    {
-      "bom-ref": "vex:RUSTSEC-2025-0098",
-      "id": "RUSTSEC-2025-0098",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2025-0098.html"
-      },
-      "affects": [
-        {
-          "ref": "pkg:cargo/unic-ucd-version@0.9.0"
-        }
-      ],
-      "analysis": {
-        "state": "in_triage",
-        "detail": "Unmaintained, transitive via urlpattern (tauri). Revisit by expiry.",
-        "response": [
-          "can_not_fix"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
-    {
-      "bom-ref": "vex:RUSTSEC-2025-0100",
-      "id": "RUSTSEC-2025-0100",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2025-0100.html"
-      },
-      "affects": [
-        {
-          "ref": "pkg:cargo/unic-ucd-ident@0.9.0"
-        }
-      ],
-      "analysis": {
-        "state": "in_triage",
-        "detail": "Unmaintained, transitive via urlpattern (tauri). Revisit by expiry.",
-        "response": [
-          "can_not_fix"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
-    {
-      "bom-ref": "vex:RUSTSEC-2024-0429",
-      "id": "RUSTSEC-2024-0429",
-      "source": {
-        "name": "RustSec",
-        "url": "https://rustsec.org/advisories/RUSTSEC-2024-0429.html"
-      },
-      "references": [
-        {
-          "id": "GHSA-wrw7-89jp-8q8g",
-          "source": {
-            "name": "GitHub",
-            "url": "https://github.com/advisories/GHSA-wrw7-89jp-8q8g"
-          }
-        }
-      ],
-      "affects": [
-        {
-          "ref": "pkg:cargo/glib@0.18.5"
-        }
-      ],
-      "analysis": {
-        "state": "resolved",
-        "detail": "Fixed in the shipped crate: src-tauri/vendor/glib-0.18.5 = crates.io glib 0.18.5 + upstream fix b5a4071e (VariantStrIter::impl_get), wired by [patch.crates-io]; proven byte-for-byte by scripts/supply-chain/glib-vendor-check.sh. Upstream fix only in glib >= 0.20, gtk3-rs 0.18 pins 0.18. cargo audit/deny never see a path crate, so this id is in neither ignore list; osv-scanner sees pkg:cargo/glib@0.18.5 in the SBOM.",
-        "response": [
-          "update"
-        ]
-      },
-      "properties": [
-        {
-          "name": "opensidian:expires",
-          "value": "2027-05-15"
-        }
-      ]
-    },
     {
       "bom-ref": "vex:RUSTSEC-2026-0543",
       "id": "RUSTSEC-2026-0543",
@@ -644,7 +460,7 @@
       "analysis": {
         "state": "not_affected",
         "justification": "code_not_reachable",
-        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22).",
+        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22). Also resolved (bundled:false, never shipped) in ui/vendor/excalidraw/build/package-lock.json through the mermaid tree of @excalidraw/mermaid-to-excalidraw, which the excalidraw bundle replaces with a stub (esbuild --alias).",
         "response": [
           "update"
         ]
@@ -679,7 +495,7 @@
       "analysis": {
         "state": "not_affected",
         "justification": "code_not_reachable",
-        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22).",
+        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22). Also resolved (bundled:false, never shipped) in ui/vendor/excalidraw/build/package-lock.json through the mermaid tree of @excalidraw/mermaid-to-excalidraw, which the excalidraw bundle replaces with a stub (esbuild --alias).",
         "response": [
           "update"
         ]
@@ -688,6 +504,111 @@
         {
           "name": "opensidian:expires",
           "value": "2027-01-15"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-ghv9-86vm-4v8m",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-ghv9-86vm-4v8m"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-137199",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137199"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/cross-spawn@7.0.6"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_present",
+        "detail": "cross-spawn 7.0.6 is NOT shipped: it appears only in ui/vendor/excalidraw/build/package-lock.json because @excalidraw/excalidraw 0.18.1 declares cross-env (-> cross-spawn) as a runtime dependency, but nothing in the bundle imports it (absent from the esbuild metafile inputs; vendor.lock bundles[excalidraw] marks it bundled:false; not a component of the vendor SBOM). It is not executed during the box build either: build.sh runs npm ci --offline with scripts off and calls esbuild directly, never cross-env. All three advisories concern spawning processes on Windows; ui/ code cannot spawn processes. Fix = cross-spawn >= 7.1.1 once >= 6 weeks old (7.1.1 published 2026-11-28): bump the override in ui/vendor/excalidraw/build/package.json then.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-31"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-m6qr-m48x-3xhh",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-m6qr-m48x-3xhh"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-137198",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137198"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/cross-spawn@7.0.6"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_present",
+        "detail": "cross-spawn 7.0.6 is NOT shipped: it appears only in ui/vendor/excalidraw/build/package-lock.json because @excalidraw/excalidraw 0.18.1 declares cross-env (-> cross-spawn) as a runtime dependency, but nothing in the bundle imports it (absent from the esbuild metafile inputs; vendor.lock bundles[excalidraw] marks it bundled:false; not a component of the vendor SBOM). It is not executed during the box build either: build.sh runs npm ci --offline with scripts off and calls esbuild directly, never cross-env. All three advisories concern spawning processes on Windows; ui/ code cannot spawn processes. Fix = cross-spawn >= 7.1.1 once >= 6 weeks old (7.1.1 published 2026-11-28): bump the override in ui/vendor/excalidraw/build/package.json then.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-31"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-w3gc-668g-rf8f",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-w3gc-668g-rf8f"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-137197",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137197"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/cross-spawn@7.0.6"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_present",
+        "detail": "cross-spawn 7.0.6 is NOT shipped: it appears only in ui/vendor/excalidraw/build/package-lock.json because @excalidraw/excalidraw 0.18.1 declares cross-env (-> cross-spawn) as a runtime dependency, but nothing in the bundle imports it (absent from the esbuild metafile inputs; vendor.lock bundles[excalidraw] marks it bundled:false; not a component of the vendor SBOM). It is not executed during the box build either: build.sh runs npm ci --offline with scripts off and calls esbuild directly, never cross-env. All three advisories concern spawning processes on Windows; ui/ code cannot spawn processes. Fix = cross-spawn >= 7.1.1 once >= 6 weeks old (7.1.1 published 2026-11-28): bump the override in ui/vendor/excalidraw/build/package.json then.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-31"
         }
       ]
     }

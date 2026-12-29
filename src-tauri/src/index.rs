@@ -23,7 +23,9 @@ pub fn warn_oversized(p: &Path) {
 
 #[derive(Debug, Clone, Default)]
 pub struct NoteMeta {
-    pub content: String,
+    /// as-unlinked (#474): shared, so a reader can snapshot every note under the
+    /// index lock in O(notes) and scan the bytes after letting go of it
+    pub content: std::sync::Arc<str>,
     /// raw [[link]] texts in source order (aliases/anchors NOT stripped —
     /// same tokens links_in has always produced; resolve() gets them raw)
     pub links: Vec<String>,
@@ -256,12 +258,15 @@ pub fn tag_spans(s: &str) -> Vec<(usize, usize)> {
 /// frontmatter block: content starting with a `---` line up to the next
 /// `---`/`...` line. Returns (yaml lines, byte offset of the body).
 fn frontmatter(s: &str) -> Option<(Vec<&str>, usize)> {
-    let mut lines = s.split_inclusive('\n');
+    // Bases P4 (BASES-SEM-16): a leading UTF-8 BOM is skipped (same rule as bases/query.rs
+    // split_frontmatter and ui/props-model.js), so a BOM note's frontmatter tags are found
+    let bom = if s.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+    let mut lines = s[bom..].split_inclusive('\n');
     let first = lines.next()?;
     if first.trim_end() != "---" {
         return None;
     }
-    let mut off = first.len();
+    let mut off = bom + first.len();
     let mut yaml = Vec::new();
     for l in lines {
         off += l.len();
@@ -344,7 +349,7 @@ pub fn tags_in(s: &str) -> Vec<String> {
 
 /// content -> NoteMeta (links + tags parsed once)
 pub fn parse(c: String) -> NoteMeta {
-    NoteMeta { links: links_in(&c), tags: tags_in(&c), content: c }
+    NoteMeta { links: links_in(&c), tags: tags_in(&c), content: c.into() }
 }
 
 pub fn links_in(s: &str) -> Vec<String> {
@@ -607,13 +612,39 @@ impl Index {
         }
     }
 
+    /// #497: a moved/renamed image or PDF follows the file in the list
+    /// `list_images` hands the explorer, without a re-walk. `old` leaves; `new`
+    /// joins only when a fresh `Index::build` would list it (image/PDF
+    /// extension, no dot component), so the list stays byte-identical to a
+    /// rebuild — before this, the explorer showed the pre-move list ("one move
+    /// behind").
+    pub fn move_image(&mut self, old: &str, new: &str) {
+        if let Ok(i) = self.images.binary_search(&old.to_string()) {
+            self.images.remove(i);
+        }
+        self.learn_image(new);
+    }
+
+    /// goal excal-export (#606): a file the app just wrote (an exported .png / .svg)
+    /// joins the list `list_images` hands the explorer only when a fresh
+    /// `Index::build` would list it (image/PDF extension, no dot component), so the
+    /// list stays byte-identical to a rebuild.
+    pub fn learn_image(&mut self, rel: &str) {
+        let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let member = (IMG_EXTS.contains(&ext.as_str()) || EMBED_ONLY_EXTS.contains(&ext.as_str()))
+            && rel.split('/').all(|c| !c.is_empty() && !c.starts_with('.'));
+        if member {
+            self.add_image(rel);
+        }
+    }
+
     /// R29.6: sorted vault-relative image paths (with extension)
     pub fn images(&self) -> &[String] {
         &self.images
     }
 
     pub fn content(&self, name: &str) -> Option<&str> {
-        self.notes.get(name).map(|m| m.content.as_str())
+        self.notes.get(name).map(|m| &*m.content)
     }
 
     pub fn links(&self, name: &str) -> &[String] {
@@ -639,7 +670,15 @@ impl Index {
 
     /// (name, content, tags) in sorted order — search's document stream
     pub fn docs(&self) -> impl Iterator<Item = (&str, &str, &[String])> {
-        self.notes.iter().map(|(n, m)| (n.as_str(), m.content.as_str(), m.tags.as_slice()))
+        self.notes.iter().map(|(n, m)| (n.as_str(), &*m.content, m.tags.as_slice()))
+    }
+
+    /// as-unlinked (#474): (name, content) of every note in sorted order, owned —
+    /// O(notes) refcount bumps, no byte copied — so a whole-vault scan can run
+    /// after the caller drops the index lock (writers replace a note's Arc, they
+    /// never mutate the bytes a snapshot holds)
+    pub fn docs_snapshot(&self) -> Vec<(String, std::sync::Arc<str>)> {
+        self.notes.iter().map(|(n, m)| (n.clone(), m.content.clone())).collect()
     }
 
     /// (name, links) in sorted order — graph's edge stream
@@ -723,7 +762,7 @@ impl Index {
         let links = links_in(content);
         match self.notes.get_mut(name) {
             Some(m) => {
-                m.content = content.to_string();
+                m.content = content.into();
                 m.tags = tags_in(content);
                 if m.links == links {
                     // plain save, link set unchanged (the common case): no
@@ -794,7 +833,7 @@ impl Index {
             let (nc, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
             if hits > 0 {
                 m.links = links_in(&nc);
-                m.content = nc.clone();
+                m.content = nc.as_str().into();
                 changed.push((n.clone(), nc));
             }
         }
@@ -1070,6 +1109,18 @@ pub fn link_mention(content: &str, base: &str, line: u32, col: u32, len: u32) ->
 
 #[cfg(test)]
 mod tests {
+    /// Bases P4 (BASES-SEM-16): a BOM before the opening fence does not hide the frontmatter
+    /// (its tags count, the fence lines are not body text), CRLF fences too
+    #[test]
+    fn frontmatter_skips_a_leading_bom() {
+        assert_eq!(super::tags_in("\u{feff}---\ntags: [a, b]\n---\nbody #c\n"), vec!["a", "b", "c"]);
+        assert_eq!(super::tags_in("\u{feff}---\r\ntags:\r\n  - x\r\n---\r\n#y\r\n"), vec!["x", "y"]);
+        let (yaml, off) = super::frontmatter("\u{feff}---\ntext: bom\n---\nbody").unwrap();
+        assert_eq!(yaml, vec!["text: bom"]);
+        assert_eq!(&"\u{feff}---\ntext: bom\n---\nbody"[off..], "body");
+        assert!(super::frontmatter("x\u{feff}---\n---\n").is_none());
+    }
+
     /// #289 review (CodeAnt nitpick index.rs:513): only regular files are attachments —
     /// a FIFO with a non-.md name is not offered to the filtered graph as a file node
     #[test]
@@ -1084,6 +1135,26 @@ mod tests {
         let c = std::ffi::CString::new(root.join("pipe.png").as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         assert_eq!(super::attachments_of(&root), vec!["img.png".to_string(), "sub/doc.pdf".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// goal excal-export (#606): an exported image is listed right after the export
+    /// (list_images = the index), exactly as a fresh Index::build would list it
+    #[test]
+    fn learn_image_matches_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("osd-learn606-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("d")).unwrap();
+        std::fs::write(root.join("Sketch.png"), b"png").unwrap();
+        let mut ix = super::Index::build(&root);
+        for (f, b) in [("Sketch 1.png", &b"png"[..]), ("d/Sketch.svg", b"<svg/>"), ("d/x.txt", b"t")] {
+            std::fs::write(root.join(f), b).unwrap();
+            ix.learn_image(f);
+        }
+        ix.learn_image("Sketch 1.png"); // idempotent
+        ix.learn_image(".hidden/a.png"); // never a member
+        assert_eq!(ix.images(), super::Index::build(&root).images());
+        assert_eq!(ix.images(), ["Sketch 1.png", "Sketch.png", "d/Sketch.svg"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
