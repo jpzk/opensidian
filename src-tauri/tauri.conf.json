@@ -1,6 +1,6 @@
 {
   "productName": "opensidian",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.madewithtea.opensidian",
   "build": { "frontendDist": "../ui" },
   "app": {
