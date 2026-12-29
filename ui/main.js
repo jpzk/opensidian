@@ -15802,6 +15802,10 @@ async function startGraph(g, cfg) {
 // R19: the depth-N neighbourhood cut (formerly lgFilter here) lives in
 // index.rs GraphCache::local — served over graph_local from the cached adjacency.
 
+async function graphsRefresh() {       // redraw every shown graph from the index (after a write, a rename, a delete)
+  for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
+}
+
 /* #760: an ORPHAN local graph (its linked tab was closed or unlinked, or it was never linked: a bookmark, a
    split, a restored lone graph) has no pane to navigate, so a node click did nothing. The graph stays where
    it is (#13) and the click opens the note in a NORMAL tab, never in the graph's own one: */
