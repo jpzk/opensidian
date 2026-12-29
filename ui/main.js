@@ -15726,8 +15726,8 @@ async function startGraph(g, cfg) {
     if (!hit || !hit.resolved || (hit.kind !== 0 && hit.kind !== 3)) return;   // GC31: empty canvas, ghost, tag
     graphNodeMenu(e, hit, cfg.center() ? "lg" : "gg");
   };
-  // ggclick: a MIDDLE click on a global-graph node = Ctrl+click (stock: new tab right of the graph)
-  cv.onauxclick = e => { if (e.button === 1 && !cfg.center()) { e.preventDefault(); cv.onclick(e); } };
+  // ggclick: a MIDDLE click on a global-graph node = Ctrl+click (stock: new tab right of the graph); #760: also in a local graph with no pane to navigate
+  cv.onauxclick = e => { if (e.button === 1 && (!cfg.center() || (cfg.orphan && cfg.orphan()))) { e.preventDefault(); cv.onclick(e); } };
   cv.onclick = async e => {
     if (moved) { moved = false; return; }               // was a pan, not a click
     const r = cv.getBoundingClientRect();
@@ -15814,20 +15814,27 @@ function lgPaneOf(t) {                 // the linked group a click navigates, or
   const a = h && h.active >= 0 ? h.tabs[h.active] : null;
   return !h || (a && (a.kind === "lg" || a.kind === "gg")) ? null : h;
 }
-function lgOrphanSpot(g, e) {          // { h: group, fresh: new tab } for a click in the orphan graph of g
+const lgOrphan = t => !lgPaneOf(t) && !linkMembers(t).some(m => !m.t.kind);
+function lgOrphanSpot(g) {             // the pane a plain click in the orphan graph of g navigates, or null: a new tab next to the graph
   rTrack();                            // the last focused note leaf, dropped once closed
   const shown = h => (h.active >= 0 ? h.tabs[h.active] : null);
   const h = rLeaf && rLeaf.g !== g ? rLeaf.g
     : groups().find(x => x !== g && shown(x) && !shown(x).kind)      // any other pane that shows a note
-    || groups().find(x => x !== g && !shown(x))                      // the empty "New tab" leaf
-    || g;                                                            // the graph is alone: a tab next to it
-  const a = shown(h), mod = !!e && (e.ctrlKey || e.metaKey);         // Ctrl/Cmd: a new tab, as on the global graph
-  return { h, fresh: !!a && (!!a.kind || !!a.pinned || mod) };       // a pinned or non-note tab is never replaced
+    || groups().find(x => x !== g && !shown(x));                     // the empty "New tab" leaf
+  const a = h ? shown(h) : null;
+  return !h || (a && (a.kind || a.pinned)) ? null : h;               // a pinned or non-note tab is never replaced
 }
+const lgMod = e => !!e && (e.button === 1 || e.ctrlKey || e.metaKey);
 async function lgOrphanOpen(g, t, n, e) {
-  const { h, fresh } = lgOrphanSpot(g, e);
-  if (h === g) { g.prefetch = null; otel.cancel(g.settleSp); g.settleSp = null; }   // the graph is hidden behind the note: it re-centres when it is shown again
-  if (fresh) await openNewTab(n, h); else await navigate(h, n);
+  // as stock 1.15.0 and as on the global graph (ggclick Q3): Ctrl/Cmd or middle = new tab
+  // right of the graph, Ctrl+Alt = split right; the graph takes the clicked note as its centre each time
+  const h = lgMod(e) ? null : lgOrphanSpot(g);
+  if (h) await navigate(h, n);
+  else if (lgMod(e) && e.altKey && e.button !== 1) await splitWith(g, "row", mkTab(n));
+  else {
+    g.prefetch = null; otel.cancel(g.settleSp); g.settleSp = null;   // the graph is hidden behind the note: it re-centres when it is shown again
+    await openNewTab(n, g);
+  }
   if (t.center !== n) await lgRecenter(g, t, n);                     // the walk goes on from the clicked note
 }
 async function lgRecenter(g, t, n) {   // a local graph tab takes a new centre outside its link
@@ -15856,12 +15863,13 @@ async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
     fetch: () => gcFetchLg(t, t.center),   // R19: served from the index adjacency cache; graphctx: graph_view when a filter is set
     center: () => t.center,
     scope: () => gcScopeLg(t),         // graphctx GC1: the leaf's ONE card, bound to this tab's options
+    orphan: () => lgOrphan(t),         // #760: no pane follows this graph
     onClick: async (n, e) => {         // R7.4: navigate the LINKED group; lgFollow re-centers
       const lk = lgPaneOf(t);
       // R19: the next neighbourhood is fetched IN PARALLEL with the note (graphRefresh picks it up)
       g.prefetch = { n, p: gcFetchLg(t, n) };
       if (lk) await navigate(lk, n);
-      else if (!linkMembers(t).some(m => !m.t.kind)) await lgOrphanOpen(g, t, n, e);   // #760: no pane follows this graph
+      else if (lgOrphan(t)) await lgOrphanOpen(g, t, n, e);   // #760
       await linkSync(t, n);          // R13.3: manual members follow too
     },
   });
