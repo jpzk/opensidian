@@ -87,6 +87,9 @@
 #spage .acs-adv > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin: 0 4px 0 2px; transition: transform .1s; }
 #spage .acs-adv[open] > summary::before { transform: rotate(45deg); }
+/* a tool row under Read all off: shown off, takes no press */
+#spage .srow.acs-off { opacity: .5; }
+#spage .srow.acs-off .toggle { cursor: default; }
 
 /* agent-ux (PR #648): status rows, delete dialog, inline rename, composer popovers, tool groups,
    the working indicator, the new-session empty state. Theme variables only. */

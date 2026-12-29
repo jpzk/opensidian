@@ -303,7 +303,8 @@ fn bases_write_forms() {
     // D-3 line endings / BOM / empty file / comments in place
     let crlf = format!("\u{feff}{}", B10.replace('\n', "\r\n"));
     assert_eq!(w(&crlf, &[EditOp::Limit { view: t1(), limit: Some(5) }]), format!("\u{feff}{}", format!("{B10}    limit: 5\n").replace('\n', "\r\n")));
-    assert_eq!(w("", &[EditOp::AddView { kind: "table".into(), name: "View".into() }]), "views:\n  - type: table\n    name: View\n");
+    // #750: the `Table` view an empty base shows is written along, so adding a view does not remove it
+    assert_eq!(w("", &[EditOp::AddView { kind: "table".into(), name: "View".into() }]), "views:\n  - type: table\n    name: Table\n  - type: table\n    name: View\n");
     let c = "# keep\nviews:\n  # a\n  - type: table # t\n    name: T1 # n\n    # b\n    order: [file.name, num]   # flow kept\n    # c\n";
     assert_eq!(w(c, &[EditOp::Limit { view: t1(), limit: Some(2) }]), "# keep\nviews:\n  # a\n  - type: table # t\n    name: T1 # n\n    # b\n    order: [file.name, num]   # flow kept\n    limit: 2\n    # c\n");
     // the first key of a list item keeps the dash
