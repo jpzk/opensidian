@@ -26,10 +26,13 @@ fn ctx() -> javascriptcore::Context {
     let main = read("main.js");
     let a = main.find("const savesInFlight = new Set();").expect("start of the save functions in main.js");
     let b = main.find("// R11.2: replace the ACTIVE tab's text in place").expect("end of the save functions in main.js");
+    let fa = main.find("async function flushSave(g) {").expect("flushSave in main.js");
+    let fb = fa + main[fa..].find("return !!(t && !t.kind").expect("bufDirty in main.js");
+    let fb = fb + main[fb..].find("\n}\n").expect("end of bufDirty") + 3;
     let c = javascriptcore::Context::new();
     ev(&c, PAGE);
     ev(&c, &read("vendor/codemirror/cm6.js"));
-    ev(&c, &[MODS, &read("editsync.js"), &main[a..b], include_str!("js/livesync.js")].join("\n"));
+    ev(&c, &[MODS, &read("editsync.js"), "var Cur = {};", &read("popout.js"), &main[fa..fb], &main[a..b], include_str!("js/livesync.js")].join("\n"));
     c
 }
 
@@ -54,6 +57,9 @@ fn cases() {
         ("a_save_that_meets_foreign_bytes_carries_the_other_editor", "AE,AE,AE"),
         ("a_failed_save_leaves_every_editor_dirty", ",,,A,AB,AB,AB"),
         ("a_background_tab_never_writes_older_text", r#"["ABone\ntwo\n","ABone\ntwo\n","ABone\ntwo\n"]"#),
+        ("keys_in_one_pane_while_the_other_saves_are_not_lost_with_the_window", "1,aLATE,b,0,0"),
+        ("a_window_that_cannot_save_hands_over_its_text_and_never_mixes_notes", r#"[["M","N0"],"KEEP","clean","","",0]KEEPclean"#),
+        ("a_pane_whose_tab_left_never_saves_it_under_the_next_name", ",false,other,true,1,MINE,other"),
     ];
     assert_eq!(ev(&c, "Object.keys(CASES).join()"), want.map(|w| w.0).join(","), "every case is checked here");
     let mut bad = vec![];

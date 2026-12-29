@@ -3431,6 +3431,7 @@ function mkView(g) {
   return v;
 }
 function attachView(g, v) {          // v becomes g's live editor/lp/preview
+  g.gone = null;                    // #763: the page shows its own tab again (Popout.take)
   if (g.view === v) return;
   // R26: the find bar belongs to the NOTE it was opened on. Its hits are model
   // positions in THAT text, and its marks are spans in THAT view's rows — both
@@ -6716,11 +6717,10 @@ function tabDragStart(e, g, i) {
       return;
     }
     await act("tab_drop", { kind: t.kind, groups: groups().length }, async () => {   // R20: pane/tab nodes MOVE, no layout rebuild
+    const tab = g.tabs[i];
     await flushSave(g);
-    const tab = g.tabs.splice(i, 1)[0];
-    if (!tab) return;
-    if (g.active >= g.tabs.length) g.active = g.tabs.length - 1;
-    else if (i < g.active) g.active--;
+    if (!tab || !g.tabs.includes(tab)) return;   // closed while the save ran
+    Popout.take(g, tab);
     if (t.kind === "strip") {
       t.g.tabs.push(tab);
       t.g.active = t.g.tabs.length - 1;
@@ -16562,6 +16562,7 @@ async function saveBuf1(g) {
   const t = g.active >= 0 ? g.tabs[g.active] : null;
   // #763: in a pop-out only an editor that has read this very note may write it
   if (g.pop && !(t && t.view && t.view === g.view && t.view.loaded)) { console.error("[popout] refused to save an editor that is not loaded:", n); return false; }
+  if (g.gone && g.gone === g.view) { console.error("[popout] refused to save a pane whose tab just left:", n); return false; }   // any window: the text on show is another note's
   let buf = bufOf(g);
   const own = t && !t.kind && t.base != null;
   /* pf-save: the disk still holds exactly the bytes this tab last wrote (its stamp,

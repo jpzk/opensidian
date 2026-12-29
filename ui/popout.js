@@ -184,6 +184,7 @@ const Popout = {
       else await splitWith(to.g, to.kind === "bottom" ? "col" : "row", t);
       await Popout.settle(g);
       const ng = groups().find(h => h.tabs.includes(t)) || to.g;
+      Popout.arrived(t);
       Cur.tell("tabs", null);
       focusGroup(ng); Popout.front(ng); Popout.titles();
       return true;
@@ -335,7 +336,7 @@ const Popout = {
       ng.tabs.push(move ? t : dupTab(t));
       ng.active = 0;
       await loadActive(ng);                        // first: a moved view leaves g before g paints its next tab
-      if (move) { await Popout.settle(g); Cur.tell("tabs", r); }
+      if (move) { await Popout.settle(g); Popout.arrived(t); Cur.tell("tabs", r); }
       focusGroup(ng); Popout.title(r);
       return true;
     } finally { Popout.busy = false; }
@@ -344,15 +345,21 @@ const Popout = {
   /* a tab leaves its group; settle() afterwards paints what is left, or lets the empty pane go */
   take(g, t) {
     const i = g.tabs.indexOf(t);
+    // until g paints its next tab its page still shows t's editor. Nothing may save that text under the next
+    // tab's name: the pending save goes now, and saveBuf1 refuses g while g.gone is its view (arrived() saves it)
+    if (i === g.active) { clearTimeout(g.saveT); g.saveT = null; g.saveDl = null; g.gone = g.view; }
     g.tabs.splice(i, 1);
     if (g.active >= g.tabs.length) g.active = g.tabs.length - 1; else if (i < g.active) g.active--;
   },
   settle(g) { return g.tabs.length || lonePane(g) ? loadActive(g) : collapseGroup(g, "popout"); },
 
+  /* keys that landed in the editor while it changed windows: their save was dropped by take() */
+  arrived(t) { const h = groups().find(x => x.tabs[x.active] === t); if (h && !t.kind && bufDirty(h)) scheduleSave(h); },
+
   /* does tab t hold text its file does not have? The shown tab's buffer, or a background tab's own view */
   dirty(g, t) {
     if (t.kind || t.base === undefined) return false;
-    if (g.tabs[g.active] === t) return bufDirty(g);
+    if (g.tabs[g.active] === t && !(g.gone && g.gone === g.view)) return bufDirty(g);
     return !!(t.view && t.view.loaded && t.view.cm && EdSync.lf(t.view.cm.state.doc.toString()) !== EdSync.lf(t.base));
   },
 
@@ -366,12 +373,16 @@ const Popout = {
     // live sync: text typed in ANOTHER window sits in this window's editors too, unsaved for a moment. Its pane saves it first.
     const names = new Set(leaves(r.root).flatMap(g => g.tabs.filter(t => !t.kind).map(t => t.name)));
     for (const h of groups()) if (h.pop !== label && names.has(curOf(h)) && bufDirty(h)) { try { await saveBuf(h); } catch (e) { console.error("[popout] save:", e); } }
-    const keep = [];
-    for (const g of leaves(r.root)) {
+    // keys still arrive while a pane saves: again until nothing is left, a save that keeps failing ends it
+    const gs = leaves(r.root), left = () => gs.some(g => g.tabs.some(t => Popout.dirty(g, t)));
+    for (let k = 0; k < 3 && (!k || left()); k++) for (const g of gs) {
       try { await flushSave(g); await (g.saveQ || Promise.resolve()); } catch (e) { console.error("[popout] save:", e); }
-      for (const t of g.tabs.slice()) if (Popout.dirty(g, t)) { keep.push(t); Popout.take(g, t); }
     }
-    if (keep.length) {
+    // looked at in the same task as the drop() below: no key can come in between
+    for (;;) {
+      const keep = [];
+      for (const g of gs) for (const t of g.tabs.filter(x => Popout.dirty(g, x))) { keep.push(t); Popout.take(g, t); }
+      if (!keep.length) break;
       const mg = leaves(state.root)[0];
       for (const t of keep) if (t.view && !t.view.loaded) { t.view.lp.remove(); t.view.editor.remove(); t.view.preview.remove(); t.view = null; }   // never read: the main window reads the file again
       await flushSave(mg);

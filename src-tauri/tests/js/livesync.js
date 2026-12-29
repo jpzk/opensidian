@@ -27,7 +27,7 @@ function mk(text, name) {
     return !tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || tr.annotation(CMc.isolateHistory) != null || tr.isUserEvent("input.type")
       ? null : { annotations: CMc.isolateHistory.of("full") }; })];
   var cm = v.cm = { state: CMs.EditorState.create({ doc: text, extensions: v._ext }),
-    setState: function (s) { cm.state = s; },
+    setState: function (s) { cm.state = s; }, destroy: function () {},
     dispatch: function (s) {
       var tr = s.startState ? s : cm.state.update(s), was = cm.state;
       cm.state = tr.state;
@@ -102,6 +102,48 @@ var CASES = {
     type(r[0], 1, "B"); await settle(); return JSON.stringify([T(r[0]), v.cm.state.doc.toString(), disk.text]);
   },
 };
+/* the REAL ui/popout.js around the same saves: a window that closes, a tab that leaves */
+var state = { root: { dir: "row", children: [] }, focused: null }, said = [];
+function leaves(n) { return n.children ? n.children.flatMap(leaves) : [n]; }
+function lpCommit() {} function say(m) { said.push(m); } function focusGroup(g) { state.focused = g; } function updateTitle() {} function unlinkTab() {} function ucPush() {}
+function titleOf(n) { return n; } var scheduled = [];
+function scheduleSave(g) { g.saveT = 1; scheduled.push(g); }
+Object.assign(Cur, { tell: function () {}, leave: function () {} });
+async function loadActive(g) { await 0; var t = g.tabs[g.active]; if (t && t.view) { t.view.g = g; g.view = t.view; } g.gone = null; }
+function win(n) {        // main with a tab of note M, and a pop-out with n panes, all of note names N0, N1 ...
+  var r = reset("", n + 1), m = r[0]; m.tabs[0].name = "M"; m.tabs[0].base = T(m); state.root.children = [m]; state.focused = m; said = []; files = {};
+  var ps = r.slice(1); ps.forEach(function (g, i) { g.pop = "popout-1"; g.pane = { remove: function () {} }; g.tabs[0].name = "N" + i; files["N" + i] = ""; }); files.M = "";
+  Popout.wins.clear(); Popout.wins.set("popout-1", { label: "popout-1", win: {}, root: { dir: "row", children: ps }, last: ps[0], norm: {} });
+  return { m: m, p: ps };
+}
+var files = null;
+var disk1 = { inv: inv, saveNote: saveNote };
+inv = function (cmd, a) { return files && a && a.name ? call(function () { return files[a.name]; }) : files ? Promise.resolve() : disk1.inv(cmd, a); };
+saveNote = function (n, buf, stamp) { return files ? call(function () { if (failSave) return false; files[n] = buf; return "s"; }) : disk1.saveNote(n, buf, stamp); };
+function everywhere(w) { return groups_.flatMap(function (g) { return g.tabs.map(function (t) { return t.name + "=" + t.view.cm.state.doc.toString(); }); }).join("|") + " files " + JSON.stringify(files); }
+function endWin() { files = null; Popout.wins.clear(); }
+Object.assign(CASES, {
+  async keys_in_one_pane_while_the_other_saves_are_not_lost_with_the_window() {
+    var w = win(2), typed = 0; type(w.p[0], 0, "a"); type(w.p[1], 0, "b"); Popout.close("popout-1");
+    for (var k = 0; k < 60; k++) { await pump(); if (files.N0 === "a" && !typed) { typed = 1; type(w.p[0], 1, "LATE"); } if (io.length) step(0); }
+    var o = [typed, files.N0, files.N1, Popout.wins.size, said.length].join(); endWin(); return o;
+  },
+  async a_window_that_cannot_save_hands_over_its_text_and_never_mixes_notes() {
+    var w = win(1), g = w.p[0]; g.tabs.push(mk("clean", "B").tabs[0]); groups_.pop(); files.B = "clean";
+    failSave = true; type(g, 0, "KEEP"); Popout.close("popout-1"); g.saveT = 1;
+    for (var k = 0; k < 60; k++) { await pump(); fire(g); if (io.length) step(0); }
+    failSave = false; var o = JSON.stringify([w.m.tabs.map(function (t) { return t.name; }), T(w.m), files.B, files.N0, files.M, Popout.wins.size]);
+    saveBuf(w.m); for (k = 0; k < 20; k++) { await pump(); if (io.length) step(0); }
+    o += files.N0 + files.B; endWin(); return o;
+  },
+  async a_pane_whose_tab_left_never_saves_it_under_the_next_name() {
+    var w = win(1), g = w.m; g.tabs.push(mk("other", "B").tabs[0]); groups_.pop(); files.B = "other";
+    type(g, 0, "MINE"); var t = g.tabs[0]; Popout.take(g, t);
+    var o = [g.saveT, await saveBuf(g), files.B]; w.p[0].tabs.push(t); w.p[0].active = 1; await loadActive(w.p[0]); Popout.arrived(t);
+    o.push(scheduled.pop() === w.p[0], errs.length); errs = []; saveBuf(w.p[0]); for (var k = 0; k < 20; k++) { await pump(); if (io.length) step(0); }
+    o.push(files.M, files.B); endWin(); return o.join();
+  },
+});
 /* random editing in 2 to 3 editors with saves, answers and outside writes in any order. Every typed word is unique */
 function rng(s) { return function (n) { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 8) % n; }; }
 async function fuzz(seed, ext) {
