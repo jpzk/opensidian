@@ -59,6 +59,7 @@
     while (cur) { if (!at && !curField) return; await cur; }
     curField = !!at;
     cur = (async () => {
+      await null;   // args may throw at once: `cur` must be set before it is cleared below
       err = ""; errAt = "";
       try {
         const r = await inv(cmd, typeof args === "function" ? args() : args);

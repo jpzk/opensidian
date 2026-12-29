@@ -870,6 +870,8 @@ mod tests {
         for field in ["autosave(ni, \"pnote\"", "autosave(ta, \"ptext\"", "autosave(fi, \"folder\"", "autosave(t, k, \"agentchat_policy_set\""] {
             assert!(adv.contains(field), "{field} missing");
         }
+        // a save whose args throw must not leave `cur` set: the next press would wait for it without end
+        assert!(js.contains("cur = (async () => {\n      await null;"), "cur is set before the call runs");
     }
 
     #[test]
