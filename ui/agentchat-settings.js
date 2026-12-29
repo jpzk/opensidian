@@ -277,7 +277,7 @@
   function folder(pg) {
     const card = section(pg, "acs-sec-folder", "Sessions folder");
     const [, info] = row(card, null, tr("acs-folder-desc", "Each chat is saved as a note in this folder."));
-    const fi = input("folder", R.folder || "agent", tr("acs-sec-folder", "Sessions folder"));
+    const fi = input("folder", R.folder || "agent/transcripts", tr("acs-sec-folder", "Sessions folder"));
     info.appendChild(ctl(fi, btn(tr("acs-save", "Save"), "mod-cta", () => {
       const from = R.folder;
       setCfg({ folder: fi.value.trim() }, r => { delete keep.folder; if (r && r.folder && r.folder !== from) { moveFrom = from; moveMsg = ""; } });

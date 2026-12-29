@@ -13,7 +13,7 @@ agentChat: {
   prompt:    {mode: "text"|"note", text?, note},
   vaults: { <filehist::vault_id>: {
       ident,                                 // folder identity the record is bound to
-      folder: "agent",                       // the sessions folder
+      folder: "agent/transcripts",           // the sessions folder
       ownFiles: false,                       // may the Agent's tools write its session files
       defaultMode: "ask",                    // the mode NEW chats start in: ask / read / edit (edit = native consent)
       policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape
@@ -43,7 +43,9 @@ pub const MODEL_ID_MAX: usize = 200;
 pub const PROMPT_MAX: usize = 64 * 1024;
 pub const GRANTS_MAX: usize = 64;
 pub const ID_MAX: usize = 32;
-pub const DEFAULT_FOLDER: &str = "agent";
+/// the folder of the Agent's own files: the default sessions folder, the prompt note, the prompts
+pub const AGENT_DIR: &str = "agent";
+pub const DEFAULT_FOLDER: &str = "agent/transcripts";
 pub const DEFAULT_NOTE: &str = "agent/SYSTEM.md";
 
 /// the shipped system prompt ("Reset to default"). The tool schemas are NOT part of it: Rust
@@ -745,6 +747,22 @@ mod tests {
         }
         assert_eq!(norm_note("/agent/SYSTEM.md").unwrap(), "agent/SYSTEM.md");
         assert!(norm_note("agent/SYSTEM.txt").is_err());
+    }
+
+    /// #721: agent/transcripts is only the default; a folder the user set (`agent` too) is kept, and the
+    /// settings page falls back to the same default
+    #[test]
+    fn the_default_sessions_folder_is_agent_transcripts_and_a_set_one_is_kept() {
+        assert_eq!(norm_folder(DEFAULT_FOLDER).unwrap(), "agent/transcripts");
+        assert_eq!(DEFAULT_NOTE, "agent/SYSTEM.md");
+        let mut v = json!({});
+        assert_eq!(Cfg::from_cfg(&v).vault(V).folder, "agent/transcripts");
+        for f in ["agent", "chats/ai"] {
+            apply(&mut v, &validate(Change::Folder { vault: V.into(), folder: f.into() }).unwrap());
+            assert_eq!(Cfg::from_cfg(&v).vault(V).folder, f);
+        }
+        let js = include_str!("../../../ui/agentchat-settings.js");
+        assert!(js.contains(&format!("R.folder || {DEFAULT_FOLDER:?}")) && !js.contains("R.folder || \"agent\""));
     }
 
     #[test]

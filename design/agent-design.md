@@ -147,6 +147,9 @@ One thread per running session; at most one run per session at a time.
   tools, `note_comment`) whose path is inside it is refused before the
   executor runs, unless the user switched "Agent may write its own session
   files" on.
+  While the sessions folder is in `agent/` (the default is), the rest of `agent/`
+  (`SYSTEM.md`, `prompts/`, older chats) is refused as well, also with that
+  switch on: the switch and its consent are about the sessions folder only.
 
 ## 3. Inline permissions (perm.rs) — threat model
 
@@ -206,7 +209,7 @@ agentChat: {
   vaults: { <filehist::vault_id>: {
       ident: "<dev>:<birth>",                // folder identity: a record of another folder at
                                              // the same path reads as the defaults (no grants)
-      folder: "agent",                       // sessions folder (§6)
+      folder: "agent/transcripts",           // sessions folder (§6)
       policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape,
                                              // read/written by mcp::cfg code; served=false
                                              // ("Read all" off) = every vault tool off
@@ -226,9 +229,12 @@ agentChat: {
   "Reset to default", or "use a vault note" (path); a missing note -> the
   default + a warning in the session. Its sha256 goes into the session
   frontmatter.
-- d) Sessions folder, default `agent` (leading `/` stripped, vault-relative,
+- d) Sessions folder, default `agent/transcripts` (leading `/` stripped, vault-relative,
   no dot components). A change applies to new sessions; the pane offers to
   move existing session files.
+  The default was `agent` before #721. There is no migration: chats saved in
+  `agent/` stay on disk and are not listed. A folder the user set is kept. The
+  folder is created when the first chat is saved.
 - e) Tools / permissions: the MCP pane's rows (mode, read/write, tools,
   commands, folders) over the Agent's own policy; every change through the
   native confirm window like MCP; plus the list of permanent grants made
@@ -255,7 +261,7 @@ synced vault grants nothing: endpoints, keys and the policy are app-side.
 ## 5. Sessions as markdown (md.rs)
 
 One file per session in the sessions folder, named by the start time (local
-clock, UTC offset in the frontmatter): `agent/2026-12-20T19-16-28.md` — no
+clock, UTC offset in the frontmatter): `agent/transcripts/2026-12-20T19-16-28.md` — no
 `:` (Windows / Android sync), `-2`, `-3`, … on a collision.
 
 ```
