@@ -482,7 +482,7 @@
     if (s.running) log.appendChild(indicator(s));
     pane.appendChild(log);
     pane.appendChild(inputBox(s));
-    const ta = byId("agc-input"); if (ta) fitInput(ta);   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
+    const ta = byId("agc-input"); if (ta) { fitInput(ta); watchInput(ta); }   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
     log.scrollTop = keepTop != null ? keepTop : log.scrollHeight;
   }
 
@@ -678,7 +678,21 @@
     f.appendChild(row);
     return f;
   }
-  function fitInput(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }   // #648 mock: one line, grows with its text up to max-height (CSS)
+  /* #648 mock: one line, grows with its text up to max-height (CSS). #712: only a text past max-height makes the
+     box scrollable (.agc-over); its 18.85px line height rounds, so 1px of difference is not an overflow. */
+  function fitInput(ta) {
+    const top = ta.scrollTop;
+    ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px";
+    ta.classList.toggle("agc-over", ta.scrollHeight - ta.clientHeight > 1);
+    ta.scrollTop = top;   // "auto" collapses the box for a moment, which resets the scroll of a long prompt
+  }
+  // #712: a narrower sidebar wraps the draft into more lines: fit again when the box WIDTH changes (also hidden -> shown)
+  let inputW = -1;
+  const inputRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const ta = byId("agc-input"); if (!ta || ta.clientWidth === inputW) return;
+    inputW = ta.clientWidth; if (inputW) fitInput(ta);
+  }) : null;
+  function watchInput(ta) { if (!inputRO) return; inputRO.disconnect(); inputW = ta.clientWidth; inputRO.observe(ta); }
   function focusInput() { const t = byId("agc-input"); if (t) t.focus({ preventScroll: true }); }
 
   function bubble(who, text, live) {
