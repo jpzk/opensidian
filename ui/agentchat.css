@@ -45,7 +45,7 @@
 #pane-agent .agc-permlog, #pane-agent .agc-info, #pane-agent .agc-notify, #pane-agent .agc-status { font-size: 11px; color: var(--text-muted); display: flex; gap: 6px; align-items: center }
 #pane-agent .agc-errcard { border: 1px solid var(--text-error); color: var(--text-error); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere }
 #pane-agent .agc-warn { font-size: 12px; color: var(--text-warning, var(--text-muted)); border-left: 2px solid currentColor; padding-left: 6px }
-#pane-agent .agc-foot { margin: 4px 24px 10px 14px; padding: 8px 8px 6px 12px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock */
+#pane-agent .agc-foot { margin: 4px 8px 8px; padding: 8px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock. #722: it spans the vault bar below it (style.css #vbar, 8px side insets): left edge = the vault switcher, right edge = the Settings gear button, its text on the 16px line of the folder icon and the chat text */
 #pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: auto; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
 #pane-agent .agc-input::placeholder { color: var(--text-faint, var(--text-muted)) }
 #pane-agent .agc-frow { display: flex; align-items: center; gap: 6px }
@@ -153,7 +153,7 @@
    separators or outlines the mock does not draw (header, composer, tool groups, tool rows, the
    composer popover), the composer toolbar on the text's left edge, tool rows with a chevron and a
    coloured status mark, the open row as an inset card. */
-#pane-agent .agc-frow { margin-left: -6px }
+#pane-agent .agc-frow { margin-inline-start: -6px }
 #pane-agent .agc-tgroup { border: 0; border-radius: 0; overflow: visible }
 #pane-agent .agc-tghead { padding: 4px 2px; border-radius: 6px }
 #pane-agent .agc-tglabel { color: var(--text-muted) }
