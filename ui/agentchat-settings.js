@@ -392,7 +392,7 @@
       const t = el("textarea", "agentfolders"); t.rows = 3; t.spellcheck = false; t.style.width = "100%"; t.dataset.acsin = k;
       t.value = keepV(k, (P[k] || []).join("\n")); t.setAttribute("aria-label", tr(id, en));
       autosave(t, k, "agentchat_policy_set", () => !same(lines(t.value), policy()[k] || []), () => {
-        const Q = policy();
+        const Q = R.policy;   // no report (pane just reopened) = throw: never send an empty list for the other field
         return { change: { include: Q.include || [], exclude: Q.exclude || [], [k]: lines(t.value) } };
       });
       inf.appendChild(t); errRow(inf, k);
