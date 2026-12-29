@@ -38,6 +38,9 @@ mod licenses; // #727: Settings › Licenses, the embedded third-party licence l
 #[cfg(test)]
 #[path = "../licenses_gen.rs"]
 mod licenses_gen; // its build-time generator (build.rs), unit-tested in licenses.rs
+#[cfg(test)]
+#[path = "../frontend_dist.rs"]
+mod frontend_dist; // #732: the frontendDist value of build.rs, unit-tested with Windows paths on every OS
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;

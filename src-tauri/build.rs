@@ -3,6 +3,8 @@
 mod census_strip;
 #[path = "licenses_gen.rs"]
 mod licenses_gen;
+#[path = "frontend_dist.rs"]
+mod frontend_dist;
 
 fn main() {
     licenses();
@@ -18,6 +20,7 @@ fn main() {
 fn census_ui() {
     println!("cargo:rerun-if-changed=../ui");
     println!("cargo:rerun-if-changed=census_strip.rs");
+    println!("cargo:rerun-if-changed=frontend_dist.rs");
     let env = |k: &str| std::env::var_os(k).is_some();
     if env("CARGO_CFG_DEBUG_ASSERTIONS") || env("CARGO_FEATURE_CENSUS") {
         return;
@@ -34,7 +37,11 @@ fn census_ui() {
     if let Err(e) = census_strip::strip_tree(&dir.join("../ui"), &out) {
         panic!("census-rel: census strip of ui/ failed: {e}");
     }
-    let p = out.to_str().expect("census-rel: OUT_DIR is not UTF-8");
+    // #732: a path relative to src-tauri/, never an absolute one: Tauri reads "D:\..." as a URL and embeds nothing
+    let real = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|e| panic!("census-rel: {}: {e}", p.display()));
+    let utf8 = |p: &std::path::Path| p.to_str().unwrap_or_else(|| panic!("census-rel: {} is not UTF-8", p.display())).to_string();
+    let p = frontend_dist::relative(&utf8(&real(&dir)), &utf8(&real(&out))).unwrap_or_else(|e| panic!("census-rel: {e}"));
+    assert_eq!(real(&dir.join(&p)), real(&out), "census-rel: frontendDist {p:?} is not the stripped ui/");
     let q: String = p.chars().flat_map(|c| match c { '\\' | '"' => vec!['\\', c], c => vec![c] }).collect();
     println!("cargo:rustc-env=TAURI_CONFIG={{\"build\":{{\"frontendDist\":\"{q}\"}}}}");
 }
