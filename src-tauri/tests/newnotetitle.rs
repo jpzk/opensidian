@@ -259,7 +259,9 @@ fn an_app_shortcut_keeps_the_typed_name_and_then_runs() {
     ev(&c, "LOG = []; open('Old'); type('Taken'); key('w', {ctrlKey: true})");
     assert_eq!((ev(&c, "LOG.join('|')"), ev(&c, "titleEditing()")), ("say:There's a|run:ctrl+w".into(), "false".into()));
     // the command waits for the move to END, not only to start
-    ev(&c, "var MOVED = null, plain = renameThenAsk; renameThenAsk = (o, n) => new Promise(r => { MOVED = r; }); LOG = []; open('Old'); type('Slow'); key('w', {ctrlKey: true})");
+    ev(&c, "var MOVED = null, plain = renameThenAsk; renameThenAsk = (o, n) => new Promise(r => { MOVED = r; }); LOG = []; open('Old'); type('Slow')");
+    assert_eq!(ev(&c, "LOG.join('|')"), "say:", "the next valid name takes the refused name's notice down");
+    ev(&c, "LOG = []; key('w', {ctrlKey: true})");
     assert_eq!(ev(&c, "LOG.join('|')"), "flush");
     ev(&c, "MOVED(true)");
     assert_eq!(ev(&c, "LOG.join('|')"), "flush|run:ctrl+w");
