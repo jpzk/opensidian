@@ -313,6 +313,7 @@ menu-callout = Khối callout
 menu-clear-formatting = Xóa định dạng
 menu-close = Đóng
 menu-new-tab = Tab mới
+menu-tab-list = Danh sách tab
 menu-create-new-note-ctrl-n = Tạo ghi chú mới (Ctrl + N)
 menu-go-to-file-ctrl-o = Đến tệp (Ctrl + O)
 menu-close-all = Đóng tất cả

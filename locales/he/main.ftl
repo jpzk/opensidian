@@ -313,6 +313,7 @@ menu-callout = תיבת הסבר
 menu-clear-formatting = ניקוי עיצוב
 menu-close = סגירה
 menu-new-tab = לשונית חדשה
+menu-tab-list = רשימת לשוניות
 menu-create-new-note-ctrl-n = יצירת הערה חדשה (Ctrl + N)
 menu-go-to-file-ctrl-o = מעבר לקובץ (Ctrl + O)
 menu-close-all = סגירת הכול

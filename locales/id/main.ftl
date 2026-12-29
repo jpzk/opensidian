@@ -313,6 +313,7 @@ menu-callout = Callout
 menu-clear-formatting = Hapus format
 menu-close = Tutup
 menu-new-tab = Tab baru
+menu-tab-list = Daftar tab
 menu-create-new-note-ctrl-n = Buat catatan baru (Ctrl + N)
 menu-go-to-file-ctrl-o = Buka file (Ctrl + O)
 menu-close-all = Tutup semua

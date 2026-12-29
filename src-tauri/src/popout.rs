@@ -48,16 +48,48 @@ pub fn guard<R: tauri::Runtime>(h: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send
     }
 }
 
+/// where a pop-out opens, in logical px (stock: a moved tab 680x760, a dragged one 600x600 at the drop)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub w: f64,
+    pub h: f64,
+    pub at: Option<(f64, f64)>,
+}
+
+pub const MIN: (f64, f64) = (300.0, 200.0);
+const DEFAULT: (f64, f64) = (600.0, 600.0);
+const LARGEST: f64 = 16384.0;
+
+impl Place {
+    /// The numbers come from the page (a workspace.json, a plugin): anything that is not a usable number
+    /// is dropped, a size is clamped, half a position is none.
+    pub fn new(w: Option<f64>, h: Option<f64>, x: Option<f64>, y: Option<f64>) -> Self {
+        let size = |v: Option<f64>, min: f64, def: f64| v.filter(|v| v.is_finite()).map_or(def, |v| v.round().clamp(min, LARGEST));
+        let pos = |v: Option<f64>| v.filter(|v| v.is_finite() && v.abs() <= LARGEST * 4.0).map(f64::round);
+        Place { w: size(w, MIN.0, DEFAULT.0), h: size(h, MIN.1, DEFAULT.1), at: pos(x).zip(pos(y)) }
+    }
+    /// The position, unless the window's top strip (what the user drags it by) would be on no screen: a
+    /// monitor that is gone must not take the window with it. `screens` = x, y, w, h in logical px.
+    pub fn visible_at(&self, screens: &[(f64, f64, f64, f64)]) -> Option<(f64, f64)> {
+        let (x, y) = self.at?;
+        const GRIP: f64 = 60.0;
+        let seen = |&(sx, sy, sw, sh): &(f64, f64, f64, f64)| x + self.w - GRIP >= sx && x + GRIP <= sx + sw && y >= sy && y + 32.0 <= sy + sh;
+        screens.iter().any(seen).then_some((x, y))
+    }
+}
+
 /// the grant: at most one waits, and the first request takes it, whatever the answer is
 #[derive(Default)]
 pub struct Gate {
     grant: Option<Instant>,
+    /// of the window the last arm() asked for
+    pub place: Option<Place>,
     seq: u32,
 }
 
 impl Gate {
     pub const fn new() -> Self {
-        Gate { grant: None, seq: 0 }
+        Gate { grant: None, place: None, seq: 0 }
     }
     /// -> the label the next window will get
     pub fn arm(&mut self, from: &str, open: usize, now: Instant) -> Result<String, String> {
@@ -116,6 +148,29 @@ mod tests {
         let mut g = Gate::new();
         g.arm("main", 0, t).unwrap();
         assert!(g.take("about:blank", 0, t + FRESH + Duration::from_millis(1)).is_err(), "stale");
+    }
+
+    #[test]
+    fn a_place_is_usable_whatever_the_page_sent() {
+        let d = Place::new(None, None, None, None);
+        assert_eq!(d, Place { w: 600.0, h: 600.0, at: None });
+        assert_eq!(Place::new(Some(f64::NAN), Some(f64::INFINITY), Some(f64::NAN), Some(1.0)), d);
+        assert_eq!(Place::new(Some(1.0), Some(-5.0), None, None), Place { w: 300.0, h: 200.0, at: None });
+        assert_eq!(Place::new(Some(1e9), Some(700.4), Some(10.0), None), Place { w: LARGEST, h: 700.0, at: None }, "half a position is none");
+        assert_eq!(Place::new(Some(680.0), Some(760.0), Some(-40.0), Some(20.0)).at, Some((-40.0, 20.0)));
+    }
+
+    #[test]
+    fn a_window_never_opens_off_every_screen() {
+        let two = [(0.0, 0.0, 1920.0, 1080.0), (1920.0, 0.0, 1280.0, 1024.0)];
+        let at = |x: f64, y: f64, s: &[(f64, f64, f64, f64)]| Place { w: 600.0, h: 600.0, at: Some((x, y)) }.visible_at(s);
+        assert_eq!(at(2000.0, 50.0, &two), Some((2000.0, 50.0)));
+        assert_eq!(at(2000.0, 50.0, &two[..1]), None, "the second screen is gone");
+        assert_eq!(at(-300.0, 50.0, &two), Some((-300.0, 50.0)), "partly out stays");
+        assert_eq!(at(-580.0, 50.0, &two), None, "nothing left to grab");
+        assert_eq!(at(100.0, -200.0, &two), None, "its top strip is above the screen");
+        assert_eq!(at(100.0, 1075.0, &two), None);
+        assert_eq!(at(100.0, 100.0, &[]), None);
     }
 
     #[test]

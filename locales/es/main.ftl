@@ -312,6 +312,7 @@ menu-callout = Destacado
 menu-clear-formatting = Borrar formato
 menu-close = Cerrar
 menu-new-tab = Nueva pestaña
+menu-tab-list = Lista de pestañas
 menu-create-new-note-ctrl-n = Crear nota nueva (Ctrl + N)
 menu-go-to-file-ctrl-o = Ir al archivo (Ctrl + O)
 menu-close-all = Cerrar todas

@@ -313,6 +313,7 @@ menu-callout = कॉलआउट
 menu-clear-formatting = फ़ॉर्मैटिंग हटाएँ
 menu-close = बंद करें
 menu-new-tab = नया टैब
+menu-tab-list = टैब सूची
 menu-create-new-note-ctrl-n = नया नोट बनाएँ (Ctrl + N)
 menu-go-to-file-ctrl-o = फ़ाइल पर जाएँ (Ctrl + O)
 menu-close-all = सभी बंद करें

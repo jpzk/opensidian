@@ -313,6 +313,7 @@ menu-callout = Bilgi kutusu
 menu-clear-formatting = Biçimlendirmeyi temizle
 menu-close = Kapat
 menu-new-tab = Yeni sekme
+menu-tab-list = Sekme listesi
 menu-create-new-note-ctrl-n = Yeni not oluştur (Ctrl + N)
 menu-go-to-file-ctrl-o = Dosyaya git (Ctrl + O)
 menu-close-all = Tümünü kapat

@@ -313,6 +313,7 @@ menu-callout = Encadré
 menu-clear-formatting = Effacer la mise en forme
 menu-close = Fermer
 menu-new-tab = Nouvel onglet
+menu-tab-list = Liste des onglets
 menu-create-new-note-ctrl-n = Créer une note (Ctrl + N)
 menu-go-to-file-ctrl-o = Aller au fichier (Ctrl + O)
 menu-close-all = Tout fermer

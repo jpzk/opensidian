@@ -315,6 +315,7 @@ menu-callout = Callout
 menu-clear-formatting = Clear formatting
 menu-close = Close
 menu-new-tab = New tab
+menu-tab-list = Tab list
 menu-create-new-note-ctrl-n = Create new note (Ctrl + N)
 menu-go-to-file-ctrl-o = Go to file (Ctrl + O)
 menu-close-all = Close all

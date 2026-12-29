@@ -313,6 +313,7 @@ menu-callout = کادر برجسته
 menu-clear-formatting = پاک کردن قالب‌بندی
 menu-close = بستن
 menu-new-tab = زبانهٔ جدید
+menu-tab-list = فهرست زبانه‌ها
 menu-create-new-note-ctrl-n = ایجاد یادداشت جدید (Ctrl + N)
 menu-go-to-file-ctrl-o = رفتن به فایل (Ctrl + O)
 menu-close-all = بستن همه

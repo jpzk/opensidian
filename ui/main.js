@@ -452,6 +452,10 @@ function tl409Tok() {
   return " [tl409:l" + (sideOpen ? 1 : 0) + ",inset" + (p && p.querySelector(".tabbar.tlinset") ? 1 : 0) +
     ",back:" + (r ? [f(r.left), f(r.top), f(r.right), f(r.bottom)].join(",") : "-") + "]";
 }
+function markTop(n, top) {
+  if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
+  else if (n.pane) n.pane.classList.toggle("mod-top", top);
+}
 function placeRToggle() {
   // The button is CACHED, never re-looked-up: while the right sidebar is closed it
   // lives in the top-right pane's tabbar, so collapseGroup's g.pane.remove() takes
@@ -460,10 +464,7 @@ function placeRToggle() {
   // leaving the toggle gone for good. A detached node re-mounts fine on appendChild.
   // #59 slice 2 (themecompat strip): stock's .workspace-tabs.mod-top = a tab group whose tabbar touches the window
   // top — every child of a row, only the first of a column. Kept here because this runs after every layout change.
-  if (state) (function markTop(n, top) {
-    if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
-    else if (n.pane) n.pane.classList.toggle("mod-top", top);
-  })(state.root, true);
+  if (state) { markTop(state.root, true); if (typeof Popout !== "undefined") Popout.chrome(); }   // #763: every pop-out has its own top row
   decoThemeVarsCheck();   // themevars: a theme rule keyed on .mod-top / a new strip may now apply (cached per sheet: cheap)
   placeTlInset();   // #409: the traffic-light inset follows the top-left pane
   const b = rtBtn || (rtBtn = $("rtoggle"));
@@ -6391,6 +6392,7 @@ function renderTabs(g) {
     g.tabsEl.appendChild(d);
   }
   g.tabsEl.appendChild(newTabBtn(g));            // #641: the "+" right after the last tab
+  if (g.pop && !g.listbtn) g.modebtn.before(g.listbtn = Popout.listBtn(g));   // #763: a pop-out strip has the tab list
   if (ren) {
     if (exRen === ren && ren.inp.isConnected) {
       const a = ren.inp.selectionStart, b = ren.inp.selectionEnd;
@@ -17588,9 +17590,10 @@ function propsModeCtl() {
    clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
 const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
 let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
+const wcRound = st => OS_LINUX && wcSet === "round" && st.comp && !st.max && !st.full && !st.tiled;   // per window: main and every pop-out (ui/popout.js)
 function wcPaint() {
   wrzPaint();
-  const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
+  const on = wcRound(wcSt);
   document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
   document.documentElement.classList.toggle("os-wround", on);                    // the radius only
   // goal ftree-fast: ui/boot.js keeps html AND body clear (html.os-bootclr) from page start until the
@@ -17618,8 +17621,8 @@ if (!OS_MAC) { addEventListener("resize", wcSoon); addEventListener("focus", wcS
 // #444: the WM changed the window state (maximize / fullscreen / restore by ANY path: our button, a double-click,
 // a keyboard chord, the WM itself) -> main.rs page_window emits "win-state" from GDK's window-state-event (Linux).
 // Asked at once: a maximize that does not change the size (a window already as big as the screen) fires no resize.
-if (!OS_MAC) TAURI.event.listen("win-state", () => wcApply()).catch(() => {});
-function wcLoad(v) { wcSet = v === "square" ? "square" : "round"; wcApply(); }   // vault entry (fontLoad)
+if (!OS_MAC) TAURI.event.listen("win-state", () => { wcApply(); Popout.states(); }).catch(() => {});
+function wcLoad(v) { wcSet = v === "square" ? "square" : "round"; wcApply(); Popout.redress(); }   // vault entry (fontLoad)
 /*#census-fn*/
 function wcTok() {
   const m = (getComputedStyle(document.body).clipPath || "").match(/round\s+([\d.]+)px/);
@@ -17652,7 +17655,7 @@ function wcCtl() {
       it.onclick = e => {
         e.stopPropagation(); closeMenu();
         wcSet = k; d.textContent = wcLabel();
-        wcPaint();                         // immediate: the corners follow the pick, no restart
+        wcPaint(); Popout.redress();       // immediate: the corners follow the pick, no restart
         fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say("window corners not saved — " + errStr(err), "theme"));
       };
       m.appendChild(it);
@@ -18357,10 +18360,15 @@ function hdrActTok() {
   }
   return out.join("|");
 }
-async function wfToggleMax() {
+/* #763: `pop` = the label of the pop-out a press is in, absent = the main window. A pop-out may call nothing, so
+   its frame goes through popout_win, which runs the same backend code on the named window. */
+const wfPop = (pop, op, a) => inv("popout_win", Object.assign({ label: pop, op }, a));
+async function wfToggleMax(pop) {
+  if (pop) { wfPop(pop, "max").catch(noteErr); return; }
   try { wfMax = await inv("win_toggle_max"); } catch (e) { noteErr(e); }
   updateTitle();
 }
+const wfFrame = f => ((wfA && wfA.el && wfA.el.ownerDocument && wfA.el.ownerDocument.defaultView) || window).requestAnimationFrame(f);   // of the window being dragged: a minimized main window paints no frames
 function wfFlush() {
   wfRaf = 0;
   const a = wfA, p = wfPend;
@@ -18374,19 +18382,20 @@ function wfFlush() {
      smoke phase asserts it against the geometry the WM reports. */
   wfLog("f" + a.dir + "#" + a.seq);
   wfLast = a.dir + ":" + a.r.x + "," + a.r.y + "," + a.r.w + "," + a.r.h + "+" + p.dx + "," + p.dy;
-  inv("win_gesture", { dir: a.dir, x: a.r.x, y: a.r.y, w: a.r.w, h: a.r.h, dx: p.dx, dy: p.dy })
+  const m = { dir: a.dir, x: a.r.x, y: a.r.y, w: a.r.w, h: a.r.h, dx: p.dx, dy: p.dy };
+  (a.pop ? wfPop(a.pop, "gesture", m) : inv("win_gesture", m))
     .then(() => updateTitle()).catch(noteErr);
 }
-async function wfBegin(dir, ev, el) {
+async function wfBegin(dir, ev, el, pop) {
   if (ev.button !== 0) return;
   // #444: a maximized or fullscreen window has no edge to drag. wrzPaint already took the grips
   // away (no hit, no resize cursor); this catches a press that raced the state change.
-  if (dir !== "move" && wrzOff()) { wfLog("r" + dir); return; }
+  if (dir !== "move" && (pop ? Popout.fixed(pop) : wrzOff())) { wfLog("r" + dir); return; }
   if (dir === "move") {       // second press on the strip inside 400ms = maximise/restore
     const now = Date.now(), near = Math.abs(ev.screenX - wfDownX) + Math.abs(ev.screenY - wfDownY) < 8;
     const dbl = now - wfDownT < 400 && near;
     wfDownT = now; wfDownX = ev.screenX; wfDownY = ev.screenY;
-    if (dbl) { wfDownT = 0; return wfToggleMax(); }
+    if (dbl) { wfDownT = 0; return wfToggleMax(pop); }
   }
   ev.preventDefault();
   /* ===== THE LINE THAT CHOOSES THE PATH (R33.6b, docs/negctl-hdrdrag) =====
@@ -18407,7 +18416,7 @@ async function wfBegin(dir, ev, el) {
   if (wfProto !== "none") {
     wfLog("h" + wfProto + "#" + ++wfSeq);
     wfLast = "handover:" + wfProto;
-    inv("win_drag_start", { dir }).then(p => { wfProto = p; wfLast = "handover:" + p; wfTitleSafe(); }).catch(noteErr);
+    (pop ? wfPop(pop, "drag", { dir }) : inv("win_drag_start", { dir })).then(p => { wfProto = p; wfLast = "handover:" + p; wfTitleSafe(); }).catch(noteErr);
     return updateTitle();
   }
   const seq = ++wfSeq;
@@ -18415,12 +18424,12 @@ async function wfBegin(dir, ev, el) {
   // pointerup that lands during the win_rect round trip can cancel it (wfEnd bumps
   // wfSeq), and moves that arrive during it are buffered, not lost.
   wfLog("b" + dir + "#" + seq);
-  wfA = { dir, sx: ev.screenX, sy: ev.screenY, r: null, moved: false, seq, el, pid: ev.pointerId };
+  wfA = { dir, sx: ev.screenX, sy: ev.screenY, r: null, moved: false, seq, el, pop, pid: ev.pointerId };
   try { el.setPointerCapture(ev.pointerId); } catch (e) { /* capture is an optimisation, not the mechanism */ }
-  let r; try { r = await inv("win_rect"); } catch (e) { if (wfA && wfA.seq === seq) wfA = null; return noteErr(e); }
+  let r; try { r = await (pop ? wfPop(pop, "rect") : inv("win_rect")); } catch (e) { if (wfA && wfA.seq === seq) wfA = null; return noteErr(e); }
   if (!wfA || wfA.seq !== seq || wfSeq !== seq) { wfLog("x" + dir + "#" + seq); return; }   // released or superseded while we waited
   wfA.r = r;
-  if (wfPend && !wfRaf) wfRaf = requestAnimationFrame(wfFlush);   // the buffered delta lands now
+  if (wfPend && !wfRaf) wfRaf = wfFrame(wfFlush);   // the buffered delta lands now
 }
 function wfDrag(ev) {
   const a = wfA;
@@ -18441,7 +18450,7 @@ function wfDrag(ev) {
   if (!a.moved && Math.abs(dx) + Math.abs(dy) < 3) return;   // a click is not a drag
   a.moved = true;
   wfPend = { dx, dy };
-  if (!wfRaf) wfRaf = requestAnimationFrame(wfFlush);
+  if (!wfRaf) wfRaf = wfFrame(wfFlush);
 }
 function wfEnd() {
   if (wfA) wfLog("e#" + wfA.seq);
@@ -18486,7 +18495,7 @@ function wfArm() {
   // in Rust and the button silently becomes a no-op (ui/ is not a cargo input)
   $("wf-min").onclick = () => inv("win_minimize").catch(noteErr);
   $("wf-close").onclick = () => inv("win_close").catch(noteErr);
-  $("wf-max").onclick = wfToggleMax;
+  $("wf-max").onclick = () => wfToggleMax();
   // winedge: the grips live OUTSIDE body. Round corners clip body (style.css #439) and
   // clip-path clips hit-testing too, so a press in a rounded corner reached no grip at all.
   document.documentElement.append($("wrz"));
@@ -18515,8 +18524,8 @@ function wfArm() {
      close while a modal is open is a broken interaction. Left/Right rove between the
      three controls, Escape hands focus back to wherever it came from. Handled keys
      are stopped so the R14 keymap cannot also fire on them. */
-  addEventListener("keydown", ev => {
-    const bs = Array.from(document.querySelectorAll("#wframe button"));
+  Cur.onWin("keydown", ev => {
+    const bs = Array.from(Cur.doc.querySelectorAll("#wframe button"));
     if (!bs.length) return;
     const at = bs.indexOf(Cur.active);
     const take = () => { ev.preventDefault(); ev.stopPropagation(); };

@@ -313,6 +313,7 @@ menu-callout = คอลเอาต์
 menu-clear-formatting = ล้างการจัดรูปแบบ
 menu-close = ปิด
 menu-new-tab = แท็บใหม่
+menu-tab-list = รายการแท็บ
 menu-create-new-note-ctrl-n = สร้างโน้ตใหม่ (Ctrl + N)
 menu-go-to-file-ctrl-o = ไปที่ไฟล์ (Ctrl + O)
 menu-close-all = ปิดทั้งหมด

@@ -7813,31 +7813,58 @@ fn popouts(app: &tauri::AppHandle) -> Vec<tauri::WebviewWindow> {
 /// #763: the window behind the app page's own `window.open("about:blank")` (popout.rs has the rules).
 /// `features` ties it to the opener: same web process, same JS context. It gets every native gate the
 /// app window has; the document is filled by ui/popout.js and inherits the app page's CSP.
-fn popout_window(app: &tauri::AppHandle, label: &str, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
+fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
     let b = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External("about:blank".parse().expect("about:blank")))
         .window_features(features)
         .title("Opensidian")
-        .inner_size(600.0, 600.0)
-        .min_inner_size(300.0, 200.0)
-        // phase 1: the desktop's own frame moves, resizes and closes it
-        .decorations(true)
+        .inner_size(place.w, place.h)
+        .min_inner_size(popout::MIN.0, popout::MIN.1)
+        // R33 as the app window: ui/popout.js draws the buttons and the resize grips (popout_win below)
+        .decorations(false)
         .disable_drag_drop_handler()
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .on_document_title_changed(|w, t| {
             let _ = w.set_title(&t); // reason: a window being destroyed takes its title with it
         });
+    // a Wayland client cannot choose its position; there the compositor ignores this
+    let b = match place.visible_at(&screens(app)) {
+        Some((x, y)) => b.position(x, y),
+        None => b,
+    };
+    // both as page_window has them: macOS keeps its traffic lights, Linux is transparent for round corners
+    #[cfg(target_os = "macos")]
+    let b = b.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    #[cfg(target_os = "linux")]
+    let b = b.transparent(true);
     // 06-W6-3: no download, ever (see page_window)
     #[cfg(windows)]
     let b = b.on_download(|_, _| false);
     let b = if security::effective(&cfg_value()).sec.canvas { b } else { b.initialization_script_for_all_frames(security::canvas_script()) };
     let w = b.build()?;
+    wframe_own_inset(&w); // first with_webview after build, see there
+    win_state_events(&w);
     audiorec::install(&w);
     #[cfg(windows)]
     wv2perm::install_then(&w, || {});
     sec_webgl(&w, security::effective(&cfg_value()).sec.webgl);
     sec_clip_gate(&w);
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
+    let lvl = read_zoom_cfg();
+    if lvl != 0.0 {
+        let _ = w.set_zoom(zoom_factor(lvl)); // reason: a window at 100 % is still a usable window
+    }
     Ok(w)
+}
+
+/// the monitors as x, y, w, h in logical px
+fn screens(app: &tauri::AppHandle) -> Vec<(f64, f64, f64, f64)> {
+    let all = app.available_monitors().unwrap_or_default();
+    all.iter()
+        .map(|m| {
+            let (f, p, s) = (m.scale_factor(), m.position(), m.size());
+            (p.x as f64 / f, p.y as f64 / f, s.width as f64 / f, s.height as f64 / f)
+        })
+        .collect()
 }
 
 /// #763: the grant (popout.rs) decides about a new window, not WebKit's popup blocker: the click that
@@ -7860,7 +7887,11 @@ fn popout_allow_open(_: &tauri::WebviewWindow) {}
 /// the app page asked for a window: granted, or denied with the reason in the log
 fn popout_open(app: &tauri::AppHandle, url: &tauri::Url, features: tauri::webview::NewWindowFeatures) -> tauri::webview::NewWindowResponse<tauri::Wry> {
     use tauri::webview::NewWindowResponse::{Create, Deny};
-    let label = popout::GATE.lock().unwrap_or_else(|e| e.into_inner()).take(url.as_str(), popouts(app).len(), std::time::Instant::now());
+    let (label, place) = {
+        let mut g = popout::GATE.lock().unwrap_or_else(|e| e.into_inner());
+        let l = g.take(url.as_str(), popouts(app).len(), std::time::Instant::now());
+        (l, g.place.take().unwrap_or(popout::Place::new(None, None, None, None)))
+    };
     let label = match label {
         Ok(l) => l,
         Err(why) => {
@@ -7868,7 +7899,7 @@ fn popout_open(app: &tauri::AppHandle, url: &tauri::Url, features: tauri::webvie
             return Deny;
         }
     };
-    match popout_window(app, &label, features) {
+    match popout_window(app, &label, place, features) {
         Ok(window) => {
             eprintln!("[popout] {label} open");
             Create { window }
@@ -7880,10 +7911,46 @@ fn popout_open(app: &tauri::AppHandle, url: &tauri::Url, features: tauri::webvie
     }
 }
 
-/// one grant for the `window.open` that follows; -> the new window's label
+/// one grant for the `window.open` that follows, with the size and place of the window; -> its label
 #[tauri::command]
-fn popout_arm(app: tauri::AppHandle, win: tauri::WebviewWindow) -> Result<String, String> {
-    popout::GATE.lock().unwrap_or_else(|e| e.into_inner()).arm(win.label(), popouts(&app).len(), std::time::Instant::now())
+fn popout_arm(app: tauri::AppHandle, win: tauri::WebviewWindow, w: Option<f64>, h: Option<f64>, x: Option<f64>, y: Option<f64>) -> Result<String, String> {
+    let mut g = popout::GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let label = g.arm(win.label(), popouts(&app).len(), std::time::Instant::now())?;
+    g.place = Some(popout::Place::new(w, h, x, y));
+    Ok(label)
+}
+
+/// the frame of a pop-out. It may call nothing itself, so the app page asks for it, by label, and only a
+/// pop-out can be named. The same code as the app window's own commands, which act on their caller.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn popout_win(
+    app: tauri::AppHandle,
+    proto: tauri::State<'_, DragProto>,
+    label: String,
+    op: String,
+    dir: Option<String>,
+    x: Option<f64>,
+    y: Option<f64>,
+    w: Option<f64>,
+    h: Option<f64>,
+    dx: Option<f64>,
+    dy: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    let win = Some(&label).filter(|l| popout::is_popout(l)).and_then(|l| app.get_webview_window(l)).ok_or("no such pop-out window")?;
+    let win = win.as_ref().window();
+    match op.as_str() {
+        "rect" => serde_json::to_value(win_rect(win, None)?).map_err(|e| e.to_string()),
+        "min" => win_minimize(win).map(|()| serde_json::Value::Null),
+        "max" => win_toggle_max(win).map(serde_json::Value::from),
+        "drag" => win_drag_start(win, proto, dir.ok_or("no direction")?).map(serde_json::Value::from),
+        "gesture" => {
+            let n = |v: Option<f64>| v.filter(|v| v.is_finite()).ok_or("not a number");
+            win_gesture(win, proto, dir.ok_or("no direction")?, n(x)?, n(y)?, n(w)?, n(h)?, n(dx)?, n(dy)?).map(|()| serde_json::Value::Null)
+        }
+        _ => Err(format!("unknown window operation: {op}")),
+    }
 }
 
 /// the UI saved a pop-out's notes and took its panes down: the window may go
@@ -11960,6 +12027,10 @@ fn drag_release_guard(win: &tauri::Window) {
             c.children().iter().find_map(find)
         }
         let wv = WV.with(|c| {
+            // #763: only the app window lives as long as this cache; a pop-out is looked up each time
+            if popout::is_popout(w2.label()) {
+                return w2.gtk_window().ok().and_then(|g| find(g.upcast_ref::<gtk::Widget>()));
+            }
             let mut c = c.borrow_mut();
             if c.is_none() {
                 *c = w2.gtk_window().ok().and_then(|g| find(g.upcast_ref::<gtk::Widget>()));
@@ -12327,6 +12398,10 @@ fn zoom(webview: tauri::Webview, z: State<ZoomLevel>, action: String) -> Result<
     let want = zoom_next(*cur, &action).ok_or_else(|| format!("unknown zoom action: {action}"))?;
     let f = zoom_factor(want);
     webview.set_zoom(f).map_err(|e| e.to_string())?;
+    // #763: one zoom for the app: the command always comes from the app page, whatever window has the focus
+    for p in popouts(tauri::Manager::app_handle(&webview)) {
+        let _ = p.set_zoom(f); // reason: a window being destroyed needs no zoom
+    }
     let clamped = want == *cur && action != "reset";
     *cur = want;
     set_zoom_cfg(want);
@@ -12931,7 +13006,7 @@ fn main() {
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
-            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close,
+            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close, popout_win,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
@@ -15230,12 +15305,16 @@ mod tests {
     #[test]
     fn wframe_inset_off_before_other_press_handlers() {
         let src = include_str!("main.rs");
-        let b = src.find("audiorec::install(&w);").expect("page window");
-        let head = &src[..b];
-        let built = head.rfind(".build()?;").expect("build");
-        assert!(head[built..].contains("wframe_own_inset(&w);"), "inset not switched off right after build");
-        let tail = &src[b..];
-        assert!(tail[..tail.find("Ok(())").expect("end")].contains("sec_clip_gate(&w);"), "clip gate moved");
+        let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
+        let wins: Vec<usize> = code.match_indices("audiorec::install(&w);").map(|(i, _)| i).collect();
+        assert_eq!(wins.len(), 2, "the app window and a pop-out (#763)");
+        for b in wins {
+            let head = &code[..b];
+            let built = head.rfind(".build()?;").expect("build");
+            assert!(head[built..].contains("wframe_own_inset(&w);"), "inset not switched off right after build");
+            let tail = &code[b..];
+            assert!(tail[..tail.find("\n}\n").expect("end")].contains("sec_clip_gate(&w);"), "clip gate moved");
+        }
         let f = src.find("fn wframe_own_inset(w: &tauri::WebviewWindow) {").expect("fn");
         let body = &src[f..f + src[f..].find("\n}\n").expect("end")];
         for s in ["button-press-event", "motion-notify-event", "g_signal_handler_block", "g_signal_handler_unblock", "max()"] {
@@ -20360,6 +20439,14 @@ mod tests {
         for cmd in ["win_rect", "win_gesture", "win_move_proto", "win_drag_start", "win_minimize", "win_toggle_max", "win_close"] {
             assert!(js.contains(&format!("inv(\"{cmd}\"")), "ui/main.js no longer calls {cmd}");
             assert!(src.contains(&format!("fn {cmd}(")), "{cmd} is called by the UI but not implemented");
+        }
+        // #763: a pop-out ships undecorated too and may call nothing, so the app page acts for it, by label
+        let pop = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/popout.js")).unwrap();
+        for s in ["importNode($(\"wframe\"), true)", "importNode($(\"wrz\"), true)", "wfPop(r.label, \"min\")", "wfToggleMax(r.label)", "Popout.close(r.label)"] {
+            assert!(pop.contains(s), "ui/popout.js: a pop-out lost part of its frame: {s}");
+        }
+        for op in ["rect", "min", "max", "drag", "gesture"] {
+            assert!(src.contains(&format!("        \"{op}\" => ")), "popout_win lost {op}");
         }
         // all eight resize handles, or the undecorated window has lost an edge
         for d in ["n", "s", "e", "w", "ne", "nw", "se", "sw"] {

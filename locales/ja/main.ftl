@@ -312,6 +312,7 @@ menu-callout = コールアウト
 menu-clear-formatting = 書式をクリア
 menu-close = 閉じる
 menu-new-tab = 新しいタブ
+menu-tab-list = タブ一覧
 menu-create-new-note-ctrl-n = 新規ノートを作成 (Ctrl + N)
 menu-go-to-file-ctrl-o = ファイルへ移動 (Ctrl + O)
 menu-close-all = すべて閉じる

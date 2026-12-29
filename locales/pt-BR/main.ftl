@@ -313,6 +313,7 @@ menu-callout = Bloco de destaque
 menu-clear-formatting = Limpar formatação
 menu-close = Fechar
 menu-new-tab = Nova aba
+menu-tab-list = Lista de abas
 menu-create-new-note-ctrl-n = Criar nova nota (Ctrl + N)
 menu-go-to-file-ctrl-o = Ir para arquivo (Ctrl + O)
 menu-close-all = Fechar todas

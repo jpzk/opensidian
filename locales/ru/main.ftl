@@ -312,6 +312,7 @@ menu-callout = Выноска
 menu-clear-formatting = Очистить форматирование
 menu-close = Закрыть
 menu-new-tab = Новая вкладка
+menu-tab-list = Список вкладок
 menu-create-new-note-ctrl-n = Создать заметку (Ctrl + N)
 menu-go-to-file-ctrl-o = Перейти к файлу (Ctrl + O)
 menu-close-all = Закрыть все

@@ -312,6 +312,7 @@ menu-callout = 标注块
 menu-clear-formatting = 清除格式
 menu-close = 关闭
 menu-new-tab = 新标签页
+menu-tab-list = 标签页列表
 menu-create-new-note-ctrl-n = 新建笔记 (Ctrl + N)
 menu-go-to-file-ctrl-o = 前往文件 (Ctrl + O)
 menu-close-all = 全部关闭

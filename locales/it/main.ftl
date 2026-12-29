@@ -313,6 +313,7 @@ menu-callout = Callout
 menu-clear-formatting = Cancella formattazione
 menu-close = Chiudi
 menu-new-tab = Nuova scheda
+menu-tab-list = Elenco schede
 menu-create-new-note-ctrl-n = Crea nuova nota (Ctrl + N)
 menu-go-to-file-ctrl-o = Vai al file (Ctrl + O)
 menu-close-all = Chiudi tutto

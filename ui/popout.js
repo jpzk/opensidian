@@ -17,10 +17,13 @@ const Popout = {
   /* the document of a pop-out: the app page's stylesheets, <html> attributes and <body> class. Copied
      again when they change (theme switch, snippet, plugin style). */
   css() { return [...document.head.querySelectorAll('link[rel="stylesheet"], style')]; },
-  dress(doc) {
-    const H = document.documentElement;
-    for (const a of [...doc.documentElement.attributes]) if (!H.hasAttribute(a.name)) doc.documentElement.removeAttribute(a.name);
-    for (const a of H.attributes) if (doc.documentElement.getAttribute(a.name) !== a.value) doc.documentElement.setAttribute(a.name, a.value);
+  dress(r) {
+    const doc = r.win.document, H = document.documentElement, D = doc.documentElement;
+    for (const a of [...D.attributes]) if (!H.hasAttribute(a.name)) D.removeAttribute(a.name);
+    // what the frame looks like is this window's own state, not the main window's (main.js wcPaint, wrzPaint)
+    const cls = new Set(H.classList), own = (c, on) => (on ? cls.add(c) : cls.delete(c));
+    own("os-wcomp", OS_LINUX && r.st.comp); own("os-wround", wcRound(r.st)); own("wf-nogrip", r.st.max || r.st.full);
+    for (const a of H.attributes) { const v = a.name === "class" ? [...cls].join(" ") : a.value; if (D.getAttribute(a.name) !== v) D.setAttribute(a.name, v); }
     doc.body.className = document.body.className + " is-popout-window";
     doc.body.classList.toggle("window-focused", doc.hasFocus());   // each window has its own
     const b = document.body.getAttribute("style");
@@ -38,11 +41,12 @@ const Popout = {
     });
     have.slice(src.length).forEach(n => n.remove());
   },
+  redress() { for (const r of Popout.wins.values()) if (!r.win.closed) Popout.dress(r); },
   watch: null,
   watchOn() {
     if (Popout.watch) return;
     let due = false;
-    const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; for (const r of Popout.wins.values()) if (!r.win.closed) Popout.dress(r.win.document); }); };
+    const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; Popout.redress(); }); };
     Popout.watch = new MutationObserver(again);
     Popout.watch.observe(document.head, { childList: true, subtree: true, characterData: true });
     Popout.watch.observe(document.documentElement, { attributes: true });
@@ -58,20 +62,86 @@ const Popout = {
     if (r.win.document.title !== s) r.win.document.title = s;
   },
 
-  /* a new window holding ONE empty pane; -> its record, or null (said why). The caller fills the pane. */
-  async make() {
+  /* the frame: as in the main window it is ours (main.js R33). The buttons and the grips are copies of
+     index.html's, the gestures are main.js wfBegin with this window's label. */
+  frame(r, box) {
+    const doc = r.win.document, b = doc.importNode($("wframe"), true), z = doc.importNode($("wrz"), true);
+    b.querySelector("#wf-min").onclick = () => wfPop(r.label, "min").catch(noteErr);
+    b.querySelector("#wf-max").onclick = () => wfToggleMax(r.label);
+    b.querySelector("#wf-close").onclick = () => Popout.close(r.label);
+    box.append(b);
+    doc.documentElement.append(z);                 // outside body: a rounded corner clips body, and the grips with it
+    for (const i of z.querySelectorAll("i")) i.addEventListener("pointerdown", ev => wfBegin(i.dataset.d, ev, i, r.label));
+    const on = (t, f) => r.win.addEventListener(t, f, true);
+    on("pointerdown", ev => { if (wfDragRegion(ev.target)) wfBegin("move", ev, ev.target, r.label); });
+    on("pointermove", wfDrag); on("pointerup", wfEnd); on("pointercancel", wfEnd);
+    const soon = () => { clearTimeout(r.t1); r.t1 = setTimeout(() => Popout.state(r), 120); clearTimeout(r.t2); r.t2 = setTimeout(() => Popout.state(r), 1000); };   // as main.js wcSoon
+    r.win.addEventListener("resize", soon); r.win.addEventListener("focus", soon);
+  },
+  /* maximized, fullscreen, tiled, composited: asked of the backend, like the main window's wcApply */
+  async state(r) {
+    if (OS_MAC || r.win.closed || !Popout.wins.has(r.label)) return;
+    const n = r.stN = (r.stN || 0) + 1;
+    let s; try { s = await wfPop(r.label, "rect"); } catch (_) { return; }
+    if (n !== r.stN || r.win.closed) return;
+    r.st = { max: !!s.max, full: !!s.full, tiled: !!s.tiled, comp: !!s.comp };
+    r.rect = s;
+    Popout.dress(r);
+  },
+  states() { for (const r of Popout.wins.values()) Popout.state(r); },
+  fixed(label) { const r = Popout.wins.get(label); return !!r && (r.st.max || r.st.full); },   // no edge to drag
+
+  /* after every layout change (main.js placeRToggle): which strips touch the top edge, and which one lies
+     under the window buttons (or, on macOS, under the traffic lights) */
+  chrome() {
+    for (const r of Popout.wins.values()) {
+      if (r.win.closed) continue;
+      markTop(r.root, true);
+      const host = topRight(r.root).pane.querySelector(".tabbar"), left = topLeft(r.root).pane.querySelector(".tabbar");
+      for (const el of r.host.querySelectorAll(".wfinset")) if (el !== host) el.classList.remove("wfinset");
+      host.classList.add("wfinset");
+      if (!OS_MAC) continue;
+      for (const el of r.host.querySelectorAll(".tlinset")) if (el !== left) { el.classList.remove("tlinset"); el.style.removeProperty("--tl-pad"); }
+      left.classList.add("tlinset");
+      left.style.setProperty("--tl-pad", Math.max(0, Math.round((parseFloat(r.win.getComputedStyle(r.win.document.documentElement).getPropertyValue("--os-tl-w")) || 78) - left.getBoundingClientRect().left)) + "px");
+    }
+  },
+
+  /* the tab list of a strip (stock has it in a pop-out): every tab of the pane, the shown one checked */
+  listBtn(g) {
+    const doc = g.pane.ownerDocument, b = doc.createElement("button");
+    b.className = "tablistbtn"; b.type = "button";
+    b.title = I18N.m("Tab list"); b.setAttribute("aria-label", b.title);
+    b.innerHTML = lucideSvg("chevron-down");
+    b.onmousedown = e => e.stopPropagation();      // the document mousedown closes menus; this button opens one
+    b.onclick = () => {
+      if (menuEl && menuEl.dataset.tablist === String(g.id)) { closeMenu(); return; }
+      closeMenu();
+      const m = OMenu.shell(), q = b.getBoundingClientRect();
+      if (!g.tabs.length) m.item({ title: I18N.m("New tab"), fn: () => focusGroup(g), chk: true });
+      g.tabs.forEach((t, i) => m.item({ title: OMenu.clip(t.name.split("/").pop(), 60), tip: t.name, chk: i === g.active, fn: () => { focusGroup(g); switchTab(g, g.tabs.indexOf(t)); } }));
+      m.el.dataset.tablist = String(g.id);
+      placeMenu(m.el, Math.round(q.left), Math.round(q.bottom + 2));
+    };
+    return b;
+  },
+
+  /* a new window holding ONE empty pane; -> its record, or null (said why). The caller fills the pane.
+     place: { w, h, x, y } in logical px, any of them may be missing (popout.rs Place) */
+  async make(place) {
     let label;
-    try { label = await inv("popout_arm"); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
+    try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
     const win = window.open("about:blank", "_blank");
     if (!win) { say("Could not open a new window", "popout"); return null; }
     const doc = win.document, g = mkGroup(), host = doc.createElement("div");
     g.pop = label;
-    const r = { label, win, host, last: g, root: { dir: "row", children: [g], fractions: [1] } };
+    const r = { label, win, host, last: g, root: { dir: "row", children: [g], fractions: [1] }, st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
     host.id = "main";                              // style.css lays out #main > .split > .pane
-    Popout.dress(doc);
+    Popout.dress(r);
     const box = doc.createElement("div"); box.className = "app-container";   // as index.html: style.css and themes lay out .app-container > #main
-    host.append(layoutEl(r.root)); box.append(host); doc.body.append(box);
+    host.append(layoutEl(r.root)); Popout.frame(r, box); box.append(host); doc.body.append(box);
     Popout.wins.set(label, r);
+    Popout.chrome(); Popout.state(r);
     Cur.join(win);                                 // before our own: menus, dialogs and every hotkey now work in it (ui/curdoc.js)
     win.addEventListener("focus", () => { if (!r.closing) focusGroup(leaves(r.root).includes(r.last) ? r.last : leaves(r.root)[0]); });
     Popout.watchOn();
@@ -86,7 +156,7 @@ const Popout = {
     Popout.busy = true;
     try {
       if (i === g.active) await flushSave(g);
-      const r = await Popout.make();
+      const r = await Popout.make({ w: 680, h: 760 });   // stock 1.15.0, measured
       if (!r) return false;
       const ng = r.last;
       if (move) Popout.take(g, t);
@@ -143,6 +213,7 @@ const Popout = {
     const gs = leaves(r.root);
     Popout.wins.delete(r.label);
     Cur.leave(r.win);
+    clearTimeout(r.t1); clearTimeout(r.t2);
     for (const g of gs) {
       clearTimeout(g.saveT); g.saveT = null;
       if (g.sim) cancelAnimationFrame(g.sim);      // a graph's machinery, as collapseGroup retires it

@@ -312,6 +312,7 @@ menu-callout = 콜아웃
 menu-clear-formatting = 서식 지우기
 menu-close = 닫기
 menu-new-tab = 새 탭
+menu-tab-list = 탭 목록
 menu-create-new-note-ctrl-n = 새 노트 만들기 (Ctrl + N)
 menu-go-to-file-ctrl-o = 파일로 이동 (Ctrl + O)
 menu-close-all = 모두 닫기

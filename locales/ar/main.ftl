@@ -313,6 +313,7 @@ menu-callout = تنبيه
 menu-clear-formatting = مسح التنسيق
 menu-close = إغلاق
 menu-new-tab = علامة تبويب جديدة
+menu-tab-list = قائمة علامات التبويب
 menu-create-new-note-ctrl-n = إنشاء ملاحظة جديدة (Ctrl + N)
 menu-go-to-file-ctrl-o = الانتقال إلى ملف (Ctrl + O)
 menu-close-all = إغلاق الكل

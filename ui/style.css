@@ -3592,6 +3592,12 @@ html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 
              margin-inline-start: 4px; padding: 5px; border-radius: var(--clickable-icon-radius, 4px);
              color: var(--icon-color, var(--text-chrome-muted)); cursor: pointer }
 .newtabbtn:hover { background: var(--background-modifier-hover, var(--border)); color: var(--icon-color-hover, var(--text-chrome)) }
+/* #763: the tab list of a pop-out strip (ui/popout.js listBtn), in front of the view actions */
+.tablistbtn { background: none; border: 0; color: var(--icon-color, var(--text-chrome-muted)); cursor: pointer; padding: 0 8px;
+              flex: 0 0 auto; height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tablistbtn:hover { color: var(--icon-color-hover, var(--text-chrome)) }
+.tablistbtn:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
+.tablistbtn svg { width: 16px; height: 16px; display: block }
 .newtabbtn:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
 .newtabbtn svg { width: var(--icon-s, 14px); height: var(--icon-s, 14px); display: block }
 .newtabbtn svg[stroke-width="2"] { stroke-width: var(--icon-s-stroke-width, 2) }
