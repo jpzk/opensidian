@@ -221,7 +221,7 @@ function leaves(node, out = []) {
   else out.push(node);
   return out;
 }
-const groups = () => (state ? leaves(state.root) : []);
+const groups = () => (state ? leaves(state.root, []).concat(typeof popG === "undefined" ? [] : popG) : []);   // #763: + the panes in pop-out windows (ui/popout.js)
 let rlwOn = true;   // goal/minimalmargin: app.json readableLineLength mirror (rlwLoad, near loadVaultCss); declared up here because mkView reads it
 const fg = () => state.focused;
 // a visible text field outside group g's editor holds the keyboard (quick switcher, palette, rename prompt, settings)
@@ -3444,6 +3444,7 @@ function attachView(g, v) {          // v becomes g's live editor/lp/preview
   if (v.editor.parentNode !== g.content) g.content.prepend(v.editor, v.lp, v.preview);
   g.view = v; g.editor = v.editor; g.lp = v.lp; g.preview = v.preview;
   g.lpActive = v.lpActive; g.lpLines = v.lpLines;
+  if (v.cm && v.cm.setRoot && g.content.ownerDocument) v.cm.setRoot(g.content.ownerDocument);   // #763: a view that moved to (or from) a pop-out reads that document's selection and styles
 }
 function viewOf(g, t) {              // the tab's view; a tab-less scratch view is adopted
   if (t.view) return t.view;
@@ -3750,7 +3751,8 @@ function wsSideKeep(which, view, open, lst) {
   return o;
 }
 function wsDoc() {
-  const ft = fg() && fg().active >= 0 ? fg().tabs[fg().active] : null;
+  const ag = fg() && fg().pop ? leaves(state.root)[0] : fg();   // #763: phase 1 writes no pop-out into the layout, so no leaf of one is named active
+  const ft = ag && ag.active >= 0 ? ag.tabs[ag.active] : null;
   const d = {
     main: wsNode(state.root),
     left: wsSide("left"),
@@ -3759,7 +3761,7 @@ function wsDoc() {
   // W4: unknown top-level keys, where Obsidian puts its own extra key (left-ribbon)
   if (wsExtra) for (const k of Object.keys(wsExtra)) d[k] = wsClone(wsExtra[k]);
   return Object.assign(d, {
-    active: wsPersistable(ft) ? wsIdOf(ft, "lid") : emptyLeaf(fg()) ? wsIdOf(fg(), "eid") : "",   // R28.12: focus lands on the NAMED leaf (#242: or the empty one)
+    active: wsPersistable(ft) ? wsIdOf(ft, "lid") : emptyLeaf(ag) ? wsIdOf(ag, "eid") : "",   // R28.12: focus lands on the NAMED leaf (#242: or the empty one)
     // R28.15: `lastOpenFiles` is the note-use order, newest first. It is the
     // SAME list the quick switcher already keeps (mruList) rather than a second
     // one that could disagree with it — nothing reads the key back yet beyond
@@ -4708,6 +4710,7 @@ function utArm() {
   if (!utRafT) utRafT = setTimeout(utFrame, 100);
 }
 function updateTitle() {
+  if (typeof popG !== "undefined" && popG.length) for (const r of Popout.wins.values()) if (!r.win.closed) Popout.title(r);   // #763
   if (PZ && PZ.on) PZ.c.ut++;        // paneresize: a census rebuild requested mid-drag
   const now = performance.now();
   if (utCost > UT_HEAVY && now - utLast < UT_TRAIL && cvLive()) {   // heavy census under a LIVE canvas pan/drag: trail it
@@ -5474,8 +5477,10 @@ async function splitWith(g, dir, tab) {  // insert a new sibling group carrying 
 }
 
 async function collapseGroup(g, via) {  // R6.5: closing the last tab removes the group
+  if (g.pop) return Popout.close(g.pop);      // #763: a pop-out goes with its last tab
   const parent = findParent(state.root, g);
   if (!parent) return;                        // lone root group: caller keeps it
+  if (!g.pop && leaves(state.root).length < 2) return loadActive(g);   // #763: groups() > 1 because of a pop-out: the main window keeps its last pane, empty
   if (g.sim) cancelAnimationFrame(g.sim);     // stop the removed group's machinery
   g.simGen = 0; if (g.gwRelease) g.gwRelease();   // and retire its sim: a physics batch still in the Worker is dropped, not stepped on
   if (g.dprOff) g.dprOff();                   // #166: and its dpr media-query listener (holds the sim closure)
@@ -5883,10 +5888,11 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source", undefined, "sourceMode");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
   // ---- group 3 (4 rows) ----
   sep();
-  if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
+  const pop = move => (typeof Popout !== "undefined" && Popout.on ? () => { closeMenu(); Popout.open(g, i, move); } : null);   // #763: wired only while the switch is on
+  if (!hdr) item(I18N.m("Move to new window"), pop(true), pop(true) ? undefined : DIS_WIN, undefined, undefined, "moveToNewWindow");
   item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
   item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");         // WIRED: R6.2 (R38.13)
-  item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct", undefined, undefined, "openNewWindow");
+  item(I18N.m("Open in new window"), pop(false), pop(false) ? undefined : DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct", undefined, undefined, "openNewWindow");
   // ---- groups 4-9: the file block, #611 fileMenuRows (the same block every file tab gets) ----
   sep();
   fileMenuRows(fmR(wsPathOut(tab.name)), wsPathOut(tab.name), "tab", {
@@ -16573,6 +16579,7 @@ async function quitFlush(why) {
   console.log(`[quit] ${why}: flushed, dirty=${lost.length}`);
   inv("quit_ready", { dirty: lost.length }).catch(() => {});
 }
+if (typeof Popout !== "undefined") Popout.init();   // #763
 TAURI.event.listen("app-quit", e => quitFlush(e.payload || "quit")).then(() => inv("quit_arm")).catch(() => {});
 /* plug-val G1: window.close() closes the app window as in stock (obsidian-git "commit-and-sync and
    close" calls it). The webview's own close only blanks the page and leaves the window up, and the

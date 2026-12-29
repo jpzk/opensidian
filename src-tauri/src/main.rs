@@ -95,6 +95,7 @@ mod watcher;
 mod winsize;
 mod reveal; // #281: a vault-boot window is shown ONCE, when the UI is in (bounded fail-open timer)
 mod wsmgr; // #94: named layouts in .obsidian/workspaces.json (Obsidian core Workspaces parity)
+mod popout; // #763: pop-out windows (prototype, off by default)
 mod dropticket; // #280: a native drop is a one-shot ticket; attach_files consumes it
 mod xdnd; // #51: the window's OS drop transport — only a drop naming a local file is ours, a link drag reaches the editor
 use index::{link_parts, links_in, resolve, tag_spans, Graph, Index};
@@ -4418,7 +4419,7 @@ async fn await_switch(app: &tauri::AppHandle, p: &Path, pid: u32, sw: &spawn::Sw
             // here (the switch rect is the live one, switch_rect)
             {
                 use tauri::Manager;
-                if let Some(w) = app.webview_windows().values().next() {
+                if let Some(w) = main_win(&app) {
                     let r = WinRect { x: sw.x as f64, y: sw.y as f64, w: sw.w as f64, h: sw.h as f64, max: sw.max, dec: false, full: false, tiled: false, comp: false };
                     winsize_save(&w.as_ref().window(), r, "switch");
                 }
@@ -4586,7 +4587,7 @@ fn switch_show(app: tauri::AppHandle) {
     // vsfix: the span times the window placement + show (WM round trips the
     // user waits on during a switch); the early returns above are flag reads
     span_timed!("switch_show", {
-        if let Some(w) = app.webview_windows().values().next() {
+        if let Some(w) = main_win(&app) {
             let _ = w.set_position(tauri::LogicalPosition::new(sw.x as f64, sw.y as f64));
             let _ = w.set_size(tauri::LogicalSize::new(sw.w as f64, sw.h as f64));
             if sw.max {
@@ -4623,7 +4624,7 @@ fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
     use tauri::Manager;
     let ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let t0 = ms();
-    if let Some(w) = app.webview_windows().values().next() {
+    if let Some(w) = main_win(&app) {
         if BOOT_MAX.load(std::sync::atomic::Ordering::SeqCst) {
             let _ = w.maximize();
         }
@@ -4680,7 +4681,7 @@ fn raise_watch(app: tauri::AppHandle) {
             eprintln!("[vaultwin] raise: pid={} brings its window forward", std::process::id());
             let h = app.clone();
             let _ = app.run_on_main_thread(move || {
-                if let Some(w) = h.webview_windows().values().next() {
+                if let Some(w) = main_win(&h) {
                     let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -7797,6 +7798,139 @@ fn engine_off_response(why: &str) -> PageResponse {
         .expect("engine off response")
 }
 
+/// the app window ("main", tauri.conf.json), never a pop-out or the recorder: `webview_windows()`
+/// is a hash map, so "its first entry" is any of them once a second window exists (#763)
+fn main_win(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    use tauri::Manager;
+    app.get_webview_window("main")
+}
+
+fn popouts(app: &tauri::AppHandle) -> Vec<tauri::WebviewWindow> {
+    use tauri::Manager;
+    app.webview_windows().into_values().filter(|w| popout::is_popout(w.label())).collect()
+}
+
+/// #763: the window behind the app page's own `window.open("about:blank")` (popout.rs has the rules).
+/// `features` ties it to the opener: same web process, same JS context. It gets every native gate the
+/// app window has; the document is filled by ui/popout.js and inherits the app page's CSP.
+fn popout_window(app: &tauri::AppHandle, label: &str, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
+    let b = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External("about:blank".parse().expect("about:blank")))
+        .window_features(features)
+        .title("Opensidian")
+        .inner_size(600.0, 600.0)
+        .min_inner_size(300.0, 200.0)
+        // phase 1: the desktop's own frame moves, resizes and closes it
+        .decorations(true)
+        .disable_drag_drop_handler()
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .on_document_title_changed(|w, t| {
+            let _ = w.set_title(&t); // reason: a window being destroyed takes its title with it
+        });
+    // 06-W6-3: no download, ever (see page_window)
+    #[cfg(windows)]
+    let b = b.on_download(|_, _| false);
+    let b = if security::effective(&cfg_value()).sec.canvas { b } else { b.initialization_script_for_all_frames(security::canvas_script()) };
+    let w = b.build()?;
+    audiorec::install(&w);
+    #[cfg(windows)]
+    wv2perm::install_then(&w, || {});
+    sec_webgl(&w, security::effective(&cfg_value()).sec.webgl);
+    sec_clip_gate(&w);
+    sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
+    Ok(w)
+}
+
+/// #763: the grant (popout.rs) decides about a new window, not WebKit's popup blocker: the click that
+/// asked is an IPC round trip old when window.open runs. Called only while the switch is on.
+#[cfg(target_os = "linux")]
+fn popout_allow_open(w: &tauri::WebviewWindow) {
+    let r = w.with_webview(|pw| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(st) = WebViewExt::settings(&pw.inner()) {
+            st.set_javascript_can_open_windows_automatically(true);
+        }
+    });
+    if let Err(e) = r {
+        eprintln!("[popout] window.open stays gesture-only: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn popout_allow_open(_: &tauri::WebviewWindow) {}
+
+/// the app page asked for a window: granted, or denied with the reason in the log
+fn popout_open(app: &tauri::AppHandle, url: &tauri::Url, features: tauri::webview::NewWindowFeatures) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    use tauri::webview::NewWindowResponse::{Create, Deny};
+    let label = popout::GATE.lock().unwrap_or_else(|e| e.into_inner()).take(url.as_str(), popouts(app).len(), std::time::Instant::now());
+    let label = match label {
+        Ok(l) => l,
+        Err(why) => {
+            eprintln!("[popout] denied: {why}");
+            return Deny;
+        }
+    };
+    match popout_window(app, &label, features) {
+        Ok(window) => {
+            eprintln!("[popout] {label} open");
+            Create { window }
+        }
+        Err(e) => {
+            eprintln!("[popout] {label} failed: {e}");
+            Deny
+        }
+    }
+}
+
+/// is the switch on (ui/popout.js wires the menu rows only then)
+#[tauri::command]
+fn popout_on() -> bool {
+    popout::enabled()
+}
+
+/// one grant for the `window.open` that follows; -> the new window's label
+#[tauri::command]
+fn popout_arm(app: tauri::AppHandle, win: tauri::WebviewWindow) -> Result<String, String> {
+    popout::GATE.lock().unwrap_or_else(|e| e.into_inner()).arm(popout::enabled(), win.label(), popouts(&app).len(), std::time::Instant::now())
+}
+
+/// the UI saved a pop-out's notes and took its panes down: the window may go
+#[tauri::command]
+fn popout_close(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    use tauri::Manager;
+    if !popout::is_popout(&label) {
+        return Err("not a pop-out window".into());
+    }
+    match app.get_webview_window(&label) {
+        Some(w) => w.destroy().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// a pop-out's window events: closing one is not a quit. The close is held until the UI has saved
+/// (popout_close), at most popout::GRACE; one that vanished anyway is reported so no pane is orphaned.
+fn popout_event(w: &tauri::Window, e: &tauri::WindowEvent) {
+    use tauri::{Emitter, Manager};
+    let app = w.app_handle().clone();
+    let label = w.label().to_string();
+    match e {
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = app.emit_to("main", popout::CLOSE_EVENT, &label); // reason: no listener = the grace below closes it
+            std::thread::spawn(move || {
+                std::thread::sleep(popout::GRACE);
+                if let Some(w) = app.get_webview_window(&label) {
+                    eprintln!("[popout] {label}: the UI did not answer within {:?}, closing", popout::GRACE);
+                    let _ = w.destroy();
+                }
+            });
+        }
+        tauri::WindowEvent::Destroyed => {
+            eprintln!("[popout] {label} closed");
+            let _ = app.emit_to("main", popout::CLOSE_EVENT, &label); // reason: the app window may be gone too
+        }
+        _ => {}
+    }
+}
+
 /// the app window, from the config entry, with page_csp on its responses
 fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) -> tauri::Result<()> {
     let h = app.clone();
@@ -7844,6 +7978,13 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         security::CANVAS_FIXED.store(true, std::sync::atomic::Ordering::SeqCst);
         eprintln!("[sec] canvas=off (all-frames user script at window creation)");
         b.initialization_script_for_all_frames(security::canvas_script())
+    };
+    // #763: pop-out windows. Switch off (the default) = no handler = every window.open is denied
+    let b = if popout::enabled() {
+        let ph = app.clone();
+        b.on_new_window(move |url, features| popout_open(&ph, &url, features))
+    } else {
+        b
     };
     let w = b.on_web_resource_request(move |req, res| {
         if req.uri().path() == VFS_SYNC_PATH {
@@ -7917,6 +8058,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // and javascript-can-access-clipboard as the effective value says
     sec_clip_gate(&w);
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
+    if popout::enabled() {
+        popout_allow_open(&w);
+    }
     Ok(())
 }
 
@@ -8416,12 +8560,12 @@ fn agent_sync(app: &tauri::AppHandle) {
                 mcp::sock::dir_for(&env)
             }),
             uid: env.uid,
-            ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
+            ask: Arc::new(move |k, q| match main_win(&ha) {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
                 None => false, // no window to ask in: no
             }),
             // a refused call (mcp::denied): the same window, never queued behind another question
-            ask_denied: Arc::new(move |q| match hd.webview_windows().values().next() {
+            ask_denied: Arc::new(move |q| match main_win(&hd) {
                 Some(w) => consent::ask_denied_sync(&w.as_ref().window(), q),
                 None => mcp::denied::Reply::NotShown,
             }),
@@ -12634,8 +12778,8 @@ fn main() {
                 app.manage(proto);
                 // goal winsize: before the first show (the window was created hidden)
                 if let (None, Some((rec, default))) = (SWITCHED.get(), WIN_REC.get()) {
-                    if let Some(w) = app.webview_windows().values().next() {
-                        winsize_restore(w, rec, *default, wayland);
+                    if let Some(w) = main_win(app.handle()) {
+                        winsize_restore(&w, rec, *default, wayland);
                     }
                 }
             }
@@ -12647,7 +12791,7 @@ fn main() {
             let lvl = read_zoom_cfg();
             if lvl != 0.0 {
                 use tauri::Manager;
-                if let Some(w) = app.webview_windows().values().next() {
+                if let Some(w) = main_win(app.handle()) {
                     let _ = w.set_zoom(zoom_factor(lvl));
                 }
             }
@@ -12672,6 +12816,17 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = e {
                 use tauri::Manager;
                 rec_close(w.app_handle(), w.label());
+                if w.label() == "main" {
+                    // the app window is gone: a pop-out never keeps the process alive without it
+                    for p in popouts(w.app_handle()) {
+                        let _ = p.destroy();
+                    }
+                }
+            }
+            // #763: a pop-out has no vault record and closing it is no quit
+            if popout::is_popout(w.label()) {
+                popout_event(w, e);
+                return;
             }
             winsize_event(w, e); // goal winsize: track + save on close (not the drop)
             quit_event(w, e); // tab-dataloss: a close waits (bounded) for the UI flush
@@ -12682,7 +12837,7 @@ fn main() {
         // on_navigation applies to every webview of the app.
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navguard")
-                .on_navigation(|_, u| nav_allowed(u))
+                .on_navigation(|w, u| if popout::is_popout(w.label()) { u.as_str() == "about:blank" } else { nav_allowed(u) })
                 .build(),
         )
         // R29: image bytes reach the webview on our own scheme, so the
@@ -12772,7 +12927,7 @@ fn main() {
             .expect("plugin response")
             .map(std::borrow::Cow::Owned)
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(popout::guard(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
@@ -12788,7 +12943,7 @@ fn main() {
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
-            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready,
+            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_on, popout_arm, popout_close,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
@@ -12798,7 +12953,7 @@ fn main() {
             settings::settings_model,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
-        ])
+        ]))
         .build(ctx)
         .expect("tauri build")
         .run(|_app, _ev| {
@@ -18630,7 +18785,7 @@ mod tests {
         let src = include_str!("main.rs");
         let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
         let builders: Vec<usize> = code.match_indices("tauri::WebviewWindowBuilder::").map(|(i, _)| i).collect();
-        assert_eq!(builders.len(), 2, "a new window builder: give it the download handler and count it here");
+        assert_eq!(builders.len(), 3, "a new window builder: give it the download handler and count it here");
         for at in builders {
             let rest = &code[at..];
             let end = rest.find(".build()").expect("builder without build");
@@ -18646,7 +18801,7 @@ mod tests {
         let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
         assert!(code.contains("audiorec::install(&w);\n    // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request\n    #[cfg(windows)]\n    wv2perm::install_then(&w, || {});"), "page window without the gate");
         assert!(code.contains("#[cfg(windows)]\n    let done = {\n        let rw2 = rw.clone();\n        move || wv2perm::install_then(&rw2, done)\n    };\n    audiorec::install_then(&rw, done);"), "recorder without the gate");
-        assert_eq!(code.matches("wv2perm::install_then(&").count(), 2);
+        assert_eq!(code.matches("wv2perm::install_then(&").count(), 3);
     }
 
     /// 09-F1: the WebView2 kinds map onto devperm kinds; an unknown kind is Unknown (denied), and
