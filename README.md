@@ -80,18 +80,20 @@ gpgv --keyring ./opensidian.gpg SHA256SUMS.asc SHA256SUMS   # key import: step 1
 
 ### Windows — x86_64
 
-Download one from the [1.0 release](https://github.com/jpzk/opensidian/releases/tag/v1.0):
+**The Windows build of 1.0 opens a blank window; use 0.9.9 until 1.0.1 is out** ([#732](https://github.com/jpzk/opensidian/issues/732)).
+
+Download one from the [0.9.9 release](https://github.com/jpzk/opensidian/releases/tag/v0.9.9):
 
 | Download | Choose it if |
 |---|---|
-| [installer](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-windows-x86_64-unsigned-setup.exe) (recommended) | you want Opensidian installed: it installs for the current user, no administrator rights needed |
-| [portable exe](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-windows-x86_64-unsigned.exe) | you want the same program without installing it |
+| [installer](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-windows-x86_64-unsigned-setup.exe) (recommended) | you want Opensidian installed: it installs for the current user, no administrator rights needed |
+| [portable exe](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-windows-x86_64-unsigned.exe) | you want the same program without installing it |
 
 Opensidian uses the WebView2 runtime that ships with Windows.
 
-Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS),
-[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v1.0/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
-SBOM: [opensidian-1.0-windows-x86_64.cdx.json](https://github.com/jpzk/opensidian/releases/download/v1.0/opensidian-1.0-windows-x86_64.cdx.json) (CycloneDX, scanned for CVEs in CI).
+Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS),
+[SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v0.9.9/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
+SBOM: [opensidian-0.9.9-windows-x86_64.cdx.json](https://github.com/jpzk/opensidian/releases/download/v0.9.9/opensidian-0.9.9-windows-x86_64.cdx.json) (CycloneDX, scanned for CVEs in CI).
 
 **Unsigned, first launch:** the Windows files are not code-signed yet (no Authenticode signature),
 so on the first start Microsoft Defender SmartScreen shows "Windows protected your PC".
@@ -100,11 +102,11 @@ Check the download first, then click **More info** › **Run anyway**.
 **Verify on Windows** before the first launch, in PowerShell:
 
 ```powershell
-Get-FileHash .\opensidian-1.0-windows-x86_64-unsigned-setup.exe -Algorithm SHA256   # the hash must equal ...
+Get-FileHash .\opensidian-0.9.9-windows-x86_64-unsigned-setup.exe -Algorithm SHA256   # the hash must equal ...
 Select-String -Path .\SHA256SUMS -Pattern 'windows-x86_64-unsigned-setup\.exe$'   # ... the one listed here
 ```
 
-For the portable exe, use `.\opensidian-1.0-windows-x86_64-unsigned.exe` and the pattern `'windows-x86_64-unsigned\.exe$'`. To check the signature of `SHA256SUMS` itself, see step 1 of [Verify your download](#verify-your-download).
+For the portable exe, use `.\opensidian-0.9.9-windows-x86_64-unsigned.exe` and the pattern `'windows-x86_64-unsigned\.exe$'`. To check the signature of `SHA256SUMS` itself, see step 1 of [Verify your download](#verify-your-download), with the two 0.9.9 files linked above.
 
 ### Arch Linux & Omarchy
 
