@@ -1429,7 +1429,7 @@ function scPreviewEl(g, h, line) {
     const a = bl[i] - 1, b = i + 1 < bl.length ? bl[i + 1] - 1 : a + 1;
     return { el: ch[i], f: Math.min(1, Math.max(0, (line - a) / Math.max(1, b - a))) };
   }
-  const { segs } = fRSegs(P);
+  const { segs } = fRSegs(P, true);
   let k = h.nth || 0;
   const q = (h.text || "").toLowerCase();
   if (!q) return P.firstElementChild ? { el: P.firstElementChild, f: 0 } : null;
@@ -18518,7 +18518,7 @@ wfArm();
    ONE BAR PER PANE, owned by the group (g.findEl / g.find), because a split is
    two independent notes and a single global bar would search one and mark the
    other. The census reports the FOCUSED group's bar (fTok, in updateTitle). */
-const F_MARK = "fmk", F_CUR = "fcur";
+const F_MARK = "fmk", F_CUR = "fcur", F_SKIP = /^(svg|style|script|math|mjx-container)$/;
 function fState(g) {
   if (!g.find) g.find = { open: false, rep: false, q: "", r: "", hits: [], idx: 0 };
   return g.find;
@@ -18544,11 +18544,14 @@ const fSurf = g => (!g ? null : fRead(g) ? g.preview : Ed.sc(g));   // #125: the
    from. Marks never change the text (a <span> wrapping a run adds no
    characters), so these offsets are stable whether or not the previous query's
    marks are still in the DOM. */
-function fRSegs(el) {
+function fRSegs(el, all) {             // all: drawings included (the search jump only locates a block, it wraps nothing)
   const segs = [], parts = [];
   let len = 0;
   if (!el) return { segs, text: "" };
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+  // #724: text inside a drawing or a typeset formula is not note text. An HTML mark in an <svg> <text> or
+  // <style> blanks the label / breaks the diagram's own styles, so those subtrees are left out whole
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: n =>
+    n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : !all && F_SKIP.test(n.localName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP });
   for (let n = w.nextNode(); n; n = w.nextNode()) {
     const t = n.nodeValue || "";
     if (!t) continue;
@@ -18695,11 +18698,11 @@ function fScan(g) {
   }
   return out;
 }
-function fClear(g) {                   // unwrap every mark, leaving the row byte-identical
+function fClear(g, keepLp) {           // unwrap every mark, leaving the row byte-identical (keepLp: fMarks replaces the lp set itself)
   /* BOTH surfaces: a mode switch leaves the marks it painted behind in the view
      the user just left, where nothing else will ever come back to remove them. */
   // the lp surface is a CM6 decoration set (Ed.hl "fd"); only the preview holds DOM marks
-  if (g.lp) Ed.hl(g, "fd", []);
+  if (g.lp && !keepLp) Ed.hl(g, "fd", []);
   for (const sc of [g.preview]) {
     if (!sc) continue;
     for (const m of [...sc.querySelectorAll("span." + F_MARK)]) {
@@ -18719,8 +18722,8 @@ function fClear(g) {                   // unwrap every mark, leaving the row byt
    hit indices rather than spans — "every match is marked" must not be
    satisfiable by marking one match twice. */
 function fMarks(g) {
-  fClear(g);
-  const st = fState(g);
+  const st = fState(g), lp = st.open && st.hits.length > 0 && !fRead(g);
+  fClear(g, lp);                       // #724: the lp set is replaced in ONE step below, not cleared first
   if (!st.open || !st.hits.length) return;
   /* Reading view: the hits are offsets into the concatenated rendered text, so
      the same right-to-left splitText walk runs over the preview's text nodes.
