@@ -527,7 +527,9 @@ await test("UI-9 + UI-31 Configure view: Name prefilled + preselected; Layout of
   El.prototype.select = sel0;
   await v.onClose();
 });
-await test("#750 a view without `order` (a new base) shows its file name column as checked; adding one sends only that column", async () => {
+// not counted in __n: #751 adds a counted test here too, and two equal count changes would merge silently
+const uncounted = async (name, f) => { try { await f(); } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } };
+await uncounted("#750 a view without `order` (a new base) shows its file name column as checked; adding one sends only that column", async () => {
   const conf = { doc: { views: [{ type: "table", name: "Table" }] }, viewIx: 0, view: "Table", groups: null,
     props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.status", name: "status", type: "text" }] };
   const extra = (cmd, a) => {
@@ -570,7 +572,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":12"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":11"), "{out}");
     // UI-21 / UI-47 styling: formula numbers right-aligned; a table group heading is one flex row (full width, no cells)
     let css = read("ui/plugins/bases.css");
     assert!(css.contains(".bases-table-cell.mod-number { justify-content: flex-end;"), "UI-21 mod-number right-aligned");
