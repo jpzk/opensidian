@@ -121,6 +121,6 @@ jq -r '.crates[] | select((.texts | length) == 0) | "\(.name) \(.version) (\(.li
 [ ! -s "$t/none" ] || { cat "$t/none" >&2; die "no licence text found for the crates above: add a row to $fb"; }
 jq -e --rawfile list "$t/list" '(.crates | length) == ([ $list | split("\n")[] | select(. != "") ] | length)
   and ([ .texts[] | type == "string" and length > 0 ] | all)' "$t/out" >/dev/null || die "self-check failed"
-if [ -f "$out" ] && cmp -s "$t/out" "$out"; then echo "crate-licenses: current ($(wc -l < "$t/list") crates)" >&2; exit 0; fi
+if [ -f "$out" ] && [ "$(sha256sum < "$t/out")" = "$(sha256sum < "$out")" ]; then echo "crate-licenses: current ($(wc -l < "$t/list") crates)" >&2; exit 0; fi
 cp "$t/out" "$out"
 echo "crate-licenses: wrote $out ($(wc -l < "$t/list") crates, $n fetched, $(jq '.texts | length' "$out") texts, $(stat -c %s "$out") bytes)" >&2
