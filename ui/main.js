@@ -3173,7 +3173,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
   blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
   if (fresh) await refreshTree();          // R20: a NEW note is the only save that changes the tree
   if (PLGNW) try { PLGNW(name, fresh); } catch (e) { console.error("[plugin] noteWritten:", e); }   // plugins: create / modify + re-index, like stock
-  for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
+  await graphsRefresh();
   /* perfhunt P9: the Backlinks tab of note X lists OTHER notes only (linked
      mentions skip self-links, unlinked_in skips X itself), so saving X — an
      existing note, no tree change — cannot change what it shows. Typing in X
@@ -7283,6 +7283,7 @@ async function afterDelete(nm) {
   const mi = mruList.indexOf(nm);
   if (mi >= 0) mruList.splice(mi, 1);
   await refreshTree();                       // the explorer row goes
+  await graphsRefresh();                    // #760: a graph that stays open must not offer the deleted note as a note
   await refreshBm();                         // a bookmark of it is now a bookmark with no file (backend leaves it: R24.8)
   updateTitle();
 }
@@ -13799,6 +13800,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
+    if (tb.kind === "lg" && tb.center === old) { tb.center = nn; tb.name = "Graph of " + nn.split("/").pop(); }   // #760: a local graph follows the new name of its note, linked or not
     if (tb.kind) continue;
     if (tb.name === old) { tb.name = nn; if (tb.view) setInlineTitle(tb.view, nn); }   // #20: the rendered title follows the FILE, in every retained view
     if (tb.hist) for (const e of tb.hist) if (e.n === old) e.n = nn;
@@ -13822,6 +13824,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   }
   for (const h of groups()) renderTabs(h);
   await refreshTree();
+  await graphsRefresh();                // #760: the shown graphs draw the new name (the old one is no note any more)
   /* R9.8: the note's name changed, so the rust side rewrote its entry in
      .obsidian/bookmarks.json (move_note_in). bmCache is a COPY of that file taken
      at the last refresh, and the bookmarks pane paints from the cache — so
@@ -15799,6 +15802,41 @@ async function startGraph(g, cfg) {
 // R19: the depth-N neighbourhood cut (formerly lgFilter here) lives in
 // index.rs GraphCache::local — served over graph_local from the cached adjacency.
 
+/* #760: an ORPHAN local graph (its linked tab was closed or unlinked, or it was never linked: a bookmark, a
+   split, a restored lone graph) has no pane to navigate, so a node click did nothing. The graph stays where
+   it is (#13) and the click opens the note in a NORMAL tab, never in the graph's own one: */
+function lgPaneOf(t) {                 // the linked group a click navigates, or null: gone, or it shows a graph (navigate would overwrite that tab)
+  const h = t.linkId == null ? null : groups().find(x => x.id === t.linkId);
+  const a = h && h.active >= 0 ? h.tabs[h.active] : null;
+  return !h || (a && (a.kind === "lg" || a.kind === "gg")) ? null : h;
+}
+function lgOrphanSpot(g, e) {          // { h: group, fresh: new tab } for a click in the orphan graph of g
+  rTrack();                            // the last focused note leaf, dropped once closed
+  const shown = h => (h.active >= 0 ? h.tabs[h.active] : null);
+  const h = rLeaf && rLeaf.g !== g ? rLeaf.g
+    : groups().find(x => x !== g && shown(x) && !shown(x).kind)      // any other pane that shows a note
+    || groups().find(x => x !== g && !shown(x))                      // the empty "New tab" leaf
+    || g;                                                            // the graph is alone: a tab next to it
+  const a = shown(h), mod = !!e && (e.ctrlKey || e.metaKey);         // Ctrl/Cmd: a new tab, as on the global graph
+  return { h, fresh: !!a && (!!a.kind || !!a.pinned || mod) };       // a pinned or non-note tab is never replaced
+}
+async function lgOrphanOpen(g, t, n, e) {
+  const { h, fresh } = lgOrphanSpot(g, e);
+  if (h === g) { g.prefetch = null; otel.cancel(g.settleSp); g.settleSp = null; }   // the graph is hidden behind the note: it re-centres when it is shown again
+  if (fresh) await openNewTab(n, h); else await navigate(h, n);
+  if (t.center !== n) await lgRecenter(g, t, n);                     // the walk goes on from the clicked note
+}
+async function lgRecenter(g, t, n) {   // a local graph tab takes a new centre outside its link
+  t.center = n;
+  t.name = "Graph of " + n.split("/").pop();
+  if (g.tabs[g.active] === t) {
+    g.graphSettled = false;            // census: old node coords are stale until the re-filtered sim settles
+    if (g.graphRefresh) await g.graphRefresh();
+  }
+  renderTabs(g);
+  updateTitle();
+}
+
 async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
   // lgkeep: a hidden local graph does not follow its linked tab (lgFollow re-centres only the ACTIVE
   // one), so on the way back it catches up first. Stock (goal/lgkeep notes/stock.md run u): a source
@@ -15814,11 +15852,12 @@ async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
     fetch: () => gcFetchLg(t, t.center),   // R19: served from the index adjacency cache; graphctx: graph_view when a filter is set
     center: () => t.center,
     scope: () => gcScopeLg(t),         // graphctx GC1: the leaf's ONE card, bound to this tab's options
-    onClick: async n => {              // R7.4: navigate the LINKED group; lgFollow re-centers
-      const lk = groups().find(x => x.id === t.linkId);
+    onClick: async (n, e) => {         // R7.4: navigate the LINKED group; lgFollow re-centers
+      const lk = lgPaneOf(t);
       // R19: the next neighbourhood is fetched IN PARALLEL with the note (graphRefresh picks it up)
       g.prefetch = { n, p: gcFetchLg(t, n) };
       if (lk) await navigate(lk, n);
+      else if (!linkMembers(t).some(m => !m.t.kind)) await lgOrphanOpen(g, t, n, e);   // #760: no pane follows this graph
       await linkSync(t, n);          // R13.3: manual members follow too
     },
   });
