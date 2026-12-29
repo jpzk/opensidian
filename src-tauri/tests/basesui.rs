@@ -8,7 +8,7 @@
 //! placeholders: no <img> for a blocked source); columnSize widths (FMT-67); stock class names (UI-16);
 //! empty view (UI-48); toolbar order (UI-7); plugin OFF by default + register/unregister; live re-query keeps
 //! the scroll; D-5 reapply into the same handle; removed base closes; renamed base follows; missing view ->
-//! first view + notice (UI-58); parse banner with line/column. The live proof is the harness bases-* phases.
+//! first view + notice (UI-58); parse banner with line/column; #695 late removed event. The live proof is the harness bases-* phases.
 #![cfg(target_os = "linux")]
 
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
@@ -280,7 +280,8 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   const be = backend(300);
   const { B, log, setView } = mkBases(be, {});
   let detached = 0;
-  const v = B.plugin.views.bases({ detach: async () => { detached++; }, updateHeader() {} });
+  const leaf = { detach: async () => { detached++; }, updateHeader() {} };
+  const v = leaf.view = B.plugin.views.bases(leaf);
   v.tableHost.clientHeight = 600;
   await v.setState({ file: "Lib/b.base" });
   await settle();
@@ -311,6 +312,47 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   eq(detached, 1);
   await v.onClose();
   ok(log.some(l => l[0] === "bases_close" && l[1].handle === 7), "handle closed");
+  eq(B.views.size, 0);
+});
+
+await test("#695: a late 'removed' of the file a tab is leaving never closes the tab", async () => {
+  const { B } = mkBases(backend(3), {});
+  let detached = 0;
+  const leaf = { detach: async () => { detached++; }, updateHeader() {} };
+  const v = leaf.view = B.plugin.views.bases(leaf);
+  await v.setState({ file: "d4.base" });
+  // bases_open of the next base is held back: the event lands while the view still carries the old path
+  const open0 = v.openCmd; let held = null;
+  v.openCmd = async function (p, a) { await new Promise(r => { held = r; }); return open0.call(this, p, a); };
+  const go = async p => { const o = v.setState({ file: p }); while (!held) await sleep(); const r = held; held = null; return async () => { r(); await o; }; };
+  let done = await go("d5.base");
+  eq([v.path, v.nav && v.nav.to], ["d4.base", "d5.base"], "precondition: the old path until bases_open answers");
+  await B.vaultChanged(ch({ removed: ["d4.base"] }));
+  eq(detached, 0, "the tab opening d5 stays");
+  await done();
+  eq([v.path, v.nav, v.q.count, detached], ["d5.base", null, 3, 0], "d5 is shown");
+  // an older open that ends late does not clear the newer target
+  const first = await go("d6.base"), second = await go("d7.base");
+  await first();
+  eq([v.path, v.nav && v.nav.to], ["d5.base", "d7.base"], "the newer open still owns the view");
+  await B.vaultChanged(ch({ removed: ["d5.base"] }));
+  eq(detached, 0, "still opening d7");
+  await second();
+  eq([v.path, v.nav], ["d7.base", null]);
+  // the file being opened is itself deleted: the tab closes
+  done = await go("d8.base");
+  await B.vaultChanged(ch({ removed: ["d8.base"] }));
+  eq(detached, 1, "the target is gone");
+  await done();
+  // another view took the leaf over: the old view's file must not close it
+  leaf.view = {};
+  await B.vaultChanged(ch({ removed: ["d8.base"] }));
+  eq(detached, 1, "the leaf shows another view");
+  // at rest the removal of the shown file still closes the tab
+  leaf.view = v;
+  await B.vaultChanged(ch({ removed: ["d8.base"] }));
+  eq(detached, 2, "the shown file is gone");
+  await v.onClose();
   eq(B.views.size, 0);
 });
 
@@ -549,7 +591,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":11"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":12"), "{out}");
     // UI-21 / UI-47 styling: formula numbers right-aligned; a table group heading is one flex row (full width, no cells)
     let css = read("ui/plugins/bases.css");
     assert!(css.contains(".bases-table-cell.mod-number { justify-content: flex-end;"), "UI-21 mod-number right-aligned");
