@@ -16,8 +16,8 @@
    - Snapshots before a direct edit and the change feed: File recovery (history/). The
      feed is the history journal: one record per stored version, its text and the one
      before it.
-   - workspace_state: asked of the page and awaited (uiask.rs, #718).
-   - ui_show / command_run: typed `agent:intent` events through a sink the app installs
+   - workspace_state, ui_show: asked of the page and awaited (uiask.rs, #718, #719).
+   - command_run: a typed `agent:intent` event through a sink the app installs
      (a fixed switch in the UI, never evaluated text).
    - Inbox: "Send to agent" items per session, with a condition variable for `wait`. */
 use super::uiask;
@@ -393,12 +393,9 @@ impl Host for AppHost {
     }
 
     fn ui_show(&mut self, intent: &UiIntent) -> Result<UiOutcome, HostError> {
+        // #719: "shown" is what the page confirms after opening it, not that an event was sent
         let ev = json!({"kind": "show", "intent": intent.to_json()});
-        Ok(if self.shared.emit(&ev) {
-            UiOutcome { shown: true, deferred_reason: None }
-        } else {
-            UiOutcome { shown: false, deferred_reason: Some("no opensidian window is showing this vault".into()) }
-        })
+        Ok(uiask::outcome(uiask::ask(|ev| self.shared.emit(ev), ev, uiask::SHOW_WAIT)))
     }
 
     /// the id passed the policy's allowlist (cfg::SAFE_COMMANDS only); checked again here
@@ -520,6 +517,32 @@ mod tests {
         ready(&mut s, &mut h);
         let r = call(&mut s, &mut h, "workspace_state", json!({}));
         assert!(r["structuredContent"]["unavailable"].as_str().unwrap().contains("no opensidian window"), "{r}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #719: "shown" is the window's word, and the window gets the typed intent
+    #[test]
+    fn ui_show_reports_what_the_window_did() {
+        let d = vault("show");
+        let mut h = host(&d);
+        let mut s = server(Mode::Read);
+        ready(&mut s, &mut h);
+        let args = json!({"view": "note", "path": "sub/B.md"});
+        let r = call(&mut s, &mut h, "ui_show", args.clone());
+        assert_eq!(r["structuredContent"]["shown"], false, "no window: {r}");
+        window(&h, json!({"shown": false, "reason": "the note did not open"}));
+        let r = call(&mut s, &mut h, "ui_show", args.clone());
+        assert_eq!(r["structuredContent"], json!({"shown": false, "view": "note", "deferred_reason": "the note did not open"}));
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let s2 = Arc::clone(&seen);
+        *h.shared.ui.lock().unwrap() = Some(Box::new(move |ev: &Value| {
+            s2.lock().unwrap().push(ev.clone());
+            uiask::agent_ui_answer(ev["ask"].as_str().unwrap().into(), json!({"shown": true}))
+        }));
+        let r = call(&mut s, &mut h, "ui_show", args);
+        assert_eq!(r["structuredContent"]["shown"], true, "{r}");
+        let ev = seen.lock().unwrap()[0].clone();
+        assert_eq!((ev["kind"].as_str(), ev["intent"]["path"].as_str()), (Some("show"), Some("sub/B.md")), "{ev}");
         let _ = fs::remove_dir_all(&d);
     }
 

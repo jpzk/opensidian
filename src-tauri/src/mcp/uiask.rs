@@ -9,6 +9,7 @@
    The page is not trusted with the shape: `clean_state` rebuilds the payload from known
    fields, drops every entry whose path is not a plain vault path (mcp-core hides excluded
    paths by parsing them, so one it cannot parse must never get that far), and caps sizes. */
+use opensidian_mcp_core::host::UiOutcome;
 use opensidian_mcp_core::paths::VaultPath;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -18,6 +19,8 @@ use std::time::Duration;
 
 /// how long a tool waits for the page to say what is open
 pub const STATE_WAIT: Duration = Duration::from_secs(3);
+/// how long ui_show waits: the page holds it up to 4 s while the user types, then opens it
+pub const SHOW_WAIT: Duration = Duration::from_secs(12);
 
 const MAX_ANSWER: usize = 256 * 1024;
 const MAX_TABS: usize = 200;
@@ -146,6 +149,17 @@ pub fn no_state(why: NoAnswer) -> Value {
     json!({"active": null, "tabs": [], "unavailable": format!("{why}; what is open is unknown")})
 }
 
+/// ui_show's result: shown only if the page says so
+pub fn outcome(got: Result<Value, NoAnswer>) -> UiOutcome {
+    let why = match got {
+        Ok(v) if v["shown"] == json!(true) => return UiOutcome { shown: true, deferred_reason: None },
+        Ok(v) => v["reason"].as_str().map(|r| cut(r, 200)).unwrap_or_else(|| "the opensidian window could not show it".into()),
+        Err(NoAnswer::NoWindow) => "no opensidian window is showing this vault".into(),
+        Err(NoAnswer::Late) => "the opensidian window did not confirm it in time".into(),
+    };
+    UiOutcome { shown: false, deferred_reason: Some(why) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,6 +231,21 @@ mod tests {
         }
         assert!(clean_state(&json!({"active": {"view": "graph"}, "selection": sel(Value::Null)}))["selection"].is_null());
         assert_eq!(clean_state(&json!(null)), json!({"active": null, "tabs": [], "selection": null}));
+    }
+
+    #[test]
+    fn a_show_counts_only_when_the_page_confirms_it() {
+        assert_eq!(outcome(Ok(json!({"shown": true}))), UiOutcome { shown: true, deferred_reason: None });
+        for (got, want) in [
+            (Ok(json!({"shown": false, "reason": "the user is typing"})), "typing"),
+            (Ok(json!({"shown": "true"})), "could not show"),
+            (Ok(Value::Null), "could not show"),
+            (Err(NoAnswer::NoWindow), "no opensidian window"),
+            (Err(NoAnswer::Late), "in time"),
+        ] {
+            let o = outcome(got);
+            assert!(!o.shown && o.deferred_reason.as_deref().unwrap().contains(want), "{o:?}");
+        }
     }
 
     #[test]
