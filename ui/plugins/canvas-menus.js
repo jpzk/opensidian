@@ -481,7 +481,9 @@
           }
           sep();
           if (note) item(I18N.m("Open in new tab"), () => app.workspace.openLinkText(d.file, c.path || "", "tab"));
-          item(I18N.m("Open in new window"), null, { off: true, why: "opensidian has one window: no pop-out windows" });
+          const view = note || k === "canvas" ? null : fmOpener(d.file);   // #763: main.js, the view for this type of file, or null
+          const show = note ? () => rowOpen(noteName(d.file)) : k === "canvas" ? () => openCanvas(d.file, "here") : view ? () => view(d.file, null, "here") : null;
+          item(I18N.m("Open in new window"), show && (() => Popout.into(show)), show ? undefined : { off: true, why: "no view shows this type of file" });
           sep();
           item(I18N.m("Rename"), () => renameFile(c, n));
           item(I18N.m("Move file to"), () => moveFile(c, n));

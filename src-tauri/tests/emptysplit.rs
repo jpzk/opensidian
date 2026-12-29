@@ -76,7 +76,7 @@ fn ctx() -> javascriptcore::Context {
         ctx.evaluate(&l.replacen("const ", "var ", 1));
         if let Some(e) = ctx.exception() { panic!("{c} did not load: {}", e.to_str()); }
     }
-    for f in ["splitGroup", "splitOk", "wsTabIn", "wsNodeIn"] {
+    for f in ["splitGroup", "dupTab", "splitOk", "wsTabIn", "wsNodeIn"] {
         ctx.evaluate(&func(&src, f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
     }

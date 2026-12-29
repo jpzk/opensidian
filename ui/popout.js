@@ -76,6 +76,7 @@ const Popout = {
     on("pointerdown", ev => { if (wfDragRegion(ev.target)) wfBegin("move", ev, ev.target, r.label); });
     on("pointermove", wfDrag); on("pointerup", wfEnd); on("pointercancel", wfEnd);
     const soon = () => { clearTimeout(r.t1); r.t1 = setTimeout(() => Popout.state(r), 120); clearTimeout(r.t2); r.t2 = setTimeout(() => Popout.state(r), 1000); };   // as main.js wcSoon
+    r.soon = soon;
     r.win.addEventListener("resize", soon); r.win.addEventListener("focus", soon);
   },
   /* maximized, fullscreen, tiled, composited: asked of the backend, like the main window's wcApply */
@@ -86,6 +87,8 @@ const Popout = {
     if (n !== r.stN || r.win.closed) return;
     r.st = { max: !!s.max, full: !!s.full, tiled: !!s.tiled, comp: !!s.comp };
     r.rect = s;
+    const o = r.norm || {};
+    if (!s.max && !s.full && !s.tiled && (o.x !== s.x || o.y !== s.y || o.w !== s.w || o.h !== s.h)) { r.norm = { x: s.x, y: s.y, w: s.w, h: s.h }; wsTouch(); }   // what workspace.json keeps
     Popout.dress(r);
   },
   states() { for (const r of Popout.wins.values()) Popout.state(r); },
@@ -126,16 +129,182 @@ const Popout = {
     return b;
   },
 
+  /* ---- where the windows are, for a drag from one to another ----
+     A press holds the pointer, so every move of a drag goes to the window it started in, with coordinates
+     that run past its page. The screen rectangles (asked of the backend at the start) say which other window
+     that is. A Wayland client does not know where its windows are: there the release asks landed(). */
+  geo: new Map(),                                  // window object -> { x, y, w, h } in logical screen px
+  all() { return [window, ...[...Popout.wins.values()].filter(r => !r.win.closed && !r.closing).map(r => r.win)]; },
+  async scan() {
+    Popout.geo = new Map();
+    const geo = Popout.geo;
+    if (!Popout.wins.size || wfProto === "wayland") return;
+    await Promise.all([inv("win_rect").then(q => geo.set(window, q)), ...[...Popout.wins.values()].map(r => wfPop(r.label, "rect").then(q => geo.set(r.win, q)))].map(p => p.catch(() => {})));
+  },
+  inside: (w, x, y) => x >= 0 && y >= 0 && x < w.innerWidth && y < w.innerHeight,
+  /* -> { w, x, y }: the window under the pointer and the point in ITS page, or null = over none of ours.
+     The window of the press wins where two overlap (the press raised it), then the one used last. */
+  at(ev, from) {
+    if (Popout.inside(from, ev.clientX, ev.clientY)) return { w: from, x: ev.clientX, y: ev.clientY };
+    for (const w of Popout.all().sort((a, b) => Cur.rank(b) - Cur.rank(a))) {
+      const q = w === from || w.document.hidden ? null : Popout.geo.get(w);
+      if (!q || !q.w) continue;
+      const k = q.w / w.innerWidth || 1, x = (ev.screenX - q.x) / k, y = (ev.screenY - q.y) / k;   // k = the zoom level
+      if (Popout.inside(w, x, y)) return { w, x, y };
+    }
+    return null;
+  },
+  /* after a release outside window `from`: the window the pointer is in now says so itself, because the hold
+     on the pointer is over -> as at(), null when none answers in time (the pointer is over no window of ours) */
+  landed(from) {
+    return new Promise(done => {
+      const ws = Popout.all().filter(w => w !== from), off = [], types = ["pointermove", "pointerover", "mousemove", "mouseover"];
+      const end = v => { clearTimeout(t); off.forEach(f => f()); done(v); };
+      const t = setTimeout(() => end(null), 300);
+      for (const w of ws) for (const k of types) {
+        const f = e => end({ w, x: e.clientX, y: e.clientY });
+        w.addEventListener(k, f, true); off.push(() => w.removeEventListener(k, f, true));
+      }
+    });
+  },
+  winOf: g => g.pane.ownerDocument.defaultView || window,
+  front(g) { inv("popout_front", { label: g.pop || "main" }).catch(() => {}); },   // the user's hand is in that window now
+
+  /* g's tab t goes to `to` = { kind: strip | edge | bottom, g } in another window. The order is the one of
+     open(): the tab is loaded where it arrives BEFORE its old pane paints anything, or that pane would put
+     its next text into the editor that is leaving. */
+  async moveTo(g, t, to) {
+    if (Popout.busy || !g.tabs.includes(t)) return false;
+    Popout.busy = true;
+    try {
+      await flushSave(g); await flushSave(to.g);
+      if (!g.tabs.includes(t)) return false;       // closed while the save ran
+      Popout.take(g, t);
+      if (to.kind === "strip") { to.g.tabs.push(t); to.g.active = to.g.tabs.length - 1; await loadActive(to.g); }
+      else await splitWith(to.g, to.kind === "bottom" ? "col" : "row", t);
+      await Popout.settle(g);
+      const ng = groups().find(h => h.tabs.includes(t)) || to.g;
+      focusGroup(ng); Popout.front(ng); Popout.titles();
+      return true;
+    } finally { Popout.busy = false; }
+  },
+
+  /* fn() opens something "here": in an empty pane of a new window (Ctrl+Alt+Shift+click, as stock 1.15.0) */
+  async into(fn, place) {
+    const r = await Popout.make(place || { w: 680, h: 760 });
+    if (!r) return false;
+    focusGroup(r.last);
+    await fn();
+    Popout.title(r);
+    return true;
+  },
+
+  /* ---- workspace.json `floating`, in stock's shape: one `window` per pop-out ----
+     raw: windows of the file that are not open (yet): written back as they were read, so neither a slow
+     start nor a window that cannot open costs the user a layout. */
+  raw: [], next: null,
+  wsOut() {
+    const kids = [];
+    for (const r of Popout.wins.values()) {
+      if (r.closing) continue;
+      const n = wsNode(r.root), q = r.norm || {};
+      kids.push({ id: n.id, type: "window", children: n.children, direction: n.direction,
+                  x: q.x, y: q.y, width: q.w, height: q.h, maximize: !!r.st.max, zoom: 0 });
+    }
+    kids.push(...Popout.raw.map(wsClone));
+    return kids.length ? { id: wsIdOf(wsIds, "floating"), type: "floating", children: kids } : null;
+  },
+  /* the file's windows -> their panes, in memory. Nothing opens here: restore() does, once the main window
+     is usable. A window whose notes are all gone is dropped, like a pane of the main window. */
+  wsIn(doc, have) {
+    Popout.raw = []; Popout.next = null;
+    const f = doc.floating;
+    if (!f || typeof f !== "object" || !Array.isArray(f.children)) return [];
+    if (typeof f.id === "string" && f.id) wsIds.floating = f.id;
+    const list = [], num = v => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+    for (const n of f.children) {
+      if (!n || typeof n !== "object") continue;
+      if (n.type !== "window") { Popout.raw.push(wsClone(n)); continue; }
+      let root = null;
+      try { root = wsNodeIn(Object.assign({}, n, { type: "split" }), have); } catch (_) { root = null; }
+      if (!root) {
+        const el = wsEmptyLeaves(n);
+        if (!el || !el.length) continue;
+        root = mkGroup(); if (el[0]) root.eid = el[0];
+      }
+      if (!root.children) root = { dir: "row", children: [root], fractions: [1], wid: typeof n.id === "string" ? n.id : undefined };
+      const raw = wsClone(n);
+      Popout.raw.push(raw);
+      list.push({ raw, root, max: n.maximize === true, place: { w: num(n.width), h: num(n.height), x: num(n.x), y: num(n.y) } });
+    }
+    let hit = null;
+    if (typeof doc.active === "string" && doc.active) for (const w of list) for (const g of leaves(w.root)) {
+      const i = g.tabs.findIndex(t => t.lid === doc.active);
+      if (i >= 0) g.active = i;
+      if (i >= 0 || g.eid === doc.active) hit = g;
+    }
+    if (list.length) Popout.next = { list, hit };
+    return list.flatMap(w => leaves(w.root));
+  },
+  async restore() {
+    const n = Popout.next; Popout.next = null;
+    if (!n) return;
+    const back = fg();
+    for (const w of n.list) {
+      if (!Popout.raw.includes(w.raw)) return;     // another layout was loaded meanwhile
+      const r = await Popout.make(w.place, w.root);
+      if (!r) continue;                            // said why; its entry stays in the file
+      Popout.raw = Popout.raw.filter(x => x !== w.raw);
+      for (const g of leaves(w.root)) { try { await loadActive(g); } catch (e) { console.error("[popout] restore:", e); } }
+      if (w.max) wfPop(r.label, "max").catch(noteErr);
+    }
+    const g = n.hit && groups().includes(n.hit) ? n.hit : groups().includes(back) ? back : leaves(state.root)[0];
+    focusGroup(g); Popout.front(g);                // each new window took the focus
+    Popout.titles(); updateTitle();
+  },
+  /* before another layout is applied: the windows of the old one go. One that still holds text its file does
+     not have stays open. */
+  async clear() {
+    Popout.raw = []; Popout.next = null;
+    for (const r of [...Popout.wins.values()]) {
+      if (r.closing) continue;
+      for (const g of leaves(r.root)) { try { await flushSave(g); await (g.saveQ || Promise.resolve()); } catch (e) { console.error("[popout] save:", e); } }
+      if (leaves(r.root).some(g => g.tabs.some(t => Popout.dirty(g, t)))) continue;
+      r.closing = true;
+      Popout.drop(r, true);
+      inv("popout_close", { label: r.label }).catch(e => console.error("[popout] close:", e));
+    }
+  },
+
+  /* a tab closed in a pop-out that is gone comes back in a window of its own, where the old one was
+     (main.js undoCloseTab). gone: label -> its last place, or the window that took its place */
+  gone: new Map(),
+  async reopen(label, name) {
+    let q = Popout.gone.get(label), k = label;
+    while (typeof q === "string") { k = q; q = Popout.wins.has(k) ? null : Popout.gone.get(k); }
+    const r = Popout.wins.get(k);
+    if (r) { focusGroup(leaves(r.root).includes(r.last) ? r.last : leaves(r.root)[0]); return false; }   // the caller opens it there
+    const n = await Popout.make(q || { w: 680, h: 760 });
+    if (!n) return false;
+    Popout.gone.set(k, n.label);
+    const g = n.last; g.tabs.push(mkTab(name)); g.active = 0;
+    await loadActive(g); focusGroup(g); Popout.title(n);
+    return true;
+  },
+
   /* a new window holding ONE empty pane; -> its record, or null (said why). The caller fills the pane.
      place: { w, h, x, y } in logical px, any of them may be missing (popout.rs Place) */
-  async make(place) {
+  makeQ: Promise.resolve(),                        // one at a time: a grant is for the window.open that follows it
+  make(place, root) { const p = Popout.makeQ.then(() => Popout.make1(place, root)); Popout.makeQ = p.catch(() => {}); return p; },
+  async make1(place, root) {
     let label;
     try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
     const win = window.open("about:blank", "_blank");
     if (!win) { say("Could not open a new window", "popout"); return null; }
-    const doc = win.document, g = mkGroup(), host = doc.createElement("div");
-    g.pop = label;
-    const r = { label, win, host, last: g, root: { dir: "row", children: [g], fractions: [1] }, st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
+    const doc = win.document, host = doc.createElement("div");
+    root = root || { dir: "row", children: [mkGroup()], fractions: [1] };
+    for (const g of leaves(root)) g.pop = label;
+    const r = { label, win, host, last: leaves(root)[0], root, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
     host.id = "main";                              // style.css lays out #main > .split > .pane
     Popout.dress(r);
     const box = doc.createElement("div"); box.className = "app-container";   // as index.html: style.css and themes lay out .app-container > #main
@@ -150,17 +319,17 @@ const Popout = {
 
   /* g's tab i in a window of its own. move: the tab leaves g (its view, undo history and unsaved text go
      with it); else a second tab of the same note, as Split right makes one. */
-  async open(g, i, move) {
+  async open(g, i, move, place) {
     const t = g.tabs[i];
-    if (Popout.busy || !t || t.kind) return false;
+    if (Popout.busy || !t) return false;
     Popout.busy = true;
     try {
       if (i === g.active) await flushSave(g);
-      const r = await Popout.make({ w: 680, h: 760 });   // stock 1.15.0, measured
+      const r = await Popout.make(place || { w: 680, h: 760 });   // stock 1.15.0, measured
       if (!r) return false;
       const ng = r.last;
       if (move) Popout.take(g, t);
-      ng.tabs.push(move ? t : Object.assign(mkTab(t.name), { src: !!t.src, mode: t.mode }));
+      ng.tabs.push(move ? t : dupTab(t));
       ng.active = 0;
       await loadActive(ng);                        // first: a moved view leaves g before g paints its next tab
       if (move) await Popout.settle(g);
@@ -209,9 +378,10 @@ const Popout = {
   },
 
   /* the window leaves the model (its tabs are saved or moved out by now) */
-  drop(r) {
+  drop(r, quiet) {                                 // quiet: another layout replaces it, nothing to reopen
     const gs = leaves(r.root);
     Popout.wins.delete(r.label);
+    if (!quiet) Popout.gone.set(r.label, Object.assign({}, r.norm));
     Cur.leave(r.win);
     clearTimeout(r.t1); clearTimeout(r.t2);
     for (const g of gs) {
@@ -219,7 +389,7 @@ const Popout = {
       if (g.sim) cancelAnimationFrame(g.sim);      // a graph's machinery, as collapseGroup retires it
       g.simGen = 0; if (g.gwRelease) g.gwRelease();
       if (g.dprOff) g.dprOff();
-      for (const t of g.tabs) { if (!t.kind) ucPush(t.name, null, "user-close"); unlinkTab(g, t, true); if (t.view && t.view.cm) t.view.cm.destroy(); t.view = null; }
+      for (const t of g.tabs) { if (!t.kind && !quiet) ucPush(t.name, null, "user-close", r.label); unlinkTab(g, t, true); if (t.view && t.view.cm) t.view.cm.destroy(); t.view = null; }
       g.tabs = []; g.active = -1; g.pane.remove();
     }
     if (state && gs.includes(state.focused)) { state.focused = null; const m = leaves(state.root); focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); }

@@ -15,6 +15,7 @@ let wcSet = "round";                       // the vault's appearance.json opensi
 let wcSt = { max: false, full: false, tiled: false, comp: false };   // win_rect: maximized / fullscreen / tiled / composited
 let wcSeq = 0, wcT1 = 0, wcT2 = 0;
 const modKey = e => !!(e && (OS_MAC ? e.metaKey : e.ctrlKey));
+const winMod = e => modKey(e) && e.altKey && e.shiftKey && e.button !== 1;   // #763: this click opens in a new window (stock 1.15.0: Ctrl+Alt+Shift; Ctrl+Shift stays a new tab)
 const MODNAME = OS_MAC ? "Cmd" : "Ctrl";
 if (OS_MAC) document.documentElement.classList.add("os-mac");   // style.css: native traffic lights, no own window buttons
 /* otel (R18): every invoke carries the innermost open UI action span as the
@@ -794,6 +795,7 @@ function olxyTok() {
    - no note leaf to follow: rowOpen semantics on the active leaf (REQ-10). */
 async function sideNav(name, ev, create) {
   if (create) { const r = await createNote(name); if (r === "err") return; if (r === "ok") await tplCreated(name); }    // "exists" = a racing create: just open it; goal tpl-ui: trigger
+  if (winMod(ev)) return Popout.into(() => rowOpen(name));
   if (ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey)) return openNewTab(name);
   const L = tocLeaf();
   if (!L) return rowOpen(name);
@@ -1485,6 +1487,7 @@ async function scOpen(g, note, ev) {
    group header, which jumps to the FIRST hit and decorates EVERY occurrence
    in that note (R25.13b, shots 11-13). */
 async function scClick(ev, note, hits, one) {
+  if (winMod(ev)) return Popout.into(() => scClick(null, note, hits, one));
   const g = fg();
   if (!g) return;
   const set = one ? [one] : hits;
@@ -2186,10 +2189,13 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
   const pdf = !!(bmTree[ix] && bmTree[ix].pdf && bmTree[ix].name === nm);
   // issue #31: a graph row (no file behind it) and a canvas / plugin-file row (a vault PATH) open through bmOpenRow
   const vr = bmTree[ix] && bmTree[ix].name === nm && !pdf && (bmTree[ix].graph || bmTree[ix].path || bmTree[ix].folder) ? bmTree[ix] : null;
+  let win = () => (pdf ? openPdf(nm) : rowOpen(nm));   // #763: what a new window shows
   if (vr && vr.folder) {                   // #579: a folder bookmark opens nothing — its click reveals the folder
+    win = null;
     item(I18N.m("Open in new tab"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"), "openInNewTab");
     item(I18N.m("Open to the right"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"), "openToRight");
   } else if (vr) {
+    win = () => bmOpenRow(vr);
     item(I18N.m("Open in new tab"), () => bmOpenRow(vr, { ctrlKey: true, metaKey: true }), null, "openInNewTab");
     if (vr.path && Ed.isImg(vr.name)) item(I18N.m("Open to the right"), () => openImage(vr.name, null, "split"), null, "openToRight");   // issue #102: an image bookmark opens the image view to the right
     else if (vr.path && Ed.isAudio(vr.name)) item(I18N.m("Open to the right"), () => openAudio(vr.name, null, "split"), null, "openToRight");   // issue #140: a recording, the audio view
@@ -2198,7 +2204,7 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
   item(I18N.m("Open in new tab"),   () => (pdf ? openPdf(nm, null, "tab") : openNewTab(nm)), null, "openInNewTab");                         // WIRED: openNewTab — right of the active tab, focused, never deduped (opentab REQ-8/9/14, Obsidian c20)
   item(I18N.m("Open to the right"), () => (pdf ? openPdf(nm, null, "split") : splitWith(fg(), "row", mkTab(nm))), null, "openToRight");      // WIRED: splitWith — the verb behind the tab menu's "Split right" (M7/R6.2), carrying a fresh tab of this note
   }
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // NOT WIRED
+  item(I18N.m("Open in new window"), win ? () => Popout.into(win) : null, win ? null : I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"), "openNewWindow");   // WIRED: #763
   sep();
   item(I18N.m("Rename"),  () => bmGroupRenameStart(ix), null, "rename");                          // WIRED (issue #101): the inline editor in the row edits the bookmark TITLE, never the file (06-rename.png -> 08-rename-enter.png)
   item(I18N.m("Edit..."), hasGrp ? () => openBmEdit(ix) : null,                    // WIRED (R4X.7) once a group exists: the move route, in and out
@@ -2228,7 +2234,7 @@ function bmGroupMenu(e, ix, title) {
   const OPEN_WHY = "A group holds NAMES, not a note (R9.4) — there is nothing behind this row to open; the behaviour to match here is UNMEASURED (docs/recon-bmfolder/README.md)";
   item(I18N.m("Open in new tab"),    null, OPEN_WHY, "openInNewTab");                              // NOT WIRED
   item(I18N.m("Open to the right"),  null, OPEN_WHY, "openToRight");                              // NOT WIRED
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // NOT WIRED
+  item(I18N.m("Open in new window"), null, OPEN_WHY, "openNewWindow");                             // NOT WIRED
   sep();
   item(I18N.m("Rename"), () => bmGroupRenameStart(ix), null, "rename");                            // WIRED: inline editor in the row (07-nest-named.png -> 08-nest-commit.png)
   item(I18N.m("Bookmark the active tab..."), () => openBmAdd(ix), null, "bookmark");                // WIRED (bmactive): Obsidian's "Add bookmark" modal, docs/recon-bmactive F1/F2
@@ -2443,6 +2449,7 @@ async function bmOpenGraph(r, ev) {
   await ggOpen(bmGraphRef(r));             // issue #118: this graph tab now writes back to the bookmark
 }
 async function bmOpenPath(p, ev) {
+  if (winMod(ev)) return Popout.into(() => bmOpenPath(p, null));
   const gone = () => say("Cannot open \"" + p.split("/").pop() + "\": the file no longer exists", "bm");
   if (/\.canvas$/i.test(p)) {
     let ls = [];
@@ -2595,7 +2602,7 @@ function bmFbPaint(z, nd) {                // -> {line, hl}: the pane feedback f
     fb.line.style.left = z.box.left + "px";
     fb.line.style.width = z.box.width + "px";
     fb.line.style.top = (nd.y - 1) + "px";
-    Cur.body.appendChild(fb.line);
+    document.body.appendChild(fb.line);      // the bookmarks pane is in the main window
   }
   return fb;
 }
@@ -2687,7 +2694,7 @@ function bmDragStart(e, ix) {
       updateTitle();                       // ONLY on a decision change — never per frame
     }
     if (pz) {                              // issue #40: no bookmark/board target under the pointer -> a pane may take the note
-      const pn = nDropShow(pnd, nd ? null : nDropDecide(pz, ev.clientX, ev.clientY));
+      const pn = nDropShow(pnd, nd ? null : nDropDecide(pz, ev));
       if (pn !== pnd) { pnd = pn; if (!nd) ghost.textContent = label + (pnd ? " -> " + nDropName(pnd) : ""); }
     }
   };
@@ -3004,7 +3011,8 @@ function fileMenuRows(R, p, where, o) {
     const ot = open("tab"), os = open("split"), why = I18N.m("This file type has no view in this app");
     item(I18N.m("Open in new tab"), ot, ot ? null : why, "openInNewTab");
     item(I18N.m("Open to the right"), os, os ? null : why, "openToRight");
-    item(I18N.m("Open in new window"), null, DIS_WIN, "openNewWindow");
+    const oh = open("here");
+    item(I18N.m("Open in new window"), oh ? () => Popout.into(oh) : null, oh ? null : why, "openNewWindow");   // #763
     sep();
     item(I18N.m("Make a copy"), run(() => k === "canvas" ? cvCopy(p) : fmCopy(p)), null, "makeCopy");   // #611: every type (copy_file: binary-safe)
     move();
@@ -3583,7 +3591,7 @@ let wsGrp = {};          // W3: link-group key ("L<link>" | "G<group id>") -> th
                is unchanged the file's currentTab stands — it may name a leaf
                there is no pane for here (an Obsidian sidebar local graph) */
 let wsExtra = null, wsSideRaw = {}, wsSide0 = {};
-const WS_TOP = ["main", "left", "right", "active", "lastOpenFiles"];
+const WS_TOP = ["main", "left", "right", "floating", "active", "lastOpenFiles"];   // floating: the pop-out windows (#763)
 const WS_KNOWN = new Set(["markdown", "graph", "localgraph", "empty"]);
 const wsClone = o => JSON.parse(JSON.stringify(o));
 const wsId = () => {     // Obsidian's ids are 16 hex chars; the VALUE is opaque, only stability matters
@@ -3750,13 +3758,15 @@ function wsSideKeep(which, view, open, lst) {
   return o;
 }
 function wsDoc() {
-  const ag = fg() && fg().pop ? leaves(state.root)[0] : fg();   // #763: phase 1 writes no pop-out into the layout, so no leaf of one is named active
+  const ag = fg();
   const ft = ag && ag.active >= 0 ? ag.tabs[ag.active] : null;
   const d = {
     main: wsNode(state.root),
     left: wsSide("left"),
     right: wsSide("right"),
   };
+  const fl = typeof Popout !== "undefined" ? Popout.wsOut() : null;   // #763: absent without a pop-out, as stock writes it
+  if (fl) d.floating = fl;
   // W4: unknown top-level keys, where Obsidian puts its own extra key (left-ribbon)
   if (wsExtra) for (const k of Object.keys(wsExtra)) d[k] = wsClone(wsExtra[k]);
   return Object.assign(d, {
@@ -4015,7 +4025,8 @@ async function wsApply(doc, names, boot) {   // #242: boot = the launch restore 
     if (doc[k] && typeof doc[k] === "object" && !Array.isArray(doc[k]) && wsSideTabs(doc[k]).length)
       wsSideRaw[k] = wsClone(doc[k]);
   const have = new Set(names);
-  let root = null;
+  let root = null, pops = [];
+  if (typeof Popout !== "undefined") { await Popout.clear(); try { pops = Popout.wsIn(doc, have); } catch (e) { pops = []; } }   // #763: opened by Popout.restore, once the caller is done
   try { root = wsNodeIn(doc.main, have); } catch (e) { root = null; }
   if (!root) {
     // #158: no main leaf survived (every tab closed = stock's one "empty" leaf) — the SIDEBARS are still the
@@ -4047,7 +4058,7 @@ async function wsApply(doc, names, boot) {   // #242: boot = the launch restore 
       if (i >= 0) { g.active = i; target = g; break; }
     }
   }
-  try { wsLinksIn(gs); } catch (e) { /* a link is not worth the layout */ }
+  try { wsLinksIn(gs.concat(pops)); } catch (e) { /* a link is not worth the layout */ }
   focusGroup(target);
   for (const g of gs) if (g !== target) await loadActive(g);
   await loadActive(target);                              // the focused pane renders LAST, so it owns the caret
@@ -4189,7 +4200,7 @@ async function wsmLoad(name) {
   if (!doc || typeof doc !== "object") { wsmErr = "no workspace named " + name; say(wsmErr, "wsm"); updateTitle(); return false; }
   for (const h of groups()) {
     try { await flushSave(h); } catch (e) { /* reads dirty below */ }
-    if (bufDirty(h)) { wsmErr = "unsaved changes in " + (curOf(h) || "a pane") + ": workspace not loaded"; say(wsmErr, "wsm"); updateTitle(); return false; }
+    if (bufDirty(h) || (h.pop && h.tabs.some(t => Popout.dirty(h, t)))) { wsmErr = "unsaved changes in " + (curOf(h) || "a pane") + ": workspace not loaded"; say(wsmErr, "wsm"); updateTitle(); return false; }
   }
   for (const h of groups()) {               // retire the panes being replaced (collapseGroup's teardown)
     if (h.sim) cancelAnimationFrame(h.sim);
@@ -4210,6 +4221,7 @@ async function wsmLoad(name) {
     if (emptyLeaf(g)) showEmptyLeaf(g);     // #242: stock's empty leaf, with its empty state
     renderTabs(g);
   }
+  await Popout.restore();                   // #763
   wsmLoadsN++;
   await wsmOp("activate", name);
   treeHighlight();
@@ -5424,22 +5436,24 @@ function findParent(node, target, parent = null) {
 async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibling group
   const src = g.tabs[ti];
   if (!src) return;                        // #614: an empty tab (the "New tab" leaf, ti -1) has nothing to split — no entry point splits it
+  await splitWith(g, dir, dupTab(src));
+}
+function dupTab(src) {                     // -> a second tab of what src shows (Split right / down, Open in new window)
   if (src.kind === "unk") {         // W4: a kept leaf duplicates as itself under a NEW id (two leaves never share one)
     const id = wsId(), raw = wsClone(src.raw);
     raw.id = id; delete raw.group;
-    return splitWith(g, dir, { kind: "unk", name: src.name, utype: src.utype, raw, lid: id, mode: "source", hist: [], hpos: -1 });
+    return { kind: "unk", name: src.name, utype: src.utype, raw, lid: id, mode: "source", hist: [], hpos: -1 };
   }
   // graphhdr REQ-9/10: Split right/down on a GRAPH (⋮ or tab menu) duplicates the
   // VIEW — a new global graph, or a local graph of the same centre/options
   // (unlinked: the new leaf is a plain tab). It used to fall through to mkTab and
   // open a NOTE named "Graph view".
   if (src && src.kind === "gg")
-    return splitWith(g, dir, { kind: "gg", name: "Graph view", mode: "source", hist: [], hpos: -1 });
+    return { kind: "gg", name: "Graph view", mode: "source", hist: [], hpos: -1 };
   if (src && src.kind === "lg")
-    return splitWith(g, dir, { kind: "lg", name: src.name, center: src.center, depth: src.depth,
-                               inc: src.inc, out: src.out, inter: src.inter, opts: src.opts, mode: "source", hist: [], hpos: 0 });
-  const t = Object.assign(mkTab(src.name), { src: !!src.src, mode: src.mode });   // #16: BOTH bits ride along (sub-mode survives a split of a reading tab)
-  await splitWith(g, dir, t);
+    return { kind: "lg", name: src.name, center: src.center, depth: src.depth,
+             inc: src.inc, out: src.out, inter: src.inter, opts: src.opts, mode: "source", hist: [], hpos: 0 };
+  return Object.assign(mkTab(src.name), { src: !!src.src, mode: src.mode });   // #16: BOTH bits ride along (sub-mode survives a split of a reading tab)
 }
 
 async function splitWith(g, dir, tab) {  // insert a new sibling group carrying `tab`
@@ -5506,7 +5520,7 @@ async function collapseGroup(g, via) {  // R6.5: closing the last tab removes th
   if (atDirty) { try { atFlushed = await flushSave(g); } catch (_) { atFlushed = false; } }
   // a write that did not land (F1 banner, or a vanished file) still must not
   // cost the keystrokes: park them where Ctrl+Shift+T can return them
-  if (atDirty && !atFlushed && !at.kind) ucPush(at.name, risked, "user-close");
+  if (atDirty && !atFlushed && !at.kind) ucPush(at.name, risked, "user-close", g.pop);
   tabGone("pane-collapse", at || ("pane#" + (g.id == null ? "?" : g.id)),
           { dirty: atDirty, flushed: atFlushed, preserved: atDirty && !atFlushed, via: via || "collapseGroup", tabsLeft: g.tabs.length });
   if (g.saveT) clearTimeout(g.saveT);
@@ -5674,7 +5688,6 @@ for (const ev of ["mousedown", "click"])
     inv("open_external", { url: a.getAttribute("href") }).catch(err => console.warn("open_external:", err));
   }, true);
 
-const DIS_WIN = "Missing subsystem: a second OS window — single-window tauri app, and no backend command creates one";
 /* ---------- R38: THE TAB CONTEXT MENU — Obsidian 1.13.7's list, measured ----------
    THE SPEC is docs/requirements.md §36 (R38) + docs/recon-tabmenu/README.md's
    WIRED / NOT WIRED split: 28 rows in 9 groups on an ACTIVE NOTE tab, 11 on a
@@ -5850,11 +5863,11 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
+      item(I18N.m("Move to new window"), () => { closeMenu(); Popout.open(g, i, true); }, undefined, undefined, undefined, "moveToNewWindow");   // #763
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
-    item(I18N.m("Open in new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
+    item(I18N.m("Open in new window"), () => { closeMenu(); Popout.open(g, i, false); }, undefined, undefined, undefined, "openNewWindow");   // #763
     sep();
     // Rename: in the tab header (tabRenStart: note-backed board, canvas, drawing); a viewer tab renames its explorer row
     fileMenuRows(fmR(fp), fp, "tab", { hdr, rename: () => { closeMenu(); focusGroup(g); tabRenStart(g, tab).then(ok => { if (!ok) exRenStart("file", fp); }); } });
@@ -5868,7 +5881,7 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
+      item(I18N.m("Move to new window"), () => { closeMenu(); Popout.open(g, i, true); }, undefined, undefined, undefined, "moveToNewWindow");   // #763
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
@@ -6593,8 +6606,20 @@ function tabDragStart(e, g, i) {
   const sx = e.clientX, sy = e.clientY;
   let ghost = null, target = null, hl = null, zones = null, raf = 0, last = null, rsR = null;
   let bmZ = null, bmFb = { line: null, hl: null }, bmWhy = null, bmTab = null, label = "";   // tab-bookmark
+  const from = Popout.winOf(g);              // #763: the window of the press; every move of the drag comes to it
+  let out = false;                           // the pointer is over no window of ours: a release opens one there
   const clearHl = () => {
     if (hl) { hl.classList.remove("drop-strip", "drop-edge", "drop-bottom"); hl = null; }
+  };
+  const paneAt = at => {                     // the pane zone at a point of a window -> {kind, g} or null
+    for (const z of zones) {
+      const pr = z.pr;
+      if (z.w !== at.w || at.x < pr.left || at.x > pr.right || at.y < pr.top || at.y > pr.bottom) continue;
+      if (at.y <= z.tb) return z.g !== g ? { kind: "strip", g: z.g } : null;   // own strip: reorder unsupported, no-op
+      const dr = pr.right - at.x, db = pr.bottom - at.y;
+      return dr < TAB_EDGE && dr <= db ? { kind: "edge", g: z.g } : db < TAB_EDGE ? { kind: "bottom", g: z.g } : null;
+    }
+    return null;
   };
   const sameT = (a, b) => (a ? a.kind + (a.g ? a.g.id : bmDecTok(a.d)) : "") === (b ? b.kind + (b.g ? b.g.id : bmDecTok(b.d)) : "");
   const step = () => {                       // R20: one span per FRAME; rects cached at drag start, classes only on target change
@@ -6607,7 +6632,8 @@ function tabDragStart(e, g, i) {
       label = g.tabs[i] ? g.tabs[i].name.split("/").pop() : "";
       ghost.textContent = label;
       Cur.body.appendChild(ghost);
-      zones = groups().map(h => ({ g: h, pr: h.pane.getBoundingClientRect(), tb: h.tabsEl.getBoundingClientRect().bottom }));
+      zones = groups().map(h => ({ g: h, w: Popout.winOf(h), pr: h.pane.getBoundingClientRect(), tb: h.tabsEl.getBoundingClientRect().bottom }));
+      Popout.scan();                         // #763: where the other windows are on the screen
       // tab-bookmark: the bookmarks pane is a target only while it is SHOWING
       // (sidebar open, Bookmarks the active side pane, #bmlist laid out)
       const bl = $("bmlist");
@@ -6620,14 +6646,17 @@ function tabDragStart(e, g, i) {
       const rs = $("rside");
       rsR = rs && !rs.hidden ? rs.getBoundingClientRect() : null;
     }
-    ghost.style.transform = "translate3d(" + (ev.clientX + 10) + "px," + (ev.clientY + 12) + "px,0)";
+    const at = Popout.at(ev, from), X = at ? at.x : ev.clientX, Y = at ? at.y : ev.clientY, inMain = !!at && at.w === window;
+    out = !at;
+    if (at && ghost.ownerDocument !== at.w.document) at.w.document.body.appendChild(ghost);   // the chip goes along into the other window
+    ghost.style.transform = "translate3d(" + (X + 10) + "px," + (Y + 12) + "px,0)";
     let nt = null;
     // tab-bookmark: over the bookmarks pane the decision is bmdrag's (bmDecide),
     // or a refusal named on the chip; the pane groups below are not consulted
-    const overBm = !!bmZ && bmInPane(bmZ, ev.clientX, ev.clientY);
+    const overBm = !!bmZ && inMain && bmInPane(bmZ, X, Y);
     let btok = "";
     if (overBm) {
-      const d = bmWhy ? null : bmDecide(bmZ, ev.clientX, ev.clientY, -1);
+      const d = bmWhy ? null : bmDecide(bmZ, X, Y, -1);
       btok = bmWhy ? "no:" + bmWhy.code : d ? bmDecTok(d) : "none";
       if (d) nt = { kind: "bm", d };
     }
@@ -6638,21 +6667,9 @@ function tabDragStart(e, g, i) {
       ghost.textContent = label + (!btok ? "" : bmWhy ? " — " + bmWhy.msg : " -> " + btok);
       updateTitle();
     }
-    const overSide = rsR && ev.clientX >= rsR.left && ev.clientX <= rsR.right &&
-                     ev.clientY >= rsR.top && ev.clientY <= rsR.bottom;
-    for (const z of overSide || overBm ? [] : zones) {
-      const pr = z.pr;
-      if (ev.clientX < pr.left || ev.clientX > pr.right ||
-          ev.clientY < pr.top || ev.clientY > pr.bottom) continue;
-      if (ev.clientY <= z.tb) {
-        if (z.g !== g) nt = { kind: "strip", g: z.g };   // own strip: reorder unsupported, no-op
-      } else {
-        const dr = pr.right - ev.clientX, db = pr.bottom - ev.clientY;
-        if (dr < TAB_EDGE && dr <= db) nt = { kind: "edge", g: z.g };
-        else if (db < TAB_EDGE) nt = { kind: "bottom", g: z.g };
-      }
-      break;
-    }
+    const overSide = rsR && inMain && X >= rsR.left && X <= rsR.right &&
+                     Y >= rsR.top && Y <= rsR.bottom;
+    if (at && !overSide && !overBm) nt = paneAt(at);
     if (!sameT(nt, target)) {
       clearHl();
       if (nt && nt.g) { hl = nt.kind === "strip" ? nt.g.tabsEl : nt.g.pane; hl.classList.add("drop-" + nt.kind); }
@@ -6673,7 +6690,7 @@ function tabDragStart(e, g, i) {
     Cur.offWin("mouseup", up);
     Cur.offWin("selectstart", noSel, true);
     if (raf) { cancelAnimationFrame(raf); raf = 0; if (last) step(); }
-    const t = target;
+    let t = target;
     const refused = ghost && tabBmTok.startsWith("no:") ? bmWhy : null;   // tab-bookmark: released on a refusal
     if (ghost) ghost.remove();
     clearHl();
@@ -6681,7 +6698,17 @@ function tabDragStart(e, g, i) {
     if (tabBmTok) { tabBmTok = ""; updateTitle(); }
     if (ghost) { const s = Cur.sel(); if (s && !s.isCollapsed) s.removeAllRanges(); }
     if (refused) { say(refused.msg, "tabbm"); return; }   // NO backend call: bookmarks.json keeps its bytes
+    if (ghost && !t && out) {                // #763: released outside the window the drag began in
+      const tab = g.tabs[i], at = await Popout.landed(from);   // the scan can miss a window (Wayland, a window that moved): the window itself says so
+      if (at) t = paneAt(at);
+      if (!tab || !g.tabs.includes(tab) || (at && !t)) return;
+      if (!at) { await act("tab_drop", { kind: "window", groups: groups().length }, () => Popout.open(g, g.tabs.indexOf(tab), true, { w: 600, h: 600, x: last.screenX, y: last.screenY })); return; }   // stock 1.15.0, measured: 600x600 at the drop
+    }
     if (!ghost || !t) return;                // plain click, or dropped nowhere
+    if (t.g && Popout.winOf(t.g) !== from) { // #763: into another window
+      await act("tab_drop", { kind: t.kind, groups: groups().length }, () => Popout.moveTo(g, g.tabs[i], t));
+      return;
+    }
     if (t.kind === "bm") {                   // tab-bookmark: ONE write; the tab stays where it is
       await act("tab_bm", { grp: t.d.grp != null ? 1 : 0 }, () =>
         bmTab.kind ? tabBmItem(bmTab).then(item => bmApply("bm_add_view_at", { parent: t.d.parent, pos: t.d.pos, item }))   // issue #31
@@ -6724,17 +6751,20 @@ function tabDragStart(e, g, i) {
 let nDropTok = "";
 function nDropZones() {
   const rs = $("rside");
+  Popout.scan();                             // #763
   return {
-    panes: groups().map((h, ix) => ({ g: h, ix, pr: h.pane.getBoundingClientRect(), tb: h.tabsEl.getBoundingClientRect().bottom })),
+    panes: groups().map((h, ix) => ({ g: h, ix, w: Popout.winOf(h), pr: h.pane.getBoundingClientRect(), tb: h.tabsEl.getBoundingClientRect().bottom })),
     rs: rs && !rs.hidden ? rs.getBoundingClientRect() : null,
   };
 }
-function nDropDecide(z, x, y) {            // -> {kind, g, ix} or null
-  if (!z) return null;
-  if (z.rs && x >= z.rs.left && x <= z.rs.right && y >= z.rs.top && y <= z.rs.bottom) return null;
+function nDropDecide(z, ev) {              // -> {kind, g, ix} or null
+  const at = z && Popout.at(ev, window);     // #763: a pane of any window takes the note; the explorer is in the main one
+  if (!at) return null;
+  const { x, y } = at;
+  if (z.rs && at.w === window && x >= z.rs.left && x <= z.rs.right && y >= z.rs.top && y <= z.rs.bottom) return null;
   for (const p of z.panes) {
     const pr = p.pr;
-    if (x < pr.left || x > pr.right || y < pr.top || y > pr.bottom) continue;
+    if (p.w !== at.w || x < pr.left || x > pr.right || y < pr.top || y > pr.bottom) continue;
     if (y <= p.tb) return { kind: "strip", g: p.g, ix: p.ix };
     const dr = pr.right - x, db = pr.bottom - y;
     if (dr < TAB_EDGE && dr <= db) return { kind: "edge", g: p.g, ix: p.ix };
@@ -6758,6 +6788,7 @@ async function nDropOpen(nd, name) {       // the release: a new tab in that pan
     if (nd.kind === "strip") { focusGroup(nd.g); await openNewTab(name, nd.g); }
     else await splitWith(nd.g, nd.kind === "bottom" ? "col" : "row", mkTab(name));
   });
+  if (Popout.winOf(nd.g) !== window) Popout.front(nd.g);   // #763
 }
 
 /* #20 (R32): the big title a note shows is its FILENAME, rendered — never
@@ -7422,7 +7453,8 @@ async function loadActive(g) {
       center: () => null,
       onClick: async (n, e) => {    // node click: this tab BECOMES the note
         // ggclick Q3 (notes/stock.md): Ctrl/Cmd or middle = new tab right of the graph, Ctrl+Alt
-        // (+Shift: stock's new window, which we do not have) = split right; Shift = plain click
+        // = split right (+Shift: a new window, #763); Shift = plain click
+        if (winMod(e)) return Popout.into(() => rowOpen(n));
         if (e && (e.button === 1 || e.ctrlKey || e.metaKey))
           return e.altKey && e.button !== 1 ? splitWith(g, "row", mkTab(n)) : openNewTab(n, g);
         const tt = g.active >= 0 ? g.tabs[g.active] : null;
@@ -7643,6 +7675,7 @@ async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph c
   }));
 }
 async function rowOpen(name, ev) {
+  if (winMod(ev)) return Popout.into(() => rowOpen(name));
   if (ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey)) return openNewTab(name);
   const g = fg();
   const t = g.active >= 0 ? g.tabs[g.active] : null;
@@ -8038,7 +8071,7 @@ async function closeTab(g, i, cause, via, noFlush) {
   // lines later anyway, and offering the bytes back is offering a resurrect.)
   const rescued = wasDirty && !flushed && !noFlush ? risked : null;
   tabGone(cause || "user-close", g.tabs[i], { dirty: wasDirty, flushed, preserved: rescued != null, via: via || "closeTab", tabsLeft: g.tabs.length - 1 });
-  if (!g.tabs[i].kind) ucPush(g.tabs[i].name, rescued, cause || "user-close");   // R14 undo close tab
+  if (!g.tabs[i].kind) ucPush(g.tabs[i].name, rescued, cause || "user-close", g.pop);   // R14 undo close tab
   unlinkTab(g, g.tabs[i], true);    // R13.4: closing a member unlinks it
   dropView(g.tabs[i]);              // R20: retained view goes with the tab
   g.tabs.splice(i, 1);
@@ -8501,7 +8534,7 @@ function canvasRow(p, depth) {
   /* #169: a PLAIN click opens the board in the ACTIVE tab (stock 1.13.7: cfA*,cfB -> canvas:cfBoard,cfB; a 2nd click adds
      nothing); Ctrl/Cmd+click = a new tab right of the active one. CVR-A-090: the click a drag ends with is not an open; a
      board row is a range anchor, never a shift target. */
-  row.onclick = e => { if (treeClickEaten()) return; treeSelClear(); treeAnchor = p; openCanvas(p, e && (e.ctrlKey || e.metaKey) ? "tab" : "here"); };
+  row.onclick = e => { if (treeClickEaten()) return; treeSelClear(); treeAnchor = p; if (winMod(e)) return Popout.into(() => openCanvas(p, "here")); openCanvas(p, e && (e.ctrlKey || e.metaKey) ? "tab" : "here"); };
   row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); openCanvas(p); } };
   row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu
   row.addEventListener("mousedown", e => treeDragStart(e, p));   // CVR-A-090: drag onto a folder row = move (cvMoveTo)
@@ -8865,7 +8898,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       updateTitle();                     // ONLY on a target change — never per frame
     }
     if (pz) {                            // issue #40: no folder under the pointer -> a pane may take the note
-      const nd = nDropShow(pnd, target ? null : nDropDecide(pz, ev.clientX, ev.clientY));
+      const nd = nDropShow(pnd, target ? null : nDropDecide(pz, ev));
       if (nd !== pnd) { pnd = nd; if (!target) ghost.textContent = base + (pnd ? " -> " + nDropName(pnd) : ""); }
     }
   };
@@ -9350,6 +9383,7 @@ async function noteLinkOpen(e, a, tn, an, unresolved) {
   const n = tn || curOf(g);                  // R10: [[#H]] = this note
   if (await cvLinkOpen(n, an)) return;      // cvf-links CVR-A-096: [[X.canvas]] opens the canvas, never makes X.canvas.md
   if (unresolved && await createNote(n) === "ok") await tplCreated(n);   // goal tpl-ui: the Templates trigger
+  if (winMod(e)) return Popout.into(() => navigate(fg(), n, an));   // #763
   if (modKey(e)) {                            // R6.4: new tab, same group
     await flushSave(g);
     // #171: the new tab goes DIRECTLY RIGHT of the active one (openNewTab's contract; stock 1.13.7 cfA*,cfB,cfC +
@@ -10613,12 +10647,14 @@ function bsEmbSync() {
 }
 async function openBase(path, ev, how) {   // how: as openPdf — undefined = by the event | "here" | "tab" | "split"
   if (!basesOn()) { say(I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"), "bases"); return null; }
+  if (!how && winMod(ev)) return Popout.into(() => openBase(path, null, "here"));
   if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: BASES.VIEW, state: { file: path }, active: true });
   return leaf;
 }
 async function basesOpenPath(p, ev) {
+  if (winMod(ev)) return Popout.into(() => basesOpenPath(p, null));
   const how = ev && (ev.ctrlKey || ev.metaKey) && ev.altKey ? "split" : ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
   if (/\.md$/i.test(p)) {
     const n = p.slice(0, -3);
@@ -10666,6 +10702,7 @@ function cvRibbonSync() { if (cvRibbonBtn) cvRibbonBtn.hidden = !(CANVAS && CANV
 function excalOn() { try { return !!(EXCAL && EXCAL.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe if a row is built before EXCAL exists
 async function openExcal(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
   if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  if (!how && winMod(ev)) return Popout.into(() => openExcal(path, null, "here"));
   if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: EXCAL.VIEW, state: { file: path }, active: true });
@@ -11336,6 +11373,7 @@ const PDFV = (() => {
 })();
 async function openPdf(path, ev, how) {   // how: undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split" (PR #57 review: the bookmark menu)
   if (!PDFV) { say("The PDF view is not available", "pdf"); return null; }
+  if (!how && winMod(ev)) return Popout.into(() => openPdf(path));
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "tab" || nt ? "tab" : false);
   await leaf.setViewState({ type: "pdf", state: { file: path }, active: true });
@@ -11409,6 +11447,7 @@ const IMGV = (() => {
 })();
 async function openImage(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
   if (!IMGV) { say("The image view is not available", "img"); return null; }
+  if (!how && winMod(ev)) return Popout.into(() => openImage(path));
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "tab" || nt ? "tab" : false);
   await leaf.setViewState({ type: "image", state: { file: path }, active: true });
@@ -11474,6 +11513,7 @@ const AUDV = (() => {
 })();
 async function openAudio(path, ev, how) {   // issue #140 — how: as openPdf (undefined = by the event | "tab" | "split")
   if (!AUDV) { say("The audio view is not available", "audio"); return null; }
+  if (!how && winMod(ev)) return Popout.into(() => openAudio(path));
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "tab" || nt ? "tab" : false);
   await leaf.setViewState({ type: "audio", state: { file: path }, active: true });
@@ -13498,8 +13538,8 @@ function fontSetTok() {
    in the editor are parked HERE with the name, and Ctrl+Shift+T brings them
    back. text === null means "nothing was at risk, reopen from disk". */
 let closedTabs = [];
-const ucPush = (name, text, cause) => {
-  closedTabs.push({ name: String(name), text: text == null ? null : String(text), cause: cause || "user-close" });
+const ucPush = (name, text, cause, pop) => {   // pop: the pop-out the tab was in (#763)
+  closedTabs.push({ name: String(name), text: text == null ? null : String(text), cause: cause || "user-close", pop });
   if (closedTabs.length > 20) closedTabs.shift();   // a rescue buffer, not a journal
 };
 /* census: how deep the stack is, and how many entries carry rescued BYTES —
@@ -13550,7 +13590,7 @@ async function undoCloseTab() {
     wrote = (await createNote(e.name, e.text)) === "ok";
     if (!wrote) { try { disk = await inv("read_note", { name: e.name }); } catch (_2) { disk = null; } }
   }
-  await openInTab(e.name);
+  if (!(e.pop && await Popout.reopen(e.pop, e.name))) await openInTab(e.name);   // #763: the last tab of a pop-out comes back in a window, as in stock
   const g = fg();
   if (e.text != null && !wrote && disk !== e.text && curOf(g) === e.name && g.active >= 0) {
     await reloadInPlace(g, e.text, disk == null ? "" : disk);   // base = the bytes on disk -> the tab reads DIRTY, honestly (from the first paint)
@@ -15873,6 +15913,7 @@ const lgMod = e => !!e && (e.button === 1 || e.ctrlKey || e.metaKey);
 async function lgOrphanOpen(g, t, n, e) {
   // as stock 1.15.0 and as on the global graph (ggclick Q3): Ctrl/Cmd or middle = new tab
   // right of the graph, Ctrl+Alt = split right; the graph takes the clicked note as its centre each time
+  if (winMod(e)) { await Popout.into(() => rowOpen(n)); if (t.center !== n) await lgRecenter(g, t, n); return; }   // #763
   const h = lgMod(e) ? null : lgOrphanSpot(g);
   if (h) await navigate(h, n);
   else if (lgMod(e) && e.altKey && e.button !== 1) await splitWith(g, "row", mkTab(n));
@@ -16429,6 +16470,7 @@ async function enterVault() {
   // and File recovery has nothing to snapshot at start.
   if (!await wsApply(wdoc, names, true)) renderTabs(g);
   wsHold = false; wsTouch();         // R28.7 boot hold released: the restored (or fresh) layout is the first write
+  setTimeout(() => Popout.restore().catch(noteErr), 0);   // #763: the main window is usable first; until a window is open the layout carries its entry as read
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
@@ -18468,6 +18510,7 @@ function wfEnd() {
      is re-read HERE, after the drag, never in the press path (which must keep
      the timing the WM-less rigs are green with). On every session this repo
      gates, the answer is the same "none" it booted with. */
+  if (a && a.pop && Popout.wins.has(a.pop)) Popout.wins.get(a.pop).soon();   // #763: its new place goes into workspace.json
   if (a && wfProto === "none")
     inv("win_move_proto").then(p => { if (p !== wfProto) { wfProto = p; wfLog("p" + p); } wfTitleSafe(); }).catch(noteErr);
 }

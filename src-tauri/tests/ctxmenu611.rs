@@ -66,7 +66,6 @@ fn ctx() -> javascriptcore::Context {
     c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     let prelude = r#"
       var I18N = { m: function (s) { return s; } };
-      var DIS_WIN = "single window";
       var Ed = { isPdf: function (p) { return /\.pdf$/i.test(p); },
                  isImg: function (p) { return /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(p); },
                  isAudio: function (p) { return /\.(webm|mp3|wav|m4a|ogg|flac)$/i.test(p); } };
@@ -184,11 +183,12 @@ fn i611_rows_without_a_backend_are_disabled_never_missing() {
         assert_eq!(got.starts_with("Open in new tab ; Open to the right ;"), open, "#611: {p} Open rows: {got}");
         assert_eq!(got.starts_with("Open in new tab{d} ; Open to the right{d} ;"), !open, "#611: {p} Open rows: {got}");
         // Make a copy for every type (copy_file, binary-safe; a canvas keeps cvCopy), Open in default app (consent on
-        // every open) and Show in system explorer are wired; only a second window has no backend (one window per vault)
-        assert!(got.contains("Open in new window{d}"), "#611: {p}: {got}");
+        // every open) and Show in system explorer are wired; a new window (#763) shows what a tab can show
+        assert_eq!(got.contains("Open in new window ;"), open, "#763: {p}: {got}");
+        assert_eq!(got.contains("Open in new window{d}"), !open, "#763: {p}: {got}");
         // and Merge (md only): no merge backend in this build
-        let extra = if open { 0 } else { 2 } + usize::from(p.ends_with(".md"));
-        assert_eq!(got.matches("{d}").count(), 1 + extra, "#611: {p}: a disabled row besides new window / merge: {got}");
+        let extra = if open { 0 } else { 3 } + usize::from(p.ends_with(".md"));
+        assert_eq!(got.matches("{d}").count(), extra, "#611: {p}: a disabled row besides open / merge: {got}");
         assert_eq!(got.contains("Merge entire file with...{d}"), p.ends_with(".md"), "#611: {p}: {got}");
         for on in ["Make a copy ;", "Open in default app ;", "Show in system explorer ;", "Move file to... ;", "Copy path ;", "Open version history ;", "Rename... ;"] {
             assert!(got.contains(on), "#611: {p}: {on} is not an enabled row: {got}");

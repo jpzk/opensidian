@@ -181,7 +181,7 @@ const EdMenu = (() => {
   const NO_IMGCLIP = "Missing subsystem: an image clipboard write — clip_set_text (src-tauri/src/clip.rs) carries text only";
   const NO_SWAP = "Missing subsystem: an attachment picker (a modal file suggester for the embed's new target)";
   const NO_IMGFILE = "Missing subsystem: attachment file operations — rename/move/delete here work on notes (.md) only";
-  const WIN = () => (typeof DIS_WIN === "string" ? DIS_WIN : "Missing subsystem: a second OS window");
+
   const R = (title, fn, section, why, icon) => ({ title, fn, section, why, icon });
 
   /* the note name a link target resolves to (notesCache = vault names without .md, main.js refreshTree) */
@@ -209,6 +209,7 @@ const EdMenu = (() => {
     if (await cvLinkOpen(n, an)) return;
     if (!Ed.resolves(n)) await createNote(n);  // stock: opening an unresolved link creates the note
     await flushSave(g);
+    if (how === "window") return Popout.into(() => navigate(fg(), n, an));   // #763
     const t = mkTab(n);
     if (how === "right") { await splitWith(g, "row", t); return; }
     g.tabs.push(t);
@@ -219,7 +220,7 @@ const EdMenu = (() => {
   const noteOpenRows = (g, h, go) => [
     R(I18N.m("Open in new tab"), go(() => openNote(g, h.note, h.anchor, "tab")), "open", undefined, "openInNewTab"),
     R(I18N.m("Open to the right"), go(() => openNote(g, h.note, h.anchor, "right")), "open", undefined, "openToRight"),
-    R(I18N.m("Open in new window"), null, "open", WIN(), "openNewWindow"),
+    R(I18N.m("Open in new window"), go(() => openNote(g, h.note, h.anchor, "window")), "open", undefined, "openNewWindow"),
   ];
   const noteFileRows = (h, go) => [
     R(I18N.m("Rename..."), null, "action", NO_RENAME, "rename"),
@@ -246,7 +247,7 @@ const EdMenu = (() => {
       "---",
       R(I18N.m("Open in new tab"), null, "open", NO_IMGTAB, "openInNewTab"),
       R(I18N.m("Open to the right"), null, "open", NO_IMGTAB, "openToRight"),
-      R(I18N.m("Open in new window"), null, "open", WIN(), "openNewWindow"),
+      R(I18N.m("Open in new window"), go(() => Popout.into(() => openImage(h.path))), "open", undefined, "openNewWindow"),   // #763
       "---",
       R(I18N.m("Rename..."), null, "action", NO_IMGFILE, "rename"),
       R(I18N.m("Move file to..."), null, "action", NO_IMGFILE, "moveFileTo"),
