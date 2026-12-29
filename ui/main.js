@@ -9158,20 +9158,20 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
    single-only. #726: Delete takes every row type: one file asks as its menu does, a folder / selection asks once. */
 let fopsKeyOwn = false;
 document.addEventListener("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
-function fopsKeyTargets(del, drawing) {
+function fopsKeyTargets(del, opened) {
   if (!fopsKeyOwn) return null;
   const a = document.activeElement;
-  if (a && a !== document.body && !$("tree").contains(a) && !drawing) return null;
-  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
+  if (a && a !== document.body && !$("tree").contains(a) && !opened) return null;
+  if (a && !opened && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
   const t = treeSel.length ? treeSel.slice() : treeAnchor != null ? [treeAnchor] : [];
   const rows = new Map([...document.querySelectorAll("#tree .trow")].map(r => [treeRowPath(r), r]));
   if (del) return t.length && t.every(p => rows.has(p) && rows.get(p).getClientRects().length > 0) ? t : null;   // painted rows only: never a file inside a collapsed folder
   const isDir = p => { const r = rows.get(p); return !!r && r.dataset.folder != null; };
   return t.some(isDir) ? t : null;
 }
-function fopsKey(e, drawing) {                      // from the global keydown, before the keymap; true = the key was ours
+function fopsKey(e, opened) {                      // from the global keydown, before the keymap; true = the key was ours
   if ((e.key !== "F2" && e.key !== "Delete") || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-  const t = fopsKeyTargets(e.key === "Delete", drawing);
+  const t = fopsKeyTargets(e.key === "Delete", opened);
   if (!t) return false;
   e.preventDefault();
   if (e.key === "F2") { if (t.length === 1) fopsRename(t[0]); }   // Rename is single-only: F2 on a multi-selection does nothing
@@ -9179,16 +9179,19 @@ function fopsKey(e, drawing) {                      // from the global keydown, 
   else fopsAskDelete(t);
   return true;
 }
-/* #726: a drawing opened from its row takes the focus as it mounts (Excalidraw autofocuses its container) and keeps
-   Delete for itself. The key right after the row click is still the explorer's: caught here before the drawing sees it.
-   Any other key means the user works in the drawing, and Delete is the drawing's again (Ctrl+A, Delete = its shapes). */
+/* #726: a note or a drawing opened from its row takes the focus as it mounts (the editor, Excalidraw's container) and
+   would keep Delete for itself. While the row press is the LAST thing the user did, Delete is still the explorer's:
+   caught here before the opened view sees it, and the confirmation (Cancel focused) comes first. Any other key or press
+   means the user moved on, and Delete is the view's again (a character of the note, the shapes of the drawing). */
+let fopsRowPress = false;
+document.addEventListener("mousedown", e => { fopsRowPress = e.button === 0 && !!(e.target && e.target.closest && e.target.closest("#tree .trow")); }, true);
 document.addEventListener("keydown", e => {
-  if (!fopsKeyOwn || /^(Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)) return;
+  if (!fopsRowPress || /^(Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)) return;
+  fopsRowPress = false;
   const a = document.activeElement;
-  if (!a || !a.closest || !a.closest(".excalidraw")) return;
+  if (e.key !== "Delete" || !a || !a.closest || !a.closest(".excalidraw, .cm-editor")) return;
   if (settingsOpen || delPending || modalKind || menuEl || !$("rnbox").hidden) return;
-  if (e.key === "Delete" && fopsKey(e, true)) { e.stopImmediatePropagation(); return; }
-  fopsKeyOwn = false;
+  if (fopsKey(e, true)) e.stopImmediatePropagation();
 }, true);
 async function treeMoveMany(paths, folder) { return fopsMove(paths, folder); }   // a selection drag (and #485's file selection)
 /* "Move N items to...": the folder prompt (openMoveModal's), minus every folder the batch cannot go into */

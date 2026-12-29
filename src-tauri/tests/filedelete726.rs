@@ -159,6 +159,11 @@ fn i726_delete_key_takes_every_row_type() {
         ev(&c, &format!("reset(); HID = {{}}; fopsKeyOwn = true; document.activeElement = null; treeAnchor = 'pic.png'; {set}"));
         assert_eq!(ev(&c, "press('Delete') + q()"), "false-", "{set}");
     }
+    // the note opened by that very row press holds the focus: the key is still the explorer's, for a row that is on screen
+    ev(&c, "reset(); HID = {}; fopsKeyOwn = true; document.activeElement = { isContentEditable: true }; treeAnchor = 'Note.md'");
+    assert_eq!(ev(&c, "fopsKey({ key: 'Delete', preventDefault: function () {} }, true) + q()"), "trueAre you sure you want to delete Note? It will be moved to .trash in this vault.");
+    ev(&c, "reset(); treeAnchor = 'gone.md'");
+    assert_eq!(ev(&c, "fopsKey({ key: 'Delete', preventDefault: function () {} }, true) + q()"), "false-");
 }
 #[test]
 fn i726_a_selection_and_a_folder_with_other_files_are_deleted_whole() {
