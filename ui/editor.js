@@ -4062,9 +4062,12 @@ Ed.scrollToLine = function (g, line) {
    DOM height) and no script write or layout read in between (box scrollsync
    SSDIAG U-718h7854, L0 n0): every wheel burst lost most of its way down and edit
    mode never reached the end (clamp L272 vs read L293). Undo exactly that: inside
-   measure, if docView.update moved scrollTop while scrollHeight stayed the same,
-   put it back. A redraw that changes the height is left to CM6's correction. The
-   live docView is re-wrapped when setState replaces it. */
+   measure, if docView.update moved scrollTop, put it back. #672: also when the redraw
+   CHANGED scrollHeight, the usual case on the first way down a big note (estimated
+   line heights become measured ones). CM6's correction cannot repair that jump: it is
+   RELATIVE (scrollTop += how far the anchor line moved in the height map) and starts
+   from the scrollTop the redraw left behind. A note that got shorter clamps the
+   write itself. The live docView is re-wrapped when setState replaces it. */
 Ed.scrollKeep = function (cm) {
   if (!cm || cm._osKeep || typeof cm.measure !== "function") return;
   const sc = cm.scrollDOM, ms = cm.measure;
@@ -4075,9 +4078,9 @@ Ed.scrollKeep = function (cm) {
     const up = dv.update; dv._osKeep = 1;
     dv.update = function () {
       if (!inM) return up.apply(this, arguments);
-      const st = sc.scrollTop, h = sc.scrollHeight;
+      const st = sc.scrollTop;
       const r = up.apply(this, arguments);
-      if (sc.scrollHeight === h && Math.abs(sc.scrollTop - st) > 1) sc.scrollTop = st;
+      if (Math.abs(sc.scrollTop - st) > 1) sc.scrollTop = st;
       return r;
     };
   };

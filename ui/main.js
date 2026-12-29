@@ -18865,11 +18865,13 @@ function fReveal(g, done) {   // done(): called once the reveal has finished (sy
     hookP(Element.prototype, "scrollIntoView", "SIV");
   } catch (_) {}
   // and every CM6 DOM redraw that moved the scroller (U<before>><after>)
-  const dv = cm.docView, dvU = dv && dv.update;
+  // (#672: Ed.scrollKeep's wrapper is an OWN property of this docView: unhook puts it back, a plain delete dropped it
+  //  and the note jumped again on every later scroll)
+  const dv = cm.docView, dvU = dv && dv.update, dvOwn = !!dv && Object.prototype.hasOwnProperty.call(dv, "update");
   if (dvU) dv.update = function () { const b0 = Math.round(P.get.call(sc)); const r = dvU.apply(this, arguments);
     const b1 = Math.round(P.get.call(sc)); if (b1 !== b0) fRv += "|U" + b0 + ">" + b1 + "/" + Math.round(sc.scrollHeight); return r; };
   let live = true;                     // #165: unhook runs once; a superseded reveal schedules nothing more
-  const unhook = () => { if (!live) return; live = false; if (fRvEnd === stop) fRvEnd = null; sc.removeEventListener("scroll", onS); if (dvU) delete dv.update; for (const [p, m, o] of saved) p[m] = o; try { delete sc.scrollTop; delete sc.scrollTo; delete sc.scrollBy; } catch (_) {} };
+  const unhook = () => { if (!live) return; live = false; if (fRvEnd === stop) fRvEnd = null; sc.removeEventListener("scroll", onS); if (dvU) { if (dvOwn) dv.update = dvU; else delete dv.update; } for (const [p, m, o] of saved) p[m] = o; try { delete sc.scrollTop; delete sc.scrollTo; delete sc.scrollBy; } catch (_) {} };
   let n = 0, lastTop = -1;
   const stop = () => { if (live) { unhook(); fin(); } };   // superseded: end it AND still call done (fGo's census release)
   fRvEnd = stop;
