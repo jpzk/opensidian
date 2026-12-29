@@ -5000,7 +5000,7 @@ function utBuild() {             // pane/focus census in the window title (headl
           "|img=" + rvc(rvq(rvp, "img")) +
           "|lprow=" + rvc(rvq(rvl, ".lprow")) + "]";
     /* issue #142 -> [tcur:tab=<cursor>|ttl=<cursor>|rvttl=<cursor>|ted=<cursor>] — the computed cursor of the focused
-       group's ACTIVE tab header, of the live-preview title band (.lp::before: a click puts a caret in it, #624), of
+       group's ACTIVE tab header, of the live-preview title band (.lp::before: a click opens its editor, #624), of
        the reading view's title band and of an open tab rename field (.tab .exren, the caret surface). "-" = not in the DOM (no active tab / no title on this note). */
     const tcAct = rvg.tabsEl && rvg.tabsEl.querySelector(".tab.active");
     const tcPs = el => el && el.dataset.title ? String(getComputedStyle(el, "::before").cursor || "?").replace(/[[\]|=]/g, "").slice(0, 24) : "-";
