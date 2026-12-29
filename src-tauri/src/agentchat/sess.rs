@@ -183,20 +183,22 @@ pub(crate) fn agentchat_sessions(v: tauri::State<'_, Vault>) -> Result<Value, St
     cmds::require_on(&p)?;
     let folder = folder_of(&key);
     let prefix = format!("{folder}/");
-    let names: Vec<String> = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
-    let mut files = Vec::new();
-    for n in names.iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))) {
-        let rel = format!("{n}.md");
-        let Ok(text) = read_text(&p, &rel, FILE_MAX) else { continue };
-        let mtime = std::fs::symlink_metadata(p.join(&rel))
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        files.push((rel, mtime, text));
-    }
-    let mut rows = md::list(files);
+    let mut rows = crate::span_timed!("agentchat_sessions", {
+        let names: Vec<String> = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
+        let mut files = Vec::new();
+        for n in names.iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))) {
+            let rel = format!("{n}.md");
+            let Ok(text) = read_text(&p, &rel, FILE_MAX) else { continue };
+            let mtime = std::fs::symlink_metadata(p.join(&rel))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            files.push((rel, mtime, text));
+        }
+        md::list(files)
+    });
     for r in rows.iter_mut() {
         let path = r["path"].as_str().unwrap_or("").to_string();
         let running = RUNS.running().contains(&path);
@@ -236,7 +238,7 @@ pub(crate) fn agentchat_session_open(v: tauri::State<'_, Vault>, path: String) -
     let (p, key) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
     let rel = session_rel(&folder_of(&key), &path)?;
-    let s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
+    let s = crate::span_timed!("agentchat_session_open", if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() });
     Ok(view(&key.id, &rel, &s))
 }
 
@@ -254,7 +256,7 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     if text.is_empty() {
         return Err("agent: an empty message".into());
     }
-    let mut s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
+    let mut s = crate::span_timed!("agentchat_send", if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() }, json!({"part": "read"}));
     let m = pick_model(&c, model.as_deref(), &s.meta.model)?.clone();
     let ep = c.endpoint(&m.endpoint).cloned().ok_or("agent: the model's endpoint is gone (Settings › Agent)")?;
     let eid = ep.id.clone();
@@ -296,7 +298,7 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     // claim the session before the message is written, so a second send cannot interleave
     not_running(&rel)?;
     WRITERS.lock().unwrap_or_else(|e| e.into_inner()).insert((key.id.clone(), rel.clone()), Arc::downgrade(&writer));
-    writer.user(&text);
+    crate::span_timed!("agentchat_send", writer.user(&text), json!({"part": "write"}));
     run::spawn(Arc::clone(&RUNS), job, Arc::new(net::Os), Arc::new(agent_tools), emit, Box::new(|_| {}))?;
     Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name}))
 }
@@ -324,11 +326,13 @@ pub(crate) fn agentchat_session_model(v: tauri::State<'_, Vault>, path: String, 
         // a new session: nothing to store yet, the first send takes the page's choice
         return Ok(json!({"path": rel, "model": m.name}));
     }
-    let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
-    s.meta.model = m.name.clone();
-    s.meta.endpoint = c.endpoint(&m.endpoint).map(|e| e.name.clone()).unwrap_or_default();
-    s.meta.updated = md::now_iso();
-    md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?;
+    crate::span_timed!("agentchat_session_model", {
+        let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
+        s.meta.model = m.name.clone();
+        s.meta.endpoint = c.endpoint(&m.endpoint).map(|e| e.name.clone()).unwrap_or_default();
+        s.meta.updated = md::now_iso();
+        md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?
+    });
     Ok(json!({"path": rel, "model": m.name}))
 }
 
@@ -375,8 +379,11 @@ pub(crate) async fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: S
         return Err("agent: the session did not stop in time; try again".into());
     }
     let name = rel.trim_end_matches(".md");
-    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
-    crate::delete_note_in(&p, &mut ix, name)
+    // #696: timed after the wait for the run to stop
+    crate::span_timed!("agentchat_session_delete", {
+        let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
+        crate::delete_note_in(&p, &mut ix, name)
+    })
 }
 
 /* Rename a session (agent-ux item 2): only the frontmatter `title` changes — the file keeps its
@@ -392,16 +399,18 @@ pub(crate) fn agentchat_session_rename(v: tauri::State<'_, Vault>, path: String,
     let t = md::clean_title(&title).ok_or("agent: a session name cannot be empty")?;
     if let Some(w) = writer_of(&key.id, &rel) {
         let t2 = t.clone();
-        w.meta(move |m| m.title = t2);
+        crate::span_timed!("agentchat_session_rename", w.meta(move |m| m.title = t2));
         return Ok(json!({"path": rel, "title": t}));
     }
     if !exists(&p, &rel) {
         return Err("agent: send a first message before naming the session".into());
     }
-    let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
-    s.meta.title = t.clone();
-    s.meta.updated = md::now_iso();
-    md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?;
+    crate::span_timed!("agentchat_session_rename", {
+        let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
+        s.meta.title = t.clone();
+        s.meta.updated = md::now_iso();
+        md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?
+    });
     Ok(json!({"path": rel, "title": t}))
 }
 
@@ -453,20 +462,23 @@ pub(crate) fn agentchat_sessions_move(v: tauri::State<'_, Vault>, from: String) 
     }
     vaultfs::mkdir_p(&p, Path::new(&to)).map_err(|e| e.to_string())?;
     let prefix = format!("{from}/");
-    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
-    let names: Vec<String> = ix.names().iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))).cloned().collect();
-    let (mut moved, mut failed) = (0usize, Vec::new());
-    for n in names {
-        if RUNS.running().contains(&format!("{n}.md")) {
-            failed.push(json!({"name": n, "error": "running"}));
-            continue;
+    let (moved, failed) = crate::span_timed!("agentchat_sessions_move", {
+        let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
+        let names: Vec<String> = ix.names().iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))).cloned().collect();
+        let (mut moved, mut failed) = (0usize, Vec::new());
+        for n in names {
+            if RUNS.running().contains(&format!("{n}.md")) {
+                failed.push(json!({"name": n, "error": "running"}));
+                continue;
+            }
+            let new = format!("{to}/{}", &n[prefix.len()..]);
+            match crate::move_note_in(&p, &mut ix, &n, &new) {
+                Ok(_) => moved += 1,
+                Err(e) => failed.push(json!({"name": n, "error": e})),
+            }
         }
-        let new = format!("{to}/{}", &n[prefix.len()..]);
-        match crate::move_note_in(&p, &mut ix, &n, &new) {
-            Ok(_) => moved += 1,
-            Err(e) => failed.push(json!({"name": n, "error": e})),
-        }
-    }
+        (moved, failed)
+    });
     Ok(json!({"moved": moved, "failed": failed}))
 }
 
