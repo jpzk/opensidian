@@ -1430,8 +1430,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .graph-controls .gf-btn svg { width: var(--icon-size, 18px); height: var(--icon-size, 18px); stroke-width: var(--icon-stroke, 1.75px); display: block }
 .graph-controls .mod-open { display: none }
 .graph-controls.is-close { width: 44px; padding: 6px 0 }
-/* #729: closed, the card is only its gear: flat, no fill, hairline or shadow (transparent border: the gear stays in place) */
-.graph-controls.is-close { background: none; border-color: transparent; box-shadow: none }
+/* #729: closed, the card is a flat tile around its gear: no hairline, no shadow. The fill stays (stock, #327). Transparent border: the gear keeps its place */
+.graph-controls.is-close { border-color: transparent; box-shadow: none }
 .graph-controls.is-close .gf-btns, .graph-controls.is-close .graph-control-section { display: none }
 .graph-controls.is-close .mod-open { display: block; width: 30px; padding: 4px 6px; margin: 0 auto }
 .graph-controls .gf-head { display: flex; align-items: center; gap: 4px; padding: 4px 12px; cursor: pointer; user-select: none }
