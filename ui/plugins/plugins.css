@@ -40,7 +40,7 @@
   border-bottom: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-chrome); font-size: 14px; outline: none }
 .os-plugin-modal .prompt-results { max-height: 50vh; overflow: auto; padding: 4px 0 }
 .os-plugin-modal .suggestion-item { padding: 6px 14px; cursor: pointer; font-size: 13px }
-.os-plugin-modal .suggestion-item.is-selected { background: var(--border) }
+.os-plugin-modal .suggestion-item.is-selected { background: var(--background-modifier-hover) }
 .os-plugin-modal .suggestion-empty { padding: 8px 14px; color: var(--text-chrome-muted); font-size: 13px }
 .os-plugin-modal .suggestion-highlight { color: var(--text-accent); font-weight: 600 }
 /* an input suggest popover (AbstractInputSuggest: templater's Template hotkey / folder fields) is an opaque card under its input, as in stock */
@@ -48,7 +48,7 @@
   box-shadow: 0 8px 28px var(--shadow-popover); padding: 4px; margin-top: 6px; max-height: 300px; overflow-y: auto; box-sizing: border-box }
 .os-isug[hidden] { display: none }
 .os-isug .suggestion-item { padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 14px; white-space: nowrap }
-.os-isug .suggestion-item.is-selected { background: var(--border) }
+.os-isug .suggestion-item.is-selected { background: var(--background-modifier-hover) }
 /* deep-excal E20: a plugin's own input suggester (excalidraw "Insert ANY file": .suggestion-container >
    .suggestion > .suggestion-item.mod-complex, placed by popper) is a popover card, each row the title and
    path on the left and the file-type icon on the right, as stock (stock-e20-1-suggest.png).
