@@ -121,8 +121,8 @@ const Popout = {
       if (menuEl && menuEl.dataset.tablist === String(g.id)) { closeMenu(); return; }
       closeMenu();
       const m = OMenu.shell(), q = b.getBoundingClientRect();
-      if (!g.tabs.length) m.item({ title: I18N.m("New tab"), fn: () => focusGroup(g), chk: true });
-      g.tabs.forEach((t, i) => m.item({ title: OMenu.clip(t.name.split("/").pop(), 60), tip: t.name, chk: i === g.active, fn: () => { focusGroup(g); switchTab(g, g.tabs.indexOf(t)); } }));
+      if (!g.tabs.length) m.item({ title: I18N.m("New tab"), fn: () => { closeMenu(); focusGroup(g); }, chk: true });
+      g.tabs.forEach((t, i) => m.item({ title: OMenu.clip(t.name.split("/").pop(), 60), tip: t.name, chk: i === g.active, fn: () => { closeMenu(); focusGroup(g); switchTab(g, g.tabs.indexOf(t)); } }));
       m.el.dataset.tablist = String(g.id);
       placeMenu(m.el, Math.round(q.left), Math.round(q.bottom + 2));
     };
