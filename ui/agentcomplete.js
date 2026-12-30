@@ -138,11 +138,17 @@
 
   /* a keydown of the box; true = it belonged to the list */
   function key(ev) {
-    if (!open || !open.rows.length || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return false;
+    if (!open || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return false;
+    if (ev.key === "Escape") {   // also while the first load runs: the list must not open after it
+      const shown = document.querySelectorAll("#pane-agent .agc-ac").length > 0;
+      off = open.from; close();
+      if (shown) { ev.preventDefault(); ev.stopPropagation(); }
+      return shown;
+    }
+    if (!open.rows.length) return false;
     const n = open.rows.length;
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { open.sel = (open.sel + (ev.key === "ArrowDown" ? 1 : n - 1)) % n; draw(); }
     else if (ev.key === "Enter" || ev.key === "Tab") pick(open.sel);
-    else if (ev.key === "Escape") { off = open.from; close(); }
     else return false;
     ev.preventDefault(); ev.stopPropagation();
     return true;

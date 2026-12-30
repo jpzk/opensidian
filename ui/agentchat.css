@@ -193,3 +193,4 @@
 #pane-agent .agc-acic svg { width: 14px; height: 14px }
 #pane-agent .agc-acname { flex: 0 1 auto; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #pane-agent .agc-acdir { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-size: 11px; color: var(--text-muted) }
+[dir="rtl"] #pane-agent .agc-acdir { direction: ltr; unicode-bidi: isolate; text-align: left }   /* a path stays LTR (style.css, "Code, paths and shortcuts") on the row's far edge */
