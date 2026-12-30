@@ -12813,6 +12813,7 @@ fn main() {
             agentchat::sess::agentchat_sessions, agentchat::sess::agentchat_session_new, agentchat::sess::agentchat_session_open, agentchat::sess::agentchat_send, agentchat::sess::agentchat_stop, agentchat::sess::agentchat_session_model, agentchat::sess::agentchat_session_delete, agentchat::sess::agentchat_sessions_move, agentchat::sess::agentchat_session_rename, agentchat::sess::agentchat_session_mode,
             settings::settings_model,
             licenses::licenses_list, licenses::licenses_text,
+            agentchat::prompts::agentchat_prompts,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
         ])

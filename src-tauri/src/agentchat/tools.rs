@@ -11,17 +11,21 @@ therefore enforced by the identical code; MCP itself may be off.
 On top, Agent-only:
 - `notify_user(title, message)`: an in-app notice + an OS notification + an unread badge
   (Notify), capped at 200 / 1000 chars and NOTIFY_PER_MIN per session.
+- `web_search(query)` (websearch.rs): only while a search server is set; asks on every call.
 - the sessions folder is write-protected: a write tool whose path (or move target) is inside
   it is refused BEFORE the executor runs, unless "Agent may write its own session files" is on.
+  While that folder is in agent/ (the default is agent/transcripts) the rest of agent/ (the prompt
+  note, the prompts, older chats) is refused too, whatever that switch says (`guarded_write`).
 - a refused call is asked about inline: mcp-core's DeniedHook calls `Ask` (perm.rs, item 5)
   with the call's own arguments and a `Stop` that fires when the run is cancelled. No Ask =
   Decision::Deny, the refusal goes back to the model as a tool error.
 */
 use super::cfg::{self, Cfg};
 use super::llm::Call;
-use super::net::Cancel;
+use super::net::{Cancel, Transport};
 use super::pmode::{self, ChatMode};
 use super::run::{ToolOut, Tools};
+use super::websearch;
 use crate::index::Index;
 use crate::mcp::host::{AppHost, Shared};
 use opensidian_mcp_core::exec::VaultTools;
@@ -155,6 +159,8 @@ pub struct Ctx {
     pub cfg: Arc<dyn Fn() -> Cfg + Send + Sync>,
     pub notify: Arc<dyn Notify>,
     pub ask: Option<Ask>,
+    /// what web_search sends its request through
+    pub net: Arc<dyn Transport>,
     /// the run's session's permission mode (pmode.rs), read before every call and step
     pub mode: Arc<dyn Fn() -> ChatMode + Send + Sync>,
 }
@@ -216,12 +222,8 @@ impl AgentTools {
     fn vault_call(&self, session: &str, call: &Call, args: Value, cancel: &Cancel) -> ToolOut {
         let c = (self.cx.cfg)();
         let vc = c.vault(&self.cx.vault);
-        if !vc.own_files {
-            if let Some(p) = in_sessions_folder(&call.name, &args, &vc.folder) {
-                return ToolOut::err(format!(
-                    "{p} is inside the Agent's sessions folder; the Agent may not write its own session files (Settings › Agent)"
-                ));
-            }
+        if let Some(why) = guarded_write(&call.name, &args, &vc.folder, vc.own_files) {
+            return ToolOut::err(why);
         }
         if NO_REVIEW.contains(&call.name.as_str()) {
             return ToolOut::err(format!("{} {NO_REVIEW_ERR}", call.name));
@@ -275,6 +277,9 @@ impl Tools for AgentTools {
             .filter_map(|d| super::llm::fn_schema(d))
             .collect();
         v.push(notify_def());
+        if c.web_search.is_some() {
+            v.push(websearch::def());
+        }
         v
     }
 
@@ -289,6 +294,9 @@ impl Tools for AgentTools {
         };
         if call.name == NOTIFY {
             return self.notify_user(session, &args);
+        }
+        if call.name == websearch::TOOL {
+            return websearch::run(&*self.cx.net, &|| (self.cx.cfg)().web_search, self.cx.ask.as_ref(), session, call, &args, cancel);
         }
         if NOT_OFFERED.contains(&call.name.as_str()) || !TOOLS.iter().any(|t| t.name == call.name) {
             return ToolOut::err(format!("unknown tool: {}", call.name));
@@ -366,24 +374,52 @@ pub fn notify_def() -> Value {
     }})
 }
 
+/// the vault paths a write tool's arguments name (none for any other tool; mcp-core refuses a bad one)
+fn written(tool: &str, args: &Value) -> Vec<VaultPath> {
+    WRITES
+        .iter()
+        .find(|(n, _)| *n == tool)
+        .map(|(_, keys)| keys.iter().filter_map(|k| VaultPath::parse(args.get(*k)?.as_str()?.trim_start_matches('/')).ok()).collect())
+        .unwrap_or_default()
+}
+
+/// a stored folder as a path; one that does not parse reads as the default
+fn folder_path(folder: &str) -> Option<VaultPath> {
+    VaultPath::parse_dir(folder.trim().trim_start_matches('/')).or_else(|_| VaultPath::parse_dir(cfg::DEFAULT_FOLDER)).ok()
+}
+
+/// is `p` the folder `dir` or inside it? case-insensitive: the folder on a case-insensitive disk
+/// (macOS, Windows) is the same
+fn inside(p: &VaultPath, dir: &VaultPath) -> bool {
+    let low = |p: &VaultPath| p.components().iter().map(|c| c.to_lowercase()).collect::<Vec<_>>();
+    let (pl, dl) = (low(p), low(dir));
+    !dl.is_empty() && pl.starts_with(&dl)
+}
+
 /// the written path inside the sessions folder, if the call is a write tool that names one
 pub fn in_sessions_folder(tool: &str, args: &Value, folder: &str) -> Option<String> {
-    let (_, keys) = WRITES.iter().find(|(n, _)| *n == tool)?;
-    let f = VaultPath::parse_dir(folder.trim().trim_start_matches('/'))
-        .or_else(|_| VaultPath::parse_dir(cfg::DEFAULT_FOLDER))
-        .ok()?;
-    let low = |p: &VaultPath| p.components().iter().map(|c| c.to_lowercase()).collect::<Vec<_>>();
-    let fl = low(&f);
-    for k in keys.iter() {
-        let Some(raw) = args.get(*k).and_then(Value::as_str) else { continue };
-        let Ok(p) = VaultPath::parse(raw.trim_start_matches('/')) else { continue }; // mcp-core refuses it
-        let pl = low(&p);
-        // case-insensitive: the folder on a case-insensitive disk (macOS, Windows) is the same
-        if !fl.is_empty() && pl.len() >= fl.len() && pl[..fl.len()] == fl[..] {
-            return Some(p.as_string());
+    let f = folder_path(folder)?;
+    written(tool, args).iter().find(|p| inside(p, &f)).map(|p| p.as_string())
+}
+
+/// why a write tool's call is refused before the executor runs; None = not the Agent's own files.
+/// - the sessions folder: unless "Agent may write its own session files" (`own`) is on
+/// - #721: a sessions folder in agent/ (the default, agent/transcripts) guards all of agent/, as the
+///   old default `agent` did: the prompt note (agent/SYSTEM.md), agent/prompts and older chats.
+///   `own` does not open these; its native consent names the sessions folder only
+pub fn guarded_write(tool: &str, args: &Value, folder: &str, own: bool) -> Option<String> {
+    if !own {
+        if let Some(p) = in_sessions_folder(tool, args, folder) {
+            return Some(format!("{p} is inside the Agent's sessions folder; the Agent may not write its own session files (Settings › Agent)"));
         }
     }
-    None
+    let f = folder_path(folder)?;
+    let home = VaultPath::parse_dir(cfg::AGENT_DIR).ok()?;
+    if !inside(&f, &home) {
+        return None;
+    }
+    let p = written(tool, args).into_iter().find(|p| inside(p, &home) && !inside(p, &f))?;
+    Some(format!("{} is inside {}/, the folder of the Agent's own files (its prompts and chats); the Agent may not write there", p.as_string(), cfg::AGENT_DIR))
 }
 
 /// the tool result of a tools/call response as the model gets it
@@ -424,7 +460,7 @@ pub fn cap_chars(s: &str, max: usize) -> String {
     }
 }
 
-fn cap_bytes(s: &str, max: usize) -> String {
+pub fn cap_bytes(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }
@@ -565,6 +601,7 @@ mod tests {
             cfg: Arc::new(move || (*c).clone()),
             notify: n.clone(),
             ask,
+            net: Arc::new(crate::agentchat::net::fake::Fake::default()),
             mode: Arc::new(|| ChatMode::Ask),
         });
         (t, n)
@@ -595,6 +632,32 @@ mod tests {
         assert!(!names.iter().any(|n| NOT_OFFERED.contains(&n.as_str())));
         assert!(!names.contains(&"command_run".to_string()), "no allowlist = no command_run, as in MCP");
         assert!(defs.iter().all(|v| v["type"] == "function" && v["function"]["parameters"]["type"] == "object"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #731: without a search server web_search is neither offered nor callable; with one it is
+    /// offered and asks in every mode (Auto edit and an Edit policy too)
+    #[test]
+    fn web_search_is_offered_only_with_a_server_and_always_asks() {
+        let d = vault("web");
+        let has = |t: &AgentTools| t.defs().iter().any(|v| v["function"]["name"] == websearch::TOOL);
+        let (t, _) = tools(&d, cfg_with("v1", read_policy(), false), None);
+        assert!(!has(&t), "off by default");
+        assert!(t.call("s1", &call(websearch::TOOL, json!({"query": "x"})), &Cancel::new()).content.contains("unknown tool"));
+        for mode in [ChatMode::Ask, ChatMode::Auto, ChatMode::ReadOnly] {
+            let asked = Arc::new(Mutex::new(0usize));
+            let a2 = Arc::clone(&asked);
+            let ask: Ask = Arc::new(move |_: &Asked| {
+                *a2.lock().unwrap() += 1;
+                Decision::Deny
+            });
+            let c = Cfg { web_search: Some("http://127.0.0.1:8888".into()), ..cfg_with("v1", json!({"served": true, "mode": "edit"}), false) };
+            let t = tools_in(&d, c, Some(ask), mode);
+            assert!(has(&t), "{mode:?}");
+            let o = t.call("s1", &call(websearch::TOOL, json!({"query": "x"})), &Cancel::new());
+            assert!(o.is_error && o.content.contains(DECLINED), "{mode:?}: {}", o.content);
+            assert_eq!(*asked.lock().unwrap(), 1, "{mode:?}");
+        }
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -909,6 +972,49 @@ mod tests {
         let o = t2.call("s1", &call("note_create", json!({"path": "agent/x.md", "content": "x"})), &Cancel::new());
         assert!(!o.content.contains("sessions folder"), "{}", o.content);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #721: the default sessions folder is agent/transcripts; what the old default `agent` covered
+    /// (the prompt note, agent/prompts, older chats) must not become writable for the Agent
+    #[test]
+    fn the_default_folder_keeps_all_of_agent_write_protected() {
+        assert_eq!(cfg::VaultCfg::default().folder, "agent/transcripts");
+        let own_files = ["agent/SYSTEM.md", "/Agent/system.MD", "agent/prompts/sum.md", "agent/2026-12-20T19-16-28.md", "agent/new.md", "agent/transcriptsx/a.md"];
+        let ask: Ask = Arc::new(|_: &Asked| Decision::AllowOnce);
+        for (own, mode) in [(false, ChatMode::Ask), (false, ChatMode::Auto), (true, ChatMode::Ask), (true, ChatMode::Auto)] {
+            let d = vault(&format!("home-{own}-{mode:?}"));
+            fs::write(d.join("agent/SYSTEM.md"), "the prompt\n").unwrap();
+            // a record that names no folder = the default
+            let c = Cfg::from_cfg(&json!({(cfg::KEY): {"vaults": {"v1": {"ownFiles": own, "policy": {"served": true, "mode": "edit"}}}}}));
+            let t = tools_in(&d, c, Some(ask.clone()), mode);
+            for p in own_files {
+                for (tool, args) in [
+                    ("note_create", json!({"path": p, "content": "x"})),
+                    ("note_edit", json!({"path": p, "base_hash": "0", "hunks": []})),
+                    ("canvas_edit", json!({"path": p})),
+                    ("note_propose_move", json!({"path": "A.md", "to": p, "rationale": "r"})),
+                ] {
+                    let o = t.call("s1", &call(tool, args), &Cancel::new());
+                    assert!(o.is_error && o.content.contains("the Agent may not write there"), "own={own} {mode:?} {tool} {p}: {}", o.content);
+                }
+            }
+            assert_eq!(fs::read_to_string(d.join("agent/SYSTEM.md")).unwrap(), "the prompt\n");
+            assert_eq!(fs::read_dir(d.join("agent")).unwrap().count(), 2, "nothing was written into agent/");
+            let o = t.call("s1", &call("note_create", json!({"path": "agent/transcripts/x.md", "content": "x"})), &Cancel::new());
+            assert_eq!(o.content.contains("sessions folder"), !own, "own={own}: {}", o.content);
+            assert!(!o.content.contains("may not write there"), "{}", o.content);
+            let _ = fs::remove_dir_all(&d);
+        }
+        // a move out of a chat into agent/ is seen although the first path is allowed
+        let mv = json!({"path": "agent/transcripts/a.md", "to": "agent/SYSTEM.md"});
+        assert!(guarded_write("note_propose_move", &mv, cfg::DEFAULT_FOLDER, true).unwrap().contains("agent/SYSTEM.md"));
+        // folders the user set: `agent` as before, one outside agent/ guards only itself, reads stay free
+        let w = |p: &str, folder: &str, own: bool| guarded_write("note_create", &json!({"path": p}), folder, own).is_some();
+        assert!(w("agent/SYSTEM.md", "agent", false) && !w("agent/SYSTEM.md", "agent", true));
+        assert!(w("chats/a.md", "chats", false) && !w("chats/a.md", "chats", true) && !w("agent/SYSTEM.md", "chats", false));
+        assert!(w("agent/SYSTEM.md", "../up", true), "a folder that does not parse reads as the default");
+        assert!(!w("agentx/a.md", cfg::DEFAULT_FOLDER, false) && !w("A.md", cfg::DEFAULT_FOLDER, false));
+        assert_eq!(guarded_write("note_read", &json!({"path": "agent/SYSTEM.md"}), cfg::DEFAULT_FOLDER, false), None);
     }
 
     #[test]

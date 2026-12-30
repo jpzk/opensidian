@@ -1089,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = ไฟล์ที่จะกล่าวถึง
+agc-ac-prompts = พรอมต์ที่บันทึกไว้
+agc-ac-no-prompts = ยังไม่มีพรอมต์ที่บันทึกไว้ โน้ตใน agent/prompts จะกลายเป็นคำสั่ง /
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = เอเจนต์
@@ -1166,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = ค้นหาเว็บ
+acs-web-desc = ให้ Agent ค้นหาเว็บผ่านเซิร์ฟเวอร์ SearXNG ที่คุณเลือก โดยจะถามก่อนค้นหาทุกครั้งและส่งเฉพาะคำค้นหา เว้นว่างไว้เพื่อปิด
+acs-web-server = เซิร์ฟเวอร์ SearXNG
+acs-web-server-desc = ที่อยู่ https:// ส่วน http:// ธรรมดาใช้ได้เฉพาะกับเครื่องนี้ เซิร์ฟเวอร์ต้องอนุญาตรูปแบบ JSON
 pdf-export-title = ส่งออกเป็น PDF
 pdf-export-desc = ส่งออก "{ $name }" เป็น PDF ด้วยการตั้งค่าต่อไปนี้
 pdf-export-include-title = รวมชื่อไฟล์เป็นชื่อเรื่อง

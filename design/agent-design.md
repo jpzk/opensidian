@@ -138,6 +138,19 @@ One thread per running session; at most one run per session at a time.
   script and the texts as argv (model text is never AppleScript source),
   Windows = the in-app notice only. Sent from a helper thread, so a missing
   notification daemon never stalls the loop.
+- `web_search(query)` (websearch.rs, #731) is optional and OFF by default: it
+  is offered only while Settings › Agent › Web search holds the address of a
+  SearXNG server (`agentChat.webSearch.base`). Every search asks inline in every
+  mode, with the server and the exact query on the card and no "Always allow"
+  (the request has no grants; perm.rs refuses that answer). Allowed, Rust sends
+  one `GET <server>/search?q=<query>&format=json` through net.rs (offline
+  switch, https or loopback, no private address, no redirect, no key, no
+  cookie), at most 15 s (on Windows per network step) and 1 MiB. An empty or
+  too long query is refused without a card. The model controls only the value
+  of `q`.
+  Up to 10 hits come back as plain text, marked as text from the web.
+  Prompt injection: a hit can still try to steer the model, but each further
+  search and every write outside Auto edit needs the user's click.
 - The seam for §3: mcp-core's `DeniedHook` is set per call to `tools::Ask`
   with the call's own parsed arguments and a `Stop` that the run's cancel
   fires, so a pending inline permission ends at once on Stop.
@@ -146,6 +159,9 @@ One thread per running session; at most one run per session at a time.
   tools, `note_comment`) whose path is inside it is refused before the
   executor runs, unless the user switched "Agent may write its own session
   files" on.
+  While the sessions folder is in `agent/` (the default is), the rest of `agent/`
+  (`SYSTEM.md`, `prompts/`, older chats) is refused as well, also with that
+  switch on: the switch and its consent are about the sessions folder only.
 
 ## 3. Inline permissions (perm.rs) — threat model
 
@@ -206,7 +222,7 @@ agentChat: {
   vaults: { <filehist::vault_id>: {
       ident: "<dev>:<birth>",                // folder identity: a record of another folder at
                                              // the same path reads as the defaults (no grants)
-      folder: "agent",                       // sessions folder (§6)
+      folder: "agent/transcripts",           // sessions folder (§6)
       policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape,
                                              // read/written by mcp::cfg code; served=false
                                              // ("Read all" off) = every vault tool off
@@ -232,9 +248,12 @@ agentChat: {
   "Reset to default", or "use a vault note" (path); a missing note -> the
   default + a warning in the session. Its sha256 goes into the session
   frontmatter.
-- d) Sessions folder, default `agent` (leading `/` stripped, vault-relative,
+- d) Sessions folder, default `agent/transcripts` (leading `/` stripped, vault-relative,
   no dot components). A change applies to new sessions; the pane offers to
   move existing session files.
+  The default was `agent` before #721. There is no migration: chats saved in
+  `agent/` stay on disk and are not listed. A folder the user set is kept. The
+  folder is created when the first chat is saved.
 - e) Tools / permissions: the MCP pane's rows (mode, read/write, tools,
   commands, folders) over the Agent's own policy; every change through the
   native confirm window like MCP. Read all is off until the user turns it on
@@ -265,7 +284,7 @@ synced vault grants nothing: endpoints, keys and the policy are app-side.
 ## 5. Sessions as markdown (md.rs)
 
 One file per session in the sessions folder, named by the start time (local
-clock, UTC offset in the frontmatter): `agent/2026-12-20T19-16-28.md` — no
+clock, UTC offset in the frontmatter): `agent/transcripts/2026-12-20T19-16-28.md` — no
 `:` (Windows / Android sync), `-2`, `-3`, … on a collision.
 
 ```
@@ -336,6 +355,16 @@ Done.
   permission cards inline, error cards), the prompt box, the model picker
   (whitelist only; changes the session's model, stored in its frontmatter),
   Stop while running.
+- Mentions (#714): `[[` in the prompt box lists the files of the vault (`list_notes`, the canvases,
+  `qs_files`; hidden files are never listed). A pick writes `[[<vault path with extension>]]`, the
+  exact path the tools take (VaultPath). It is text: a mention reads nothing and grants nothing,
+  the tool policy and the permission cards decide as for any other path (`ui/agentcomplete.js`).
+- Saved prompts (#723, prompts.rs, docs/agent-prompts.md): `/` as the first word lists the notes
+  directly in `agent/prompts` (`agentchat_prompts`: name + first line). `agentchat_send` replaces
+  `/name` with the text of that note + the rest of the message, once, before it is stored: the
+  file, the chat and the model have the same text. The typed name is only compared with names of
+  the index and never becomes a path; the read is vaultfs (no symlink, 64 KB). No match = sent as
+  typed. It is a user message and grants nothing.
 - Leaving a session does not stop it.
 - Strings: Fluent, ids `agc-*` in every locale.
 - Implementation (item 7): `ui/agentchat.js` + `ui/agentchat.css`; tab `#stab-agent` (hidden

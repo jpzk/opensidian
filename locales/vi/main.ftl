@@ -1089,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Tệp để nhắc đến
+agc-ac-prompts = Prompt đã lưu
+agc-ac-no-prompts = Chưa có prompt nào được lưu. Ghi chú trong agent/prompts trở thành lệnh /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Tác tử
@@ -1166,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Tìm kiếm web
+acs-web-desc = Cho phép Agent tìm kiếm trên web qua máy chủ SearXNG do bạn chọn. Agent hỏi trước mỗi lần tìm và chỉ gửi các từ cần tìm. Để trống để tắt.
+acs-web-server = Máy chủ SearXNG
+acs-web-server-desc = Địa chỉ https://; http:// thường chỉ dùng cho máy này. Máy chủ phải cho phép định dạng JSON.
 pdf-export-title = Xuất sang PDF
 pdf-export-desc = Xuất "{ $name }" sang PDF với các cài đặt sau.
 pdf-export-include-title = Bao gồm tên tệp làm tiêu đề
