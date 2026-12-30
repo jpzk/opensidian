@@ -210,8 +210,39 @@ fn i726_a_view_that_mounts_late_does_not_take_the_keyboard_from_the_dialog() {
     ev(&c, "$('delbox').contains = function () { return false; }; delAnswer('no')");
     assert_eq!(ev(&c, "steal(el(null))"), "view");
     let src = ui("main.js");
-    assert!(src.contains("\ndocument.addEventListener(\"focusin\", delKeepFocus, true);"), "delKeepFocus is not wired");
+    // that it is wired, and in every window: the test after this one
     assert!(src.contains("\n$(\"delcard\").tabIndex = -1;"), "a press on the dialog's text drops the keyboard focus to the page");
+}
+/// #763: the wiring itself, run instead of read. The line of main.js is evaluated with the real ui/curdoc.js and two
+/// windows; a view that mounts late focuses itself in the window the question is in, the event goes through the
+/// listeners that line has put on that window's document, and the keyboard is back on Cancel.
+#[test]
+fn i726_the_dialog_keeps_the_keyboard_in_the_main_window_and_in_a_pop_out() {
+    let c = ctx();
+    let src = ui("main.js");
+    let wire: Vec<&str> = src.lines().filter(|l| l.contains("delKeepFocus") && !l.starts_with("function ")).collect();
+    assert_eq!(wire.len(), 1, "delKeepFocus is wired at one place: {wire:?}");
+    assert!(wire[0].contains("\"focusin\"") && wire[0].contains(", true)"), "not in the capture phase: a view can stop the event: {}", wire[0]);
+    ev(&c, "function target(o) { o.L = []; o.addEventListener = function (t, f, x) { o.L.push([t, f, x]); };
+              o.removeEventListener = function (t, f) { o.L = o.L.filter(function (l) { return l[0] !== t || l[1] !== f; }); }; return o; }
+            function view(d) { return { closest: function () { return null; }, ownerDocument: d, focus: function () { focusOn(d, this); } }; }
+            function focusOn(d, e) { d.activeElement = e; d.L.forEach(function (l) { if (l[0] === 'focusin' && l[2] === true) l[1]({ type: 'focusin', target: e }); }); }
+            target(document); document.hidden = false; document.getElementById = $;
+            var window = target({ document: document, requestAnimationFrame: function () { return 1; }, cancelAnimationFrame: function () {} });
+            var pop = target({ closed: false, requestAnimationFrame: function () { return 1; }, cancelAnimationFrame: function () {}, document: target({ hidden: false, body: {}, activeElement: null }) }); 0");
+    ev(&c, &ui("curdoc.js").replacen("const Cur = ", "var Cur = ", 1));
+    // the real overlay move needs a DOM; that a dialog comes along to the window in use is the harness phase popoutapi
+    ev(&c, "Cur.bring = function () {}; var no = $('del-no'); no.focus = function () { focusOn(Cur.doc, no); };
+            $('delbox').contains = function (x) { return x === no; }; 0");
+    ev(&c, wire[0]);
+    ev(&c, "Cur.join(pop); 0");
+    for (win, name) in [("window", "the main window"), ("pop", "a pop-out"), ("window", "the main window again")] {
+        ev(&c, &format!("reset(); Cur.to({win}); var d = {win}.document, late = view(d); askDeletePath('draw.excalidraw')"));
+        assert_eq!(ev(&c, "String(Cur.doc === d) + (d.activeElement === no)"), "truetrue", "{name}: the question does not start on Cancel");
+        assert_eq!(ev(&c, "late.focus(); String(d.activeElement === no)"), "true", "{name}: the late view has the keyboard, the open question does not");
+        // answered: the same view may take the focus
+        assert_eq!(ev(&c, "delAnswer('no'); late.focus(); String(d.activeElement === late)"), "true", "{name}: no question is open");
+    }
 }
 #[test]
 fn i726_the_file_menu_and_the_command_are_wired() {
