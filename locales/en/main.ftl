@@ -1091,6 +1091,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Files to mention
+agc-ac-prompts = Saved prompts
+agc-ac-no-prompts = No saved prompts yet. A note in agent/prompts becomes a / command.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agent
@@ -1168,6 +1171,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Web search
+acs-web-desc = Lets the Agent search the web through a SearXNG server you choose. It asks before every search and sends only the search words. Leave empty to turn it off.
+acs-web-server = SearXNG server
+acs-web-server-desc = https:// address; plain http:// only to this machine. The server must allow the JSON format.
 pdf-export-title = Export to PDF
 pdf-export-desc = Export "{ $name }" to PDF with the following settings.
 pdf-export-include-title = Include file name as title

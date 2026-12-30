@@ -93,7 +93,7 @@
     class BasesView extends X.ItemView {
       constructor(leaf) {
         super(leaf);
-        this.navigation = true; this.icon = "lucide-table";
+        this.navigation = true; this.icon = "lucide-database";
         this.initBody(null);
       }
       /* goal bases-p5: the body shared by the leaf view and the embeds (BasesEmbed below): header + toolbar, notice,

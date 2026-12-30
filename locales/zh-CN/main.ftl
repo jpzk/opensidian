@@ -1085,6 +1085,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = 要提及的文件
+agc-ac-prompts = 已保存的提示词
+agc-ac-no-prompts = 还没有已保存的提示词。agent/prompts 中的笔记会成为 / 命令。
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = 智能体
@@ -1162,6 +1165,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = 网页搜索
+acs-web-desc = 允许 Agent 通过你选择的 SearXNG 服务器搜索网页。每次搜索前都会询问，并且只发送搜索词。留空即可关闭。
+acs-web-server = SearXNG 服务器
+acs-web-server-desc = https:// 地址；未加密的 http:// 仅限本机。服务器必须允许 JSON 格式。
 pdf-export-title = 导出为 PDF
 pdf-export-desc = 使用以下设置将 "{ $name }" 导出为 PDF。
 pdf-export-include-title = 将文件名作为标题包含
