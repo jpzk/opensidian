@@ -1609,35 +1609,15 @@ tbl-no-sort = Нечего сортировать
 err-fr-settings = Настройки восстановления файлов: { $err }
 ago-seconds = несколько секунд назад
 ago-minute = минуту назад
-ago-minutes = { $num ->
-    [one] { $n } минуту назад
-    [few] { $n } минуты назад
-   *[other] { $n } минут назад
-  }
+ago-minutes = { $n } мин назад
 ago-hour = час назад
-ago-hours = { $num ->
-    [one] { $n } час назад
-    [few] { $n } часа назад
-   *[other] { $n } часов назад
-  }
+ago-hours = { $n } ч назад
 ago-day = день назад
-ago-days = { $num ->
-    [one] { $n } день назад
-    [few] { $n } дня назад
-   *[other] { $n } дней назад
-  }
+ago-days = { $n } дн. назад
 ago-month = месяц назад
-ago-months = { $num ->
-    [one] { $n } месяц назад
-    [few] { $n } месяца назад
-   *[other] { $n } месяцев назад
-  }
+ago-months = { $n } мес. назад
 ago-year = год назад
-ago-years = { $num ->
-    [one] { $n } год назад
-    [few] { $n } года назад
-   *[other] { $n } лет назад
-  }
+ago-years = лет назад: { $n }
 fr-choose-ph = Выберите файл...
 fr-show-changes = Показать изменения
 fr-restore = Восстановить

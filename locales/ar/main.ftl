@@ -1613,35 +1613,15 @@ tbl-no-sort = لا شيء لترتيبه
 err-fr-settings = إعدادات استرداد الملفات: { $err }
 ago-seconds = منذ بضع ثوانٍ
 ago-minute = منذ دقيقة
-ago-minutes = { $num ->
-    [two] منذ دقيقتين
-    [few] منذ { $n } دقائق
-   *[other] منذ { $n } دقيقة
-  }
+ago-minutes = قبل { $n } من الدقائق
 ago-hour = منذ ساعة
-ago-hours = { $num ->
-    [two] منذ ساعتين
-    [few] منذ { $n } ساعات
-   *[other] منذ { $n } ساعة
-  }
+ago-hours = قبل { $n } من الساعات
 ago-day = منذ يوم
-ago-days = { $num ->
-    [two] منذ يومين
-    [few] منذ { $n } أيام
-   *[other] منذ { $n } يومًا
-  }
+ago-days = قبل { $n } من الأيام
 ago-month = منذ شهر
-ago-months = { $num ->
-    [two] منذ شهرين
-    [few] منذ { $n } أشهر
-   *[other] منذ { $n } شهرًا
-  }
+ago-months = قبل { $n } من الأشهر
 ago-year = منذ سنة
-ago-years = { $num ->
-    [two] منذ سنتين
-    [few] منذ { $n } سنوات
-   *[other] منذ { $n } سنة
-  }
+ago-years = قبل { $n } من السنوات
 fr-choose-ph = اختر ملفًا...
 fr-show-changes = إظهار التغييرات
 fr-restore = استعادة

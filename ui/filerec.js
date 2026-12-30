@@ -109,7 +109,7 @@ var FR = null;
   const PREVIEW_MAX = 1 << 20;   // FR-TYPES-S2: the preview of a bigger snapshot is its first 1 MiB (Copy reads it in full)
   function fromNow(ms) {   // moment.js relativeTime thresholds (s 45, m 45, h 22, d 26, M 11)
     // num = the bare number: a language with several plural forms selects on it ({ $num -> [one] ... }); n is what is shown
-    const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round, cnt = v => ({ n: String(v), num: v });
+    const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round, cnt = v => ({ n: String(v) });
     if (s < 45) return I18N.t("ago-seconds");
     if (s < 90) return I18N.t("ago-minute");
     const m = s / 60; if (m < 45) return I18N.t("ago-minutes", cnt(r(m)));
