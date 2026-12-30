@@ -2985,7 +2985,7 @@ function fileMenuRows(R, p, where, o) {
     else exRenStart("file", p);
   }), null, "rename");
   const del = label => item(label,
-    run(() => k === "md" ? askDelete(nm) : k === "canvas" ? cvDelete(p) : fopsAskDelete([p])), null, "delete");   // #345: danger, every type
+    run(() => askDeletePath(p)), null, "delete");   // #345: danger, every type; #726: every type has a delete
   const merge = () => { if (k === "md") item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)", "mergeFile"); };
   const copyPath = () => item(I18N.m("Copy path"), run(() => fopsCopyPaths([p])), null, "copyPath");   // #579: clip_set_text
   const history = () => { if (frOn()) item(I18N.m("Open version history"), run(() => FR.open(p)), null, "fileVersionHistory"); };   // goal fh098: File recovery (absent while it is off)
@@ -7291,10 +7291,10 @@ async function askDelete(nm) {
   const files = bl.length, lines = bl.reduce((a, b) => a + b.lines.length, 0);
   openDelete(nm, files, lines);
 }
-function openDelete(nm, files, lines) {
-  delPending = { name: nm, files, lines };
+function openDelete(nm, files, lines, file) {   // file (#726): not a note, so no link count is stated
+  delPending = { name: nm, files, lines, file: !!file };
   $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
-  $("delsay").textContent = delSentence(files, lines);
+  $("delsay").textContent = file ? "" : delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
   $("del-no").focus();                       // the DEFAULT is Cancel — see style.css
@@ -7313,13 +7313,41 @@ async function delAnswer(kind) {
   const nm = delPending.name;
   const cv = !!delPending.canvas;             // cv-vault CV-148: a .canvas row asked (explorer menu Delete)
   const batch = delPending.batch;              // #579: a selection asked once for all of its items (fopsAskDelete)
+  const fl = !!delPending.file;               // #726: an image, PDF, drawing, .base, .txt, ... (askDeletePath)
   closeDelete();
   if (kind !== "yes") return;                // Cancel: the vault is not touched at all
   if (batch) { await fopsDeleteRun(batch); return; }
   if (cv) { await cvTrash(nm); return; }
+  if (fl) {                                   // #726: any other file row
+    try { await fileTrash(nm); } catch (err) { say(String(err && err.message || err)); return; }
+    await refreshTree();
+    await refreshBm();
+    updateTitle();
+    return;
+  }
   try { await inv("delete_note", { name: nm }); }
   catch (err) { say(String(err && err.message || err)); return; }
   await afterDelete(nm);
+}
+/* #726 — DELETE FOR EVERY FILE TYPE. An image, PDF, audio, video, drawing, .base, .txt or any other listed file is
+   deleted as a note is: the same confirmation naming the file (Cancel focused, Escape = Cancel), then one move to
+   the vault's .trash (trash_file, filemove.rs). The dialog states no link count for these: backlinks_ctx counts
+   links to notes only, and "No other note links to it." would be untrue for an embedded image.
+   askDeletePath() is the one entry for a single file path: the file menu's Delete and the Delete key. */
+function askDeletePath(p) {
+  if (/\.md$/.test(p)) return askDelete(wsPathIn(p));
+  if (/\.canvas$/i.test(p)) return cvDelete(p);
+  openDelete(p, 0, 0, true);
+}
+/* one file to .trash. A drawing's pending edit lands first, so the trashed copy is the newest; the views on the file
+   close only once it is gone from its place (a refused delete keeps them). Throws the backend's reason. */
+async function fileTrash(p) {
+  if (/\.excalidraw$/i.test(p) && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before delete:", e); }
+  await inv("trash_file", { path: p });
+  const ls = [];
+  try { PLG.app.workspace.iterateAllLeaves(l => { const v = l && l.view; if (v && ((v.file && v.file.path) || v.path) === p) ls.push(l); }); } catch (_) {}
+  for (const l of ls) try { await l.detach(); } catch (e) { console.error("[explorer] close the view of a deleted file:", e); }
+  if (treeFileFocus && treeFileFocus.p === p) treeFileFocus = null;
 }
 /* The note is gone from disk; now the UI stops claiming otherwise. Tabs first,
    because a tab holding an unsaved buffer of a deleted note would RESURRECT it:
@@ -7365,6 +7393,19 @@ $("delbox").addEventListener("keydown", e => {
   e.stopPropagation();
 });
 $("delbox").addEventListener("mousedown", e => { if (e.target === $("delbox")) e.preventDefault(); });  // click-off is not an answer
+$("delcard").tabIndex = -1;   // a press on the dialog's text keeps the keyboard in the dialog: Escape and Tab still answer
+/* #726: a drawing opened from its row mounts late and focuses itself. When Delete was pressed before that, the drawing
+   took the keyboard from the open question: Escape did nothing. As for the switcher (focusin, above), a focus that lands
+   outside the dialog goes back to Cancel, unless another layer (a plugin modal, a menu, the settings) asked for it. */
+function delKeepFocus(e) {
+  const box = $("delbox"), layer = a => !!(a && a.closest && a.closest(".modal-container, .menu, .ctxmenu, #settings"));
+  if (!delPending || !e.target || box.contains(e.target) || layer(e.target)) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (delPending && !(a && (box.contains(a) || layer(a)))) $("del-no").focus({ preventScroll: true });
+  }, 0);
+}
+document.addEventListener("focusin", delKeepFocus, true);
 
 /* [modal:del] + [del:<name>/<files>/<lines>/<focused button 0=Cancel,1=Delete>]
    + [delsay:<the stated sentence>] + [delx:<cx,cy>;<cx,cy>].
@@ -8978,7 +9019,7 @@ async function movePathTo(p, folder) {   // one vault path into <folder> ("" = t
 /* ---------- #579 SELECTED FOLDER OPERATIONS ----------
    A selection (treeSel) may hold folders, files, or both. Every batch op is COMPOSED from the backend commands a
    single item already goes through — create_dir, move_note (+ update_links on the vault's link setting), canvas_io
-   rename, move_file, delete_note, canvas_io trash, remove_empty_dir — one call per item, each with its own vault
+   rename, move_file, delete_note, canvas_io trash, trash_file, remove_empty_dir — one call per item, each with its own vault
    confinement (safe_rel / O_NOFOLLOW / O_EXCL). There is no new shell or fs shortcut on the JS side.
    fopsPlan() checks the WHOLE batch before anything is touched: a folder into itself or one of its subfolders, a name
    already taken in the target (or taken twice by the batch), a hidden / dot path, a target that is not a vault
@@ -9079,8 +9120,8 @@ async function fopsMove(paths, folder, asName) {
   return !fail;
 }
 /* Delete: ONE confirmation naming the count, then every file through its own delete path (delete_note -> .trash,
-   canvas_io trash -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). A file kind with no
-   delete path in this app (image, PDF, audio, drawing, ...) refuses the whole batch up front: nothing is deleted. */
+   canvas_io trash, trash_file -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). #726: every
+   listed file kind has a delete path, so a selection or a folder holding an image, a PDF, a drawing, ... goes too. */
 async function fopsDeletePlan(paths) {
   const { dirs, files } = await fopsListing();
   const roots = fopsRoots(paths, dirs);
@@ -9092,8 +9133,6 @@ async function fopsDeletePlan(paths) {
       rm.push(p, ...[...dirs].filter(d => d.startsWith(p + "/")));
     } else ops.push({ kind: files.get(p), old: p });
   }
-  const nod = ops.filter(o => o.kind === "file");
-  if (nod.length) return { err: I18N.m("Not deleted: this app has no delete for these files:") + " " + nod.map(o => o.old).slice(0, 3).join(", ") + (nod.length > 3 ? " (+" + (nod.length - 3) + ")" : ""), n: roots.length };
   rm.sort((a, b) => b.split("/").length - a.split("/").length);
   return { roots, ops, rm, n: roots.length, nd: roots.filter(p => dirs.has(p)).length };
 }
@@ -9116,6 +9155,8 @@ async function fopsDeleteRun(plan) {
     if (op.kind === "canvas") {
       await cvCloseLeaves(op.old);
       try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+    } else if (op.kind === "file") {
+      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
     } else {
       const nm = wsPathIn(op.old);
       try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
@@ -9180,29 +9221,47 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
   if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain a slash, a backslash or a colon, or start with a dot"), "fops"); return; }
   await fopsMove([old], fopsPar(old), nn);
 }, true);
-/* F2 / Delete on the explorer's folder: the keys act on the folder row last clicked (treeAnchor) or the selection,
+/* F2 / Delete on the explorer: the keys act on the row last clicked (treeAnchor) or the selection,
    ONLY while the explorer owns the keyboard — the last press landed in #tree and nothing editable holds focus — and
-   only when a folder is among the targets (a note keeps its own F2 = the active tab's rename). F2 is single-only. */
+   only on rows still on screen. F2 needs a folder among them (a file keeps its own F2 = the active tab's rename) and is
+   single-only. #726: Delete takes every row type: one file asks as its menu does, a folder / selection asks once. */
 let fopsKeyOwn = false;
 document.addEventListener("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
-function fopsKeyTargets() {
+function fopsKeyTargets(del, opened) {
   if (!fopsKeyOwn) return null;
   const a = document.activeElement;
-  if (a && a !== document.body && !$("tree").contains(a)) return null;
-  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
+  if (a && a !== document.body && !$("tree").contains(a) && !opened) return null;
+  if (a && !opened && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
   const t = treeSel.length ? treeSel.slice() : treeAnchor != null ? [treeAnchor] : [];
-  const isDir = p => [...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === p);
+  const rows = new Map([...document.querySelectorAll("#tree .trow")].map(r => [treeRowPath(r), r]));
+  if (del) return t.length && t.every(p => rows.has(p) && rows.get(p).getClientRects().length > 0) ? t : null;   // painted rows only: never a file inside a collapsed folder
+  const isDir = p => { const r = rows.get(p); return !!r && r.dataset.folder != null; };
   return t.some(isDir) ? t : null;
 }
-function fopsKey(e) {                      // from the global keydown, before the keymap; true = the key was ours
+function fopsKey(e, opened) {                      // from the global keydown, before the keymap; true = the key was ours
   if ((e.key !== "F2" && e.key !== "Delete") || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-  const t = fopsKeyTargets();
+  const t = fopsKeyTargets(e.key === "Delete", opened);
   if (!t) return false;
   e.preventDefault();
   if (e.key === "F2") { if (t.length === 1) fopsRename(t[0]); }   // Rename is single-only: F2 on a multi-selection does nothing
+  else if (t.length === 1 && ![...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === t[0])) askDeletePath(t[0]);
   else fopsAskDelete(t);
   return true;
 }
+/* #726: a note or a drawing opened from its row takes the focus as it mounts (the editor, Excalidraw's container) and
+   would keep Delete for itself. While the row press is the LAST thing the user did, Delete is still the explorer's:
+   caught here before the opened view sees it, and the confirmation (Cancel focused) comes first. Any other key or press
+   means the user moved on, and Delete is the view's again (a character of the note, the shapes of the drawing). */
+let fopsRowPress = false;
+document.addEventListener("mousedown", e => { fopsRowPress = e.button === 0 && !!(e.target && e.target.closest && e.target.closest("#tree .trow")); }, true);
+document.addEventListener("keydown", e => {
+  if (!fopsRowPress || /^(Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)) return;
+  fopsRowPress = false;
+  const a = document.activeElement;
+  if (e.key !== "Delete" || !a || !a.closest || !a.closest(".excalidraw, .cm-editor")) return;
+  if (settingsOpen || delPending || modalKind || menuEl || !$("rnbox").hidden) return;
+  if (fopsKey(e, true)) e.stopImmediatePropagation();
+}, true);
 async function treeMoveMany(paths, folder) { return fopsMove(paths, folder); }   // a selection drag (and #485's file selection)
 /* "Move N items to...": the folder prompt (openMoveModal's), minus every folder the batch cannot go into */
 async function openMoveManyModal(paths) {

@@ -760,7 +760,6 @@ menu-delete-stopped = Eliminación detenida:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Eliminado. Se conservaron las carpetas que aún contienen archivos que esta app no muestra:
 menu-move-stopped = Movimiento detenido:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Movido. Se conservaron las carpetas que aún contienen archivos que esta app no muestra:
-menu-not-deleted-this-app-has-no-delete-for-these-files = No eliminado: esta app no puede eliminar estos archivos:
 menu-not-in-this-vault = No está en esta bóveda:
 menu-remove-bookmark = Quitar marcador
 menu-select-one-item-to-rename-it = Selecciona un solo elemento para cambiarle el nombre
