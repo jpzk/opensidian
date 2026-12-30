@@ -6910,7 +6910,7 @@ function openTitleEdit(g, host, x, y) {
   const sel = window.getSelection();
   if (sel) {
     const r = rng && el.contains(rng.startContainer) ? rng : document.createRange();
-    if (!(rng && el.contains(rng.startContainer))) r.selectNodeContents(el), r.collapse(false);
+    if (r !== rng) { r.selectNodeContents(el); if (typeof x === "number") r.collapse(false); }   // #623: no click point = the whole name selected
     sel.removeAllRanges(); sel.addRange(r);
   }
   el.addEventListener("keydown", onTitleKey);
@@ -6920,6 +6920,20 @@ function openTitleEdit(g, host, x, y) {
   wrap.addEventListener("mousedown", e => onTitleRepress(e));   // #624: the second press of a double click
   updateTitle();
   return true;
+}
+
+/* #623: a note the user just made (New note: Ctrl+N, the explorer, a strip's "+", the empty tab; a note from a
+   template) opens its title with the whole name selected: type = rename, Tab / Enter = into the body, Escape = keep it.
+   The create roads call this after their loadActive; loadActive itself never does, so opening, restoring or switching
+   to a note leaves the title alone. That load awaits IPC: the title takes the keyboard only if the user is still where
+   the create put them (this pane, this note, nothing typed into its body, no prompt opened meanwhile). A title without
+   a box (hidden by a theme or snippet) does not open (titleBox) and the body keeps the caret loadActive gave it. */
+function openNewNoteTitle(g, name) {
+  if (g !== fg() || curOf(g) !== name || Ed.edited(g)) return false;
+  // "Create note to the right": a field of the pane it was called from still has the focus, and that is no prompt; the
+  // find bar over the new note is one
+  if (typingElsewhere(g) && !groups().some(h => h !== g && h.content.contains(document.activeElement))) return false;
+  return openTitleEdit(g, Ed.sc(g));
 }
 
 /* Scrolling the note away from under an absolutely-positioned overlay would
@@ -6945,12 +6959,35 @@ function onTitleKey(e) {
     closeTitleEdit();
     return;
   }
-  if (e.key === "Enter") {
+  // #623: a plain Tab goes to the body by Enter's road (same checks, same rename). Shift+Tab, the Tab chords and a
+  // Tab the IME still composes with stay the browser's
+  const tab = e.key === "Tab" && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing);
+  if (e.key === "Enter" || tab) {
     e.preventDefault(); e.stopPropagation();
     commitTitleEdit();
     return;
   }
+  if (titleChord(e)) return;
   e.stopPropagation();                       // a filename contains characters the R14 keymap binds
+}
+
+/* An app shortcut while the title is edited (#623: a new note opens there, and Ctrl+N then Ctrl+W must still close the
+   tab). The title is left as by a click elsewhere (onTitleBlur): the typed name is kept, a refused one reverts with its
+   notice. The command runs once the file has its new name: during the move it would save, close or list the note under
+   the old one. Left to the title: a key without Ctrl/Cmd/Alt (text; F-keys aside), a key the IME composes with, the
+   commands that edit the note's text (Ctrl+B ...), and Rename file, which this box already is. */
+const TITLE_APP = new Set(["editor:save-file", "editor:open-search", "editor:open-search-replace"]);
+function titleChord(e) {
+  const ch = e.isComposing ? null : chordOf(e), c = ch && keymap[ch];
+  if (!c || !/^(ctrl|alt)\+|^(shift\+)?f\d+$/.test(ch)) return false;
+  if (c.id === "workspace:edit-file-title" || (c.id.startsWith("editor:") && !TITLE_APP.has(c.id))) return false;
+  e.preventDefault(); e.stopPropagation();
+  titleLeave().then(() => { if (!ulPending && !delPending) c.run(); });   // R34.6: the Update links question comes first
+  return true;
+}
+async function titleLeave() {
+  if (titleCheck()) await commitTitleEdit();
+  else closeTitleEdit();
 }
 
 /* #159: stock 1.13.7 COMMITS the inline title when it loses focus (a click into the body renamed
@@ -9878,6 +9915,7 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
   g.tabs.push(mkTab(name));
   g.active = g.tabs.length - 1;
   await loadActive(g);
+  openNewNoteTitle(g, name);                 // #623
 }
 async function cmdSave() {                   // force save, no debounce
   if (!state) return;
@@ -12075,6 +12113,7 @@ function folderMenuFull(item, sep, f) {
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
     await loadActive(g);
+    openNewNoteTitle(g, name);   // #623
   }, null, "newNote");
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
   if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too
@@ -13962,7 +14001,7 @@ document.addEventListener("keydown", e => {
   if (bmEdit) return;                      // R4X.7: and the Edit bookmark modal (its own handler: Escape = Cancel, Enter = Save)
   if (bmAdd) return;                       // bmactive: and its Add mode (Escape = Cancel, Enter = Save, typing = the Title input)
   if (wsmOpen) { if (e.key === "Escape") { e.preventDefault(); wsmClose(); } return; }   // #94: the workspace manager owns the keyboard (its box handler: Escape closes, Enter saves)
-  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords)
+  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords); titleChord there lets the app shortcuts through
   if (e.key === "Escape") {
     if (menuEl) { closeMenu(); return; }   // bmmenu: Obsidian closes an open context menu on Escape (recon 15-escape.png); the guards above keep settings' own Escape (R14) first
     if (modalKind) { closeModal(); return; }
