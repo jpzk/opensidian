@@ -34,6 +34,9 @@ mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_
 #[cfg(test)]
 #[path = "../census_strip.rs"]
 mod census_strip; // census-rel: the release ui/ strip of build.rs, unit-tested on the real ui/
+#[cfg(test)]
+#[path = "../frontend_dist.rs"]
+mod frontend_dist; // #732: the frontendDist value of build.rs, unit-tested with Windows paths on every OS
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
@@ -2983,7 +2986,8 @@ fn move_file(v: State<Vault>, old: String, new: String) -> Result<usize, String>
     })())
 }
 
-/// #485: the explorer rows "Detect all file extensions" adds (filemove::extra_files_in)
+/// the explorer rows of the other files: .txt and .excalidraw always (#628), every type with "Detect all file
+/// extensions" on (#485) (filemove::extra_files_in)
 #[tauri::command]
 fn tree_extra_files(v: State<Vault>) -> Vec<String> {
     cur_vault(&v).map(|r| filemove::extra_files_in(&r)).unwrap_or_default()
@@ -2995,6 +2999,17 @@ fn tree_extra_files(v: State<Vault>) -> Vec<String> {
 #[tauri::command]
 fn explorer_times(v: State<Vault>) -> Vec<(String, f64, f64)> {
     span_timed!("explorer_times", cur_vault(&v).map(|r| filemove::file_times_in(&r)).unwrap_or_default())
+}
+
+/* #726: "Delete" on a file row of any type but a note (delete_note) and a canvas (canvas_io trash): the file moves to
+   the vault's .trash behind the UI's confirmation (filemove::trash_file_in). Ok(its path in the trash). */
+#[tauri::command]
+fn trash_file(v: State<Vault>, path: String) -> Result<String, String> {
+    span_timed!("trash_file", (|| {
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        let mut ix = v.index.lock().unwrap();
+        filemove::trash_file_in(&root, &mut ix, &path)
+    })())
 }
 
 /* #611: "Make a copy" on a file row of ANY type (filemove::copy_file_in: binary-safe, O_EXCL target, stock's
@@ -12772,7 +12787,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
@@ -12790,7 +12805,7 @@ fn main() {
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
             secrets::secrets_op,
-            agentchat::cmds::agentchat_cfg_get, agentchat::cmds::agentchat_cfg_set, agentchat::cmds::agentchat_policy_set, agentchat::cmds::agentchat_key_set, agentchat::cmds::agentchat_key_clear, agentchat::cmds::agentchat_models_fetch, agentchat::perm::agentchat_perm_answer,
+            agentchat::cmds::agentchat_cfg_get, agentchat::cmds::agentchat_cfg_set, agentchat::cmds::agentchat_policy_set, agentchat::cmds::agentchat_key_set, agentchat::cmds::agentchat_key_clear, agentchat::cmds::agentchat_models_fetch, agentchat::perm::agentchat_perm_answer, mcp::uiask::agent_ui_answer,
             agentchat::sess::agentchat_sessions, agentchat::sess::agentchat_session_new, agentchat::sess::agentchat_session_open, agentchat::sess::agentchat_send, agentchat::sess::agentchat_stop, agentchat::sess::agentchat_session_model, agentchat::sess::agentchat_session_delete, agentchat::sess::agentchat_sessions_move, agentchat::sess::agentchat_session_rename, agentchat::sess::agentchat_session_mode,
             settings::settings_model,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
