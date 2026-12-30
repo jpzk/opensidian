@@ -48,17 +48,39 @@ pub fn def() -> Value {
     }})
 }
 
-/// characters nobody sees: bidi controls, zero-width characters, tags and variation selectors
-/// (they could hide text in a query or reorder a result). The joiners U+200C / U+200D stay:
-/// Persian, Hindi and emoji need them.
+/// characters nobody sees: bidi controls, zero-width characters, fillers, tags and variation
+/// selectors (they could hide text in a query or reorder a result): Unicode's
+/// Default_Ignorable_Code_Point without the two joiners, plus the interlinear marks and the
+/// blank braille cell
 fn invisible(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+        | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// one visible line: invisible characters dropped, controls and white space runs = one space
+/// Persian, Hindi and emoji need the joiners: one between two visible characters stays
+fn joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// one visible line: invisible characters and stray joiners dropped, controls and white space
+/// runs = one space
 pub fn clean(s: &str) -> String {
-    let t: String = s.chars().filter(|c| !invisible(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    t.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut t = String::with_capacity(s.len());
+    for c in s.chars().filter(|c| !invisible(*c)) {
+        let space = c.is_control() || c.is_whitespace();
+        if space && t.ends_with(joiner) {
+            t.pop();
+        }
+        if (space || joiner(c)) && (t.is_empty() || t.ends_with(|p: char| p == ' ' || joiner(p))) {
+            continue;
+        }
+        t.push(if space { ' ' } else { c });
+    }
+    let end = t.trim_end_matches(|p: char| p == ' ' || joiner(p)).len();
+    t.truncate(end);
+    t
 }
 
 fn query_of(args: &Value) -> Result<String, String> {
@@ -266,6 +288,19 @@ mod tests {
         assert_eq!(asked, [json!({"tool": TOOL, "target": BASE, "args": {"query": "rust tauri"}})]);
         let seen = f.seen.lock().unwrap().clone();
         assert_eq!(seen, [(format!("{BASE}/search?q=rust+tauri&format=json"), None, None)]);
+    }
+
+    /// the card must show all that is sent: no text hidden in characters nobody sees
+    #[test]
+    fn websearch_query_keeps_no_invisible_text() {
+        for c in "\u{ad}\u{34f}\u{61c}\u{115f}\u{17b4}\u{180b}\u{180e}\u{200b}\u{200f}\u{202e}\u{2060}\u{2800}\u{3164}\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\u{fff9}\u{1d173}\u{e0041}\u{e0100}".chars() {
+            assert_eq!(clean(&format!("a{c}{c}b{c}")), "ab", "U+{:04X}", c as u32);
+        }
+        assert_eq!(clean("\u{200d}a\u{200c}\u{200d}\u{200c}b\u{200d} \u{200c} c\u{200c}\u{fe0f}\u{200d}"), "a\u{200c}b c", "runs and stray joiners go");
+        for keep in ["می\u{200c}خواهم", "क्\u{200d}ष", "👩\u{200d}💻", "naïve 東京 a < b"] {
+            assert_eq!(clean(keep), keep);
+        }
+        assert_eq!(clean(" a\t\n\u{2028}\u{a0} b\u{0} "), "a b");
     }
 
     #[test]
