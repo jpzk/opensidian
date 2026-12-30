@@ -257,3 +257,37 @@ fn a_hidden_main_window_does_not_stop_size_changes_in_a_popout() {
         assert_eq!(ev(&c, js), want, "{js}");
     }
 }
+
+/// The key-before-click rule of ui/editor.js: a key stamped before the last mouse press is typed where the caret was
+/// at that press. Each window counts its stamps from its own start, so the rule holds within one window only: a key
+/// typed in a pop-out looked older than the click that opened it and was typed into the main window's note.
+#[test]
+fn a_key_typed_in_a_popout_never_goes_into_the_main_windows_note() {
+    let ed = include_str!("../../ui/editor.js");
+    let from = ed.find("Ed.kro = {").expect("Ed.kro");
+    let to = from + ed[from..].find("\nEd.kroTok").expect("the end of the rule");
+    let c = javascriptcore::Context::new();
+    ev(&c, r#"var window = this, performance = { now: function () { return 60000; } }, on = { mousedown: [], keydown: [], keyup: [], blur: [] }, typed = [], Ed = { isSuperKey: function () { return false; } };
+      function addEventListener() {}
+      var CMs = { Transaction: { userEvent: { of: function (x) { return x; } } } };
+      var doc = { length: 9 }, cm = { dom: { isConnected: true }, state: { doc: doc, selection: { main: { empty: true, head: 4 } } },
+        dispatch: function (t) { typed.push(t.changes.insert + '@' + t.changes.from); } };
+      var CMv = { EditorView: { findFromDOM: function () { return cm; } } };
+      var Cur = { active: { closest: function () { return {}; } }, onWin: function (t, f) { on[t].push(f); } };
+      var M = { performance: { now: function () { return 60000; } } }, P = { performance: { now: function () { return 900; } } };
+      function fire(w, type, ts, more) { var e = Object.assign({ currentTarget: w, timeStamp: ts, eaten: false, preventDefault: function () {},
+        stopImmediatePropagation: function () { this.eaten = true; } }, more); on[type].forEach(function (f) { f(e); }); return String(e.eaten); } 0"#);
+    ev(&c, &ed[from..to]);
+    for (js, want) in [
+        ("fire(M, 'mousedown', 50000, { button: 0 })", "false"),
+        ("fire(P, 'keydown', 800, { key: 'x' })", "false"),          // 800 ms after the pop-out opened: the pop-out's own key
+        ("String(typed)", ""),
+        ("fire(M, 'keydown', 49990, { key: 'y' })", "true"),         // the same window: overtaken by the click, put back
+        ("String(typed)", "y@4"),
+        ("fire(M, 'keydown', 50010, { key: 'z' })", "false"),
+        ("fire(P, 'mousedown', 850, { button: 0 }); fire(P, 'keydown', 840, { key: 'w' })", "true"),   // the rule works in a pop-out too
+        ("String(typed)", "y@4,w@4"),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+}

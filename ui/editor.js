@@ -3780,6 +3780,8 @@ Ed.geom = function (g) {
    stamped BEFORE the last mousedown arrived after it. It is typed where the
    caret was when that mousedown came (mapped through every change since),
    never at the click point; consecutive overtaken keys follow each other.
+   Only within one window (#763): each window counts timeStamp from its own start, so every key typed in a pop-out
+   looked older than the click in the main window that opened it, and was typed into the main window's note.
    The recorded position belongs to ONE document: a note load swaps the state
    (setState, no transaction, so onUpdate never sees it) and the position is
    then an offset into a different, maybe shorter doc. mapPos past a changeset's
@@ -3802,16 +3804,16 @@ Ed.kroMap = function (u) {                  // keep the pre-click position on th
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {   // a headless loader (tests/listtoggle.rs) has no event target
 Cur.onWin("mousedown", e => {
   const cm = e.button === 0 ? Ed.kroView() : null, r = cm && cm.state.selection.main;
-  Ed.kro.md = r && r.empty && typeof e.timeStamp === "number" && e.timeStamp > 0 ? { t: e.timeStamp, cm, pos: r.head, doc: cm.state.doc } : null;
+  Ed.kro.md = r && r.empty && typeof e.timeStamp === "number" && e.timeStamp > 0 ? { t: e.timeStamp, w: e.currentTarget, cm, pos: r.head, doc: cm.state.doc } : null;
 }, true);
 // T2 taskcaretmod: whether the Super key is down (WebKitGTK does not put it on the arrow key's event, Ed.superStay)
 Cur.onWin("keydown", e => { if (Ed.isSuperKey(e)) Ed.superHeld = true; }, true);
 Cur.onWin("keyup", e => { if (Ed.isSuperKey(e)) Ed.superHeld = false; }, true);
 Cur.onWin("blur", () => { Ed.superHeld = false; });
 Cur.onWin("keydown", e => {
-  const now = performance.now(), m = Ed.kro.md;
+  const now = e.currentTarget.performance.now(), m = Ed.kro.md;
   if (typeof e.timeStamp === "number" && e.timeStamp > 0 && e.timeStamp <= now + 1) Ed.kro.lag = Math.round(now - e.timeStamp);
-  if (!m || !(e.timeStamp > 0 && e.timeStamp < m.t) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey
+  if (!m || m.w !== e.currentTarget || !(e.timeStamp > 0 && e.timeStamp < m.t) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey
       || typeof e.key !== "string" || [...e.key].length !== 1 || !m.cm.dom.isConnected) return;
   if (m.cm.state.doc !== m.doc) { Ed.kro.md = null; Ed.kro.st++; return; }   // the doc was swapped (a note load) since that mousedown
   e.preventDefault(); e.stopImmediatePropagation();
