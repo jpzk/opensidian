@@ -101,7 +101,11 @@ set-interface-zoom-level-desc = 控制应用整体的缩放级别。
 set-interface-native-menus = 原生菜单
 set-interface-native-menus-desc = 应用内的菜单将采用操作系统样式，不受主题影响。
 set-interface-window-frame-style = 窗口边框样式
-set-interface-window-frame-style-desc = 决定 Opensidian 窗口标题栏的样式。需要完全重启后生效。
+set-interface-window-frame-style-desc = 
+    决定 Opensidian 窗口标题栏的样式。需要完全重启才能生效。
+set-interface-window-frame-style-opensidian = Opensidian 边框
+set-interface-window-frame-style-native = 系统原生边框
+set-interface-window-frame-style-hidden = 隐藏（默认）
 set-interface-open-settings-in-new-window = 在新窗口中打开设置
 set-interface-open-settings-in-new-window-desc = 在独立窗口中打开设置，而不是嵌入在应用内。
 set-editor-default-view-for-new-tabs = 新标签页的默认视图
