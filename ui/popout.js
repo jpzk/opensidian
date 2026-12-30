@@ -178,6 +178,16 @@ const Popout = {
   winOf: g => g.pane.ownerDocument.defaultView || window,
   front(g) { inv("popout_front", { label: g.pop || "main" }).catch(() => {}); },   // the user's hand is in that window now
 
+  /* a note that arrived in another window has the keyboard: what is typed next goes into it. Stock 1.15.0 does so
+     for a copy, a link and a new leaf; after a MOVE it leaves the focus on <body> and drops the keys, we do not.
+     The question is asked in g's own window: Cur still names the old one until the window manager has answered. */
+  keys(g) {
+    const t = g.tabs[g.active], cm = Ed.cm(g), a = g.pane.ownerDocument.activeElement;
+    if (!cm || !t || t.kind || t.mode === "reading" || g !== fg() || cm.hasFocus) return;
+    if (a && !a.closest(".pane") && a.matches("input, textarea, [contenteditable=''], [contenteditable='true']") && a.getClientRects().length) return;   // a prompt or a search box is being typed in
+    cm.focus();
+  },
+
   /* g's tab t goes to `to` = { kind: strip | edge | bottom, g } in another window. The order is the one of
      open(): the tab is loaded where it arrives BEFORE its old pane paints anything, or that pane would put
      its next text into the editor that is leaving. */
@@ -194,7 +204,7 @@ const Popout = {
       const ng = groups().find(h => h.tabs.includes(t)) || to.g;
       Popout.arrived(t);
       Cur.tell("tabs", null);
-      focusGroup(ng); Popout.front(ng); Popout.titles();
+      focusGroup(ng); Popout.front(ng); Popout.keys(ng); Popout.titles();
       return true;
     } finally { Popout.busy = false; }
   },
@@ -299,7 +309,7 @@ const Popout = {
     if (!n) return false;
     Popout.gone.set(k, n.label);
     const g = n.last; g.tabs.push(mkTab(name)); g.active = 0;
-    await loadActive(g); focusGroup(g); Popout.title(n);
+    await loadActive(g); focusGroup(g); Popout.keys(g); Popout.title(n);
     return true;
   },
 
@@ -346,7 +356,7 @@ const Popout = {
       ng.active = 0;
       await loadActive(ng);                        // first: a moved view leaves g before g paints its next tab
       if (move) { await Popout.settle(g); Popout.arrived(t); Cur.tell("tabs", r); }
-      focusGroup(ng); Popout.title(r);
+      focusGroup(ng); Popout.keys(ng); Popout.title(r);
       return true;
     } finally { Popout.busy = false; }
   },
