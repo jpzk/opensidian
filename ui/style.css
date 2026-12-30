@@ -3050,7 +3050,7 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .metadata-property-value.is-readonly code.props-raw { white-space: pre-wrap; opacity: .75; font-size: 12px; }
 .metadata-input-checkbox { margin: 6px; }
 .multi-select-container { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; }
-.multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--pill-background, var(--background-modifier-hover)); color: var(--pill-color, var(--text-normal)); font-size: 13px; }
+.multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--border); font-size: 13px; }
 /* a tag pill's glyph: the shared "tags" Lucide, the same 16 px box as every
    other icon in the app (it wears the pill's own ink) */
 .multi-select-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--icon-m, 16px); width: var(--icon-m, 16px); height: var(--icon-m, 16px); color: inherit }
