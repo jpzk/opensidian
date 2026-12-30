@@ -109,7 +109,7 @@
 .agc-dlg-run { color: var(--text-warning, var(--text-muted)) }
 .agc-dlg-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px }
 .agc-dlg-btns button { font-size: 13px; padding: 4px 14px; cursor: pointer }
-.agc-dlg-btns .agc-cyes { background: var(--background-modifier-error, var(--text-error)); color: var(--text-on-accent, #fff) }
+.agc-dlg-btns .agc-cyes { background: var(--interactive-accent, var(--bg-button-primary)); color: var(--text-on-accent, #fff) }
 #pane-agent .agc-foot { position: relative }
 #pane-agent .agc-mbtn, #pane-agent .agc-modebtn { display: flex; align-items: center; gap: 4px; min-width: 0; background: none; border: 0; border-radius: 5px; padding: 3px 6px; font-size: 12px; color: var(--text-muted); cursor: pointer }
 #pane-agent .agc-mbtn:hover, #pane-agent .agc-modebtn:hover, #pane-agent .agc-mbtn[aria-expanded="true"], #pane-agent .agc-modebtn[aria-expanded="true"] { background: var(--background-modifier-hover); color: var(--text-normal) }

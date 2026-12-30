@@ -85,7 +85,7 @@ fn new_id(prefix: &str) -> Result<String, String> {
 /// write `changes`, per-vault ones bound to this folder first
 pub(crate) fn write(key: &mcp::cfg::Key, changes: Vec<cfg::Change>) -> Result<(), String> {
     let per_vault = changes.iter().any(|c| {
-        matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::DefaultMode { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
+        matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::DefaultMode { .. } | cfg::Change::Removed { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
     });
     let mut ops = Vec::new();
     if per_vault {

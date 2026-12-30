@@ -11,8 +11,8 @@
      agentchat_session_open   a session file parsed back into the chat log
      agentchat_send / _stop   start / cancel a run (the run streams "agentchat:ev" to THIS window)
      agentchat_session_model  the session's model (whitelist only; stored in the frontmatter)
-     agentchat_session_delete stops a running session (its pending permission requests dropped),
-                              then into the vault trash, after the "Delete session?" dialog
+     agentchat_session_delete takes a session out of the list, after the "Remove session" dialog: a
+                              running one is stopped first; the transcript file stays in the vault (#720)
      agentchat_session_rename the session's title (frontmatter only; the file keeps its name)
      agentchat_session_mode   the session's permission mode: Ask first / Auto edit (Rust asks the
                               native consent window first) / Read only; held in Rust, never here
@@ -23,7 +23,7 @@
    Leaving a session never stops it: events for every session of this window are kept in memory
    (S below); each list row shows its status (running + what it does / waiting for your approval /
    error / idle: date and message count) and an unread dot. agent-ux (PR #648 items 1-8): new session
-   empty state, inline rename, status rows, delete dialog, model + permission-mode popovers, grouped
+   empty state, inline rename, status rows, remove dialog, model + permission-mode popovers, grouped
    tool calls, the "Working" indicator with timer and token count.
    Strings: Fluent ids agc-* (locales/<lang>/main.ftl). Census: [agc:...] (census.js). */
 (() => {
@@ -44,7 +44,7 @@
   let list = [];                       // agentchat_sessions rows
   let view = "list";                   // "list" | "chat"
   let cur = null;                      // the open session's path
-  let confirmDel = "";                 // the session whose "Delete session?" dialog is showing
+  let confirmDel = "";                 // the session whose "Remove session from the list?" dialog is showing
   let lastErr = "";
   let firstShow = true;
   let pop = "";                        // the open composer popover: "" | "model" | "mode"
@@ -194,16 +194,16 @@
     loadList().then(() => { if (view !== "chat" || cur !== from) return; view = "list"; cur = null; paint(); census(); });
   }
 
-  /* agent-ux item 4: the "x" on a row asks first ("Delete session?", with a line when the agent is still
-     working there); Rust stops the run, drops its pending permission requests and moves the file to
-     the vault trash (recoverable — the dialog does not say "can't be undone"). */
+  /* agent-ux item 4, #720: the "x" on a row asks first, and says where the transcript stays (plus a line when
+     the agent is still working there). Rust stops the run, drops its pending permission requests and takes
+     the session out of the list; the file is not touched. The file explorer deletes it, like any note. */
   async function delSession(path) {
     confirmDel = ""; closeDlg();
     try {
       await inv("agentchat_session_delete", { path });
       S.delete(path);
       if (cur === path) { cur = null; view = "list"; }
-    } catch (e) { notice(tr("agc-delete-failed", "Could not delete the session") + ": " + errStr(e)); }
+    } catch (e) { notice(tr("agc-remove-failed", "Could not remove the session") + ": " + errStr(e)); }
     await loadList(); paint();
   }
   function closeDlg() { const d = byId("agc-dlg"); if (d) d.remove(); }
@@ -213,13 +213,14 @@
     const s = st(path), row = list.find(r => r.path === path) || {};
     const bg = el("div", "agc-dlg-bg"); bg.id = "agc-dlg"; bg.dataset.path = path;
     const box = el("div", "agc-dlg"); box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
-    box.appendChild(el("div", "agc-dlg-title", tr("agc-delete-title", "Delete session?")));
+    box.appendChild(el("div", "agc-dlg-title", tr("agc-remove-title", "Remove session from the list?")));
     const name = s.title || row.title || tr("agc-untitled", "New session");
-    box.appendChild(el("div", "agc-dlg-body", tr("agc-delete-body", "“{ $name }” and all its messages will be moved to the vault trash.", { name })));
-    if (s.running) box.appendChild(el("div", "agc-dlg-body agc-dlg-run", tr("agc-delete-running", "The agent is still working in this session; it will be stopped.")));
+    box.appendChild(el("div", "agc-dlg-body", tr("agc-remove-body", "“{ $name }” will no longer appear in the session list.", { name })));
+    box.appendChild(el("div", "agc-dlg-body agc-dlg-file", tr("agc-remove-file", "The transcript stays in your vault: { $path }. To delete it, use the file explorer.", { path })));
+    if (s.running) box.appendChild(el("div", "agc-dlg-body agc-dlg-run", tr("agc-remove-running", "The agent is still working in this session; it will be stopped.")));
     const btns = el("div", "agc-dlg-btns");
     const no = el("button", "agc-cno", tr("agc-cancel", "Cancel"));
-    const yes = el("button", "agc-cyes mod-warning", tr("agc-delete", "Delete"));
+    const yes = el("button", "agc-cyes mod-cta", tr("agc-remove", "Remove"));
     const cancel = () => { confirmDel = ""; closeDlg(); if (view === "list") paintList(); census(); };
     no.onclick = ev => { ev.stopPropagation(); cancel(); };
     yes.onclick = ev => { ev.stopPropagation(); delSession(path); };
@@ -473,7 +474,7 @@
       const badges = el("div", "agc-badges");
       if (s.unread) { const u = el("span", "agc-badge agc-unread"); u.title = tr("agc-unread", "New activity"); badges.appendChild(u); }
       row.appendChild(badges);
-      row.appendChild(btn("agc-del", "x", tr("agc-delete-session", "Delete session"), () => delDialog(r.path)));
+      row.appendChild(btn("agc-del", "x", tr("agc-remove-session", "Remove session from the list"), () => delDialog(r.path)));
       row.onkeydown = ev => { if (ev.key === "Enter") openSession(r.path); else if (ev.key === "Delete") delDialog(r.path); };
       box.appendChild(row);
     }

@@ -34,7 +34,7 @@ pub fn runs() -> &'static Arc<run::Runs> {
 }
 
 /// the Writer of each session's current run, (vault id, session path) -> Writer: a rename while
-/// it runs goes through it (else the next flush would undo it), a delete closes it first
+/// it runs goes through it (else the next flush would undo it), a removal closes it after the run
 static WRITERS: LazyLock<Mutex<HashMap<(String, String), Weak<md::Writer>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn writer_of(vault: &str, rel: &str) -> Option<Arc<md::Writer>> {
@@ -43,7 +43,7 @@ fn writer_of(vault: &str, rel: &str) -> Option<Arc<md::Writer>> {
     m.get(&(vault.to_string(), rel.to_string())).and_then(Weak::upgrade)
 }
 
-/// how long a delete waits for a cancelled run to end before moving the file
+/// how long a removal waits for a cancelled run to end
 const DELETE_WAIT: Duration = Duration::from_secs(5);
 
 /// a session's status for the list (agent-ux item 3): what this process knows wins over the
@@ -70,6 +70,12 @@ pub fn session_rel(folder: &str, path: &str) -> Result<String, String> {
         return Err(bad());
     }
     Ok(p.to_string())
+}
+
+/// does the session list show `rel`? Not once the user removed it (#720) — but a running session is
+/// always shown: nothing works, or waits for an answer, unseen
+pub fn listed(rel: &str, removed: &[String], running: &[String]) -> bool {
+    running.iter().any(|r| r == rel) || !removed.iter().any(|r| r == rel)
 }
 
 /// the model of a send: the page's choice (an entry id), else the file's model (display name),
@@ -144,6 +150,11 @@ fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
     String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string())
 }
 
+/// a regular file (a symlink is not one)
+fn is_file(root: &Path, rel: &str) -> bool {
+    std::fs::symlink_metadata(root.join(rel)).is_ok_and(|m| m.is_file())
+}
+
 fn exists(root: &Path, rel: &str) -> bool {
     std::fs::symlink_metadata(root.join(rel)).is_ok()
 }
@@ -175,18 +186,23 @@ fn not_running(path: &str) -> Result<(), String> {
 }
 
 /* The session list: the sessions folder's notes (the index — synced files appear), newest
-   first by frontmatter `updated`, else the file time; plus which are running / waiting.
+   first by frontmatter `updated`, else the file time; plus which are running / waiting. Without the
+   ones the user took out of the list (#720); a running session is always listed.
    gate: core plugin on; vault-confined read of the configured folder only (vaultfs). */
 #[tauri::command]
 pub(crate) fn agentchat_sessions(v: tauri::State<'_, Vault>) -> Result<Value, String> {
     let (p, key) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
-    let folder = folder_of(&key);
+    let vc = cmds::stored(&key).vault(&key.id);
+    let (folder, running_now) = (vc.folder, RUNS.running());
     let prefix = format!("{folder}/");
     let names: Vec<String> = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
     let mut files = Vec::new();
     for n in names.iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))) {
         let rel = format!("{n}.md");
+        if !listed(&rel, &vc.removed, &running_now) {
+            continue;
+        }
         let Ok(text) = read_text(&p, &rel, FILE_MAX) else { continue };
         let mtime = std::fs::symlink_metadata(p.join(&rel))
             .and_then(|m| m.modified())
@@ -293,6 +309,10 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
         },
     });
     let job = run::Job { session: rel.clone(), url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), messages: history_msgs, max_steps: run::MAX_STEPS };
+    // a removed session (still open in another window) the user goes on with is listed again (#720)
+    if c.vault(&key.id).removed.contains(&rel) {
+        cmds::write(&key, vec![cfg::Change::Removed { vault: key.id.clone(), add: Vec::new(), drop: vec![rel.clone()] }])?;
+    }
     // claim the session before the message is written, so a second send cannot interleave
     not_running(&rel)?;
     WRITERS.lock().unwrap_or_else(|e| e.into_inner()).insert((key.id.clone(), rel.clone()), Arc::downgrade(&writer));
@@ -332,26 +352,35 @@ pub(crate) fn agentchat_session_model(v: tauri::State<'_, Vault>, path: String, 
     Ok(json!({"path": rel, "model": m.name}))
 }
 
-/* Delete a session: into the vault trash (.trash/, recoverable), after the page's confirm
-   ("Delete session?"). A running session is stopped first (agent-ux item 4): its Writer is
-   closed (no later write can bring the file back), the run cancelled, its pending permission
-   nonces dropped (perm::Table::drop_session: they answer nothing any more) and its permission
-   mode forgotten; then the file goes once the run ended (bounded wait).
+/// the config change that takes `rel` out of the session list, and drops the entries whose file is
+/// gone (deleted or renamed in the explorer): they hide nothing any more
+fn removal(vault: &str, rel: &str, removed: &[String], file: &dyn Fn(&str) -> bool) -> cfg::Change {
+    cfg::Change::Removed { vault: vault.into(), add: vec![rel.into()], drop: removed.iter().filter(|r| !file(r)).cloned().collect() }
+}
+
+/* Take a session out of the list (#720), after the page's confirm ("Remove session from the
+   list?"). Its file is the transcript and stays in the vault: nothing here moves, deletes or edits
+   it. What is remembered is its path, in the app's own config (cfg::VaultCfg::removed), so it
+   stays out of the list after a restart; a message sent to it lists it again (agentchat_send).
+   The file itself is deleted in the file explorer, like any note.
+   A running session is stopped first (agent-ux item 4): its pending permission nonces are dropped
+   (perm::Table::drop_session: they answer nothing any more), the run is cancelled and its permission
+   mode forgotten. Its Writer stays open until the run ended (bounded wait), so the transcript has
+   everything up to the stop, and is closed then: no later write.
    gate: core plugin on; session_rel (only a direct `.md` child of the configured sessions
-   folder); the stock delete path (delete_note_in: vaultfs, no symlink, File recovery keeps the
-   bytes). */
+   folder) and a regular file there (no symlink). */
 #[tauri::command]
 pub(crate) async fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: String) -> Result<String, String> {
     let (p, key) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
     let rel = session_rel(&folder_of(&key), &path)?;
-    if let Some(w) = writer_of(&key.id, &rel) {
-        w.close();
+    if !is_file(&p, &rel) {
+        return Err("agent: no such session file".into());
     }
+    let writer = writer_of(&key.id, &rel);
     // the pending nonces go BEFORE the cancel: the cancel fires the same Stop a waiting request
     // listens on, and that waiter would remove its own entry first (the count, and the log line
-    // below, would then race to 0). The run cannot act on the dropped request: its Writer is
-    // closed above and the cancel follows at once.
+    // below, would then race to 0). A dropped request is a Deny, and the cancel follows at once.
     let dropped = perm::table().drop_session(&key.id, &rel);
     RUNS.cancel(&rel);
     pmode::modes().drop_session(&key.id, &rel);
@@ -374,9 +403,17 @@ pub(crate) async fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: S
     if !ended {
         return Err("agent: the session did not stop in time; try again".into());
     }
-    let name = rel.trim_end_matches(".md");
-    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
-    crate::delete_note_in(&p, &mut ix, name)
+    if let Some(w) = writer {
+        w.close();
+    }
+    let removed = cmds::stored(&key).vault(&key.id).removed;
+    cmds::write(&key, vec![removal(&key.id, &rel, &removed, &|r| is_file(&p, r))])?;
+    // the config writer refuses without an error: say so instead of showing the row again
+    if !cmds::stored(&key).vault(&key.id).removed.contains(&rel) {
+        return Err(format!("agent: the list of removed sessions is full ({}); delete old session files in the file explorer", cfg::REMOVED_MAX));
+    }
+    eprintln!("[agentchat] removed {rel} from the session list; its file stays");
+    Ok(rel)
 }
 
 /* Rename a session (agent-ux item 2): only the frontmatter `title` changes — the file keeps its
@@ -414,7 +451,7 @@ pub fn auto_lines(rel: &str) -> Vec<String> {
         "Auto edit: the Agent creates and edits notes in this session without the inline card.".into(),
         "File recovery keeps a snapshot before every write; the sessions folder stays protected.".into(),
         "Calls outside the Agent's folders, tools or commands still ask first.".into(),
-        "Until you pick another mode, delete the session or restart the app.".into(),
+        "Until you pick another mode, remove the session or restart the app.".into(),
     ]
 }
 
@@ -447,7 +484,8 @@ pub(crate) fn agentchat_sessions_move(v: tauri::State<'_, Vault>, from: String) 
     let (p, key) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
     let from = cfg::norm_folder(&from)?;
-    let to = folder_of(&key);
+    let vc = cmds::stored(&key).vault(&key.id);
+    let to = vc.folder;
     if from == to {
         return Ok(json!({"moved": 0, "failed": []}));
     }
@@ -456,6 +494,7 @@ pub(crate) fn agentchat_sessions_move(v: tauri::State<'_, Vault>, from: String) 
     let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
     let names: Vec<String> = ix.names().iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))).cloned().collect();
     let (mut moved, mut failed) = (0usize, Vec::new());
+    let (mut add, mut gone) = (Vec::new(), Vec::new());
     for n in names {
         if RUNS.running().contains(&format!("{n}.md")) {
             failed.push(json!({"name": n, "error": "running"}));
@@ -463,9 +502,21 @@ pub(crate) fn agentchat_sessions_move(v: tauri::State<'_, Vault>, from: String) 
         }
         let new = format!("{to}/{}", &n[prefix.len()..]);
         match crate::move_note_in(&p, &mut ix, &n, &new) {
-            Ok(_) => moved += 1,
+            Ok(_) => {
+                moved += 1;
+                let old = format!("{n}.md");
+                if vc.removed.contains(&old) {
+                    add.push(format!("{new}.md"));
+                    gone.push(old);
+                }
+            }
             Err(e) => failed.push(json!({"name": n, "error": e})),
         }
+    }
+    drop(ix);
+    // a session the user took out of the list stays out of it at its new path (#720)
+    if !add.is_empty() {
+        cmds::write(&key, vec![cfg::Change::Removed { vault: key.id.clone(), add, drop: gone }])?;
     }
     Ok(json!({"moved": moved, "failed": failed}))
 }
@@ -580,6 +631,24 @@ mod tests {
         assert_eq!(status_of("", false, 0), "idle");
     }
 
+    /// #720: a removed session is not listed (after a restart either: the paths come from the
+    /// config), a running one always is
+    #[test]
+    fn a_removed_session_is_out_of_the_list_unless_it_runs() {
+        let removed = vec!["agent/a.md".to_string()];
+        assert!(!listed("agent/a.md", &removed, &[]));
+        assert!(listed("agent/b.md", &removed, &[]));
+        assert!(listed("agent/a.md", &removed, &["agent/a.md".to_string()]), "running: never unseen");
+        assert!(listed("agent/a.md", &[], &[]));
+    }
+
+    #[test]
+    fn a_removal_drops_the_entries_whose_file_is_gone() {
+        let removed = vec!["agent/here.md".to_string(), "agent/gone.md".to_string()];
+        let c = removal("v1", "agent/a.md", &removed, &|r| r != "agent/gone.md");
+        assert_eq!(c, cfg::Change::Removed { vault: "v1".into(), add: vec!["agent/a.md".into()], drop: vec!["agent/gone.md".into()] });
+    }
+
     /// agent-ux items 2 + 4 + 6: the new commands keep their guards in the source
     #[test]
     fn rename_delete_and_mode_keep_their_guards() {
@@ -590,10 +659,15 @@ mod tests {
             &src[i..i + src[i..].find("\n}\n").unwrap()]
         };
         let del = body("agentchat_session_delete");
-        for need in ["session_rel(", "w.close()", "RUNS.cancel(&rel)", "drop_session(&key.id, &rel)", "crate::delete_note_in("] {
+        for need in ["session_rel(", "is_file(&p, &rel)", "w.close()", "RUNS.cancel(&rel)", "drop_session(&key.id, &rel)", "cmds::write("] {
             assert!(del.contains(need), "delete lacks {need}");
         }
-        assert!(del.find("w.close()").unwrap() < del.find("crate::delete_note_in(").unwrap(), "close the writer before the file goes");
+        let at = |s: &str| del.find(s).unwrap();
+        assert!(at("RUNS.cancel(&rel)") < at("w.close()") && at("w.close()") < at("cmds::write("), "stopped, then closed, then out of the list");
+        // #720: the transcript stays: nothing here can move, delete or rewrite a file
+        for never in ["delete_note_in", "move_note_in", "fs::", "Store::save", "vaultfs::", "trash"] {
+            assert!(!del.contains(never), "the removal of a session touches its file: {never}");
+        }
         let ren = body("agentchat_session_rename");
         assert!(ren.contains("session_rel(") && ren.contains("md::clean_title(") && !ren.contains("move_note_in") && !ren.contains("fs::rename"), "rename touches the title only");
         let mode = body("agentchat_session_mode");

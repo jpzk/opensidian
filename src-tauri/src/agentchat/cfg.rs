@@ -17,6 +17,7 @@ agentChat: {
       folder: "agent",                       // the sessions folder
       ownFiles: false,                       // may the Agent's tools write its session files
       defaultMode: "ask",                    // the mode NEW chats start in: ask / read / edit (edit = native consent)
+      removed: ["agent/<name>.md"],          // sessions taken out of the list (#720); their files stay in the vault
       policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape
       grants: [{grant, at}] } } }            // "Always allow" from the chat, each revocable
 ```
@@ -43,6 +44,8 @@ pub const BASE_MAX: usize = 512;
 pub const MODEL_ID_MAX: usize = 200;
 pub const PROMPT_MAX: usize = 64 * 1024;
 pub const GRANTS_MAX: usize = 64;
+/// sessions taken out of the list, per vault
+pub const REMOVED_MAX: usize = 2000;
 pub const ID_MAX: usize = 32;
 pub const DEFAULT_FOLDER: &str = "agent";
 pub const DEFAULT_NOTE: &str = "agent/SYSTEM.md";
@@ -162,6 +165,11 @@ pub fn norm_note(s: &str) -> Result<String, String> {
     Ok(p.as_string())
 }
 
+/// a session file path as `removed` keeps it: a vault-relative .md path in its normal form
+fn removed_ok(p: &str) -> bool {
+    norm_note(p).is_ok_and(|n| n == p)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Endpoint {
     pub id: String,
@@ -203,6 +211,9 @@ pub struct VaultCfg {
     /// the permission mode a NEW chat of this vault starts in (pmode::ChatMode::as_str); "edit" is
     /// written only after the native consent (cmds.rs), bound to the folder identity like the rest
     pub default_mode: String,
+    /// the sessions taken out of the list (#720), vault-relative paths. Only the list reads this: it
+    /// grants nothing, and the sessions folder guard covers their files like any other
+    pub removed: Vec<String>,
     /// MCP's per-vault record shape, read through mcp::cfg (never served by MCP: another key)
     pub policy: Value,
     pub grants: Vec<GrantRec>,
@@ -210,7 +221,7 @@ pub struct VaultCfg {
 
 impl Default for VaultCfg {
     fn default() -> VaultCfg {
-        VaultCfg { ident: None, folder: DEFAULT_FOLDER.into(), own_files: false, default_mode: "ask".into(), policy: default_policy(), grants: Vec::new() }
+        VaultCfg { ident: None, folder: DEFAULT_FOLDER.into(), own_files: false, default_mode: "ask".into(), removed: Vec::new(), policy: default_policy(), grants: Vec::new() }
     }
 }
 
@@ -308,6 +319,10 @@ fn vault_cfg_of(v: &Value) -> VaultCfg {
         folder: norm_folder(s(&v["folder"])).unwrap_or_else(|_| DEFAULT_FOLDER.into()),
         own_files: v["ownFiles"].as_bool() == Some(true),
         default_mode: super::pmode::ChatMode::parse(s(&v["defaultMode"])).unwrap_or_default().as_str().into(),
+        removed: v["removed"]
+            .as_array()
+            .map(|a| a.iter().map(s).filter(|p| removed_ok(p)).take(REMOVED_MAX).map(str::to_string).collect())
+            .unwrap_or_default(),
         policy: if v["policy"].is_object() { v["policy"].clone() } else { default_policy() },
         grants: v["grants"]
             .as_array()
@@ -436,6 +451,8 @@ pub enum Change {
     OwnFiles { vault: String, on: bool },
     /// the mode new chats start in (Settings › Agent › New chats); to "edit" only after the native confirm
     DefaultMode { vault: String, mode: String },
+    /// sessions taken out of the list (`add`) and entries no longer needed (`drop`), #720
+    Removed { vault: String, add: Vec<String>, drop: Vec<String> },
     /// one tool-policy change in MCP's terms (only Mode / Tool / Commands / Folders / Access)
     Policy { vault: String, change: mcfg::Change },
     /// written ONLY after the native confirm of an "Always allow" (perm.rs)
@@ -507,6 +524,13 @@ pub fn validate(c: Change) -> Result<Change, String> {
             vault(&v)?;
             let m = super::pmode::ChatMode::parse(&mode).ok_or_else(|| format!("agent: bad permission mode {mode:?}"))?;
             Change::DefaultMode { vault: v, mode: m.as_str().into() }
+        }
+        Change::Removed { vault: v, add, drop } => {
+            vault(&v)?;
+            if let Some(p) = add.iter().find(|p| !removed_ok(p)) {
+                return Err(format!("agent: bad session path {p:?}"));
+            }
+            Change::Removed { vault: v, add, drop }
         }
         Change::Policy { vault: v, change } => {
             vault(&v)?;
@@ -649,6 +673,19 @@ pub fn apply(v: &mut Value, c: &Change) {
         Change::Folder { vault, folder } => rec(a, &vault)["folder"] = json!(folder),
         Change::OwnFiles { vault, on } => rec(a, &vault)["ownFiles"] = json!(on),
         Change::DefaultMode { vault, mode } => rec(a, &vault)["defaultMode"] = json!(mode),
+        Change::Removed { vault, add, drop } => {
+            let l = arr(rec(a, &vault), "removed");
+            l.retain(|x| !drop.iter().any(|d| x == d.as_str()));
+            for p in add {
+                if l.iter().any(|x| x == p.as_str()) {
+                    continue;
+                }
+                if l.len() >= REMOVED_MAX {
+                    return eprintln!("[cfg] refused: agent: more than {REMOVED_MAX} removed sessions");
+                }
+                l.push(json!(p));
+            }
+        }
         Change::Policy { vault, change } => {
             let r = rec(a, &vault);
             let cur = if r["policy"].is_object() { r["policy"].take() } else { default_policy() };
@@ -770,6 +807,47 @@ mod tests {
         assert!(!plugin_on(&json!({"agent-chat": "true"})));
         assert!(!plugin_on(&json!({"agent-chat": false})));
         assert!(plugin_on(&json!({"agent-chat": true})));
+    }
+
+    /// #720: the sessions taken out of the list are kept per vault, bound to the folder like the
+    /// rest, and change nothing but the list
+    #[test]
+    fn removed_sessions_are_remembered_per_vault_and_change_nothing_else() {
+        let mut v = json!({});
+        let rm = |add: &[&str], drop: &[&str]| Change::Removed {
+            vault: V.into(),
+            add: add.iter().map(|s| s.to_string()).collect(),
+            drop: drop.iter().map(|s| s.to_string()).collect(),
+        };
+        run(&mut v, &[Change::Bind { vault: V.into(), ident: "1:2".into() }]);
+        let before = Cfg::from_cfg(&v);
+        run(&mut v, &[rm(&["agent/a.md", "agent/b.md"], &[]), rm(&["agent/a.md"], &[])]);
+        let c = Cfg::from_cfg(&v);
+        assert_eq!(c.vault(V).removed, ["agent/a.md", "agent/b.md"], "once each");
+        assert!(c.vault("other").removed.is_empty(), "another vault");
+        let mut same = c.clone();
+        same.vaults.get_mut(V).unwrap().removed.clear();
+        assert_eq!(same, before, "folder, policy, mode and grants are as before");
+        assert_eq!(c.policy(V), before.policy(V));
+        run(&mut v, &[rm(&[], &["agent/a.md"])]);
+        assert_eq!(Cfg::from_cfg(&v).vault(V).removed, ["agent/b.md"]);
+        // another folder at the same path starts with the full list
+        run(&mut v, &[Change::Bind { vault: V.into(), ident: "1:3".into() }]);
+        assert!(Cfg::from_cfg(&v).vault(V).removed.is_empty());
+    }
+
+    #[test]
+    fn a_removed_session_entry_is_a_note_path_and_the_list_is_bounded() {
+        for bad in ["", "agent/x.txt", "../x.md", "/agent/x.md", "agent//x.md", ".obsidian/x.md", "a\\b.md", " agent/x.md"] {
+            assert!(validate(Change::Removed { vault: V.into(), add: vec![bad.into()], drop: vec![] }).is_err(), "{bad:?}");
+        }
+        assert!(validate(Change::Removed { vault: "a/b".into(), add: vec![], drop: vec![] }).is_err());
+        let stored = json!({(KEY): {"vaults": {V: {"removed": ["agent/a.md", 7, "../x.md", "agent/b.txt"]}}}});
+        assert_eq!(Cfg::from_cfg(&stored).vault(V).removed, ["agent/a.md"], "malformed entries are skipped");
+        let mut v = json!({});
+        let add = (0..REMOVED_MAX + 1).map(|i| format!("agent/{i}.md")).collect();
+        run(&mut v, &[Change::Removed { vault: V.into(), add, drop: vec![] }]);
+        assert_eq!(Cfg::from_cfg(&v).vault(V).removed.len(), REMOVED_MAX);
     }
 
     #[test]

@@ -313,14 +313,17 @@ Done.
   truncated text in the file.
 - Never read from a session file: grants, nonces, pending permissions,
   endpoint URLs, keys. `status: waiting` in a file is shown, nothing else.
-- Delete = the vault trash (`.trash/`, recoverable), after a confirm.
+- Remove (#720) = the session leaves the list, after a confirm; its file stays in the vault, untouched.
+  Remembered as a path in the app config (`agentChat.vaults.<id>.removed`: this device, bound to the
+  folder), never in the note. A message sent to it lists it again. The file is deleted in the file
+  explorer, like any note.
 - Commands (sess.rs; the session id is the vault-relative path, accepted only as a direct
   `.md` child of the configured folder): `agentchat_sessions` (list + running / waiting),
   `agentchat_session_new(tm)` (free name from the window's local time; the file is written
   with the first message), `agentchat_session_open(path)`, `agentchat_send(path, text,
   model?)` (model: the picker's whitelist id, else the file's display name, else the
   default), `agentchat_stop`, `agentchat_session_model` (frontmatter only, refused while
-  running), `agentchat_session_delete` (the stock delete → `.trash/`),
+  running), `agentchat_session_delete` (out of the list, no file change),
   `agentchat_sessions_move(from)` (the offer after a folder change; stock move per file).
 - The writer (md::Writer) sits between the run and the window on the `Emit` seam; the
   permission card's `perm` / `perm_end` events pass through it too, so outcomes are logged.
@@ -330,7 +333,7 @@ Done.
 - A left sidebar tab with Lucide `orbit` (icons.js registry, Lucide 1.70.0;
   Lucide has no asteroid), right of Bookmarks. First click with no sessions
   opens a new session; otherwise the session list (title, relative time,
-  spinner while running, unread badge, "needs permission" badge, delete).
+  spinner while running, unread badge, "needs permission" badge, remove).
 - In a session: back to the list, New session, the chat log (user / assistant
   bubbles, assistant markdown through our renderer, tool blocks collapsed,
   permission cards inline, error cards), the prompt box, the model picker
