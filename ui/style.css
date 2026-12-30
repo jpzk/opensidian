@@ -1303,7 +1303,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
          background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px; padding: 16px }
 #p-sub[hidden] { display: none }
 #p-go, #p-gonew { background: var(--pk-accent); color: var(--pk-on-accent); border: 0; border-radius: 5px; padding: 8px 6px; cursor: pointer }
-#p-btns button { width: 132px; flex: 0 0 132px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#p-btns button { min-width: 132px; max-width: 100%; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #p-back, #p-browse { background: var(--pk-btn); color: var(--pk-ink); border: 0; border-radius: 5px;
           padding: 8px 6px; cursor: pointer }
 #p-btns { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap }
