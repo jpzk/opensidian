@@ -286,3 +286,80 @@ fn the_scan_sees_an_unpainted_button() {
     assert!(p.own.contains(".d") && p.inside.contains(&(".c".into(), "button".into())));
     for c in [".a", ".b", ".e", ".f"] { assert!(!p.own.contains(c), "{c} is not painted"); }
 }
+
+/// A control written as HTML, in index.html or in a string of a script: its own names, and those of the elements open around it.
+struct Html { file: String, line: usize, tag: String, own: Vec<String>, around: Vec<String> }
+
+fn attr<'a>(tag: &'a str, name: &str) -> &'a str {
+    tag.split_once(&format!(" {name}=\"")).and_then(|(_, r)| r.split('"').next()).unwrap_or("")
+}
+
+/// Every tag of the page (or of one script line) in order, with a stack of what is open.
+fn html_controls(file: &str, line0: usize, src: &str, script: bool, out: &mut Vec<Html>) {
+    let (mut open, mut i) = (Vec::<(String, Vec<String>)>::new(), 0);
+    while let Some(k) = src[i..].find('<') {
+        let at = i + k;
+        i = at + 1;
+        if src[at..].starts_with("<!--") { i = at + src[at..].find("-->").map_or(src.len() - at, |e| e + 3); continue; }
+        // in a script only what a string can hold: a tag right after a quote or after another tag
+        if script && !src[..at].ends_with(['\'', '"', '`', '>']) { continue; }
+        let end = at + src[at..].find('>').unwrap_or(src.len() - at);
+        let t = &src[at + 1..end];
+        if let Some(name) = t.strip_prefix('/') {
+            if let Some(p) = open.iter().rposition(|(n, _)| n == name.trim()) { open.truncate(p); }
+            continue;
+        }
+        let name: String = t.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        if name.is_empty() || !(t.len() == name.len() || t[name.len()..].starts_with([' ', '/', '\n'])) { continue; }
+        let mut own: Vec<String> = attr(t, "class").split_whitespace().map(|c| format!(".{c}")).collect();
+        if !attr(t, "id").is_empty() { own.push(format!("#{}", attr(t, "id"))); }
+        if ["button", "input", "select", "textarea"].contains(&name.as_str()) && !["checkbox", "range", "color"].contains(&attr(t, "type")) {
+            let around = open.iter().flat_map(|(_, n)| n.clone()).collect();
+            out.push(Html { file: file.into(), line: line0 + src[..at].matches('\n').count(), tag: name.clone(), own: own.clone(), around });
+        }
+        if !["input", "br", "img", "meta", "link", "path", "circle", "line", "rect", "hr", "polyline", "polygon", "ellipse"].contains(&name.as_str()) { open.push((name, own)); }
+    }
+}
+
+/// (file, first class, container): a script writes the control here and puts the string into `container` elsewhere.
+const HTML_BY_CONTAINER: &[(&str, &str, &str)] = &[
+    ("main.js", ".findprev", ".findbar"),
+    ("main.js", ".findnext", ".findbar"),
+    ("main.js", ".findclose", ".findbar"),
+    ("main.js", ".repone", ".findbar"),
+    ("main.js", ".repall", ".findbar"),
+];
+
+#[test]
+fn every_html_control_is_painted() {
+    let p = paint(&all_css());
+    let mut v = Vec::new();
+    html_controls("index.html", 1, &read(&ui().join("index.html")), false, &mut v);
+    let page = v.len();
+    for f in files("js") {
+        let name = f.file_name().expect("name").to_string_lossy().to_string();
+        for (n, l) in read(&f).lines().enumerate() {
+            let t = l.trim_start();
+            if t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') { continue; }
+            html_controls(&name, n + 1, l, true, &mut v);
+        }
+    }
+    assert!(page > 40 && v.len() - page > 10, "only {page} controls in index.html and {} in scripts: the scan no longer matches", v.len() - page);
+    let mut bad = Vec::new();
+    for c in &v {
+        let first = c.own.first().cloned().unwrap_or_default();
+        let held = c.own.iter().any(|n| !GENERIC.contains(&&n[1..]) && p.own.contains(n))
+            || c.around.iter().any(|n| p.inside.contains(&(n.clone(), c.tag.clone())))
+            || HTML_BY_CONTAINER.iter().any(|(f, n, d)| *f == c.file && *n == first && p.inside.contains(&(d.to_string(), c.tag.clone())));
+        if !held { bad.push(format!("  ui/{}:{} <{}> {}", c.file, c.line, c.tag, c.own.join(" "))); }
+    }
+    assert!(bad.is_empty(), "{} control(s) written as HTML without a CSS rule that paints them:\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn the_html_scan_knows_what_is_open() {
+    let mut v = Vec::new();
+    html_controls("x", 1, "<div id=\"a\"><!-- <button> --><p class=\"b c\"><br>\n<input id=\"d\"></p><button class=\"e\">x</button></div><select></select>", false, &mut v);
+    let got: Vec<_> = v.iter().map(|c| format!("{}:{}:{}:{}", c.line, c.tag, c.own.join(""), c.around.join(""))).collect();
+    assert_eq!(got, ["2:input:#d:#a.b.c", "2:button:.e:#a", "2:select::"]);
+}
