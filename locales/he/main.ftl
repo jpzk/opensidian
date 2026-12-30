@@ -1089,6 +1089,8 @@ agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
 agc-ac-files = קבצים לאזכור
+agc-ac-prompts = הנחיות שמורות
+agc-ac-no-prompts = אין עדיין הנחיות שמורות. פתק ב-agent/prompts הופך לפקודת /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = סוכן
@@ -1166,6 +1168,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = חיפוש באינטרנט
+acs-web-desc = מאפשר ל-Agent לחפש באינטרנט דרך שרת SearXNG שתבחרו. הוא שואל לפני כל חיפוש ושולח רק את מילות החיפוש. השאירו ריק כדי לכבות.
+acs-web-server = שרת SearXNG
+acs-web-server-desc = כתובת https://; ‏http:// רגיל רק למחשב הזה. השרת חייב לאפשר את תבנית JSON.
 pdf-export-title = ייצוא ל-PDF
 pdf-export-desc = ייצוא "{ $name }" ל-PDF עם ההגדרות הבאות.
 pdf-export-include-title = לכלול את שם הקובץ ככותרת
