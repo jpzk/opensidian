@@ -2212,6 +2212,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px }
 .cm-line .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
 .cm-line .hfold.is-folded::before { transform: rotate(-45deg) }
+.cm-line .hfold.is-folded { color: var(--text-muted) }   /* PR #779 review: always visible, so it needs more contrast than --text-faint */
 .cm-editor[dir="rtl"] .cm-line .hfold.is-folded::before, .cm-line[dir="rtl"] .hfold.is-folded::before { transform: rotate(135deg) }
 .cm-line:hover .hfold, .cm-line .hfold.is-folded, .cm-line .hfold:focus-visible { opacity: 1 }
 .cm-line .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
@@ -2235,6 +2236,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
 .preview > * > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
 .preview > * > .hfold.is-folded::before { transform: rotate(-45deg) }
+.preview > * > .hfold.is-folded { color: var(--text-muted) }
 [dir="rtl"] .preview > :not([dir="ltr"]) > .hfold.is-folded::before, .preview[dir="rtl"] > * > .hfold.is-folded::before,
 .preview > [dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }   /* PR #610 review: the UI sets dir on <html> only */
 .preview > :hover > .hfold, .preview > * > .hfold.is-folded, .preview > * > .hfold:focus-visible { opacity: 1 }
@@ -2246,6 +2248,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
 .preview li > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
 .preview li > .hfold.is-folded::before { transform: rotate(-45deg) }
+.preview li > .hfold.is-folded { color: var(--text-muted) }
 [dir="rtl"] .preview li:not([dir="ltr"], [dir="ltr"] *) > .hfold.is-folded::before, .preview [dir="rtl"] li > .hfold.is-folded::before,
 .preview[dir="rtl"] li > .hfold.is-folded::before, .preview li[dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }
 .preview li:hover:not(:has(li:hover)) > .hfold, .preview li > .hfold.is-folded, .preview li > .hfold:focus-visible { opacity: 1 }

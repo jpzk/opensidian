@@ -930,6 +930,7 @@ mod tests {
         let ui = include_str!("../../ui/main.js");
         assert!(ui.contains("if (r.key === \"foldIndent\") return fiCtl();"), "the row's control is the live fiCtl toggle");
         assert!(ui.contains("inv(\"set_fold_indent\", { on: want })") && ui.contains("Ed.setFoldIndent(on)"), "fiCtl writes app.json and switches every view live");
+        assert!(ui.contains("d.setAttribute(\"aria-label\", label());"), "a boolCtl switch carries its row's name (PR #779 review)");
         assert!(ui.contains("if (r.key === \"foldHeading\") return fhCtl();"), "the row's control is the live fhCtl toggle");
         assert!(ui.contains("inv(\"set_fold_heading\", { on: want })") && ui.contains("Ed.setFoldHeading(fhOn)"), "fhCtl writes app.json and switches every view live");
     }

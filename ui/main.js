@@ -17498,7 +17498,7 @@ function boolCtl(id, label, get, set, done) {
   d.className = "sctl toggle live" + (get() ? " on" : "");
   d.id = id;
   d.tabIndex = 0;
-  d.setAttribute("role", "switch");
+  d.setAttribute("role", "switch"); d.setAttribute("aria-label", label());
   d.setAttribute("aria-checked", String(get()));
   d.appendChild(document.createElement("i"));
   let busy = false;   // as fhCtl: a second activation while the IPC is in flight is dropped
