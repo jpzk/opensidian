@@ -96,7 +96,11 @@ fn i345_explorer_delete_is_a_warning_row() {
     assert!(it.contains("const item = (label, fn, why, icon, warn) =>") && it.contains("if (warn || menuIsDanger(icon)) d.className = \"is-warning\";"),
         "#345: the explorer menu's item() cannot mark a row .is-warning");
     let fr = func(&src, "fileMenuRows");
-    assert!(fr.contains("askDelete(nm)") && fr.contains("null, \"delete\");   // #345: danger, every type"), "#345: the explorer Delete row is not .is-warning");
+    // #726: one entry for every file type; a note still goes through askDelete, a canvas through cvDelete
+    assert!(fr.contains("run(() => askDeletePath(p)), null, \"delete\");   // #345: danger, every type"), "#345: the explorer Delete row is not .is-warning");
+    let ad = func(&src, "askDeletePath");
+    assert!(ad.contains(r"if (/\.md$/.test(p)) return askDelete(wsPathIn(p));") && ad.contains(r"if (/\.canvas$/i.test(p)) return cvDelete(p);") && ad.contains("openDelete(p, 0, 0, true);"),
+        "#726: a file type does not reach its delete confirmation: {ad}");
     let c = css();
     let r = rule(&c, ".ctxmenu div.is-warning");
     assert!(r.contains("color: var(--text-error"), "#345: .ctxmenu .is-warning is not --text-error ink: {r}");
