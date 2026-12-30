@@ -3335,6 +3335,26 @@ fn readable_line_length(v: State<Vault>) -> bool {
     cur_vault(&v).map_or(true, |r| readable_line_length_in(&r))
 }
 
+/* issue #594: the write side of "Readable line length", and Settings > Files and links >
+   "Show all file types" (app.json "showUnsupportedFiles", default off; its reader is
+   filemove.rs extra_files_in). Same merge writer and typed bool as "foldHeading". */
+#[tauri::command]
+fn set_readable_line_length(v: State<Vault>, on: bool) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    set_app_bool_in(&root, "readableLineLength", on)
+}
+
+#[tauri::command]
+fn all_file_types(v: State<Vault>) -> bool {
+    cur_vault(&v).is_some_and(|r| app_bool_in(&r, "showUnsupportedFiles"))
+}
+
+#[tauri::command]
+fn set_all_file_types(v: State<Vault>, on: bool) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    set_app_bool_in(&root, "showUnsupportedFiles", on)
+}
+
 /* goal graphparity — the graph view's Forces panel (docs/recon-graphpanel). Obsidian's
    file, Obsidian's keys: `<vault>/.obsidian/graph.json` holds centerStrength,
    repelStrength, linkStrength, linkDistance (numbers), close and collapse-forces
@@ -12801,7 +12821,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, fold_indent, set_fold_indent, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, fold_indent, set_fold_indent, qs_new_name, readable_line_length, set_readable_line_length, all_file_types, set_all_file_types, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
@@ -17427,6 +17447,13 @@ mod tests {
         assert!(readable_line_length_in(&root));
         fs::write(root.join(".obsidian/app.json"), "not json").unwrap();
         assert!(readable_line_length_in(&root), "unparsable = default ON");
+        // issue #594: the Settings toggle writes the same key by merge and refuses a broken file
+        assert!(set_app_bool_in(&root, "readableLineLength", false).is_err(), "unparsable app.json is not replaced");
+        fs::write(root.join(".obsidian/app.json"), r#"{"foldHeading":false}"#).unwrap();
+        set_app_bool_in(&root, "readableLineLength", false).unwrap();
+        assert!(!readable_line_length_in(&root) && !fold_heading_in(&root), "both keys kept");
+        set_app_bool_in(&root, "readableLineLength", true).unwrap();
+        assert!(readable_line_length_in(&root));
     }
 
     #[test]

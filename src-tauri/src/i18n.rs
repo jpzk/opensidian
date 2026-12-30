@@ -326,7 +326,7 @@ mod tests {
             chk(format!("snavh-{}", slug(n.group)), &[], n.group);
         }
         let mut painted = 0;
-        for r in &m.rows {
+        for r in &crate::settings::parse_rows() {   // hidden rows too (#594): their strings are ready when a row gets its behaviour
             if r.tab == "hotkeys" || r.tab == "keychain" {
                 continue; // built by code (renderHk / ui/keychain.js), not from the table
             }

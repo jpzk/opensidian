@@ -14,8 +14,9 @@ once. One source of truth for the table we render; editing the
 transcript re-renders the pane, and the tests below walk it.
 
 Backing is declared in exactly one place, `BACKED`. Everything absent from it
-is keyless, and keyless renders disabled (no tab stop, aria-disabled,
-inert) — see ui/main.js. Implementing a setting later = one line here.
+is keyless, and a keyless row is not in the model at all (issue #594: dozens of
+switches that never moved read as a broken app; `shown`). Implementing a
+setting later = one line here, and its row appears.
 */
 
 use std::sync::OnceLock;
@@ -79,6 +80,13 @@ const BACKED: &[(&str, &str, &str)] = &[
     // issue #594: "Fold indent" one row below, app.json "foldIndent" (main.rs fold_indent /
     // set_fold_indent, absent = ON): list items fold their deeper-indented lines (ui/editor.js Ed.ifRange).
     ("editor", "Fold indent", "foldIndent"),
+    // issue #594: rows whose behaviour the app already had without a way to set it. The first three
+    // are app.json keys main.rs reads and merge-writes (absent = on / off / off); the zoom level is
+    // the one Ctrl+= / Ctrl+- / Ctrl+0 keep in ~/.opensidian.json (ui/main.js zoomCtl -> cmdZoom).
+    ("editor", "Readable line length", "readableLineLength"),
+    ("fileslinks", "Automatically update internal links", "alwaysUpdateLinks"),
+    ("fileslinks", "Show all file types", "showUnsupportedFiles"),
+    ("interface", "Zoom level", "zoom"),
     // issue #119: Obsidian's Editor > Display "Properties in document" dropdown (Visible /
     // Hidden / Source), the VAULT's app.json "propertiesInDocument" (main.rs props_mode /
     // set_props_mode, absent = Visible); APP_KEYS below.
@@ -122,7 +130,7 @@ const BACKED: &[(&str, &str, &str)] = &[
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
 /// read and merge-written by main.rs (app_bool_in / set_app_bool_in).
 /// `app_keys_are_all_touched_by_main` pins this list to the source.
-pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading", "foldIndent", "vimMode"];
+pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading", "foldIndent", "vimMode", "readableLineLength", "alwaysUpdateLinks", "showUnsupportedFiles"];
 
 /// Keys that back a settings row but live in the VAULT's .obsidian/appearance.json
 /// (Obsidian's file, byte-wise round-trip — src-tauri/src/themefs.rs), not in
@@ -318,7 +326,8 @@ fn key_for(tab: &str, label: &str) -> Option<&'static str> {
         .map(|(_, _, k)| *k)
 }
 
-fn parse_rows() -> Vec<Row> {
+/// the whole table, rows without behaviour included; `rows` is what the app shows
+pub(crate) fn parse_rows() -> Vec<Row> {
     let mut out = Vec::new();
     for line in STRUCTURE_TSV.lines() {
         if line.starts_with('#') || line.trim().is_empty() {
@@ -459,9 +468,16 @@ fn parse_nav() -> Vec<NavEntry> {
     out
 }
 
+/// issue #594: a row is in the model only if it does something. Kept without a key: the "Plugin API
+/// version" line (information, no control) and the Keychain rows (ui/keychain.js draws that pane live
+/// and never paints them). Everything else without a key or an action is left out.
+fn shown(r: &Row) -> bool {
+    r.enabled || r.label == API_LABEL || r.tab == "keychain"
+}
+
 pub fn rows() -> &'static [Row] {
     static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
-    ROWS.get_or_init(parse_rows)
+    ROWS.get_or_init(|| parse_rows().into_iter().filter(shown).collect())
 }
 
 pub fn nav() -> &'static [NavEntry] {
@@ -754,8 +770,38 @@ mod tests {
         let removed = data.iter().filter(|l| { let f: Vec<&str> = l.split('\t').collect(); REMOVED_ROWS.iter().any(|(t, r)| *t == f[0] && *r == f[2]) }).count();
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
         // + the #439 Window corners overlay row (Linux only, WC_ROW) + the #538 Cursor style overlay row
-        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
+        let all = parse_rows();
+        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, all.len(), "a transcript line was silently dropped");
+        assert_eq!(all.len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
+        // issue #594: 41 of them have no behaviour yet and are not in the model
+        assert_eq!(all.iter().filter(|r| !shown(r)).count(), 41, "hidden-row count changed");
+        assert_eq!(rows().len(), 30 + WC_ROW, "shown-row count changed — update the smoke census");
+    }
+
+    /// issue #594 ("unable to change toggles most of the time in all settings"): every row with a
+    /// control that Settings draws does something, and no pane is left empty
+    #[test]
+    fn no_dead_control_is_shown() {
+        for r in rows().iter().filter(|r| r.tab != "keychain") {
+            assert!(r.enabled || r.control == Control::None, "{}/{} draws a control that does nothing", r.tab, r.label);
+        }
+        for n in nav() {
+            assert!(rows().iter().any(|r| r.tab == n.id), "pane {} has no row left", n.id);
+        }
+        assert!(!rows().iter().any(|r| r.label == "Line numbers"), "a row with no behaviour is back");
+        // the rows wired by #594 reach their live control, and each control its writer
+        let ui = include_str!("../../ui/main.js");
+        for (tab, label, key, ctl, call) in [
+            ("editor", "Readable line length", "readableLineLength", "rlwCtl", "inv(\"set_readable_line_length\", { on: want })"),
+            ("fileslinks", "Automatically update internal links", "alwaysUpdateLinks", "ulCtl", "inv(\"set_link_consent\", { on: want })"),
+            ("fileslinks", "Show all file types", "showUnsupportedFiles", "aftCtl", "inv(\"set_all_file_types\", { on: want })"),
+            ("interface", "Zoom level", "zoom", "zoomCtl", "cmdZoom(act)"),
+        ] {
+            let r = rows().iter().find(|r| r.tab == tab && r.label == label).unwrap_or_else(|| panic!("no {tab}/{label} row"));
+            assert_eq!((r.key, r.enabled), (Some(key), true), "{tab}/{label}");
+            assert!(ui.contains(&format!("if (r.key === \"{key}\") return {ctl}();")), "{key} does not reach {ctl}");
+            assert!(ui.contains(call), "{ctl} does not call {call}");
+        }
     }
 
     #[test]
@@ -840,7 +886,10 @@ mod tests {
         // live on app.json vimMode (default off). Recorded in /workspace/goal/vim-657/progress.md.
         // 22 -> 23 on Linux, 21 -> 22 elsewhere (issue #594): Editor > "Fold indent" is live on
         // app.json foldIndent (default on). Recorded in /workspace/goal/m101-settings/progress.md.
-        assert_eq!(enabled, 22 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
+        // 23 -> 27 on Linux, 22 -> 26 elsewhere (issue #594): Readable line length, Automatically
+        // update internal links, Show all file types and Zoom level drive behaviour the app already
+        // had. Recorded in /workspace/goal/m101-settings2/progress.md.
+        assert_eq!(enabled, 26 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #657: Editor > Advanced "Vim key bindings" is live on app.json vimMode (toggle, default
@@ -899,7 +948,7 @@ mod tests {
         assert!(VAULT_KEYS.contains(&"opensidianCaretStyle"));
         assert!(!r.desc.to_lowercase().contains("obsidian"), "the description names the reference app");
         assert_eq!(rows().iter().filter(|r| r.label == CS_LABEL).count(), 1, "Cursor style row duplicated");
-        assert_eq!(a.len(), 12 + WC_ROW, "Appearance pane rows: 11 transcript + Cursor style (+ Window corners on Linux)");
+        assert_eq!(a.len(), 10 + WC_ROW, "Appearance pane rows: 9 live transcript rows + Cursor style (+ Window corners on Linux)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
@@ -912,12 +961,15 @@ mod tests {
         let wc = a.iter().position(|r| r.label == WC_LABEL);
         if cfg!(target_os = "linux") {
             let i = wc.expect("no Window corners row on Linux");
-            assert_eq!(a[i - 1].label, "Custom app icon", "Window corners is not right under Custom app icon");
+            // "Custom app icon" has no behaviour and is not shown (#594): the place is checked on the unfiltered table
+            let all = parse_rows();
+            let j = all.iter().position(|r| r.label == WC_LABEL).expect("no Window corners row in the table");
+            assert_eq!(all[j - 1].label, "Custom app icon", "Window corners is not right under Custom app icon");
             let r = a[i];
             assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Dropdown, "Round", Some("opensidianWindowCorners"), true));
             assert!(VAULT_KEYS.contains(&"opensidianWindowCorners"));
             assert!(!r.desc.replace("Opensidian", "").to_lowercase().contains("obsidian"), "the description names the reference app");
-            assert_eq!(a.len(), 13, "Appearance pane rows: 11 transcript + Cursor style + Window corners");
+            assert_eq!(a.len(), 11, "Appearance pane rows: 9 live transcript rows + Cursor style + Window corners");
         } else {
             assert!(wc.is_none(), "the Window corners row is Linux-only (native rounding elsewhere)");
         }
@@ -1021,15 +1073,16 @@ mod tests {
     fn transcriber_notes_are_not_shown_and_warn_rows_are_flagged() {
         let tsv_warn = STRUCTURE_TSV.lines().filter(|l| l.split('\t').nth(3).is_some_and(|d| d.ends_with(DESC_WARN_NOTE))).count();
         assert!(tsv_warn >= 1, "the oracle lost its warning note: DESC_WARN_NOTE no longer matches structure.tsv");
-        for r in rows() {
+        let rows = parse_rows();   // the whole table: the noted row itself is not shown today (#594)
+        for r in &rows {
             for note in ["WARNING ORANGE", "(description ", "rendered in"] {
                 assert!(!r.desc.contains(note) && !r.label.contains(note), "row {}/{} shows a transcriber note: {:?}", r.tab, r.label, r.desc);
             }
         }
-        let rb = rows().iter().find(|r| r.tab == "fileslinks" && r.label == "Rebuild vault cache").expect("Rebuild vault cache row");
+        let rb = rows.iter().find(|r| r.tab == "fileslinks" && r.label == "Rebuild vault cache").expect("Rebuild vault cache row");
         assert!(rb.warn, "Rebuild vault cache lost its warning colour");
         assert!(rb.desc.ends_with("| Learn more"), "{:?}", rb.desc);
-        assert_eq!(rows().iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
+        assert_eq!(rows.iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
     }
 
     /// goal/settings-general: the General pane shows Opensidian, not the stock build

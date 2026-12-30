@@ -13051,6 +13051,8 @@ async function toggleSnippet(label) {
    this function knows three verbs and nothing else, so the palette row and
    the hotkey cannot drift from each other or from the backend. */
 let zoomTok = "1.0000@0";                  // [zoom:<factor>@<level>] census — the app's own belief
+let zoomPct = "100%";                      // what Settings > Interface > Zoom level shows (#594), whoever zoomed
+const zoomShow = z => { zoomPct = Math.round(z.factor * 100) + "%"; const e = $("szoomv"); if (e) e.textContent = zoomPct; };
 async function cmdZoom(action) {
   try {
     const z = await inv("zoom", { action });
@@ -13058,6 +13060,7 @@ async function cmdZoom(action) {
     // never arriving look identical in the factor alone, and telling those two
     // apart is exactly what the clamp assertions in the smoke phase need.
     zoomTok = z.factor.toFixed(4) + "@" + z.level + (z.clamped ? "!" : "");
+    zoomShow(z);
   } catch (e) {
     zoomTok = "err:" + errStr(e).replace(/[[\]|]/g, "").slice(0, 40);
   }
@@ -13075,6 +13078,7 @@ async function cmdZoom(action) {
    what notices if this line is ever deleted. */
 inv("zoom_get").then(z => {
   zoomTok = z.factor.toFixed(4) + "@" + z.level;
+  zoomShow(z);
   if (typeof state !== "undefined" && state) updateTitle();
 }, () => { /* a backend that cannot answer is not a reason to blank the census */ });
 /* ---------- goal fontwheel: Obsidian "Quick font size adjustment" ----------
@@ -17045,6 +17049,7 @@ async function openSettings() {
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
   await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
   await vimRead();                                                                         // #657: and vimMode
+  await filesRead();                                                                       // #594: and the line width + Files and links rows
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -17151,7 +17156,9 @@ function showSettingsPage(id) {
   renderHk();
   inp.focus();
 }
-/* R30 ROWS — the Options-tab panes, built from the data table, never from HTML.
+/* #594: settings.rs drops every row that has no behaviour behind it, so no row drawn today is .dis; the rule
+   below stays as the guard for one that slips through.
+   R30 ROWS — the Options-tab panes, built from the data table, never from HTML.
    Obsidian has no disabled style to copy (recon Q4: where a control does not apply
    Obsidian REMOVES it), so ours is invented ONCE, here, and applied to every row
    the table does not back with a real config key:
@@ -17513,6 +17520,35 @@ function boolCtl(id, label, get, set, done) {
 }
 const fiCtl = () => boolCtl("sfoldi", () => I18N.t("set-editor-fold-indent"), () => fiOn,
   want => inv("set_fold_indent", { on: want }), on => { fiOn = on; Ed.setFoldIndent(on); });
+/* #594: rows whose behaviour the app already had, on the same app.json keys it already read. */
+let ulOn = false, aftOn = false;          // "alwaysUpdateLinks" (also set by the rename dialog's Always), "showUnsupportedFiles"
+async function filesRead() {
+  await Promise.all([rlwLoad(),
+    inv("link_consent").then(b => { ulOn = !!b; }, () => { ulOn = false; }),
+    inv("all_file_types").then(b => { aftOn = !!b; }, () => { aftOn = false; })]);
+}
+const rlwCtl = () => boolCtl("srlw", () => I18N.t("set-editor-readable-line-length"), () => rlwOn,
+  want => inv("set_readable_line_length", { on: want }), on => { rlwOn = on; rlwApply(); });
+const ulCtl = () => boolCtl("sulinks", () => I18N.t("set-fileslinks-automatically-update-internal-links"), () => ulOn,
+  want => inv("set_link_consent", { on: want }), on => { ulOn = on; });
+const aftCtl = () => boolCtl("sallfiles", () => I18N.t("set-fileslinks-show-all-file-types"), () => aftOn,
+  want => inv("set_all_file_types", { on: want }), on => { aftOn = on; refreshTree().catch(e => console.warn("all file types:", e)); });
+/* Interface > Zoom level: [−] [100%] [+] over cmdZoom, the one zoom entry point (steps and limits stay in Rust);
+   the middle button shows the level and resets it. */
+function zoomCtl() {
+  const d = document.createElement("div"); d.className = "sctl buttons live"; d.id = "szoom";
+  for (const [act, txt, tip] of [["out", "\u2212", "cmd-window-zoom-out"], ["reset", zoomPct, "cmd-window-reset-zoom"], ["in", "+", "cmd-window-zoom-in"]]) {
+    const b = document.createElement("span"); b.className = "sbtn"; b.tabIndex = 0; b.textContent = txt;
+    if (act === "reset") b.id = "szoomv";
+    b.setAttribute("role", "button"); b.title = I18N.t(tip); b.setAttribute("aria-label", b.title);
+    const run = ev => { ev.preventDefault(); ev.stopPropagation(); cmdZoom(act); };
+    b.onmousedown = ev => ev.stopPropagation();
+    b.onclick = run;
+    b.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") run(ev); };
+    d.appendChild(b);
+  }
+  return d;
+}
 /* ---- Editor ▸ Advanced ▸ Vim key bindings (#657). The VAULT's .obsidian/app.json "vimMode", default
    OFF (main.rs vim_mode). Read at vault entry (before the first editor mounts) and on every settings
    open (a hand edit shows up there); the toggle writes it by merge and flips Ed.setVim live on every
@@ -18092,6 +18128,10 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "foldIndent") return fiCtl();            // #594: Editor > Fold indent, live on every view
+  if (r.key === "readableLineLength") return rlwCtl();   // #594: these four rows drive behaviour the app already had
+  if (r.key === "alwaysUpdateLinks") return ulCtl();
+  if (r.key === "showUnsupportedFiles") return aftCtl();
+  if (r.key === "zoom") return zoomCtl();
   if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
   if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
@@ -18200,8 +18240,9 @@ function buildSettingsRows(pg, rows, pane) {
       card = document.createElement("div"); card.className = "scard"; pg.appendChild(card);
     }
     const row = document.createElement("div");
-    row.className = "srow" + (r.enabled ? "" : " dis");
-    if (!r.enabled) { row.setAttribute("aria-disabled", "true"); row.title = SDIS_TITLE; }
+    const dead = !r.enabled && r.control !== "none";   // #594: a row without a control (Plugin API version) is information, not a dead setting
+    row.className = "srow" + (dead ? " dis" : "");
+    if (dead) { row.setAttribute("aria-disabled", "true"); row.title = SDIS_TITLE; }
     const info = document.createElement("div"); info.className = "sinfo";
     const lb = document.createElement("div"); lb.className = "slabel"; lb.textContent = sLabelT(r);
     const link = r.desc === "(external link row)";   // Obsidian's bare link line, no description
