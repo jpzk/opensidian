@@ -347,9 +347,15 @@ const Popout = {
   makeQ: Promise.resolve(),                        // one at a time: a grant is for the window.open that follows it
   make(place, root, item) { const p = Popout.makeQ.then(() => Popout.make1(place, root, item)); Popout.makeQ = p.catch(() => {}); return p; },
   async make1(place, root, item) {                 // item: the plugin API's WorkspaceWindow when it exists before the window (views.js)
-    let label;
-    try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
-    const win = window.open("about:blank", "_blank");
+    let label, win = null;
+    // a grant is good for 5 s (popout.rs FRESH). A page that was busy longer, with a big graph on a slow machine, finds it
+    // too old and asks for a new one. A window refused at once is refused.
+    for (let k = 0; k < 3 && !win; k++) {
+      const t0 = performance.now();
+      try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
+      win = window.open("about:blank", "_blank");
+      if (performance.now() - t0 < 4000) break;
+    }
     if (!win) { say("Could not open a new window", "popout"); return null; }
     const doc = win.document, host = doc.createElement("div");
     const saved = !!root;                          // restore() brings its tree along

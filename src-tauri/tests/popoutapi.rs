@@ -323,6 +323,33 @@ fn the_page_goes_only_when_every_window_is_saved() {
     }
 }
 
+/// The backend's grant is good for 5 s. A page that was busy longer between the grant and its window.open (a big graph on
+/// a slow machine) asks again, instead of leaving the tab where it was. A window refused at once is not asked for twice.
+#[test]
+fn a_grant_that_ran_out_is_asked_for_again() {
+    let c = javascriptcore::Context::new();
+    ev(&c, r#"var log = [], now = 0, busy = [], armed = 0, console = { error: function () {} };
+      var performance = { now: function () { return now; } };
+      function say(m) { log.push('say ' + m); } function errStr(e) { return String(e); }
+      function inv(name) { armed = now; log.push('arm'); now += busy.shift() || 0; return Promise.resolve('popout-' + log.length); }
+      var no = false, window = { open: function (u) { if (no || now - armed > 5000) { log.push('denied'); return null; }
+        return { get document() { log.push('open ' + u); throw 'far enough'; } }; } };
+      function ask() { log = []; Popout.make({}).then(function (r) { log.push('gave ' + r); }, function (e) { log.push(String(e)); }); return 0; }"#);
+    ev(&c, &include_str!("../../ui/popout.js").replacen("const Popout = ", "var Popout = ", 1));
+    for (js, want) in [
+        ("ask()", "0"),
+        ("log.join()", "arm,open about:blank,far enough"),
+        ("busy = [6000]; ask()", "0"),
+        ("log.join()", "arm,denied,arm,open about:blank,far enough"),
+        ("busy = [6000, 6000, 6000, 6000]; ask()", "0"),
+        ("log.join()", "arm,denied,arm,denied,arm,denied,say Could not open a new window,gave null"),
+        ("busy = []; no = true; ask()", "0"),
+        ("log.join()", "arm,denied,say Could not open a new window,gave null"),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+}
+
 /// main.rs has no window in a unit test, so its two rules are read: a page that starts closes the windows of the page
 /// before it, and a protection switched on reaches the windows that are open.
 #[test]
