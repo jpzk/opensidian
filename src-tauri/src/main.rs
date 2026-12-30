@@ -34,6 +34,10 @@ mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_
 #[cfg(test)]
 #[path = "../census_strip.rs"]
 mod census_strip; // census-rel: the release ui/ strip of build.rs, unit-tested on the real ui/
+mod licenses; // #727: Settings › Licenses, the embedded third-party licence list
+#[cfg(test)]
+#[path = "../licenses_gen.rs"]
+mod licenses_gen; // its build-time generator (build.rs), unit-tested in licenses.rs
 #[cfg(test)]
 #[path = "../frontend_dist.rs"]
 mod frontend_dist; // #732: the frontendDist value of build.rs, unit-tested with Windows paths on every OS
@@ -12808,6 +12812,7 @@ fn main() {
             agentchat::cmds::agentchat_cfg_get, agentchat::cmds::agentchat_cfg_set, agentchat::cmds::agentchat_policy_set, agentchat::cmds::agentchat_key_set, agentchat::cmds::agentchat_key_clear, agentchat::cmds::agentchat_models_fetch, agentchat::perm::agentchat_perm_answer, mcp::uiask::agent_ui_answer,
             agentchat::sess::agentchat_sessions, agentchat::sess::agentchat_session_new, agentchat::sess::agentchat_session_open, agentchat::sess::agentchat_send, agentchat::sess::agentchat_stop, agentchat::sess::agentchat_session_model, agentchat::sess::agentchat_session_delete, agentchat::sess::agentchat_sessions_move, agentchat::sess::agentchat_session_rename, agentchat::sess::agentchat_session_mode,
             settings::settings_model,
+            licenses::licenses_list, licenses::licenses_text,
             agentchat::prompts::agentchat_prompts,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger

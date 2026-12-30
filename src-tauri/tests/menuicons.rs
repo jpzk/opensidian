@@ -399,7 +399,7 @@ fn the_settings_nav_keeps_its_604_glyphs() {
         ("general", "lucide-sliders-horizontal"), ("appearance", "lucide-contrast"),
         ("interface", "lucide-panels-top-left"), ("editor", "lucide-pencil-line"),
         ("fileslinks", "lucide-link"), ("hotkeys", "lucide-keyboard"), ("keychain", "lucide-key-round"),
-        ("core", "lucide-package"), ("community", "lucide-plug"), ("security", "lucide-shield-check"),
+        ("core", "lucide-package"), ("community", "lucide-plug"), ("security", "lucide-shield-check"), ("licenses", "lucide-scale"),
         ("core-calendar", "lucide-calendar"), ("core-canvas", "lucide-layout-dashboard"),
         ("core-daily-notes", "lucide-file-text"), ("core-excalidraw", "lucide-pen-tool"),
         ("core-file-recovery", "lucide-rotate-ccw-clock"), ("core-templates", "lucide-copy"),

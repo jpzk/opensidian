@@ -741,6 +741,25 @@ mod tests {
             }
         }
     }
+    /* #727: Settings › Licenses paints every string through tr("lic-…", English) (ui/licenses.js) and its nav
+       entry through nk("snav-licenses", …): each fallback is the en message, and no locale carries the English text */
+    #[test]
+    fn licenses_page_strings_are_extracted_and_translated() {
+        let js = include_str!("../../ui/licenses.js");
+        let args: &[(&str, &str)] = &[("n", "7"), ("error", "E")];
+        for (id, lit) in [("lic-intro", None), ("lic-search", None), ("lic-none", None), ("lic-count", Some("Components: ")), ("lic-error", Some("The licenses could not be read: "))] {
+            let want = format_in("en", id, args).unwrap_or_else(|| panic!("no en {id}"));
+            let lit = lit.unwrap_or(want.as_str());
+            assert!(want.starts_with(lit) && js.contains(&format!("tr(\"{id}\", \"{lit}\"")), "{id}: the fallback in ui/licenses.js is not {want:?}");
+        }
+        assert!(include_str!("../../ui/plugins/settings.js").contains("nk(\"snav-licenses\", \"Licenses\")"));
+        for id in ["snav-licenses", "lic-intro", "lic-search", "lic-count", "lic-none", "lic-error"] {
+            for (code, _, _) in LANGS.iter().filter(|l| l.0 != "en") {
+                let t = format_in(code, id, args).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert_ne!(Some(t), format_in("en", id, args), "{code} {id} is the English text");
+            }
+        }
+    }
     /* app-i18n (operator option A): Settings › Security paints every string through I18N
        (ui/security.js st("sec-…", args, English)). Each toggle name sec-<field lowercased> is the
        en text of security.rs FIELDS, each description sec-<field>-desc the en text of GROUPS,
