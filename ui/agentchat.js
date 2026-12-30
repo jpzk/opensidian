@@ -745,10 +745,12 @@
   /* #648 mock: one line, grows with its text up to max-height (CSS). #712: only a text past max-height makes the
      box scrollable (.agc-over); its 18.85px line height rounds, so 1px of difference is not an overflow. */
   function fitInput(ta) {
-    const top = ta.scrollTop;
+    const top = ta.scrollTop, foot = ta.parentElement;
+    foot.style.minHeight = foot.offsetHeight + "px";   // held while "auto" collapses the box: a log that got taller for a moment is clamped, which logMoved reads as the user scrolling up
     ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px";
     ta.classList.toggle("agc-over", ta.scrollHeight - ta.clientHeight > 1);
-    ta.scrollTop = top;   // "auto" collapses the box for a moment, which resets the scroll of a long prompt
+    foot.style.minHeight = "";
+    ta.scrollTop = top;   // "auto" also resets the scroll of a long prompt
   }
   // #712: a narrower sidebar wraps the draft into more lines: fit again when the box WIDTH changes (also hidden -> shown)
   let inputW = -1;
