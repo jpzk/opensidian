@@ -588,7 +588,7 @@ impl Vault {
         let t = self.dir(tdir, true)?;
         hook("trash:resolved");
         for i in 0..10_000u32 {
-            let name = if i == 0 { format!("{stem}.{ext}") } else { format!("{stem}.{i}.{ext}") };
+            let name = super::trash_name(stem, ext, i);
             let cn = cstr(OsStr::new(&name))?;
             match self.create_new_at(&t, &cn) {
                 Ok(f) => drop(f),
