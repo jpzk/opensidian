@@ -1650,12 +1650,16 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
           background: var(--bg-base); color: var(--text-chrome); font: inherit;
           border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; outline: none }
 #bme-path { color: var(--text-chrome-dim) }          /* read-only: the name IS the bookmark (R9.4) */
+#bmecard select { -webkit-appearance: none; appearance: none; padding-inline-end: 24px; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;   /* design audit: the PDF dialog's arrow instead of the native dropdown */
+          background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+          background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50% }
+[dir="rtl"] #bmecard select { background-position: 9px 50%, 13px 50% }
 #bmecard select:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
 #bmebtns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
 #bmebtns button { box-sizing: border-box; height: 30px; width: 101px; border: 0; border-radius: 5px;
                   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500;
                   cursor: pointer; outline: none; padding: 0 }
-#bme-yes { background: var(--accent-blue); color: var(--bg-base) }   /* the accented, non-destructive default, like .ullink */
+#bmebtns #bme-yes { background: var(--interactive-accent); color: var(--text-on-accent) }   /* the accented, non-destructive default; #bmebtns, or the plain rule above wins (design audit) */
 #bmebtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
 /* bmactive: the SAME card in "Add bookmark" mode (recon-bmactive F1, 03-modal.png):
    a Title row between Path and Bookmark group, and an X close top-right.
@@ -2495,7 +2499,8 @@ body.floorrelayout #main { padding-right: 1px }
         border: 1px solid var(--border-strong); background: var(--bg-base) }
 #anew[hidden] { display: none }
 #apath { width: 100%; box-sizing: border-box; background: var(--bg-sidebar); color: var(--text-chrome);
-         border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; font-size: 13px }
+         border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; font-size: 13px; outline: none }
+#apath:focus { border-color: var(--background-modifier-border-focus, var(--border-focus-ring)) }
 
 /* ---------- R29 IMAGE EMBEDS ---------- */
 /* Both engines emit the same two elements: img.vimg (bytes over the
@@ -2638,10 +2643,10 @@ html.wf-nogrip #wrz { display: none }
            background: var(--bg-elevated); box-shadow: 0 2px 8px var(--shadow-popover) }
 .findbar[hidden] { display: none }
 .findrow { display: flex; align-items: center; gap: 4px; min-width: 0 }
-.findq { width: 160px; min-width: 0; padding: 2px 6px; border-radius: 4px;
+:is(.findq, .repq) { width: 160px; min-width: 0; padding: 2px 6px; border-radius: 4px;
          border: 1px solid var(--border); background: var(--bg-base);
          color: var(--text-chrome); font: 12px/1.5 var(--font-interface); outline: none }
-.findq:focus { border-color: var(--border-focus-ring) }
+:is(.findq, .repq):focus { border-color: var(--border-focus-ring) }
 .findcount { min-width: 46px; text-align: center; white-space: nowrap;
              color: var(--text-chrome-muted); font-size: 12px }
 .findbar button { padding: 1px 5px; border: 0; border-radius: 4px; cursor: pointer;
@@ -2779,7 +2784,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 #ldcard .ldbtns button { box-sizing: border-box; height: 30px; border: 0; border-radius: 5px; padding: 0 12px;
   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500; cursor: pointer }
 #ldcard .ldbtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
-:root[data-vthemecompat] :is(#ldcard .ldbtns button, #frconf button:not(.mod-destructive), #bme-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }   /* design audit: the plain answers follow the theme, like #ulbtns above */
+:is(:root, :root[data-vthemecompat]) :is(#ldcard .ldbtns button, #frconf button:not(.mod-destructive), #bmebtns #bme-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }   /* design audit: the plain answers follow the theme, like #ulbtns above */
 :is(:root, :root[data-vthemecompat]) #ldcard .ldbtns button.mod-cta { background-color: var(--interactive-accent); color: var(--text-on-accent) }
 .ssecrestartbtn { margin-inline-start: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; font-size: 12px; cursor: pointer }
 /* #295 Settings › Security › Microphone: ask | always allow | off (ui/security.js micRow) */
@@ -3045,7 +3050,7 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .metadata-property-value.is-readonly code.props-raw { white-space: pre-wrap; opacity: .75; font-size: 12px; }
 .metadata-input-checkbox { margin: 6px; }
 .multi-select-container { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; }
-.multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--border); font-size: 13px; }
+.multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--pill-background, var(--background-modifier-hover)); color: var(--pill-color, var(--text-normal)); font-size: 13px; }
 /* a tag pill's glyph: the shared "tags" Lucide, the same 16 px box as every
    other icon in the app (it wears the pill's own ink) */
 .multi-select-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--icon-m, 16px); width: var(--icon-m, 16px); height: var(--icon-m, 16px); color: inherit }

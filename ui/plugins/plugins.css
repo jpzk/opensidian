@@ -352,3 +352,6 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 /* a link and a number field that kept the browser's own colours: WebKit blue, white step arrows on a dark theme */
 :where(a.ostpl-doc) { color: var(--text-accent) }
 :where(body.theme-dark) :where(input[type="number"]) { color-scheme: dark }
+:where(input[type="range"]) { accent-color: var(--interactive-accent) }
+:where(.search-input-container) :where(input:focus) { outline: none; border-color: var(--background-modifier-border-focus, var(--border-focus-ring)) }
+:where([dir="rtl"]) :where(.bases-toolbar-menu select, .acs-sel) { padding: 0 8px 0 24px; background-position: 9px 50%, 13px 50% }
