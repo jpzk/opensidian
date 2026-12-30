@@ -138,6 +138,19 @@ One thread per running session; at most one run per session at a time.
   script and the texts as argv (model text is never AppleScript source),
   Windows = the in-app notice only. Sent from a helper thread, so a missing
   notification daemon never stalls the loop.
+- `web_search(query)` (websearch.rs, #731) is optional and OFF by default: it
+  is offered only while Settings › Agent › Web search holds the address of a
+  SearXNG server (`agentChat.webSearch.base`). Every search asks inline in every
+  mode, with the server and the exact query on the card and no "Always allow"
+  (the request has no grants; perm.rs refuses that answer). Allowed, Rust sends
+  one `GET <server>/search?q=<query>&format=json` through net.rs (offline
+  switch, https or loopback, no private address, no redirect, no key, no
+  cookie), at most 15 s (on Windows per network step) and 1 MiB. An empty or
+  too long query is refused without a card. The model controls only the value
+  of `q`.
+  Up to 10 hits come back as plain text, marked as text from the web.
+  Prompt injection: a hit can still try to steer the model, but each further
+  search and every write outside Auto edit needs the user's click.
 - The seam for §3: mcp-core's `DeniedHook` is set per call to `tools::Ask`
   with the call's own parsed arguments and a `Stop` that the run's cancel
   fires, so a pending inline permission ends at once on Stop.
@@ -342,6 +355,16 @@ Done.
   permission cards inline, error cards), the prompt box, the model picker
   (whitelist only; changes the session's model, stored in its frontmatter),
   Stop while running.
+- Mentions (#714): `[[` in the prompt box lists the files of the vault (`list_notes`, the canvases,
+  `qs_files`; hidden files are never listed). A pick writes `[[<vault path with extension>]]`, the
+  exact path the tools take (VaultPath). It is text: a mention reads nothing and grants nothing,
+  the tool policy and the permission cards decide as for any other path (`ui/agentcomplete.js`).
+- Saved prompts (#723, prompts.rs, docs/agent-prompts.md): `/` as the first word lists the notes
+  directly in `agent/prompts` (`agentchat_prompts`: name + first line). `agentchat_send` replaces
+  `/name` with the text of that note + the rest of the message, once, before it is stored: the
+  file, the chat and the model have the same text. The typed name is only compared with names of
+  the index and never becomes a path; the read is vaultfs (no symlink, 64 KB). No match = sent as
+  typed. It is a user message and grants nothing.
 - Leaving a session does not stop it.
 - Strings: Fluent, ids `agc-*` in every locale.
 - Implementation (item 7): `ui/agentchat.js` + `ui/agentchat.css`; tab `#stab-agent` (hidden

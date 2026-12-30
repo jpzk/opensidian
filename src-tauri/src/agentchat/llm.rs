@@ -359,7 +359,7 @@ pub fn complete(
         let mut sse = Sse::new();
         let mut turn = Turn::default();
         let mut streamed = false;
-        let req = Req { url: url.to_string(), key, body: Some(body.clone()) };
+        let req = Req { url: url.to_string(), key, body: Some(body.clone()), io_timeout_s: super::net::IO_TIMEOUT_S };
         let r = t.send(&req, cancel, &mut |chunk: &[u8]| {
             for ev in sse.feed(chunk)? {
                 if let Ev::Data(d) = ev {
