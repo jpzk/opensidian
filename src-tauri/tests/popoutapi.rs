@@ -215,3 +215,23 @@ fn what_is_on_the_screen_is_asked_of_the_window_it_is_in() {
         assert_eq!(ev(&c, js), want, "{js}");
     }
 }
+
+#[test]
+fn a_hidden_main_window_does_not_stop_size_changes_in_a_popout() {
+    let c = javascriptcore::Context::new();
+    ev(&c, STUB);
+    ev(&c, FRAMES);
+    ev(&c, r#"function mkRO(name) { return class { constructor(f) { this.f = f; this.n = name; } observe(e) { log.push(name + '+' + e.id); this.e = e; } unobserve(e) { log.push(name + '~' + e.id); } disconnect() { log.push(name + '-'); } }; }
+      window.ResizeObserver = mkRO('main'); var made = null; P1.ResizeObserver = class extends mkRO('p1') { constructor(f) { super(f); made = this; } }; 0"#);
+    ev(&c, &include_str!("../../ui/curdoc.js").replacen("const Cur = ", "var Cur = ", 1).replacen("Cur.track(window);", "0;", 1));
+    for (js, want) in [
+        ("Cur.join(P1); var n = 0, el = { id: 'x', ownerDocument: P1.document }, mainEl = { id: 'm', ownerDocument: document }; var ro = new ResizeObserver(function () { n++; }); ro.observe(el); ro.observe(mainEl); String(log)", "main+x,main+m"),
+        ("log = []; M.hide(true); String(log)", "p1+x"),                               // only what is in the pop-out
+        ("made.f([]); Cur.tell('tabs', null); [n, log].join()", "1,p1+x"),             // the callback comes, and nothing is watched twice
+        ("log = []; M.hide(false); String(log)", "p1-"),
+        ("log = []; M.hide(true); ro.disconnect(); String(log)", "p1+x,main-,p1-"),
+        ("log = []; M.hide(false); M.hide(true); String(log)", ""),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+}

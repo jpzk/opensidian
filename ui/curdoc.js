@@ -56,15 +56,40 @@ const Cur = (() => {
     own = window.requestAnimationFrame.bind(window); drop = window.cancelAnimationFrame.bind(window);
     window.requestAnimationFrame = f => { const id = ++last, q = { f }; wait.set(id, q); ask(id, q); return id; };
     window.cancelAnimationFrame = id => { const q = wait.get(id); if (!q) return drop(id); wait.delete(id); undo(q); };
-    document.addEventListener("visibilitychange", again);
+    document.addEventListener("visibilitychange", () => { again(); resize(); });
   };
   const eyes = new WeakMap(), looked = new Set();  // C.watch: element -> look again; the elements, weakly
   const look = () => { for (const r of [...looked]) { const el = r.deref(), f = el && eyes.get(el); if (f) f(); else looked.delete(r); } };
+  /* The same for sizes: while the main window is hidden its ResizeObserver is silent, also for an element in a pop-out.
+     Then the pop-out's own one watches that element as well. */
+  const sizers = new Set(), mine = new WeakMap();  // the observers, weakly; observer -> { f, els: its elements, weakly, by: window -> the second observer }
+  const cover = o => {
+    const m = mine.get(o);
+    if (document.hidden) for (const r of [...m.els]) {
+      const el = r.deref(), w = el && el.ownerDocument.defaultView;
+      if (!el) { m.els.delete(r); continue; }
+      if (!w || w === window || w.closed) continue;
+      if (!m.by.has(w)) m.by.set(w, { o: new w.ResizeObserver(e => m.f.call(o, e, o)), els: new WeakSet() });
+      const b = m.by.get(w);
+      if (!b.els.has(el)) { b.els.add(el); b.o.observe(el); }
+    } else { for (const b of m.by.values()) b.o.disconnect(); m.by.clear(); }
+  };
+  const resize = () => { for (const r of [...sizers]) { const o = r.deref(); if (o) cover(o); else sizers.delete(r); } };
+  if (typeof window !== "undefined" && typeof window.ResizeObserver === "function") window.ResizeObserver = class extends window.ResizeObserver {
+    constructor(f) { super(f); mine.set(this, { f, els: new Set(), by: new Map() }); if (sizers.size > 500) resize(); sizers.add(new WeakRef(this)); }
+    observe(el, opt) {
+      super.observe(el, opt);
+      mine.get(this).els.add(new WeakRef(el));
+      if (document.hidden) { cover(this); setTimeout(() => cover(this), 0); setTimeout(() => cover(this), 300); }   // later again: a view is built first and put into its window after
+    }
+    unobserve(el) { super.unobserve(el); const m = mine.get(this); for (const r of m.els) if (r.deref() === el) m.els.delete(r); for (const b of m.by.values()) { b.els.delete(el); b.o.unobserve(el); } }
+    disconnect() { super.disconnect(); const m = mine.get(this); m.els.clear(); for (const b of m.by.values()) b.o.disconnect(); m.by.clear(); }
+  };
 
   const C = {
     moved: [],                                     // f(): the user went to another window of the app
     seen: [],                                      // f(what, rec): "open" | "close" a pop-out (ui/popout.js record), "tabs" = tabs changed window
-    tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } look(); },
+    tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } look(); if (document.hidden) resize(); },
     rank: w => used.get(w) || 0,
     /* The browser process hands us one key at a time, the next one when we are done with the last. A close request
        does not queue behind them: it can arrive while keys the user pressed BEFORE it still wait there. So a close
