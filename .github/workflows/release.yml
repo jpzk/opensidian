@@ -69,7 +69,7 @@ on:
     tags: ['v*']
     # release branch v<ver>-release: builds and stages the DRAFT for tag v<ver>.
     # The tag itself is created by GitHub only when the operator publishes.
-    branches: ['v1.0-release']
+    branches: ['v1.0.1-release']
 
 permissions:
   contents: read

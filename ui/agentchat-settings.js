@@ -9,8 +9,9 @@
    a2) New chats (default model + refresh, default permission mode), then Advanced: e), b), c), d).
    b) models (whitelist, default, Fetch /models helper), c) system
    prompt (text + Reset, or a vault note), d) sessions folder (+ the offer to move existing sessions),
-   e) tools / permissions (MCP's rows over the Agent's OWN policy, one Save = one native window) and
-   the permanent grants made from chat, each revocable. */
+   e) tools / permissions (MCP's rows over the Agent's OWN policy, one change = one native window) and
+   the permanent grants made from chat, each revocable. Advanced starts folded (#710) and has no Save
+   button (#713): a press, or a field left, saves. */
 (() => {
   "use strict";
   const T = window.__TAURI__;   // captured at load: plugins/loader.js deletes window.__TAURI__ before any plugin runs
@@ -21,28 +22,77 @@
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
   const PANE = "agentchat";
   const open = () => typeof settingsOpen !== "undefined" && settingsOpen && typeof sPane !== "undefined" && sPane === PANE;
-  let R = null, err = "", busy = false, pol = null, fetched = {}, moveFrom = null, moveMsg = "", seq = 0;
+  let R = null, err = "", errAt = "", cur = null, curField = false, fetched = {}, moveFrom = null, moveMsg = "", seq = 0;
   // unsaved field text survives a redraw (a Fetch answer, another section's save)
   const keep = {};
   const keepV = (k, d) => (Object.prototype.hasOwnProperty.call(keep, k) ? keep[k] : d);
 
+  // a field saves when it is left, so its answer can arrive while the press that left it is still
+  // down: the redraw waits for the release, else that press would lose its button (not for a select: its
+  // list is a native menu that keeps the release)
+  let down = false, late = false;
+  const up = () => { down = false; if (late) { late = false; setTimeout(rebuild, 0); } };
+  document.addEventListener("pointerdown", ev => { down = ev.button === 0 && !(ev.target.closest && ev.target.closest("select")); }, true);
+  document.addEventListener("pointerup", up, true);
+  document.addEventListener("pointercancel", up, true);
+  window.addEventListener("blur", up);
+  // the control that has the focus, found again after a redraw (Tab from an autosaved field moves on)
+  const fkey = e => [e.tagName, e.dataset.acsin, e.dataset.acs, e.getAttribute("aria-label")].join("|");
+  const peers = (pg, k) => Array.from(pg.querySelectorAll("button,input,select,textarea,summary,[tabindex]")).filter(e => fkey(e) === k);
   function rebuild() {
     if (!open()) return;
+    if (down) { late = true; return; }
     const pg = document.getElementById("spage"); if (!pg) return;
-    const y = pg.scrollTop; build(pg); pg.scrollTop = y;
+    const y = pg.scrollTop, f = pg.contains(document.activeElement) ? document.activeElement : null;
+    const k = f && fkey(f), n = f ? peers(pg, k).indexOf(f) : -1, s = f && typeof f.selectionStart === "number" ? [f.selectionStart, f.selectionEnd] : null;
+    build(pg);
+    const g = n >= 0 ? peers(pg, k)[n] : null;
+    if (g) { g.focus({ preventScroll: true }); if (s) { try { g.setSelectionRange(s[0], s[1]); } catch (_) {} } }
+    pg.scrollTop = y;
   }
-  async function refresh() { R = await inv("agentchat_cfg_get"); pol = null; return R; }
+  async function refresh() { R = await inv("agentchat_cfg_get"); return R; }
   const msg = e => String(e && e.message || e);
-  // one call -> R (every write command returns the fresh report)
-  async function call(cmd, args, after) {
-    if (busy) return; busy = true; err = "";
-    try { const r = await inv(cmd, args); if (r && typeof r === "object" && !Array.isArray(r) && r.vault) { R = r; pol = null; } if (after) after(r); }
-    catch (e) { err = msg(e); console.error("[agentchat] " + cmd + ":", err); }
-    busy = false; seq++;
+  // one call at a time -> R (every write command returns the fresh report). A press while another
+  // press waits for its system window is dropped; the save of a field (`at` = its key) never is, and a
+  // press right after one waits for it. args may be a function: read when the call starts
+  async function call(cmd, args, after, at) {
+    while (cur) { if (!at && !curField) return; await cur; }
+    curField = !!at;
+    cur = (async () => {
+      await null;   // args may throw at once: `cur` must be set before it is cleared below
+      err = ""; errAt = "";
+      try {
+        const r = await inv(cmd, typeof args === "function" ? args() : args);
+        if (r && typeof r === "object" && !Array.isArray(r) && r.vault) R = r;
+        if (after) after(r);
+      } catch (e) { err = msg(e); errAt = at || ""; console.error("[agentchat] " + cmd + ":", err); }
+      cur = null; seq++;
+    })();
+    await cur;
     rebuild();
     try { if (window.__osAgentChat) window.__osAgentChat.refresh(); } catch (_) {}
   }
   const setCfg = (change, after) => call("agentchat_cfg_set", { change }, after);
+  // Advanced has no Save button (#713): a text field saves when it is left (Enter in a one-line field,
+  // Escape = Settings closes). Rust validates; a refused value stays in the field with the reason under
+  // it and nothing is stored, a value cancelled in the system window is redrawn as stored.
+  function autosave(i, k, cmd, changed, args, after) {
+    let sent = null;
+    const save = () => {
+      if (!Object.prototype.hasOwnProperty.call(keep, k) || sent === i.value) return;
+      if (!changed()) { delete keep[k]; if (errAt === k) { err = errAt = ""; rebuild(); } return; }
+      const v = sent = i.value;
+      call(cmd, args, r => { if (keep[k] === v) delete keep[k]; if (after) after(r); }, k);
+    };
+    i.oninput = () => { keep[k] = i.value; sent = null; };
+    i.onblur = () => { if (i.isConnected && document.activeElement !== i) save(); };   // not when only the window lost the focus
+    i.onkeydown = ev => {
+      if (ev.key === "Escape") return save();
+      ev.stopPropagation();
+      if (ev.key === "Enter" && i.tagName === "INPUT" && !ev.isComposing) { ev.preventDefault(); save(); }
+    };
+  }
+  const errRow = (info, k) => { if (err && errAt === k) { const e = el("div", "sdesc agenterr", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); e.setAttribute("role", "alert"); e.dataset.acserr = k; info.appendChild(e); } };
 
   function toggle(on, onclick, label) {
     const t = el("div", "sctl toggle live" + (on ? " on" : ""));
@@ -91,8 +141,8 @@
     return d ? d.endpoint : null;
   }
   async function fetchFor(ep) {
-    try { fetched[ep] = await inv("agentchat_models_fetch", { endpoint: ep }); err = ""; }
-    catch (e) { err = msg(e); }
+    try { fetched[ep] = await inv("agentchat_models_fetch", { endpoint: ep }); err = errAt = ""; }
+    catch (e) { err = msg(e); errAt = ""; }
     seq++; rebuild();
   }
   // pick endpoint `ep` as the active one: its first whitelisted model becomes the default; with none
@@ -229,8 +279,8 @@
     const di = input("mname", "", tr("acs-model-name", "Display name"));
     const fb = btn(tr("acs-fetch", "Fetch /models"), "", async () => {
       const ep = sel.value;
-      try { fetched[ep] = await inv("agentchat_models_fetch", { endpoint: ep }); err = ""; }
-      catch (e) { err = msg(e); }
+      try { fetched[ep] = await inv("agentchat_models_fetch", { endpoint: ep }); err = errAt = ""; }
+      catch (e) { err = msg(e); errAt = ""; }
       seq++; rebuild();
     }, "fetch");
     const add = btn(tr("acs-add", "Add"), "mod-cta", () => {
@@ -242,16 +292,17 @@
     if (fetched[sel.value]) info.appendChild(el("div", "sdesc", tr("acs-fetched", "Models offered: " + n, { n: String(n) })));
   }
 
-  /* c) system prompt: the editable text (shipped default + Reset) or a vault note. The tool schemas are
-     added by Rust and are not part of this text */
+  /* c) system prompt: the editable text (shipped default + Reset) or a vault note, saved as picked or
+     left (#713). The tool schemas are added by Rust and are not part of this text */
   function prompt(pg) {
     const card = section(pg, "acs-sec-prompt", "System prompt");
-    const p = R.prompt || {};
-    const mode = keepV("pmode", p.mode || "text");
+    const p = R.prompt || {}, mode = p.mode || "text";
+    // the stored prompt with `o` on top (read when it is sent, not when the page was drawn)
+    const put = o => { const c = R.prompt || {}; return { change: { prompt: { mode: c.mode || "text", text: c.custom ? c.text : null, note: c.note, ...o } } }; };
     let [r] = row(card, tr("acs-prompt-source", "Source"), tr("acs-prompt-note-tools", "The app adds the tool descriptions itself; they are not part of this text."));
     const seg = el("div", "sctl agentmodeseg"); seg.setAttribute("role", "radiogroup");
     for (const [v, id, en] of [["text", "acs-prompt-text", "Text"], ["note", "acs-prompt-vault", "Vault note"]]) {
-      const b = btn(tr(id, en), v === mode ? "acc" : "", () => { keep.pmode = v; rebuild(); }, "pmode-" + v);
+      const b = btn(tr(id, en), v === mode ? "acc" : "", () => { if (v !== mode) call("agentchat_cfg_set", () => put({ mode: v })); }, "pmode-" + v);
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === mode ? "true" : "false");
       seg.appendChild(b);
     }
@@ -259,29 +310,29 @@
     if (mode === "note") {
       let info; [r, info] = row(card, tr("acs-prompt-path", "Note"), tr("acs-prompt-path-desc", "A missing note uses the default prompt and shows a warning in the chat."));
       const ni = input("pnote", p.note || "agent/SYSTEM.md", tr("acs-prompt-path", "Note"));
-      info.appendChild(ctl(ni, btn(tr("acs-save", "Save"), "mod-cta", () => setCfg({ prompt: { mode: "note", text: p.custom ? p.text : null, note: ni.value.trim() } }, () => { delete keep.pmode; delete keep.pnote; }), "psave")));
+      autosave(ni, "pnote", "agentchat_cfg_set", () => ni.value.trim() !== ((R.prompt || {}).note || ""), () => put({ note: ni.value.trim() }));
+      info.appendChild(ctl(ni)); errRow(info, "pnote");
       return;
     }
     const [, info] = row(card, null, p.custom ? tr("acs-prompt-custom", "Edited.") : tr("acs-prompt-default", "The default prompt."));
     const ta = el("textarea", "acs-prompt"); ta.rows = 8; ta.spellcheck = false; ta.style.width = "100%";
     ta.value = keepV("ptext", p.text || ""); ta.dataset.acsin = "ptext"; ta.setAttribute("aria-label", tr("acs-sec-prompt", "System prompt"));
-    ta.oninput = () => { keep.ptext = ta.value; };
-    ta.onkeydown = ev => { if (ev.key !== "Escape") ev.stopPropagation(); };
-    info.appendChild(ta);
-    info.appendChild(ctl(
-      btn(tr("acs-save", "Save"), "mod-cta", () => setCfg({ prompt: { mode: "text", text: ta.value === p.defaultText ? null : ta.value, note: p.note } }, () => { delete keep.pmode; delete keep.ptext; }), "psave"),
-      btn(tr("acs-prompt-reset", "Reset to default"), "", () => setCfg({ prompt: { mode: "text", text: null, note: p.note } }, () => { delete keep.pmode; delete keep.ptext; }), "preset")));
+    autosave(ta, "ptext", "agentchat_cfg_set", () => ta.value !== ((R.prompt || {}).text || ""), () => put({ text: ta.value === (R.prompt || {}).defaultText ? null : ta.value }));
+    info.appendChild(ta); errRow(info, "ptext");
+    info.appendChild(ctl(btn(tr("acs-prompt-reset", "Reset to default"), "", () => call("agentchat_cfg_set", () => put({ text: null }), () => { delete keep.ptext; }), "preset")));
   }
 
-  /* d) sessions folder: new sessions go here; after a change the page offers to move the old ones */
+  /* d) sessions folder: new sessions go here; after a change the page offers to move the old ones.
+     Plus "own session files" (on = asked natively by Rust) */
   function folder(pg) {
     const card = section(pg, "acs-sec-folder", "Sessions folder");
     const [, info] = row(card, null, tr("acs-folder-desc", "Each chat is saved as a note in this folder."));
     const fi = input("folder", R.folder || "agent", tr("acs-sec-folder", "Sessions folder"));
-    info.appendChild(ctl(fi, btn(tr("acs-save", "Save"), "mod-cta", () => {
-      const from = R.folder;
-      setCfg({ folder: fi.value.trim() }, r => { delete keep.folder; if (r && r.folder && r.folder !== from) { moveFrom = from; moveMsg = ""; } });
-    }, "fsave")));
+    let from = null;
+    autosave(fi, "folder", "agentchat_cfg_set", () => fi.value.trim() !== (R.folder || "agent"),
+      () => { from = R.folder; return { change: { folder: fi.value.trim() } }; },
+      r => { if (r && r.folder && r.folder !== from) { moveFrom = from; moveMsg = ""; } });
+    info.appendChild(ctl(fi)); errRow(info, "folder");
     if (moveFrom) {
       const [r] = row(card, tr("acs-move-q", "Move the existing sessions from " + moveFrom + "?", { name: moveFrom }), null);
       r.dataset.acs = "moveoffer";
@@ -292,73 +343,61 @@
         btn(tr("acs-move-no", "Leave them"), "", () => { moveFrom = null; rebuild(); }, "moveno")));
     }
     if (moveMsg) row(card, null, moveMsg);
+    const [r] = row(card, tr("acs-own", "Let the Agent write its session files"), tr("acs-own-desc", "Off: the Agent's tools cannot change the chats in the sessions folder."));
+    r.dataset.acspol = "own"; r.appendChild(toggle(!!R.ownFiles, () => setCfg({ ownFiles: !R.ownFiles }), tr("acs-own", "Let the Agent write its session files")));
   }
 
   /* e) tools / permissions: MCP's rows (Read all / Write all, mode, tools, commands, folders) over the
-     Agent's own policy. One Save = one batch = one native window (Rust shows before -> after). Plus
-     "own session files" and the grants made from chat (revoke = written directly: it narrows) */
+     Agent's own policy. No Save button (#713): one press, or a folder list left, = one change = one
+     native window (Rust shows before -> after; Cancel changes nothing and the row is redrawn as stored).
+     Then the grants made from chat (revoke = written directly: it narrows) */
   const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
   const lines = s => s.split("\n").map(x => x.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-  function polDraft(P) {
-    const a = P.access || {};
-    return { read: !!a.read, write: !!a.write, mode: P.mode, toolsOff: new Set(P.toolsOff || []), commands: new Set(P.commands || []),
-      include: (P.include || []).join("\n"), exclude: (P.exclude || []).join("\n") };
-  }
-  function polBatch(P, d) {
-    const out = [], a = P.access || {};
-    if (d.read !== !!a.read || d.write !== !!a.write) out.push({ access: { read: d.read || d.write, write: d.write } });
-    if (d.mode !== P.mode) out.push({ mode: d.mode });
-    const off0 = new Set(P.toolsOff || []);
-    for (const t of P.tools || []) if (off0.has(t.name) !== d.toolsOff.has(t.name)) out.push({ tool: t.name, on: !d.toolsOff.has(t.name) });
-    const c0 = new Set(P.commands || []);
-    if (c0.size !== d.commands.size || [...c0].some(x => !d.commands.has(x))) out.push({ commands: [...d.commands] });
-    const inc = lines(d.include), exc = lines(d.exclude);
-    if (!same(inc, P.include || []) || !same(exc, P.exclude || [])) out.push({ include: inc, exclude: exc });
-    return out;
-  }
+  const policy = () => (R && R.policy) || {};
+  const setPol = change => call("agentchat_policy_set", { change });
   function tools(pg) {
-    const P = R.policy || {};
-    if (!pol) pol = polDraft(P);
-    const d = pol, rd = f => () => { f(); rebuild(); };
+    const P = policy(), a = P.access || {}, off = new Set(P.toolsOff || []), cmds = new Set(P.commands || []);
     let card = section(pg, "agent-section-tools", "Tools");
-    row(card, null, tr("acs-tools-desc", "What the Agent may do in this vault: the same settings as MCP, kept separately. Save asks in a system window."));
+    row(card, null, tr("acs-tools-desc1", "What the Agent may do in this vault: the same settings as MCP, kept separately. A system window asks before each change."));
     let [r] = row(card, tr("agent-read-all", "Read all"), tr("acs-read-desc", "The Agent may read the notes of this vault."));
-    r.dataset.acspol = "read"; r.appendChild(toggle(d.read, rd(() => { d.read = !d.read; if (!d.read) d.write = false; }), tr("agent-read-all", "Read all")));
+    r.dataset.acspol = "read"; r.appendChild(toggle(!!a.read, () => setPol({ access: a.read ? { read: false, write: false } : { read: true, write: !!a.write } }), tr("agent-read-all", "Read all")));
     [r] = row(card, tr("agent-write-all", "Write all"), tr("acs-write-desc", "The Agent may also edit the notes of this vault."));
-    r.dataset.acspol = "write"; r.appendChild(toggle(d.write, rd(() => { d.write = !d.write; if (d.write) d.read = true; }), tr("agent-write-all", "Write all")));
+    r.dataset.acspol = "write"; r.appendChild(toggle(!!a.write, () => setPol({ access: { read: true, write: !a.write } }), tr("agent-write-all", "Write all")));
     [r] = row(card, tr("agent-mode", "Access mode"), tr("agent-mode-desc", "Read, Suggest edits for your review, or Edit directly."));
     const seg = el("div", "sctl agentmodeseg"); seg.setAttribute("role", "radiogroup");
     for (const [v, id, en] of MODES) {
-      const b = btn(tr(id, en), v === d.mode ? "acc" : "", rd(() => { d.mode = v; }), "polmode-" + v);
-      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === d.mode ? "true" : "false"); seg.appendChild(b);
+      const b = btn(tr(id, en), v === P.mode ? "acc" : "", () => { if (v !== P.mode) setPol({ mode: v }); }, "polmode-" + v);
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === P.mode ? "true" : "false"); seg.appendChild(b);
     }
     r.appendChild(seg);
+    // Read all off for the whole vault (served false, #717: the default) = every vault tool is off in
+    // Rust whatever its own switch says, so the rows show off and take no press until Read all is on
+    const none = P.served === false;
     for (const t of P.tools || []) {
+      const on = !none && !off.has(t.name);
       [r] = row(card, t.name, null); r.dataset.acstool = t.name;
-      r.appendChild(toggle(!d.toolsOff.has(t.name), rd(() => { if (d.toolsOff.has(t.name)) d.toolsOff.delete(t.name); else d.toolsOff.add(t.name); }), t.name));
+      const g = toggle(on, () => { if (!none) setPol({ tool: t.name, on: !on }); }, t.name);
+      if (none) { r.classList.add("acs-off"); g.setAttribute("aria-disabled", "true"); g.tabIndex = -1; }
+      r.appendChild(g);
     }
     card = section(pg, "agent-section-commands", "Allowed commands");
     for (const id of P.safeCommands || []) {
       [r] = row(card, id, null); r.dataset.acscmd = id;
-      r.appendChild(toggle(d.commands.has(id), rd(() => { if (d.commands.has(id)) d.commands.delete(id); else d.commands.add(id); }), id));
+      r.appendChild(toggle(cmds.has(id), () => setPol({ commands: cmds.has(id) ? [...cmds].filter(x => x !== id) : [...cmds, id] }), id));
     }
     card = section(pg, "agent-section-folders", "Folders");
     for (const [k, id, en, did, den] of [["include", "agent-include", "Only these folders", "agent-include-desc", "One folder per line. Empty = the whole vault."],
       ["exclude", "agent-exclude", "Never these folders", "agent-exclude-desc", "One folder per line. Wins over the list above."]]) {
       const [, inf] = row(card, tr(id, en), tr(did, den));
-      const t = el("textarea", "agentfolders"); t.rows = 3; t.value = d[k]; t.spellcheck = false; t.style.width = "100%"; t.dataset.acsin = k;
-      t.oninput = () => { d[k] = t.value; };
-      t.onkeydown = ev => { if (ev.key !== "Escape") ev.stopPropagation(); };
-      inf.appendChild(t);
+      const t = el("textarea", "agentfolders"); t.rows = 3; t.spellcheck = false; t.style.width = "100%"; t.dataset.acsin = k;
+      t.value = keepV(k, (P[k] || []).join("\n")); t.setAttribute("aria-label", tr(id, en));
+      autosave(t, k, "agentchat_policy_set", () => !same(lines(t.value), policy()[k] || []), () => {
+        const Q = R.policy;   // no report (pane just reopened) = throw: never send an empty list for the other field
+        return { change: { include: Q.include || [], exclude: Q.exclude || [], [k]: lines(t.value) } };
+      });
+      inf.appendChild(t); errRow(inf, k);
     }
-    card = section(pg, "acs-sec-save", "Save permissions");
-    [r] = row(card, null, tr("agent-save-desc", "Saves the changes above. A system window asks first."));
-    r.appendChild(ctl(
-      btn(tr("agent-save", "Save"), "mod-cta", () => { const b = polBatch(P, d); if (!b.length) { pol = null; return rebuild(); } call("agentchat_policy_set", { change: { batch: b } }); }, "polsave"),
-      btn(tr("agent-discard", "Discard"), "", () => { pol = null; rebuild(); }, "poldiscard")));
-    [r] = row(card, tr("acs-own", "Let the Agent write its session files"), tr("acs-own-desc", "Off: the Agent's tools cannot change the chats in the sessions folder."));
-    r.dataset.acspol = "own"; r.appendChild(toggle(!!R.ownFiles, () => setCfg({ ownFiles: !R.ownFiles }), tr("acs-own", "Let the Agent write its session files")));
 
     card = section(pg, "acs-sec-grants", "Always allowed from chat");
     row(card, null, tr("acs-grants-desc", "Answers of \"Always allow\" in a chat. Revoke to be asked again."));
@@ -381,10 +420,10 @@
       return;
     }
     if (!R.enabled) { pg.appendChild(el("div", "sempty", tr("acs-off", "The Agent core plugin is off for this vault."))); return; }
-    if (err) { const e = el("div", "sdesc agenterr acs-err", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); pg.appendChild(e); }
+    if (err && !errAt) { const e = el("div", "sdesc agenterr acs-err", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); pg.appendChild(e); }
     endpoints(pg); newChats(pg);
-    // Advanced (open unless folded; the fold is kept across redraws): the tool policy, the model whitelist, the prompt, the sessions folder
-    const adv = el("details", "agentadv acs-adv"); adv.open = keep.advOpen !== false; adv.ontoggle = () => { keep.advOpen = adv.open; };
+    // Advanced (folded each time the pane is opened, #710; the fold is kept across redraws): the tool policy, the model whitelist, the prompt, the sessions folder
+    const adv = el("details", "agentadv acs-adv"); adv.open = keep.advOpen === true; adv.ontoggle = () => { keep.advOpen = adv.open; };
     adv.dataset.acs = "advanced"; adv.appendChild(el("summary", "ssec acs-advsum", tr("agent-advanced", "Advanced"))); pg.appendChild(adv);
     tools(adv); models(adv); prompt(adv); folder(adv);
     if (typeof updateTitle === "function") updateTitle();
@@ -405,7 +444,12 @@
 
   Object.defineProperty(window, "__osAgentChatSettings", { writable: false, configurable: false, value: Object.freeze({
     pane: PANE,
-    build: pg => { R = null; err = ""; pol = null; moveFrom = null; moveMsg = ""; build(pg); },
+    build: pg => {
+      R = null; err = errAt = ""; moveFrom = null; moveMsg = "";
+      // opened anew: Advanced folded, its fields as stored
+      for (const k of ["advOpen", "ptext", "pnote", "folder", "include", "exclude"]) delete keep[k];
+      build(pg);
+    },
     tok,
   }) });
 })();

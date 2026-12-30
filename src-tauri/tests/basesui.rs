@@ -569,6 +569,29 @@ await test("UI-9 + UI-31 Configure view: Name prefilled + preselected; Layout of
   El.prototype.select = sel0;
   await v.onClose();
 });
+// not counted in __n: #751 adds a counted test here too, and two equal count changes would merge silently
+const uncounted = async (name, f) => { try { await f(); } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } };
+await uncounted("#750 a view without `order` (a new base) shows its file name column as checked; adding one sends only that column", async () => {
+  const conf = { doc: { views: [{ type: "table", name: "Table" }] }, viewIx: 0, view: "Table", groups: null,
+    props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.status", name: "status", type: "text" }] };
+  const extra = (cmd, a) => {
+    if (cmd === "bases_view_conf") return JSON.parse(JSON.stringify(conf));
+    if (cmd === "bases_edit") return { bytesWritten: 9, refused: null, dropped: null, error: null, def: null };
+  };
+  const { B, log } = mkBases(backend(30), {}, false, extra);
+  const v = B.plugin.views.bases({ updateHeader() {} });
+  v.tableHost.clientHeight = 600;
+  await v.setState({ file: "Untitled.base" });
+  await settle();
+  const menu = () => document.body.children.find(c => c._cls.has("bases-toolbar-menu"));
+  const edits = () => log.filter(l => l[0] === "bases_edit").map(l => l[1].op);
+  v.tbItems.properties._btn.fire("click"); await settle();
+  const rows = menu().byClass("suggestion-item");
+  eq(rows.map(e => [e.dataset.prop, e.all(x => x.tagName === "INPUT" && x.type === "checkbox")[0].checked]), [["file.name", true], ["note.status", false]], "checked rows");
+  rows[1].byClass("bases-toolbar-menu-item-info")[0].fire("click"); await settle();
+  eq(edits(), [{ kind: "addColumn", view: { index: 0, name: "Table" }, id: "status" }], "one addColumn");
+  await v.onClose();
+});
 __done = true;
 })().catch(e => { __fails.push("harness: " + e); __done = true; });
 "###;
