@@ -8466,8 +8466,7 @@ function fileRow(p, depth) {
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu (goal fh098 FR-ENTRY-05)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else if (bsOpens(p)) openBase(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;
-  if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
+  row.onauxclick = e => { const f = e.button === 1 && fmOpener(p); if (f) { e.preventDefault(); f(p, e); } };   // middle = new tab; #628: asked per click, a drawing row outlives an Excalidraw on/off
   return row;
 }
 
@@ -9208,7 +9207,6 @@ function cmdMoveFile() {
 // .active highlight. R20: treeHighlight() is the zero-IPC half (tab switch /
 // focus change); refreshTree() re-lists the vault (watcher, create, rename).
 let treeSig = "", treeRows = new Map(), treeActive = null;
-let exTreeOn = false;                    // excal-ux B1: was the Excalidraw core plugin serving at the last listing (refreshTree)
 let treeOthers = [];                     // excal-ux B2: the non-note, non-canvas files the explorer lists (a rename checks a taken name against it)
 /* goal cvf-filecards CVR-B-037 (seam, coordinator grant 2026-10-26; cvf-media reuses it): a canvas file card that is the
    lone selection makes ITS file the active file while its board tab is the one showing — the explorer highlights its
@@ -9241,11 +9239,9 @@ function treeHighlight() {
 }
 async function refreshTree() {
   const mediaP = inv("canvas_io", { op: "media", path: "" }).catch(() => []);   // goal cv-journeys: audio / video rows, in parallel
-  const extraP = inv("tree_extra_files").catch(() => []);   // #485: "Detect all file extensions" on = every other file too (stock)
-  // goal excal-ux B1: plain drawings are listed while the Excalidraw core plugin serves them (off = a type nothing
-  // opens, as .canvas with Canvas off); a row opens the core view (fileRow)
-  exTreeOn = excalOn();
-  const excalP = exTreeOn ? inv("excal_io", { op: "list" }).catch(() => []) : Promise.resolve([]);
+  const extraP = inv("tree_extra_files").catch(() => []);   // .txt and .excalidraw always (#628, stock); #485: "Detect all file extensions" on = every other file too
+  // plain drawings (excal-ux B1) are among them whether or not the Excalidraw core plugin is on (#628, stock lists the
+  // file type without it); a row opens the core view while it is on (fileRow, fmOpener)
   // goal bases-p2 BASES-UI-5: .base files are listed (BASE tag) while the Bases core plugin is on
   bsTreeOn = basesOn();
   const basesP = bsTreeOn ? inv("bases_list").catch(() => []) : Promise.resolve([]);
@@ -9264,9 +9260,8 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const excals = await excalP;
   const bss = await basesP;
-  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : []), ...(Array.isArray(bss) ? bss : [])])];
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(bss) ? bss : [])])];
   treeOthers = others;
   if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
@@ -10441,7 +10436,7 @@ let EXCAL = null;
           im.src = url;
         }),
         notify: m => say(m, "excalidraw"),
-        changed: () => { updateTitle(); exRibbonSync(); if (excalOn() !== exTreeOn) refreshTree().catch(() => {}); },   // excal-ux B1: on/off re-lists the drawings
+        changed: () => { updateTitle(); exRibbonSync(); },   // #628: drawings are listed with the plugin off too
         // goal excal-settings: Settings > Core plugins > Excalidraw (settings.js, <vault>/.obsidian/excalidraw.json)
         cfg: {
           get: k => (window.__osExcalCfg ? __osExcalCfg.get(k) : undefined),

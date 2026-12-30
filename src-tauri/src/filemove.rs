@@ -419,13 +419,23 @@ pub(crate) fn move_file_in(root: &Path, ix: &mut Index, old: &str, new: &str, up
     Ok(plan.len())
 }
 
-/// the explorer's extra rows: every file that is neither a note nor a canvas while "Detect all file
-/// extensions" (showUnsupportedFiles) is on — stock then lists .json/.txt/.csv/unknown files too; else none
+/// #628: the plain file types the explorer lists with an EMPTY app.json, as stock 1.15.0 does (black box, harness
+/// recon/explorer-sort dumps r4: notes.txt, draw.excalidraw). The third one, .base, comes from bases_list while the
+/// Bases core plugin is on (its default); notes, canvases, images, PDFs, audio and video have their own lists.
+const LISTED_EXTS: [&str; 2] = ["txt", "excalidraw"];
+fn listed_by_default(p: &str) -> bool {
+    leaf(p).rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && LISTED_EXTS.iter().any(|x| ext.eq_ignore_ascii_case(x)))
+}
+
+/// the explorer's extra rows: .txt and .excalidraw always (#628); with "Detect all file extensions"
+/// (showUnsupportedFiles) on every file that is neither a note nor a canvas — stock then lists .json/.csv/unknown
+/// files too
 pub(crate) fn extra_files_in(root: &Path) -> Vec<String> {
-    if !crate::app_bool_in(root, "showUnsupportedFiles") {
-        return Vec::new();
-    }
-    vault_files(root).into_iter().filter(|p| !is_md(p) && !p.to_ascii_lowercase().ends_with(".canvas")).collect()
+    let all = crate::app_bool_in(root, "showUnsupportedFiles");
+    vault_files(root)
+        .into_iter()
+        .filter(|p| !is_md(p) && !p.to_ascii_lowercase().ends_with(".canvas") && (all || listed_by_default(p)))
+        .collect()
 }
 
 /// #611 "Make a copy" for every file type (stock 1.13.7 shows it on every file row): the copy's name is
@@ -552,6 +562,32 @@ mod tests {
         assert_eq!(ix.images(), ["b.png"]);
         ix.move_image("b.png", "b.txt");            // renamed away from one: gone
         assert!(ix.images().is_empty());
+    }
+
+    /// #628: an empty (or missing) app.json lists .txt and .excalidraw; every other type still needs
+    /// showUnsupportedFiles, and hidden files are never listed
+    #[test]
+    fn i628_txt_and_excalidraw_are_listed_by_default() {
+        let root = std::env::temp_dir().join(format!("opensidian-list628-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("ties")).unwrap();
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for f in ["Note.md", "sketch.excalidraw.md", "board.canvas", "notes.txt", "ties/UP.TXT", "draw.excalidraw", "data.json",
+                  "table.csv", "Makefile", "txt", "a.txt.bak", ".txt", ".hidden.txt", ".obsidian/x.txt"] {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        let want = ["draw.excalidraw", "notes.txt", "ties/UP.TXT"];
+        assert_eq!(extra_files_in(&root), want, "no app.json");
+        for cfg in ["{}", "{\"showUnsupportedFiles\":false}", "not json"] {
+            std::fs::write(root.join(".obsidian/app.json"), cfg).unwrap();
+            assert_eq!(extra_files_in(&root), want, "{cfg}");
+        }
+        std::fs::write(root.join(".obsidian/app.json"), "{\"showUnsupportedFiles\":true}").unwrap();
+        assert_eq!(
+            extra_files_in(&root),
+            ["Makefile", "a.txt.bak", "data.json", "draw.excalidraw", "notes.txt", "table.csv", "ties/UP.TXT", "txt"]
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

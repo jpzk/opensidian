@@ -2986,7 +2986,8 @@ fn move_file(v: State<Vault>, old: String, new: String) -> Result<usize, String>
     })())
 }
 
-/// #485: the explorer rows "Detect all file extensions" adds (filemove::extra_files_in)
+/// the explorer rows of the other files: .txt and .excalidraw always (#628), every type with "Detect all file
+/// extensions" on (#485) (filemove::extra_files_in)
 #[tauri::command]
 fn tree_extra_files(v: State<Vault>) -> Vec<String> {
     cur_vault(&v).map(|r| filemove::extra_files_in(&r)).unwrap_or_default()
