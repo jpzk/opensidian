@@ -764,7 +764,6 @@ menu-delete-stopped = Löschen abgebrochen:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Gelöscht. Ordner mit Dateien, die diese App nicht auflistet, wurden behalten:
 menu-move-stopped = Verschieben abgebrochen:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Verschoben. Ordner mit Dateien, die diese App nicht auflistet, wurden behalten:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Nicht gelöscht: Diese App kann diese Dateien nicht löschen:
 menu-not-in-this-vault = Nicht in diesem Vault:
 menu-remove-bookmark = Lesezeichen entfernen
 menu-select-one-item-to-rename-it = Wähle ein einzelnes Element zum Umbenennen
