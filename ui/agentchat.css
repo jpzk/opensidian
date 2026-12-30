@@ -57,6 +57,10 @@
 #pane-agent .agc-foot { margin: 4px 8px 8px; padding: 8px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock. #722: it spans the vault bar below it (style.css #vbar, 8px side insets): left edge = the vault switcher, right edge = the Settings gear button, its text on the 16px line of the folder icon and the chat text */
 #pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: auto; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
 #pane-agent .agc-input::placeholder { color: var(--text-faint, var(--text-muted)) }
+/* #712: never a scrollbar in the prompt. It scrolls (wheel, caret, touch) only once its text is past max-height: agentchat.js fitInput sets .agc-over */
+#pane-agent .agc-input { scrollbar-width: none; overflow-x: hidden; overflow-wrap: anywhere }   /* overflow-y alone leaves overflow-x at auto: the empty prompt slid sideways under a horizontal bar */
+#pane-agent .agc-input::-webkit-scrollbar { display: none }
+#pane-agent .agc-input:not(.agc-over) { overflow-y: hidden }
 #pane-agent .agc-frow { display: flex; align-items: center; gap: 6px }
 #pane-agent .agc-model { flex: 1; min-width: 0; font-size: 12px }
 #pane-agent .agc-send, #pane-agent .agc-stop { border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; display: flex; background: var(--interactive-accent); color: var(--text-on-accent, #fff) }
