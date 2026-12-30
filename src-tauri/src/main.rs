@@ -5566,7 +5566,7 @@ async fn pick_folder(win: tauri::Window, title: Option<String>, start: Option<St
         }
         let slot = Slot;
         let owner = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-        let title = pick_title(title.as_deref()).to_string();
+        let title = pick_title(title.as_deref());
         let tainted = security::REALM_PLUGIN.load(std::sync::atomic::Ordering::SeqCst);
         let start = start.filter(|s| !tainted && pick_start_ok(s));
         let r = tauri::async_runtime::spawn_blocking(move || pick_win::pick_folder(owner, title, start)).await.map_err(|e| e.to_string());
@@ -5580,14 +5580,11 @@ async fn pick_folder(win: tauri::Window, title: Option<String>, start: Option<St
     }
 }
 
-/// 05-F1: the folder dialog's title, from the page's two fixed strings only
+/// 05-F1: the folder dialog's title, from the page's two fixed strings only, in any language we ship
 #[cfg(any(windows, test))]
-fn pick_title(t: Option<&str>) -> &'static str {
-    match t {
-        Some("Choose where to create the vault") => "Choose where to create the vault",
-        Some("Open folder as vault") => "Open folder as vault",
-        _ => "Choose a folder",
-    }
+fn pick_title(t: Option<&str>) -> String {
+    let ours = |t: &str| i18n::LANGS.iter().any(|l| ["intro-dlg-create", "intro-dlg-open"].iter().any(|id| i18n::tr(l.0, id, &[]) == t));
+    t.filter(|t| ours(t)).unwrap_or("Choose a folder").to_string()
 }
 
 /// 05-F1 / 08-F5, lexical half: `X:\...` with nothing a shell parser would read as a network,
@@ -18615,6 +18612,8 @@ mod tests {
         assert_eq!(pick_title(Some("Choose where to create the vault")), "Choose where to create the vault");
         assert_eq!(pick_title(Some("Opensidian: re-select your vault to finish the update")), "Choose a folder");
         assert_eq!(pick_title(None), "Choose a folder");
+        assert_eq!(pick_title(Some("Ordner als Tresor öffnen")), "Ordner als Tresor öffnen", "the same two strings in a language we ship");
+        assert_eq!(pick_title(Some("Ordner als Tresor öffnen!")), "Choose a folder");
         let src = include_str!("main.rs");
         let f = &src[src.find(concat!("async fn ", "pick_folder(")).unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];

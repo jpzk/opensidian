@@ -58,7 +58,7 @@ fn ctx() -> javascriptcore::Context {
     };
     run(r##"
       var LOG = [], FAIL = null, CLOSED = [];
-      var I18N = { m: function (s) { return s; } };
+      var I18N = { m: function (s) { return s; }, err: function (e) { return String((e && e.message) || e); } };
       function inv(cmd, a) {
         a = a || {};
         if (cmd === "list_folders") return Promise.resolve(["dir", "dir/sub"]);

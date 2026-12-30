@@ -128,7 +128,7 @@ const KC = (() => {
       if (kind === "del") {
         busy = true;
         try { await call("delete", { id }); closeForm(); changed(); await refresh(); }
-        catch (e) { busy = false; fail("backend", errText(e)); const [s, w] = classify(e); if (s !== "error") { st = s; why = w; paint(); } }
+        catch (e) { busy = false; fail("backend", I18N.err(e)); const [s, w] = classify(e); if (s !== "error") { st = s; why = w; paint(); } }
         return;
       }
       const sid = kind === "add" ? idIn.value.trim() : id;
@@ -138,7 +138,7 @@ const KC = (() => {
       busy = true;
       const value = valIn.value; valIn.value = "";   // out of the DOM before the round trip
       try { await call("set", { id: sid, value }); closeForm(); changed(); await refresh(); }
-      catch (e) { busy = false; fail("backend", errText(e)); const [s, w] = classify(e); if (s !== "error") { st = s; why = w; paint(); } }
+      catch (e) { busy = false; fail("backend", I18N.err(e)); const [s, w] = classify(e); if (s !== "error") { st = s; why = w; paint(); } }
     };
     if (kind === "del") {
       card.append(el("div", "kc-mtitle", "Delete secret"),

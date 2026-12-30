@@ -145,7 +145,7 @@
       else nv = v == null ? null : M.coerce(ty, typeof v === "string" ? v : String(v));
       if (nv !== undefined && M.fits(ty, nv)) setValue(cm, row.key, ty, nv);
     }
-    try { await Props.setType(row.key, ty); } catch (e) { notice(I18N.t("err-props", { err: String(e && e.message || e) })); }
+    try { await Props.setType(row.key, ty); } catch (e) { notice(I18N.t("err-props", { err: I18N.err(e) })); }
   }
 
   // ---- suggester: a .suggestion-container under the input, own DOM (no native popup) ----
@@ -733,7 +733,7 @@
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
     for (const t of types) item((t === ty ? "✓ " : "") + TYPE_LABEL[t], async () => {
       if (t === ty) return;
-      try { await Props.setType(p.name, t); } catch (e) { notice(I18N.t("err-props", { err: String(e && e.message || e) })); }
+      try { await Props.setType(p.name, t); } catch (e) { notice(I18N.t("err-props", { err: I18N.err(e) })); }
       hooks.refresh();
     }, TYPE_ICON[t]);
     m.appendChild(el("div", "sep"));

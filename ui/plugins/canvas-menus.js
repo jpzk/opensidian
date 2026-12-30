@@ -114,7 +114,7 @@
     if (app.vault.getAbstractFileByPath(path)) { notify(c, I18N.t("cv-exists-pick", { path })); return; }
     if (c.nodes.get(n.id) !== n || n.data.type !== "text") return;
     try { await app.vault.create(path, n.data.text); }
-    catch (e) { notify(c, I18N.t("cv-not-created", { path, err: String((e && e.message) || e) })); return; }
+    catch (e) { notify(c, I18N.t("cv-not-created", { path, err: I18N.err(e) })); return; }
     if (c.nodes.get(n.id) !== n) return;
     const d = n.data;
     delete d.text; d.type = "file"; d.file = path;
@@ -366,7 +366,7 @@
           const d = C(c) && C(c).ctx.deps;
           if (d && typeof d.mediaMoved === "function") await d.mediaMoved(old, to);
         }
-      } catch (e) { notify(c, I18N.t("cv-not-renamed", { path: old, err: String((e && e.message) || e) })); return; }
+      } catch (e) { notify(c, I18N.t("cv-not-renamed", { path: old, err: I18N.err(e) })); return; }
       relink(c, old, to);
     });
   }
@@ -378,7 +378,7 @@
     dirs.delete(here || "/");
     picker(c, "move", I18N.t("cv-move-to", { name: f.name }), [...dirs].sort(), s => s, async s => {
       const to = (s === "/" ? "" : s + "/") + f.name;
-      try { await app.fileManager.renameFile(f, to); } catch (e) { notify(c, I18N.t("cv-not-moved", { path: old, err: String((e && e.message) || e) })); return; }
+      try { await app.fileManager.renameFile(f, to); } catch (e) { notify(c, I18N.t("cv-not-moved", { path: old, err: I18N.err(e) })); return; }
       relink(c, old, f.path);
     });
   }

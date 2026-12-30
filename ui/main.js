@@ -200,7 +200,7 @@ function vargTok() {
   if (bootNote) {
     const shown = !$("picker").hidden ? $("p-err").textContent
       : (noticeSrc === "vaultarg" ? noticeTxt : "");
-    if (shown === bootNote) t += " [vargerr:" + q(bootNote) + "]";
+    if (shown === I18N.err(bootNote)) t += " [vargerr:" + q(bootNote) + "]";
   }
   return t;
 }
@@ -2342,7 +2342,7 @@ async function tabBmItem(t) {
   return null;
 }
 async function toggleBmPath(p) {           // a canvas / plugin file: ON appends, OFF drops that path (rust Path node)
-  try { await inv("toggle_bookmark", { name: p, path: true }); } catch (err) { say(String(err && err.message || err)); }
+  try { await inv("toggle_bookmark", { name: p, path: true }); } catch (err) { say(I18N.err(err)); }
   await refreshBm();
 }
 /* a row click. Graph: the BOOKMARK's settings win (stock s3: graph.json is overwritten with
@@ -2400,7 +2400,7 @@ async function bmWbFlush(k) {
   } catch (err) {
     const m = String(err && err.message || err);
     if (/gone/.test(m)) { for (const g of groups()) for (const t of g.tabs) if (t.bmRef && bmRefKey(t.bmRef) === k) delete t.bmRef; }
-    else say(I18N.t("err-graph-bm", { err: m }));
+    else say(I18N.t("err-graph-bm", { err: I18N.err(m) }));
     return;
   }
   bmSync(); renderBm();                    // the row now carries the edited settings: a click reopens THEM
@@ -2437,7 +2437,7 @@ async function bmOpenGraph(r, ev) {
   const patch = {};
   for (const k of BM_GG_KEYS) if (k in o) patch[k] = o[k];
   try { await inv("set_graph_settings", { vault: vaultPath, patch }); }
-  catch (err) { say(I18N.t("err-graph-bm", { err: errStr(err) })); return; }
+  catch (err) { say(I18N.t("err-graph-bm", { err: I18N.err(err) })); return; }
   gfCfg = null;                            // re-read: the card and [ggo:] now show the bookmark's settings
   await ggOpen(bmGraphRef(r));             // issue #118: this graph tab now writes back to the bookmark
 }
@@ -2470,7 +2470,7 @@ async function bmOpenPath(p, ev) {
   try { f = PLG && PLG.app.vault.getAbstractFileByPath(p); } catch (_) {}
   if (!f) return gone();
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
-  try { await PLG.app.workspace.getLeaf(nt ? "tab" : false).openFile(f); } catch (err) { say(String(err && err.message || err)); }
+  try { await PLG.app.workspace.getLeaf(nt ? "tab" : false).openFile(f); } catch (err) { say(I18N.err(err)); }
 }
 /* ---------- bmfolder: the four structural commands ----------
    Every one is addressed by the ROW INDEX the pane just painted, and every one
@@ -2479,7 +2479,7 @@ async function bmOpenPath(p, ev) {
    operation moves NAMES and never touches a .md (R4X.2, criterion 6). */
 async function bmApply(cmd, args) {
   try { bmTree = await inv(cmd, args); }
-  catch (err) { say(String(err && err.message || err)); return; }   // a refused move (into its own child) is stated, not swallowed
+  catch (err) { say(I18N.err(err)); return; }   // a refused move (into its own child) is stated, not swallowed
   bmSync();
   renderBm();
 }
@@ -2959,7 +2959,7 @@ async function fmCopy(p) {
     if (Array.isArray(left) && left.includes(p)) { say(I18N.t("excal-copy-unsaved")); return null; }
   }
   let np;
-  try { np = await inv("copy_file", { path: p }); } catch (err) { say(String(err && err.message || err)); return null; }
+  try { np = await inv("copy_file", { path: p }); } catch (err) { say(I18N.err(err)); return null; }
   await refreshTree();
   // the copy opens in a NEW tab (as cvCopy -> openCanvas does), never replacing the tab the user is in
   if (/\.md$/i.test(np)) await openNewTab(np.replace(/\.md$/i, ""));
@@ -2969,7 +2969,7 @@ async function fmCopy(p) {
 /* #611 Open in default app (consent dialog on every open, Rust file_open_default) / Show in system explorer (the
    file's folder, Rust file_reveal): a refusal or a Deny is shown, never swallowed */
 function fmShell(cmd, p) {
-  return inv(cmd, { path: p }).catch(err => say(String(err && err.message || err)));
+  return inv(cmd, { path: p }).catch(err => say(I18N.err(err)));
 }
 function fileMenuRows(R, p, where, o) {
   o = o || {};
@@ -3224,7 +3224,7 @@ const errStr = e => String((e && e.message) || e);
 function saveFailed(name, e) {
   saveErr = String(name).replace(/[\[\]|]/g, "").slice(0, 60);
   const b = $("saveerr");
-  b.textContent = I18N.t("err-save-failed", { name, err: errStr(e).slice(0, 120) });
+  b.textContent = I18N.t("err-save-failed", { name, err: I18N.err(e).slice(0, 200) });
   b.hidden = false;
   updateTitle();
 }
@@ -4157,7 +4157,7 @@ async function wsmOp(op, name, extra) {
     wsmErr = "";
     return true;
   } catch (e) {
-    wsmErr = errStr(e) || String(e);
+    wsmErr = I18N.err(e);
     say(wsmErr, "wsm");
     return false;
   } finally {
@@ -7104,7 +7104,7 @@ function renameThenAsk(old, nn) {        // perfhunt: rename = move + bookkeepin
 async function renameThenAsk0(old, nn, sp) {
   let blast;
   try { blast = await inv("move_note", { old, new: nn }); }
-  catch (err) { say(String(err && err.message || err)); updateTitle(); return false; }
+  catch (err) { say(I18N.err(err)); updateTitle(); return false; }
   await applyRename(old, nn);
   let links = blast && blast.links || 0, files = blast && blast.files || 0;
   // goal cv-journeys: a canvas whose FILE cards name the note links to it (CV-141 canvas_io links) — it counts in
@@ -7197,9 +7197,9 @@ function runUpdateLinks(old, nn) {          // perfhunt: rename_links = link rew
 }
 async function runUpdateLinks0(old, nn) {    // the CONSENTED half, and the only caller of update_links
   try { await inv("update_links", { old, new: nn }); }
-  catch (err) { say(String(err && err.message || err)); }
+  catch (err) { say(I18N.err(err)); }
   // goal cv-files CV-143: canvas file cards follow the note too — same consent, canvas_io relink (ui/plugins/canvas-files.js)
-  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, nn, { inv, app: PLG && PLG.app }); } catch (err) { say(I18N.t("err-canvas-cards", { err: errStr(err) })); }
+  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, nn, { inv, app: PLG && PLG.app }); } catch (err) { say(I18N.t("err-canvas-cards", { err: I18N.err(err) })); }
   // Bookkeeping ONLY, deliberately: the rewrite changed text in OTHER notes, and
   // reloading them here would discard any unsaved buffer they hold (some group's
   // dirty tab is not this rename's business). F2's rename does the same and no
@@ -7215,7 +7215,7 @@ async function ulAnswer(kind) {
   if (kind === "no") return;                 // renamed file, stale links — Obsidian's shape (R34.2)
   if (kind === "always") {
     try { await inv("set_link_consent", { on: true }); }   // R34.8: remembered in the VAULT
-    catch (err) { say(String(err && err.message || err)); }
+    catch (err) { say(I18N.err(err)); }
   }
   await runUpdateLinks(old, nn);
 }
@@ -7329,14 +7329,14 @@ async function delAnswer(kind) {
   if (batch) { await fopsDeleteRun(batch); return; }
   if (cv) { await cvTrash(nm); return; }
   if (fl) {                                   // #726: any other file row
-    try { await fileTrash(nm); } catch (err) { say(String(err && err.message || err)); return; }
+    try { await fileTrash(nm); } catch (err) { say(I18N.err(err)); return; }
     await refreshTree();
     await refreshBm();
     updateTitle();
     return;
   }
   try { await inv("delete_note", { name: nm }); }
-  catch (err) { say(String(err && err.message || err)); return; }
+  catch (err) { say(I18N.err(err)); return; }
   await afterDelete(nm);
 }
 /* #726 — DELETE FOR EVERY FILE TYPE. An image, PDF, audio, video, drawing, .base, .txt or any other listed file is
@@ -8985,7 +8985,7 @@ async function moveNoteTo(nm, folder) {
     for (const g of groups()) if (curOf(g) === nm) await flushSave(g);
     let blast;
     try { blast = await inv("move_note", { old: nm, new: nn }); }
-    catch (err) { say(String(err && err.message || err)); updateTitle(); return; }
+    catch (err) { say(I18N.err(err)); updateTitle(); return; }
     await applyRename(nm, nn);        // tabs, history, MRU, bookmarks, tree — the ONE post-move choke point
     // [mv:<old>><new>/<files that link in>] — the radius is REPORTED, never
     // acted on (R24.6). A phase can assert "2 notes link here and were still
@@ -9010,10 +9010,10 @@ async function fileRetarget(old, np) {
   // excal_io write refuses a path that no longer exists)
   if (isEx && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before move:", e); }
   try { await inv("move_file", { old, new: np }); }
-  catch (err) { say(String(err && err.message || err)); await refreshTree(); return false; }
+  catch (err) { say(I18N.err(err)); await refreshTree(); return false; }
   if (PLGMM) try { PLGMM(old, np); } catch (e) { console.error("[plugin] mediaMoved:", e); }   // the file model + open views follow
   if (isEx) exRetarget(old, np);           // excal-ux B2: without the file model, the open drawing views follow here
-  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say(I18N.t("err-canvas-cards", { err: errStr(err) })); }
+  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say(I18N.t("err-canvas-cards", { err: I18N.err(err) })); }
   if (treeFileFocus && treeFileFocus.p === old) treeFileFocus.p = np;
   await refreshTree();
   await refreshBm();                       // move_file moved the file's bookmark
@@ -9093,7 +9093,7 @@ async function fopsPlan(paths, folder, asName) {   // asName: a single folder re
 async function fopsMoveOne(op, consent) {
   if (op.kind === "note") {
     const o = wsPathIn(op.old), n = wsPathIn(op.new);
-    try { await inv("move_note", { old: o, new: n }); } catch (err) { return String(err && err.message || err); }
+    try { await inv("move_note", { old: o, new: n }); } catch (err) { return I18N.err(err); }
     await applyRename(o, n);
     if (consent) try { await inv("update_links", { old: o, new: n }); } catch (err) { console.warn("[fops] update_links:", err); }
     return null;
@@ -9110,7 +9110,7 @@ async function fopsMove(paths, folder, asName) {
   try { consent = !!(await inv("link_consent")); } catch (_) {}
   let ok = 0, fail = null;
   for (const d of plan.mk) {
-    try { await inv("create_dir", { name: d }); } catch (err) { fail = d + ": " + String(err && err.message || err); break; }
+    try { await inv("create_dir", { name: d }); } catch (err) { fail = d + ": " + I18N.err(err); break; }
   }
   if (!fail) for (const op of plan.ops) {
     const e = await fopsMoveOne(op, consent);
@@ -9164,12 +9164,12 @@ async function fopsDeleteRun(plan) {
   for (const op of plan.ops) {
     if (op.kind === "canvas") {
       await cvCloseLeaves(op.old);
-      try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + I18N.err(err); break; }
     } else if (op.kind === "file") {
-      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + I18N.err(err); break; }
     } else {
       const nm = wsPathIn(op.old);
-      try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + I18N.err(err); break; }
       await afterDelete(nm);
     }
     ok++;
@@ -9192,7 +9192,7 @@ async function fopsBookmark(paths) {
       if (dirs.has(p)) { if (!bmTree.some(r => r.folder && r.name === p)) await inv("toggle_bookmark", { name: p, folder: true }); }
       else if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await inv("toggle_bookmark", { name: nm }); }
       else if (!bmHasPath(p)) await inv("toggle_bookmark", { name: p, path: true });
-    } catch (err) { say(String(err && err.message || err), "fops"); }
+    } catch (err) { say(I18N.err(err), "fops"); }
   }
   await refreshBm();
   fopsTok = "bookmark|n=" + paths.length + "|ok=" + paths.length + "|err=-";
@@ -9203,7 +9203,7 @@ let fopsClip = "";
 async function fopsCopyPaths(paths) {
   const txt = paths.join("\n");
   try { await inv("clip_set_text", { text: txt }); fopsClip = txt; fopsTok = "copy|n=" + paths.length + "|ok=" + paths.length + "|err=-"; }
-  catch (err) { fopsTok = "copy|n=" + paths.length + "|ok=0|err=" + String(err && err.message || err); say(String(err && err.message || err), "fops"); }
+  catch (err) { fopsTok = "copy|n=" + paths.length + "|ok=0|err=" + String(err && err.message || err); say(I18N.err(err), "fops"); }
   updateTitle();
 }
 /* Rename... / F2 on ONE folder: the rename prompt (#rnbox, as a canvas row uses it), then the same composed move into
@@ -10282,7 +10282,7 @@ async function qsCreateNote(name, how = "cur") {
   let target = name;
   if (!qsCreateOff) {
     try { target = await inv("qs_new_name", { query: name, active: qsActiveNote() }); }
-    catch (e) { const m = errStr(e); if (m) say(m, "qs"); return; }   // stock c11: notice, no file
+    catch (e) { const m = I18N.err(e); if (m) say(m, "qs"); return; }   // stock c11: notice, no file
     hit = ci(target);
     if (hit) return await qsOpenHow(hit, how);
   }
@@ -10845,8 +10845,8 @@ async function cmdNewExcal() {
   const folder = xc ? String(xc.get("folder") || "").replace(/^\/+|\/+$/g, "") : "";
   let body;
   try { body = await EXCAL.newFileText({ template: xc ? String(xc.get("templateFilePath") || "") : "" }); }
-  catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
-  if (folder) { try { await inv("create_dir", { name: folder }); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; } }
+  catch (e) { say(I18N.err(e), "excalidraw"); return null; }
+  if (folder) { try { await inv("create_dir", { name: folder }); } catch (e) { say(I18N.err(e), "excalidraw"); return null; } }
   const dated = !!(xc && xc.get("drawingFilenameDateTime"));
   for (let i = 0; i < 100; i += i ? 1 : 2) {
     const id = newFileId(i);
@@ -10854,7 +10854,7 @@ async function cmdNewExcal() {
     const base = xc ? xc.fileName(dated ? "" : id) + (dated && i ? "-" + i : "") : "Drawing " + id;
     const p = (folder ? folder + "/" : "") + base + ".excalidraw";
     try { await inv("excal_io", { op: "create", path: p, data: body }); }
-    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
+    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(I18N.err(e), "excalidraw"); return null; }
     await refreshTree();
     if (await openExcal(p, null, "tab")) { try { excalFocusShown(); } catch (_) {} }   // the new drawing takes the keyboard, like a new note
     // excal-ux B1: its explorer row is the active one and is scrolled into view, as a new note's
@@ -10914,7 +10914,7 @@ async function bsCreate(folder) {         // -> the new vault path, or null (ref
   if (!basesOn()) { say(BS_OFF(), "bases"); return null; }
   let p;
   try { p = await inv("bases_create", { folder: String(folder || "").replace(/^\/+|\/+$/g, "") }); }
-  catch (e) { say(String(e && e.message || e), "bases"); return null; }
+  catch (e) { say(I18N.err(e), "bases"); return null; }
   await refreshTree();
   return p;
 }
@@ -11067,7 +11067,7 @@ let AREC = null;
       // the recorder webview stops, hands its recording over and is closed (its microphone with it); Rust saves
       let a;
       try { a = await call("audio_rec_stop", { token, note: nm, tm: tmNow() }); }
-      catch (e) { return note(I18N.t("ar-not-saved", { err: errStr(e) })); }
+      catch (e) { return note(I18N.t("ar-not-saved", { err: I18N.err(e) })); }
       finally { st.rec = null; paint(); }
       if (!a) return note(I18N.t("ar-nothing"));
       st.saved++; st.last = a.path;
@@ -11194,7 +11194,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
       if (!plugin._loaded) await plugin.load();
       if (!state) return;   // before the vault is known there is no core-plugins.json to write (boot reads it)
       onGen++;
-      cq = cq.then(() => vinv("core-plugins", { "daily-notes": !!on })).catch(e => say(I18N.t("err-core-plugins", { err: errStr(e) }), "daily-notes"));
+      cq = cq.then(() => vinv("core-plugins", { "daily-notes": !!on })).catch(e => say(I18N.t("err-core-plugins", { err: I18N.err(e) }), "daily-notes"));
       await cq;
     }
     const plugin = {
@@ -11223,7 +11223,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
         wq = wq.then(() => vinv("daily-notes", p)).then(v => {
           if (v && typeof v === "object") { for (const k of Object.keys(file)) delete file[k]; Object.assign(file, v); syncOpts(); sync(); }
         }, e => {   // refused (e.g. a folder with ".."): the file is unchanged, so the options go back to what it holds
-          st.err = errStr(e); say(I18N.t("err-dn-settings", { err: st.err }), "daily-notes");
+          st.err = I18N.err(e); say(I18N.t("err-dn-settings", { err: st.err }), "daily-notes");
           return vinv("daily-notes").then(v => { for (const k of Object.keys(file)) delete file[k]; if (v && typeof v === "object") Object.assign(file, v); syncOpts(); sync(); }, () => {});
         });
         return wq;
@@ -11295,7 +11295,7 @@ async function dnNames() { try { return await inv("list_notes"); } catch (_) { r
 async function dnOpenToday(via) {
   if (!state || !dnOn()) return null;
   let moment;
-  try { moment = await dnMoment(); } catch (e) { dnErr(I18N.t("err-dn", { err: errStr(e) })); return null; }
+  try { moment = await dnMoment(); } catch (e) { dnErr(I18N.t("err-dn", { err: I18N.err(e) })); return null; }
   const m = moment(), fmt = dnFmt(), dir = dnDir();
   const name = dnPath((dir ? dir + "/" : "") + m.format(fmt));
   if (dnBadPath(name)) { dnErr(I18N.t("dn-outside", { path: name })); return null; }
@@ -11307,7 +11307,7 @@ async function dnOpenToday(via) {
       if (dnBadPath(tpl) || !names.includes(tpl)) dnErr(I18N.t("dn-tpl-failed", { name: tpl }));
       else {
         try { body = dnFill(await inv("read_note", { name: tpl }), m, base(name), fmt); }
-        catch (e) { dnErr(I18N.t("dn-tpl-failed", { name: tpl }) + ": " + errStr(e)); body = ""; }
+        catch (e) { dnErr(I18N.t("dn-tpl-failed", { name: tpl }) + ": " + I18N.err(e)); body = ""; }
       }
     }
     const r = await createNote(name, body);   // O_EXCL: "exists" = someone made it meanwhile -> open it, untouched
@@ -11322,7 +11322,7 @@ async function dnOpenToday(via) {
 async function dnStep(dir) {   // -1 previous / +1 next existing daily note
   if (!state || !dnOn()) return null;
   let moment;
-  try { moment = await dnMoment(); } catch (e) { dnErr(I18N.t("err-dn", { err: errStr(e) })); return null; }
+  try { moment = await dnMoment(); } catch (e) { dnErr(I18N.t("err-dn", { err: I18N.err(e) })); return null; }
   const fmt = dnFmt(), d = dnDir(), pre = d ? d + "/" : "";
   const day = n => { if (pre && !n.startsWith(pre)) return null; const x = moment(n.slice(pre.length), fmt, true); return x.isValid() ? x.startOf("day").valueOf() : null; };
   const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
@@ -11649,7 +11649,7 @@ async function cmdNewCanvas(folder) {
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
   let p;
   try { p = await inv("canvas_io", { op: "new", path: dir, data: body }); }
-  catch (e) { say(String(e && e.message || e), "canvas"); return null; }
+  catch (e) { say(I18N.err(e), "canvas"); return null; }
   if (typeof p !== "string" || !p) return null;
   await refreshTree();
   /* goal cvf-create CVR-A-002: the new board takes the CURRENT tab (the active note / board goes), unless that
@@ -11669,12 +11669,12 @@ async function cmdNewCanvas(folder) {
    created O_EXCL through canvas_io, then opened. */
 async function cvCopy(p) {
   let body;
-  try { body = await inv("canvas_io", { op: "read", path: p }); } catch (err) { say(String(err && err.message || err), "canvas"); return null; }
+  try { body = await inv("canvas_io", { op: "read", path: p }); } catch (err) { say(I18N.err(err), "canvas"); return null; }
   const base = p.replace(/\.canvas$/i, "");
   for (let i = 1; i < 100; i++) {
     const np = base + " " + i + ".canvas";
     try { await inv("canvas_io", { op: "create", path: np, data: body }); }
-    catch (err) { if (/EEXIST/.test(String(err && err.message || err))) continue; say(String(err && err.message || err), "canvas"); return null; }
+    catch (err) { if (/EEXIST/.test(String(err && err.message || err))) continue; say(I18N.err(err), "canvas"); return null; }
     await refreshTree();
     await openCanvas(np);
     return np;
@@ -11706,7 +11706,7 @@ async function cvRetarget(old, np) {
   const ls = cvLeavesOf(old);
   for (const l of ls) { try { if (l.view.flush) await l.view.flush(true); } catch (_) {} }
   try { await inv("canvas_io", { op: "rename", path: old, data: np }); }
-  catch (err) { say(String(err && err.message || err), "canvas"); await refreshTree(); return false; }
+  catch (err) { say(I18N.err(err), "canvas"); await refreshTree(); return false; }
   await refreshTree();
   await refreshBm();                       // issue #31: rust moved any bookmark of the old path (canvas_io rename)
   for (const l of ls) { try { await l.setViewState({ type: "canvas", state: Object.assign({}, l.view.getState(), { file: np }) }); } catch (err) { console.error("[canvas] retarget:", err); } }
@@ -12056,7 +12056,7 @@ function cvBacklinkRows(box, cvb) {   // one row per canvas + one line per link 
 async function cvTrash(p) {
   await cvCloseLeaves(p);
   try { await inv("canvas_io", { op: "trash", path: p }); }
-  catch (err) { say(String(err && err.message || err), "canvas"); }
+  catch (err) { say(I18N.err(err), "canvas"); }
   await refreshTree();
   updateTitle();
 }
@@ -12204,7 +12204,7 @@ function folderMenuFull(item, sep, f) {
   item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]), null, "moveFolderTo");   // #579: composed from the per-file moves (fopsMove)
   item(I18N.m("Search in folder"), null, whySoon(), "searchInFolder");   // the search pane has no path: scope from a menu
   sep();
-  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(String(err && err.message || err), "fops")); await refreshBm(); }, null, "removeBookmark");
+  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(I18N.err(err), "fops")); await refreshBm(); }, null, "removeBookmark");
   else item(I18N.m("Bookmark"), () => fopsBookmark([dir]), null, "bookmark");   // #579: a folder item (stock {"type":"folder","path"})
   item(I18N.m("Copy path"), () => fopsCopyPaths([dir]), null, "copyPath");   // #579: clip_set_text
   sep();
@@ -12414,7 +12414,7 @@ async function attachDrop(src, at) {
   if (t.mode === "reading") { dropTok = "ro"; dropSay(I18N.t("drop-need-edit", { keys: MODNAME + "+E" })); return updateTitle(); }
   let a;
   try { a = await attachCall(t.name, src); }
-  catch (e) { dropTok = "err"; dropSay(errStr(e)); return updateTitle(); }
+  catch (e) { dropTok = "err"; dropSay(I18N.err(e)); return updateTitle(); }
   // R29.11: both renderers resolve ![[x.png]] against the index list, and the
   // LP engine reads its own copy (imgsCache) — a file copied but not re-listed
   // paints as a MISSING image. Refresh BEFORE the insert so the first render
@@ -12426,7 +12426,7 @@ async function attachDrop(src, at) {
   // past the pdf row (caret below the view, scrollTop 0); stock shows the embed
   if (a.text && isLp(t.mode)) requestAnimationFrame(() => { const cm = Ed.cm(g); if (cm) Ed.revealPos(cm, cm.state.selection.main.head); });
   dropTok = a.copied.length + "/" + a.refused.length;
-  dropSay(a.refused.concat(a.kept || []).join("\n"));
+  dropSay(a.refused.concat(a.kept || []).map(I18N.err).join("\n"));
   updateTitle();
 }
 /* ---------- gh-paste (GitHub #19): paste an image -------------------------
@@ -12484,7 +12484,7 @@ function attachPaste(g, e) {
     if (!b) return updateTitle();
     let a;
     try { a = await inv("paste_image", { note: t.name, mime: "image/png", data: b64Bytes(new Uint8Array(await b.arrayBuffer())), tm }); }
-    catch (err) { pasteR++; dropSay(errStr(err)); return updateTitle(); }
+    catch (err) { pasteR++; dropSay(I18N.err(err)); return updateTitle(); }
     pasteN++;
     await refreshTree();     // R29.11: the LP image list must know the file before the embed renders
     if (fg() === g && g.tabs[g.active] === t) edEdit((v, s, e2) => [v.slice(0, s) + a.text + v.slice(e2), s + a.text.length, s + a.text.length]);
@@ -12838,7 +12838,7 @@ async function themeInject(name) {
     if (r.message) say(r.message, "theme");  // R4X.4: the strip is LOUD
   } catch (e) {
     themeRemove();                           // stale css must not keep painting
-    say(String(e), "theme");                 // R6: the refusal names the file
+    say(I18N.err(e), "theme");                 // R6: the refusal names the file
   }
 }
 function themeRemove() {
@@ -12859,7 +12859,7 @@ function themeRemove() {
    which no picker offers any more, still paints the default theme). */
 async function chooseVaultTheme(name) {
   try { await inv("set_css_theme", { name }); }
-  catch (e) { say(String(e), "theme"); return; }
+  catch (e) { say(I18N.err(e), "theme"); return; }
   vaultTheme = name;
   { const t = effTheme(); if (t) await themeInject(t); else themeRemove(); }
   renderThemeCtl();
@@ -12890,7 +12890,7 @@ async function snipInject(label) {
     snipEls.set(label, el);
     if (r.message) say(r.message, "snip");   // R4X.4: the strip is LOUD, one string, authored in themefs.rs
   } catch (e) {
-    say(String(e), "snip");               // R6: the refusal names the file and the reason (backend string)
+    say(I18N.err(e), "snip");               // R6: the refusal names the file and the reason (backend string)
   }
 }
 /* item 6, the hot-reload path: re-read -> re-sanitize -> re-inject that ONE
@@ -12913,7 +12913,7 @@ async function snipReinject(label) {
     if (r.message) say(r.message, "snip");
   } catch (e) {
     snipRemove(label);
-    say(String(e), "snip");
+    say(I18N.err(e), "snip");
   }
 }
 function snipRemove(label) {
@@ -13020,7 +13020,7 @@ async function onVaultCssChanged(ch) {
 async function toggleSnippet(label) {
   const on = !vaultSnipsOn.includes(label);
   try { await inv("set_snippet_enabled", { label, on }); }
-  catch (e) { say(String(e), "snip"); return; }
+  catch (e) { say(I18N.err(e), "snip"); return; }
   if (on) { vaultSnipsOn.push(label); await snipInject(label); }
   else { vaultSnipsOn = vaultSnipsOn.filter(l => l !== label); snipRemove(label); }
   renderSnipCtl();                       // the settings control follows the state, like renderPaletteCtl
@@ -13097,7 +13097,7 @@ async function qfsLoad() {                // vault entry / switch: the vault's o
   qfsApply();
 }
 function qfsPersist(args) {
-  qfsSave = qfsSave.then(() => inv("set_quickfont", args)).catch(e => say(I18N.t("err-fontsize", { err: errStr(e) }), "theme"));
+  qfsSave = qfsSave.then(() => inv("set_quickfont", args)).catch(e => say(I18N.t("err-fontsize", { err: I18N.err(e) }), "theme"));
 }
 function qfsSetAction(on) {               // the Settings ▸ Appearance toggle
   qfsAct = !!on;
@@ -13220,7 +13220,7 @@ function fontSet(kind, names) {      // live apply + immediate write (REQ-10, RE
   fontVal[kind] = names.join(",");
   fontApply();
   const value = fontVal[kind];
-  fontSave = fontSave.then(() => inv("set_font", { kind, value })).catch(e => say(I18N.t("err-font", { err: errStr(e) }), "theme"));
+  fontSave = fontSave.then(() => inv("set_font", { kind, value })).catch(e => say(I18N.t("err-font", { err: I18N.err(e) }), "theme"));
 }
 function fontRerender() { renderFontSel(); renderFontCands(); updateTitle(); }
 function fontSetR(kind, names) { fontSet(kind, names); fontRerender(); }
@@ -13431,7 +13431,7 @@ function accLoad(raw) { accRaw = String(raw || ""); accApply(); }
 function accSet(v) {                 // commit (change) / reset: apply, write, repaint
   if (v === accRaw) return false;
   accRaw = v; accApply(); accSync();
-  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say(I18N.t("err-accent", { err: errStr(e) }), "theme"));
+  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say(I18N.t("err-accent", { err: I18N.err(e) }), "theme"));
   updateTitle();
   return true;
 }
@@ -13956,7 +13956,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
        entry lingers until then). */
     if (PLGNW) try { PLGNW(nn, true); } catch (e) { console.error("[plugin] noteWritten:", e); }
     try { await window.__osCanvasFiles.relink(old, nn, { inv, app: PLG && PLG.app }); }
-    catch (err) { say(I18N.t("err-canvas-cards", { err: errStr(err) })); }
+    catch (err) { say(I18N.t("err-canvas-cards", { err: I18N.err(err) })); }
   }
   for (const h of groups()) renderTabs(h);
   await refreshTree();
@@ -14289,7 +14289,7 @@ function gfSave(patch) {           // coalesced 120 ms: the file holds the value
   gfSaveT = setTimeout(() => {
     const p = gfPatch; gfPatch = {};
     if (v !== vaultPath) return;   // switched under us: the backend would refuse it anyway
-    inv("set_graph_settings", { vault: v, patch: p }).catch(err => say(I18N.t("err-graph-settings", { err: errStr(err) })));
+    inv("set_graph_settings", { vault: v, patch: p }).catch(err => say(I18N.t("err-graph-settings", { err: I18N.err(err) })));
   }, 120);
 }
 // scopes: what a card edits. gg -> graph.json; lg -> the tab's own options (workspace.json)
@@ -16167,7 +16167,7 @@ async function pOpenNew(p) {
   if (vaultPath) return openVault(p, false);
   pErr("");
   try { await inv("open_vault_window", { path: p, replace: false }); }
-  catch (err) { pErr(String(err)); }
+  catch (err) { pErr(I18N.err(err)); }
 }
 /* #577 the row menu: from the ⋮ button, a right-click on the row, or the Menu key / Shift+F10.
    Open (Enter), Open in New Window, | Show in Files, Copy Path, | Rename... (F2), Remove from List.
@@ -16240,19 +16240,19 @@ function pSay(msg) { $("p-note").textContent = msg; $("p-note").dataset.kind = "
 async function pReveal(p) {
   pErr("");
   try { await inv("reveal_vault", { path: p }); }
-  catch (err) { pErr(String(err)); }
+  catch (err) { pErr(I18N.err(err)); }
 }
 async function pCopy(p) {
   pErr("");
   try { await inv("clip_set_text", { text: p }); pSay(I18N.t("intro-copied")); }
-  catch (err) { pErr(String(err)); }
+  catch (err) { pErr(I18N.err(err)); }
 }
 /* Remove from List: the entry only (Rust forget_vault: a config edit; the folder is never touched) */
 async function pForget(li) {
   const p = li.dataset.path, rows = pRows(), i = rows.indexOf(li);
   pErr("");
   try { await inv("forget_vault", { path: p }); }
-  catch (err) { pErr(String(err)); return; }
+  catch (err) { pErr(I18N.err(err)); return; }
   await loadRecent();
   pSay(I18N.t("intro-forgot", { name: vaultName(p) }));
   const left = pRows(); (left[Math.min(i, left.length - 1)] || $("p-search")).focus();
@@ -16280,7 +16280,7 @@ function pRename(li) {
       busy = true; pErr("");
       let np;
       try { np = await inv("rename_vault", { path: p, name: to }); }
-      catch (err) { busy = false; pErr(String(err)); inp.focus(); inp.select(); return; }
+      catch (err) { busy = false; pErr(I18N.err(err)); inp.focus(); inp.select(); return; }
       end(false);
       await loadRecent();
       pSay(I18N.t("intro-renamed", { name: vaultName(np) }));
@@ -16298,7 +16298,7 @@ async function pDrop(src) {
   if (!src || !src.ticket) return pErr(I18N.t("intro-drop-folder"));
   let p;
   try { p = await inv("drop_vault", { ticket: src.ticket }); }
-  catch (err) { pErr(String(err)); return; }
+  catch (err) { pErr(I18N.err(err)); return; }
   return openVault(p, true);
 }
 function pRows(all) { return [...$("p-recent").children].filter(li => all || !li.hidden); }
@@ -16389,7 +16389,7 @@ async function enterMode(m) {
 async function winBrowse() {
   let p = null;
   try { p = await inv("pick_folder", { title: pmode === "create" ? I18N.t("intro-dlg-create") : I18N.t("intro-dlg-open"), start: bpath || null }); }
-  catch (err) { pErr(String(err)); return null; }
+  catch (err) { pErr(I18N.err(err)); return null; }
   if (p) { bpath = p; $("p-path").value = p; pErr(""); }
   return p;
 }
@@ -16428,7 +16428,7 @@ async function openVault(p, replace) {
   pErr("");
   if (!vaultPath) {
     try { vaultPath = await inv("pick_vault", { path: p }); }
-    catch (err) { pErr(String(err)); return; }
+    catch (err) { pErr(I18N.err(err)); return; }
     $("picker").hidden = true; pkUnder(false);
     await enterVault();
     return;
@@ -16454,7 +16454,7 @@ async function openVault(p, replace) {
   // stays on screen but takes no input: an edit typed now would land after
   // the flush above and die with the process.
   try { await inv("open_vault_window", { path: p, replace }); }
-  catch (err) { document.body.inert = false; pErr(String(err)); return; }
+  catch (err) { document.body.inert = false; pErr(I18N.err(err)); return; }
   $("picker").hidden = true; pkUnder(false);
 }
 async function pickerGo(replace) {
@@ -16468,7 +16468,7 @@ async function pickerGo(replace) {
         return;
       }
       p = await inv("create_vault_dir", { parent: bpath, name: $("p-name").value });
-    } catch (err) { pErr(String(err)); return; }
+    } catch (err) { pErr(I18N.err(err)); return; }
   }
   await openVault(p, replace);
 }
@@ -16739,7 +16739,7 @@ async function onVaultChanged(c) {
 TAURI.event.listen("vault-changed", e => onVaultChanged(e.payload));
 TAURI.event.listen("vault-css-changed", e => onVaultCssChanged(e.payload));  // themefs item 6: hot reload
 TAURI.event.listen("security-webgl", () => window.opensidianGraphGl());   // #144 toggle 5: security_set moved the effective WebGL value
-TAURI.event.listen("security-clip", e => say(String(e.payload || ""), "secclip"));   // #144 toggle 9: the native gate swallowed a clipboard key / middle-click
+TAURI.event.listen("security-clip", e => say(I18N.err(String(e.payload || "")), "secclip"));   // #144 toggle 9: the native gate swallowed a clipboard key / middle-click
 // R31.1: a real OS drop arrives here, from Rust, never from a DOM drop event.
 // osdrop: the payload is [offer, x, y] (xdnd.rs), x/y physical px in the webview; #280: the
 // offer is {ticket, names} — a one-shot ticket attach_files consumes, never the paths
@@ -16814,11 +16814,11 @@ function sgearTok() {
   bootNote = await inv("boot_notice").catch(() => null);
   vaultPath = await inv("vault_get");
   if (vaultPath) await enterVault(); else showPicker();
-  if (bootNote) { if (vaultPath) say(bootNote, "vaultarg"); else {
+  if (bootNote) { if (vaultPath) say(I18N.err(bootNote), "vaultarg"); else {
     // the BOOT picker's window stays untitled by the census (no 'panes:', see
     // loadRecent) — so the reason is published as "opensidian [vault:-]
     // [vargerr:...]" only, never the pane census
-    pErr(bootNote); const pt = CENSUS_ON ? "Opensidian" + vargTok() : "Opensidian"; /* census-gate */ document.title = pt; pushTitle(pt); } }
+    pErr(I18N.err(bootNote)); const pt = CENSUS_ON ? "Opensidian" + vargTok() : "Opensidian"; /* census-gate */ document.title = pt; pushTitle(pt); } }
   // R30 / T2: the table AND the nav DOM are warmed off the open path — the nav is
   // 19 entries that never change, so building it at boot into the hidden modal
   // takes the only unavoidable DOM work out of the open keystroke. The pane stays
@@ -17164,7 +17164,7 @@ const sdisTitle = () => I18N.t("set-disabled");
    the system browser through open_external, the same Rust choke point (scheme
    re-checked, xdg-open) the a.ext link gate uses. [sact:<action>:<n>] counts
    presses so a phase can assert the click reached the handler. */
-const sOpenExt = url => inv("open_external", { url }).catch(err => say(I18N.t("err-open", { err: errStr(err) })));
+const sOpenExt = url => inv("open_external", { url }).catch(err => say(I18N.t("err-open", { err: I18N.err(err) })));
 const SACT = {
   help: () => sOpenExt("https://www.opensidian.org"),
   check_updates: (r, d) => sCheckUpdates(d),
@@ -17210,7 +17210,7 @@ function sCheckUpdates(d) {
     }
   }).catch(err => {
     sUpd = { status: "error", latest: "" };
-    out.textContent = I18N.tk("update-error", "Could not check for updates: " + String(err && err.message || err), { error: String(err && err.message || err) });
+    out.textContent = I18N.tk("update-error", "Could not check for updates: " + String(err && err.message || err), { error: I18N.err(err) });
     out.dataset.status = "error";
   }).finally(() => { sUpdBusy = false; updateTitle(); });
 }
@@ -17355,7 +17355,7 @@ function updAutoCtl() {
   d.onclick = () => {
     const on = updAuto.on === false;
     updAuto.on = on; paint();
-    inv("update_auto_set", { on }).catch(err => say(I18N.t("err-settings", { err: errStr(err) })));
+    inv("update_auto_set", { on }).catch(err => say(I18N.t("err-settings", { err: I18N.err(err) })));
   };
   return d;
 }
@@ -17416,7 +17416,7 @@ function slbCtl() {
     ev.preventDefault(); ev.stopPropagation();
     const want = !slbOn;
     try { await inv("set_strict_line_breaks", { on: want }); }
-    catch (err) { say(I18N.t("err-strict-breaks", { err: errStr(err) })); return; }
+    catch (err) { say(I18N.t("err-strict-breaks", { err: I18N.err(err) })); return; }
     slbOn = want;
     d.classList.toggle("on", slbOn); d.setAttribute("aria-checked", String(slbOn));
     for (const g of groups()) {
@@ -17462,7 +17462,7 @@ function fhCtl() {
     busy = true;
     const want = !fhOn;
     try { await inv("set_fold_heading", { on: want }); }
-    catch (err) { say(I18N.t("err-fold-heading", { err: errStr(err) })); return; }
+    catch (err) { say(I18N.t("err-fold-heading", { err: I18N.err(err) })); return; }
     finally { busy = false; }
     fhOn = want;
     d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
@@ -17499,7 +17499,7 @@ function vimCtl() {
     const want = !vimOn;
     if (want && !(await vimConfirm())) { busy = false; return; }   // ON is gated by the ":q!" question (stock RECON C1); OFF is instant
     try { await inv("set_vim_mode", { on: want }); }
-    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + String(err && err.message || err)); return; }
+    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + I18N.err(err)); return; }
     finally { busy = false; }
     vimOn = want;
     d.classList.toggle("on", vimOn); d.setAttribute("aria-checked", String(vimOn));
@@ -17641,7 +17641,7 @@ function propsModeCtl() {
       it.onmousedown = e => e.stopPropagation();
       it.onclick = async e => {
         e.stopPropagation(); closeMenu();
-        try { await Props.setMode(k); } catch (err) { say(I18N.t("err-props-doc", { err: errStr(err) })); return; }
+        try { await Props.setMode(k); } catch (err) { say(I18N.t("err-props-doc", { err: I18N.err(err) })); return; }
         d.textContent = propsModeLabel();
         for (const g of groups()) {
           if (isReading(g)) await preview(g);
@@ -17739,7 +17739,7 @@ function wcCtl() {
         e.stopPropagation(); closeMenu();
         wcSet = k; d.textContent = wcLabel();
         wcPaint();                         // immediate: the corners follow the pick, no restart
-        fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say(I18N.t("err-corners", { err: errStr(err) }), "theme"));
+        fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say(I18N.t("err-corners", { err: I18N.err(err) }), "theme"));
       };
       m.appendChild(it);
     }
@@ -17862,7 +17862,7 @@ function csCtl() {
         csSet = n; d.textContent = csLabel(n);
         csApply();                         // immediate: every open editor follows the pick, no restart
         updateTitle();                     // census [scs:] reads the new label now (closeMenu refreshed it BEFORE the pick)
-        fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say(I18N.t("err-caret", { err: errStr(err) }), "theme"));
+        fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say(I18N.t("err-caret", { err: I18N.err(err) }), "theme"));
       };
       m.appendChild(it);
     });
@@ -17921,7 +17921,7 @@ function openLangMenu(anchor) {
     it.onmousedown = ev => ev.stopPropagation();
     it.onclick = async ev => {
       ev.stopPropagation(); closeMenu();
-      try { await I18N.set(code); } catch (err) { say(I18N.t("err-language", { err: errStr(err) })); return; }
+      try { await I18N.set(code); } catch (err) { say(I18N.t("err-language", { err: I18N.err(err) })); return; }
       const c = document.getElementById("slang");
       if (c) c.textContent = langCtlLabel();
       updateTitle();

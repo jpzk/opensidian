@@ -43,7 +43,7 @@ var FR = null;
     if (!plugin._loaded) await plugin.load();
     if (typeof state === "undefined" || !state) return;
     onGen++;
-    cq = cq.then(() => vinv("core-plugins", { "file-recovery": !!on })).catch(e => say(I18N.t("err-core-plugins", { err: errStr(e) }), "file-recovery"));
+    cq = cq.then(() => vinv("core-plugins", { "file-recovery": !!on })).catch(e => say(I18N.t("err-core-plugins", { err: I18N.err(e) }), "file-recovery"));
     await cq;
   }
   /* the settings pane's reader / writer: get(k) = the stored value or its default; set(patch) = merge + write, in order */
@@ -66,7 +66,7 @@ var FR = null;
       wq = wq.then(() => vinv("file-recovery", p)).then(v => {
         if (v && typeof v === "object") { for (const k of Object.keys(file)) delete file[k]; Object.assign(file, v); ut(); }
       }, e => {
-        say(I18N.t("err-fr-settings", { err: errStr(e) }), "file-recovery");
+        say(I18N.t("err-fr-settings", { err: I18N.err(e) }), "file-recovery");
         return vinv("file-recovery").then(v => { for (const k of Object.keys(file)) delete file[k]; if (v && typeof v === "object") Object.assign(file, v); ut(); }, () => {});
       });
       return wq;
@@ -269,7 +269,7 @@ var FR = null;
       const raws = (mo.raw && mo.raw.get(p)) || [p];
       const all = await Promise.all(raws.map(r => inv("filehist_versions", { path: r }).then(a => (Array.isArray(a) ? a : []))));
       vers = [].concat(...all).sort((a, b) => b.ts_ms - a.ts_ms || b.seq - a.seq);
-    } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
+    } catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
     if (!mo || mo.want !== p) return;
     mo.vers = Array.isArray(vers) ? vers : [];
     mo.title.textContent = label(p).split("/").pop();
@@ -299,7 +299,7 @@ var FR = null;
     const seq = mo.vers[i].seq;
     let t = "";
     const big = (mo.vers[i].size || 0) > PREVIEW_MAX;   // FR-TYPES-S2: never pull a 50 MB snapshot into the webview to preview it
-    try { t = await inv("filehist_read", big ? { seq, max: PREVIEW_MAX } : { seq }); } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
+    try { t = await inv("filehist_read", big ? { seq, max: PREVIEW_MAX } : { seq }); } catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
     if (!mo || mo.sel !== i) return;
     mo.text = String(t);
     mo.trunc = big;
@@ -309,7 +309,7 @@ var FR = null;
   }
   async function loadDiff() {
     const v = mo.vers[mo.sel]; if (!v) return;
-    try { mo.dl = await inv("filehist_diff", { seq: v.seq }); } catch (e) { mo.dl = []; say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
+    try { mo.dl = await inv("filehist_diff", { seq: v.seq }); } catch (e) { mo.dl = []; say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
   }
   async function setDiff(onp) {
     if (!mo) return;
@@ -399,10 +399,10 @@ var FR = null;
     if (!mo || mo.sel < 0) return;
     let text = mo.text;
     if (mo.trunc) {   // the preview of a big snapshot is cut: Copy reads the whole text
-      try { text = String(await inv("filehist_read", { seq: mo.vers[mo.sel].seq })); } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); return; }
+      try { text = String(await inv("filehist_read", { seq: mo.vers[mo.sel].seq })); } catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); return; }
     }
     try { await inv("clip_set_text", { text }); say(I18N.t("fr-copied"), "file-recovery"); }
-    catch (e) { say(errStr(e), "secclip"); }
+    catch (e) { say(I18N.err(e), "secclip"); }
   }
   async function doRestore() {
     if (!mo || mo.sel < 0) return;
@@ -420,11 +420,11 @@ var FR = null;
       // editsync (098) FR-CONC-04: the keyboard stays on the Restore button (a WebKitGTK click may leave it on <body>,
       // outside the modal's keydown) so Ctrl+Z right after Restore reaches the modal and undoes the restore
       if (mo && mo.rest && document.activeElement !== mo.rest && !mo.rest.disabled) mo.rest.focus({ preventScroll: true });
-    } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
+    } catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
   }
   async function refreshFiles() {
     let f = [];
-    try { f = await inv("filehist_files"); } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
+    try { f = await inv("filehist_files"); } catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
     if (!mo) return;
     /* FR-TYPES-15: one picker entry per NFC name; mo.raw = NFC name -> the stored spellings (NFD and/or NFC) */
     const raw = new Map();
@@ -492,7 +492,7 @@ var FR = null;
   async function clearAll() {
     if (!(await askClear())) return false;
     try { await inv("filehist_clear"); say(I18N.t("fr-cleared"), "file-recovery"); }
-    catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); return false; }
+    catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); return false; }
     if (mo) { await refreshFiles(); mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.list.innerHTML = ""; mo.input.value = ""; paintRight(); }
     return true;
   }

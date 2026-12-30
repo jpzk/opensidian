@@ -15,6 +15,7 @@ pub fn load(ctx: &javascriptcore::Context) {
         r#"var I18N = (function (M) {{
   function t(id, a) {{ return M[id] == null ? id : M[id].replace(/\{{ \$([a-z]+) \}}/g, function (_, k) {{ return String(a[k]); }}); }}
   return {{ t: t, m: function (s) {{ return s; }}, tk: function (id, en, a) {{ return M[id] == null ? en : t(id, a); }},
+            err: function (e) {{ return String((e && e.message) || e); }},
             lang: function () {{ return "en"; }}, dir: function () {{ return "ltr"; }}, apply: function () {{}}, onChange: function () {{}} }};
 }})({});"#,
         serde_json::Value::Object(en)

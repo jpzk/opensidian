@@ -1326,4 +1326,80 @@ mod tests {
             }
         }
     }
+
+    /// I18N.err() (ui/i18n.js) finds a refusal of the Rust side by the English er-* text. When a text in src-tauri/src
+    /// changes, its er-* message must change with it, else every language silently shows English again.
+    #[test]
+    fn rust_errors_the_window_translates_are_still_written_like_that() {
+        fn literals(line: &str, out: &mut Vec<String>) {
+            let (mut c, mut cur) = (line.chars(), None::<String>);
+            while let Some(x) = c.next() {
+                match (x, &mut cur) {
+                    ('"', Some(s)) => {
+                        out.push(std::mem::take(s));
+                        cur = None;
+                    }
+                    ('"', None) => cur = Some(String::new()),
+                    ('\\', Some(s)) => s.extend(c.next()),
+                    (_, Some(s)) => s.push(x),
+                    _ => {}
+                }
+            }
+        }
+        fn walk(d: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
+                    std::fs::read_to_string(&p).unwrap().lines().for_each(|l| literals(l, out));
+                }
+            }
+        }
+        /// "a { $x } b" against the literal "a {n:?} b": the fixed parts in order, both ends fixed
+        fn fits(parts: &[&str], lit: &str) -> bool {
+            let (first, last) = (parts[0], parts[parts.len() - 1]);
+            if parts.len() == 1 {
+                return lit == first;
+            }
+            let Some(mut rest) = lit.strip_prefix(first).and_then(|r| r.strip_suffix(last)) else { return false };
+            for p in &parts[1..parts.len() - 1] {
+                let Some(i) = rest.find(p) else { return false };
+                rest = &rest[i + p.len()..];
+            }
+            true
+        }
+        let mut lits = vec![];
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut lits);
+        let (mut n, mut gone) = (0, vec![]);
+        for (id, text) in ftl("en").unwrap().lines().filter_map(|l| l.split_once(" = ")).filter(|(id, _)| id.starts_with("er-")) {
+            n += 1;
+            if let Some(os) = id.strip_prefix("er-os-") {
+                // the operating system's words, not ours; Linux only, other systems word them differently
+                if cfg!(target_os = "linux") && std::io::Error::from_raw_os_error(os.parse().unwrap()).to_string() != text {
+                    gone.push(id);
+                }
+                continue;
+            }
+            // canvasfs.rs err() adds the operation and the path behind the reason
+            let text = text.strip_suffix(", { $type } '{ $path }'").unwrap_or(text);
+            let mut parts = vec![];
+            let mut rest = text;
+            while let Some(i) = rest.find("{ $") {
+                parts.push(&rest[..i]);
+                rest = &rest[i + rest[i..].find('}').unwrap() + 1..];
+            }
+            parts.push(rest);
+            if !lits.iter().any(|l| fits(&parts, l)) {
+                gone.push(id);
+            }
+        }
+        assert!(n >= 70, "only {n} er-* messages");
+        assert!(gone.is_empty(), "no text in src-tauri/src matches these en messages any more: {gone:?}");
+        // the two switches a refusal names, as ui/i18n.js ERR_SEC looks them up
+        for (f, id) in [("linkedVaults", "sec-linkedvaults"), ("appClipboard", "sec-appclipboard")] {
+            assert_eq!(crate::security::named(f), format!("(Settings › Security › {})", tr("en", id, &[])));
+            assert!(include_str!("../../ui/i18n.js").contains(&format!("\"{}\": \"{id}\"", tr("en", id, &[]))));
+        }
+    }
 }

@@ -176,7 +176,7 @@
     async function write(v, op) {
       let r;
       try { r = await inv("bases_edit", { handle: v.handle, op }); }
-      catch (e) { v.setNotice(tx("bases-write-error", "This change could not be saved: " + String(e && e.message || e), { error: String(e && e.message || e) })); v.changed(); return false; }
+      catch (e) { v.setNotice(tx("bases-write-error", "This change could not be saved: " + String(e && e.message || e), { error: I18N.err(e) })); v.changed(); return false; }
       const why = r && (r.refused || r.dropped || r.error);
       if (why) { v.setNotice(tx("bases-write-error", "This change could not be saved: " + why, { error: why })); v.changed(); return false; }
       if (r && r.def) v.meta = r.def;
@@ -301,14 +301,14 @@
       copy.addEventListener("click", async () => {
         st.close();
         try { const j = await inv("bases_csv", { handle: v.handle, view: v.viewName || null, search: v.search || null, tz: v.tzName(), tsv: true }); copyText(j.text); v.copied = j.rows; }
-        catch (e) { v.setNotice(tx("bases-copy-error", "Could not copy: " + String(e && e.message || e), { error: String(e && e.message || e) })); }
+        catch (e) { v.setNotice(tx("bases-copy-error", "Could not copy: " + String(e && e.message || e), { error: I18N.err(e) })); }
         v.changed();
       });
       const exp = menuItem("file-down", tx("bases-export-csv", "Export CSV...")); acts.append(exp);
       exp.addEventListener("click", async () => {
         st.close();
         try { const p = await inv("bases_csv_export", { handle: v.handle, view: v.viewName || null, search: v.search || null, tz: v.tzName() }); if (p) v.exported = p; }
-        catch (e) { v.setNotice(tx("bases-export-error", "Could not export: " + String(e && e.message || e), { error: String(e && e.message || e) })); }
+        catch (e) { v.setNotice(tx("bases-export-error", "Could not export: " + String(e && e.message || e), { error: I18N.err(e) })); }
         v.changed();
       });
       st.place();
@@ -627,7 +627,7 @@
             if (it.t === "opaque") return;
             const send = it.t === "row" ? { t: "row", prop: it.prop || "", op: it.op || (opsOf(it.type)[0] || {}).key || "is", value: it.value == null ? null : it.value, src: it.src || null } : it;
             try { const n = await inv("bases_filter_convert", { item: send }); parent.items[i] = n; repaint(); changed(); }
-            catch (e) { err.textContent = String(e && e.message || e); err.style.display = ""; }
+            catch (e) { err.textContent = I18N.err(e); err.style.display = ""; }
           });
           stmt.append(acts, err);
           return r;
@@ -800,7 +800,7 @@
       const curType = () => { const t = p.type; return t === "list" ? "multitext" : t; };
       const setType = async ty => {
         if (ty === curType()) return;
-        try { await inv("set_prop_type", { name: bare(id), ty }); } catch (e) { v.setNotice(tx("bases-write-error", "This change could not be saved: " + String(e && e.message || e), { error: String(e && e.message || e) })); v.changed(); return; }
+        try { await inv("set_prop_type", { name: bare(id), ty }); } catch (e) { v.setNotice(tx("bases-write-error", "This change could not be saved: " + String(e && e.message || e), { error: I18N.err(e) })); v.changed(); return; }
         await v.requery(true, false);
       };
       const typeSelect = () => { const s = select("bases-property-type", PTYPES.map(([k, en]) => [k, tx("bases-ptype-" + k, en)]), curType()); s.addEventListener("change", () => setType(s.value)); return s; };
@@ -848,7 +848,7 @@
         const name = nm.value.trim(); if (!name) return;
         let res;
         try { res = await inv("bases_new_item", Object.assign({ handle: v.handle, index: c.viewIx, name, fallback }, col)); }
-        catch (e) { err.textContent = String(e && e.message || e); err.hidden = false; st.place(); return; }
+        catch (e) { err.textContent = I18N.err(e); err.hidden = false; st.place(); return; }
         v.created = (v.created || 0) + 1;
         st.close();
         try { if (typeof deps.created === "function") await deps.created(res && res.path); } catch (_) {}

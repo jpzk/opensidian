@@ -396,11 +396,11 @@
     const p = pointOf(c, at);
     let a;
     try { a = await host.call(noteOf(c), src); }
-    catch (e) { last.att = "err"; last.msg = String((e && e.message) || e); host.say(last.msg); return host.update(); }
+    catch (e) { last.att = "err"; last.msg = I18N.err(e); host.say(last.msg); return host.update(); }
     if (a.copied.length) await host.refresh();
     if (a.copied.length && !ro(c)) place(c, a.copied, p);
     last.att = a.copied.length + "/" + a.refused.length;
-    const msg = a.refused.concat(a.kept || []).join("\n");
+    const msg = a.refused.concat(a.kept || []).map(I18N.err).join("\n");
     if (msg) last.msg = msg;
     host.say(msg);
     host.update();
@@ -647,7 +647,7 @@
       try { rel = await inv("canvas_attach", { path, dataB64: data }); }
       catch (err) {
         const m = String((err && err.message) || err);
-        if (!/^EEXIST/.test(m) || i >= 200) { last.paste += "|err"; say(c, I18N.t("cv-paste-failed", { err: m })); return ping(c); }
+        if (!/^EEXIST/.test(m) || i >= 200) { last.paste += "|err"; say(c, I18N.t("cv-paste-failed", { err: I18N.err(m) })); return ping(c); }
         path = stem + " " + (i + 1) + "." + ext;
       }
     }
