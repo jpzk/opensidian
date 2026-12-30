@@ -349,3 +349,6 @@ body.os-has-plugin-status #main .status { bottom: 30px }
   content: ""; position: absolute; box-sizing: border-box; inset-inline-start: 32%; top: 6%; width: 36%; height: 70%; border: solid var(--checkbox-marker-color); border-width: 0 2px 2px 0; transform: rotate(45deg) }
 :where(.ldclip, .ssecclip, .ostpl-ack, .bases-toolbar-menu, .metadata-property) :where(input[type="checkbox"]:focus-visible:not(.lp *, .preview *)) {
   outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: 1px }
+/* a link and a number field that kept the browser's own colours: WebKit blue, white step arrows on a dark theme */
+:where(a.ostpl-doc) { color: var(--text-accent) }
+:where(body.theme-dark) :where(input[type="number"]) { color-scheme: dark }
