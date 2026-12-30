@@ -452,6 +452,18 @@ const Popout = {
     inv("popout_close", { label }).catch(e => console.error("[popout] close:", e));
   },
 
+  /* WebKit takes a page's sound and video players down while it closes the page. For a player that has only just started
+     that can wait for ever, and every window's code stands still with it, notes and all (its stream thread and the main
+     thread hold what the other needs). A closed TAB's player ends later, by itself, and never does that. So a window's
+     players move to the app page before it goes, also those of tabs closed before it and of plugins. */
+  media: new Set(),                                // WeakRef of every player that ever loaded something, in any window
+  heard(e) { const a = e.target; if (a && /^(AUDIO|VIDEO)$/.test(a.nodeName) && ![...Popout.media].some(w => w.deref() === a)) Popout.media.add(new WeakRef(a)); },
+  hush(doc) {
+    const all = new Set(doc.querySelectorAll("audio, video"));
+    for (const w of [...Popout.media]) { const a = w.deref(); if (!a) Popout.media.delete(w); else if (a.ownerDocument === doc) all.add(a); }
+    for (const a of all) { try { a.pause(); document.adoptNode(a); } catch (e) { console.error("[popout] player:", e); } }
+  },
+
   /* the window leaves the model (its tabs are saved or moved out by now) */
   drop(r, quiet) {                                 // quiet: another layout replaces it, nothing to reopen
     const gs = leaves(r.root);
@@ -468,6 +480,7 @@ const Popout = {
       for (const t of g.tabs) { if (!quiet) tabGone("user-close", t, { dirty: false, flushed: true, via: "popout-close", tabsLeft: 0 }); if (!t.kind && !quiet) ucPush(t.name, null, "user-close", r.label); unlinkTab(g, t, true); if (t.view && t.view.cm) t.view.cm.destroy(); t.view = null; }
       g.tabs = []; g.active = -1; g.pane.remove();
     }
+    Popout.hush(r.win.document);
     if (state && gs.includes(state.focused)) { state.focused = null; const m = leaves(state.root); focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); }
     if (!Popout.wins.size && Popout.watch) { Popout.watch.disconnect(); Popout.watch = null; }
     updateTitle();
@@ -495,5 +508,5 @@ const Popout = {
     location.reload();
   },
 
-  init() { TAURI.event.listen("popout-close", e => Popout.close(String(e.payload))); },
+  init() { Cur.on("loadstart", Popout.heard, true); TAURI.event.listen("popout-close", e => Popout.close(String(e.payload))); },
 };

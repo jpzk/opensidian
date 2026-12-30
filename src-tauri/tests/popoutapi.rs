@@ -350,6 +350,32 @@ fn a_grant_that_ran_out_is_asked_for_again() {
     }
 }
 
+/// WebKit can stand still for ever when a window closes with a player in it that has just started. So every player of the
+/// window goes to the app page first: one on the screen, one of a tab closed before, a plugin's. Those of others stay.
+#[test]
+fn a_window_goes_without_its_players() {
+    let c = javascriptcore::Context::new();
+    ev(&c, r#"var log = [], console = { error: function (a, e) { log.push(a + e); } };
+      function doc(n) { return { n: n, el: [], querySelectorAll: function () { return this.el; }, adoptNode: function (a) { log.push(a.id + ' to ' + n); a.ownerDocument = this; } }; }
+      function player(id, d, kind) { return { id: id, nodeName: kind || 'AUDIO', ownerDocument: d, pause: function () { log.push(id + ' quiet'); } }; }
+      var document = doc('main'), pop = doc('pop'), other = doc('other');
+      var shown = player('shown', pop), closed = player('closed', pop, 'VIDEO'), theirs = player('theirs', other), ours = player('ours', document), img = player('img', pop, 'IMG');
+      pop.el = [shown];"#);
+    ev(&c, &include_str!("../../ui/popout.js").replacen("const Popout = ", "var Popout = ", 1));
+    for (js, want) in [
+        ("[shown, shown, closed, theirs, ours, img].forEach(function (a) { Popout.heard({ target: a }); }); Popout.media.size", "4"),
+        ("Popout.hush(pop); log.join()", "shown quiet,shown to main,closed quiet,closed to main"),
+        ("[shown, closed, theirs, ours, img].map(function (a) { return a.ownerDocument.n; }).join()", "main,main,other,main,pop"),
+        ("log = []; pop.el = []; Popout.hush(pop); log.join()", ""),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+    let src = include_str!("../../ui/popout.js");
+    let drop = &src[src.find("\n  drop(r, quiet) {").expect("drop")..];
+    assert!(drop[..drop.find("\n  },").unwrap()].contains("Popout.hush(r.win.document);"), "the window goes with its players");
+    assert!(src.contains(r#"Cur.on("loadstart", Popout.heard, true)"#), "nobody listens for players");
+}
+
 /// main.rs has no window in a unit test, so its two rules are read: a page that starts closes the windows of the page
 /// before it, and a protection switched on reaches the windows that are open.
 #[test]
