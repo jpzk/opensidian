@@ -5249,8 +5249,8 @@ function utBuild() {             // pane/focus census in the window title (headl
   // really in the head (a refused/unlisted cssTheme reads "none": the census
   // reports what is painting, not what the config wishes were)
   const vthemeTok = " [vtheme:" +
-    (document.getElementById("vault-theme") && effTheme()
-      ? String(effTheme()).replace(/[[\]|]/g, "").slice(0, 40) : "none") + "]";
+    (document.getElementById("vault-theme") && themePainted()
+      ? themePainted().replace(/[[\]|]/g, "").slice(0, 40) : "none") + "]";
   // themefs item 6: hot reloads APPLIED this session — the phase's latency
   // clock (edit the file, poll the title until this bumps, subtract; the
   // pixels are then proved separately with getComputedStyle/thmpx).
@@ -10134,7 +10134,7 @@ function edSelRestore(r) {
 }
 async function mdRun(it, e) {
   const r = mdEdSel, k = modalKind; mdEdSel = null;
-  closeModal();
+  closeModal(k === "cp" && !!it.theme);   // #769: a picked theme keeps its preview painting until chooseVaultTheme applies it
   edSelRestore(r);
   const v = await it.run(e);
   if (k === "qs") qsFocusEd();
@@ -10162,9 +10162,10 @@ function openModal(kind, src) {
   $("minput").focus();
   updateTitle();
 }
-function closeModal() {
+function closeModal(keepTheme) {
   if (!modalKind) return;
   modalKind = mdFrom = null;
+  if (keepTheme !== true) themePreview(null);   // #769: closed without a pick -> the saved theme again
   mdNew = "";
   if (PLG && qsModal) PLG.app.keymap.popScope(qsModal.scope);
   $("modal").hidden = true;
@@ -10200,6 +10201,14 @@ function mdFilter() {
     .map(([, , it]) => it);
   mdSel = 0;
   renderModal();
+  mdThemeFollow(false);
+}
+/* #769: Arrow Up / Down onto a "Use theme: <name>" row paints that theme at once. Only an arrow STARTS a preview (typing
+   alone never repaints the window); from then on it follows the selected row, and a row that is no theme, Escape, a
+   click outside or another modal goes back to the saved theme. */
+function mdThemeFollow(arrow) {
+  const it = modalKind === "cp" ? mdItems[mdSel] : null;
+  themePreview(it && it.theme && (arrow || themePrev !== null) ? it.theme : null);
 }
 /* C4 (R5.1): the switcher's dead end. A query that matches no note used to
    paint the single dead word "No matches" — the only move left was Escape and
@@ -10341,6 +10350,7 @@ $("minput").onkeydown = async e => {
     if (!mdItems.length) return;
     mdSel = (mdSel + (e.key === "ArrowDown" ? 1 : mdItems.length - 1)) % mdItems.length;
     renderModal();
+    mdThemeFollow(true);
   } else if (e.key === "Enter" && modalKind === "qs" && !qsCreateOff) {
     /* goal qscreate, every chord measured on stock (notes/stock.md r1 c03..c13):
        Shift+Enter creates ALWAYS (even beside a partial match; an exact name opens
@@ -12770,9 +12780,14 @@ const vthemeMark = name => {
   compatBody();
   document.documentElement.dataset.vtheme = (++themeGen) + ":" + (name || "");
 };
-async function themeInject(name) {
+/* THEMESEL-BEGIN (#769; src-tauri/tests/themepreview.rs runs this block in JavaScriptCore) */
+let themeSeq = 0;   // the newest inject / remove wins: an older theme_css answer that arrives late never paints
+const themePainted = () => String(document.documentElement.dataset.vtheme || "").replace(/^\d+:/, "");   // "" = no theme
+async function themeInject(name, preview) {
+  const seq = ++themeSeq;
   try {
     const r = await inv("theme_css", { name });
+    if (seq !== themeSeq) return;
     // swap IN PLACE: the old css keeps painting until the new bytes are
     // ready (item 6 re-injects through here — remove-then-insert would let
     // a frame of Default through on every hot reload), and the element's
@@ -12825,13 +12840,15 @@ async function themeInject(name) {
     // and a mark set first would have the graph re-read tokens off a
     // stylesheet that has not been swapped yet.
     vthemeMark(name);
-    if (r.message) say(r.message, "theme");  // R4X.4: the strip is LOUD
+    if (r.message && !preview) say(r.message, "theme");  // R4X.4: the strip is LOUD (a preview is not a choice: said on the pick)
   } catch (e) {
+    if (seq !== themeSeq) return;
     themeRemove();                           // stale css must not keep painting
     say(String(e), "theme");                 // R6: the refusal names the file
   }
 }
 function themeRemove() {
+  themeSeq++;
   const el = document.getElementById("vault-theme");
   if (el) el.remove();
   // the bridge lives and dies with the theme: aliases painting while no
@@ -12848,14 +12865,32 @@ function themeRemove() {
    survive the next boot — then the DOM, through effTheme (so a "" write,
    which no picker offers any more, still paints the default theme). */
 async function chooseVaultTheme(name) {
+  clearTimeout(themePrevT);
   try { await inv("set_css_theme", { name }); }
-  catch (e) { say(String(e), "theme"); return; }
+  catch (e) { say(String(e), "theme"); themePreview(null); return; }
+  themePrev = null;
   vaultTheme = name;
   { const t = effTheme(); if (t) await themeInject(t); else themeRemove(); }
   renderThemeCtl();
   armCssReload();                        // item 6: the watched set follows what is applied
   if (state) updateTitle();
 }
+/* #769: paint a listed theme WITHOUT choosing it (name), or go back to the saved one (null). Nothing is written:
+   vaultTheme, appearance.json and the hot-reload watch keep the saved theme. A held arrow key repeats every ~30 ms and
+   a theme is up to several 100 KB of css, so a preview waits 60 ms for the selection to rest; going back is immediate. */
+let themePrev = null, themePrevT = 0;    // themePrev: the previewed name, null = the saved theme is wanted
+function themePreview(name) {
+  if (name === themePrev) return;
+  themePrev = name;
+  clearTimeout(themePrevT);
+  const paint = async () => {
+    const t = name === null ? effTheme() : name;
+    if (t) await themeInject(t, true); else themeRemove();
+    if (state) updateTitle();
+  };
+  if (name === null) paint(); else themePrevT = setTimeout(paint, 60);
+}
+/* THEMESEL-END */
 /* the ONE insertion authority for snippet elements: enabledCssSnippets order
    (T3 RESULT 3), independent of WHEN the element is created — at load and on
    toggle-on the element lands last among snips (same as append), but a hot
@@ -12933,6 +12968,7 @@ async function rlwLoad() {
    notice: no vault / no snippets dir is Obsidian's silent normal (T0). */
 async function loadVaultCss() {
   for (const l of [...snipEls.keys()]) snipRemove(l);
+  clearTimeout(themePrevT); themePrev = null;   // #769: no preview survives a vault switch
   themeRemove();
   vaultSnips = []; vaultSnipsOn = [];
   vaultThemesScan = { listed: [], excluded: [] }; vaultTheme = "";
@@ -12993,7 +13029,7 @@ async function onVaultCssChanged(ch) {
   if (ch.kind === "theme") {
     // stale-event guard: the poller's word is never newer than this side's
     // own state — only the theme that IS painting gets re-injected
-    if (ch.name !== effTheme()) return;
+    if (ch.name !== effTheme() || themePrev !== null) return;   // #769: during a preview the saved theme is not painting; going back re-reads it
     await themeInject(ch.name);
   } else if (ch.kind === "snippet") {
     if (!vaultSnipsOn.includes(ch.name)) return;
@@ -13912,6 +13948,7 @@ function cpItems() {
     .concat(themes.map(([label, name]) => ({
       label: "Use theme: " + label,
       hint: "",
+      theme: name,                         // #769: the arrows preview it (mdThemeFollow)
       run: () => chooseVaultTheme(name),
     })));
 }

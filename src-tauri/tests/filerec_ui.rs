@@ -106,7 +106,8 @@ fn huge_single_line_is_marked_whole_without_an_lcs_table() {
 
 /// FR-ENTRY-26 precondition (Ctrl+O, "R", Enter must open R.md while RO.md is ahead of it in the MRU): the switcher's
 /// REAL mdFilter + fuzzy out of ui/main.js, with the DOM stubbed. An exact name sorts first; other ties keep MRU order;
-/// the command palette is untouched.
+/// the command palette is untouched. mdFilter ends in the REAL mdThemeFollow (#769), so that is loaded too, with themePreview
+/// recording what it is asked for: filtering these lists must never ask for a theme.
 #[test]
 fn switcher_exact_name_beats_an_mru_prefix_match() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -120,7 +121,9 @@ fn switcher_exact_name_beats_an_mru_prefix_match() {
     c.evaluate("var Q = ''; var $ = () => ({ value: Q }); var modalKind = 'qs'; var mdItems = [], mdSel = 0;\
                 var renderModal = () => {}; var SRC = []; var mdSrc = () => SRC.map(l => ({ label: l }));");
     c.evaluate(&grab("function fuzzy(q, s) {"));
+    c.evaluate("var themePrev = null, asked = []; var themePreview = n => { asked.push(n); };");
     c.evaluate(&grab("function mdFilter() {"));
+    c.evaluate(&grab("function mdThemeFollow(arrow) {"));
     if let Some(e) = c.exception() { panic!("main.js slice did not load: {}", e.to_str()); }
     let run = |kind: &str, q: &str, src: &str| ev(&c, &format!(
         "modalKind = {kind:?}; Q = {q:?}; SRC = {src}; mdFilter(); mdItems.map(i => i.label).join(';')"));
@@ -129,4 +132,5 @@ fn switcher_exact_name_beats_an_mru_prefix_match() {
     assert_eq!(run("qs", "Al", r#"["Alpha","Alb"]"#), "Alpha;Alb", "plain ties keep MRU order");
     assert_eq!(run("qs", "", r#"["RO","R"]"#), "RO;R", "empty query: MRU order");
     assert_eq!(run("cp", "R", r#"["RO","R"]"#), "RO;R", "the palette keeps its order");
+    assert_eq!(ev(&c, "asked.length + ':' + asked.every(n => n === null)"), "5:true", "filtering previews no theme");
 }
