@@ -287,6 +287,7 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
         cfg: Arc::new(move || cmds::stored(&ck)),
         notify: Arc::clone(&notify),
         ask: Some(perm::asker(perm::table(), label, key.id.clone(), Arc::clone(&emit), notify)),
+        net: Arc::new(net::Os),
         mode: {
             let (vid, r) = (key.id.clone(), rel.clone());
             Arc::new(move || pmode::modes().get(&vid, &r))
