@@ -1722,17 +1722,17 @@
         if (f instanceof TFile) this.trigger("file-menu", menu, f, "link-context-menu", null);
         return true;
       }
-      /* #763: pop-out windows. data = {size: {width, height}, x, y}; stock gives a window at least 600x600 */
-      openPopoutLeaf(data) { return views.popoutLeaf(popPlace(data)); }
+      /* #763: pop-out windows. data = {size: {width, height}, x, y}; stock gives a window at least 600x600, 1024x800 when no size is asked */
+      openPopoutLeaf(data) { return views.popoutLeaf(popPlace(data, 1024, 800)); }
       moveLeafToPopout(leaf, data) {
         if (!(leaf instanceof WorkspaceLeaf)) throw new TypeError("moveLeafToPopout: not a workspace leaf");
         return views.leafToPopout(leaf, popPlace(data));
       }
     }
-    function popPlace(o) {
+    function popPlace(o, w, h) {
       o = o || {};
       const s = o.size || {}, n = (v, def) => (typeof v === "number" && Number.isFinite(v) ? Math.max(600, v) : def);
-      const p = { w: n(s.width, 680), h: n(s.height, 760) };
+      const p = { w: n(s.width, w || 680), h: n(s.height, h || 760) };
       if (Number.isFinite(o.x) && Number.isFinite(o.y)) { p.x = o.x; p.y = o.y; }
       return p;
     }

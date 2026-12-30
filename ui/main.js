@@ -12992,6 +12992,7 @@ async function toggleSnippet(label) {
    the hotkey cannot drift from each other or from the backend. */
 let zoomTok = "1.0000@0";                  // [zoom:<factor>@<level>] census — the app's own belief
 async function cmdZoom(action) {
+  if (Cur.win !== window) return Popout.zoom(Cur.win, action);   // #763: a pop-out has its own zoom, as in stock
   try {
     const z = await inv("zoom", { action });
     // the CLAMP is part of the census: pressing into the ceiling and the key

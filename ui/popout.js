@@ -91,6 +91,13 @@ const Popout = {
     if (!s.max && !s.full && !s.tiled && (o.x !== s.x || o.y !== s.y || o.w !== s.w || o.h !== s.h)) { r.norm = { x: s.x, y: s.y, w: s.w, h: s.h }; wsTouch(); }   // what workspace.json keeps
     Popout.dress(r);
   },
+  /* its own zoom level (in | out | reset, or set: x), kept in workspace.json like stock */
+  async zoom(win, action, x) {
+    const r = [...Popout.wins.values()].find(q => q.win === win);
+    if (!r) return;
+    try { r.zoom = (await wfPop(r.label, "zoom", { dir: action, x: x === undefined ? r.zoom : x })).level; } catch (e) { noteErr(e); return; }
+    wsTouch(); if (r.soon) r.soon();
+  },
   states() { for (const r of Popout.wins.values()) Popout.state(r); },
   fixed(label) { const r = Popout.wins.get(label); return !!r && (r.st.max || r.st.full); },   // no edge to drag
 
@@ -110,7 +117,7 @@ const Popout = {
     }
   },
 
-  /* the tab list of a strip (stock has it in a pop-out): every tab of the pane, the shown one checked */
+  /* the tab list of a strip (stock has it in a pop-out): Close all, then every tab of the pane, the shown one checked */
   listBtn(g) {
     const doc = g.pane.ownerDocument, b = doc.createElement("button");
     b.className = "tablistbtn"; b.type = "button";
@@ -121,7 +128,8 @@ const Popout = {
       if (menuEl && menuEl.dataset.tablist === String(g.id)) { closeMenu(); return; }
       closeMenu();
       const m = OMenu.shell(), q = b.getBoundingClientRect();
-      if (!g.tabs.length) m.item({ title: I18N.m("New tab"), fn: () => { closeMenu(); focusGroup(g); }, chk: true });
+      if (g.tabs.length) { m.item({ title: I18N.m("Close all"), icon: "close", fn: () => { closeMenu(); closeAllTabs(g); } }); m.sep(); }
+      else m.item({ title: I18N.m("New tab"), fn: () => { closeMenu(); focusGroup(g); }, chk: true });
       g.tabs.forEach((t, i) => m.item({ title: OMenu.clip(t.name.split("/").pop(), 60), tip: t.name, chk: i === g.active, fn: () => { closeMenu(); focusGroup(g); switchTab(g, g.tabs.indexOf(t)); } }));
       m.el.dataset.tablist = String(g.id);
       placeMenu(m.el, Math.round(q.left), Math.round(q.bottom + 2));
@@ -211,7 +219,7 @@ const Popout = {
       if (r.closing) continue;
       const n = wsNode(r.root), q = r.norm || {};
       kids.push({ id: n.id, type: "window", children: n.children, direction: n.direction,
-                  x: q.x, y: q.y, width: q.w, height: q.h, maximize: !!r.st.max, zoom: 0 });
+                  x: q.x, y: q.y, width: q.w, height: q.h, maximize: !!r.st.max, zoom: r.zoom });
     }
     kids.push(...Popout.raw.map(wsClone));
     return kids.length ? { id: wsIdOf(wsIds, "floating"), type: "floating", children: kids } : null;
@@ -237,7 +245,7 @@ const Popout = {
       if (!root.children) root = { dir: "row", children: [root], fractions: [1], wid: typeof n.id === "string" ? n.id : undefined };
       const raw = wsClone(n);
       Popout.raw.push(raw);
-      list.push({ raw, root, max: n.maximize === true, place: { w: num(n.width), h: num(n.height), x: num(n.x), y: num(n.y) } });
+      list.push({ raw, root, max: n.maximize === true, zoom: num(n.zoom) || 0, place: { w: num(n.width), h: num(n.height), x: num(n.x), y: num(n.y) } });
     }
     let hit = null;
     if (typeof doc.active === "string" && doc.active) for (const w of list) for (const g of leaves(w.root)) {
@@ -258,6 +266,7 @@ const Popout = {
       if (!r) continue;                            // said why; its entry stays in the file
       Popout.raw = Popout.raw.filter(x => x !== w.raw);
       for (const g of leaves(w.root)) { try { await loadActive(g); } catch (e) { console.error("[popout] restore:", e); } }
+      if (w.zoom) await Popout.zoom(r.win, "set", w.zoom);
       if (w.max) wfPop(r.label, "max").catch(noteErr);
     }
     const g = n.hit && groups().includes(n.hit) ? n.hit : groups().includes(back) ? back : leaves(state.root)[0];
@@ -306,7 +315,7 @@ const Popout = {
     const doc = win.document, host = doc.createElement("div");
     root = root || { dir: "row", children: [mkGroup()], fractions: [1] };
     for (const g of leaves(root)) g.pop = label;
-    const r = { label, win, host, item: item || null, last: leaves(root)[0], root, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
+    const r = { label, win, host, item: item || null, last: leaves(root)[0], root, zoom: 0, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
     host.id = "main";                              // style.css lays out #main > .split > .pane
     Popout.dress(r);
     const box = doc.createElement("div"); box.className = "app-container";   // as index.html: style.css and themes lay out .app-container > #main

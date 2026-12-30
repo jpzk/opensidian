@@ -7849,10 +7849,6 @@ fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, feat
     sec_webgl(&w, security::effective(&cfg_value()).sec.webgl);
     sec_clip_gate(&w);
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
-    let lvl = read_zoom_cfg();
-    if lvl != 0.0 {
-        let _ = w.set_zoom(zoom_factor(lvl)); // reason: a window at 100 % is still a usable window
-    }
     Ok(w)
 }
 
@@ -7948,6 +7944,15 @@ fn popout_win(
         "gesture" => {
             let n = |v: Option<f64>| v.filter(|v| v.is_finite()).ok_or("not a number");
             win_gesture(win, proto, dir.ok_or("no direction")?, n(x)?, n(y)?, n(w)?, n(h)?, n(dx)?, n(dy)?).map(|()| serde_json::Value::Null)
+        }
+        // stock: each window has a zoom of its own. x = its level now (the page keeps it, workspace.json stores it),
+        // dir = in | out | reset, or set = go to x
+        "zoom" => {
+            let cur = x.filter(|v| v.is_finite()).unwrap_or(0.0).clamp(ZOOM_MIN, ZOOM_MAX);
+            let act = dir.ok_or("no zoom action")?;
+            let want = if act == "set" { cur } else { zoom_next(cur, &act).ok_or("unknown zoom action")? };
+            app.get_webview_window(&label).ok_or("no such pop-out window")?.set_zoom(zoom_factor(want)).map_err(|e| e.to_string())?;
+            serde_json::to_value(ZoomOut { level: want, factor: zoom_factor(want), clamped: want == cur && act != "reset" && act != "set" }).map_err(|e| e.to_string())
         }
         _ => Err(format!("unknown window operation: {op}")),
     }
@@ -12398,10 +12403,6 @@ fn zoom(webview: tauri::Webview, z: State<ZoomLevel>, action: String) -> Result<
     let want = zoom_next(*cur, &action).ok_or_else(|| format!("unknown zoom action: {action}"))?;
     let f = zoom_factor(want);
     webview.set_zoom(f).map_err(|e| e.to_string())?;
-    // #763: one zoom for the app: the command always comes from the app page, whatever window has the focus
-    for p in popouts(tauri::Manager::app_handle(&webview)) {
-        let _ = p.set_zoom(f); // reason: a window being destroyed needs no zoom
-    }
     let clamped = want == *cur && action != "reset";
     *cur = want;
     set_zoom_cfg(want);
@@ -20445,7 +20446,7 @@ mod tests {
         for s in ["importNode($(\"wframe\"), true)", "importNode($(\"wrz\"), true)", "wfPop(r.label, \"min\")", "wfToggleMax(r.label)", "Popout.close(r.label)"] {
             assert!(pop.contains(s), "ui/popout.js: a pop-out lost part of its frame: {s}");
         }
-        for op in ["rect", "min", "max", "drag", "gesture"] {
+        for op in ["rect", "min", "max", "drag", "gesture", "zoom"] {
             assert!(src.contains(&format!("        \"{op}\" => ")), "popout_win lost {op}");
         }
         // all eight resize handles, or the undecorated window has lost an edge
