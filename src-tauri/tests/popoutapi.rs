@@ -126,6 +126,28 @@ fn a_moved_empty_leaf_stays_the_same_leaf() {
     ]);
 }
 
+/// a window that closes makes the app look for views without a tab; one that waits for a save has no tab YET
+#[test]
+fn a_view_that_is_being_opened_survives_a_sweep() {
+    all(&[
+        ("class V { constructor(l) { this.leaf = l; this.st = {}; this.closed = 0; this.containerEl = { classList: { add: function () {} }, dataset: {}, remove: function () {} }; } load() {} unload() {} onOpen() {} onClose() { this.closed++; } getState() { return this.st; } setState(s) { this.st = s; } getDisplayText() { return 'P'; } getIcon() { return ''; } }; var made = []; H.registerView('p', 'pic', function (l) { var v = new V(l); made.push(v); return v; }); 0", "0"),
+        ("var flushSave = function () { H.sweep(); return Promise.resolve(true); }, l = H.getLeaf('tab'); run(l.setViewState({ type: 'pic', state: { file: 'Img.png' }, active: true })); 0", "0"),
+        ("[OUT, made.length, made[0].closed, made[0].st.file, l.view === made[0]].join()", "undefined,1,0,Img.png,true"),
+        ("A.tabs.splice(A.tabs.indexOf(l._t), 1); H.sweep(); String(made[0].closed)", "1"),        // its tab went: closed as before
+    ]);
+}
+
+#[test]
+fn a_leaf_moved_while_another_tab_moves_goes_after_it() {
+    all(&[
+        ("var later = [], setTimeout = function (f) { later.push(f); }; Popout.busy = true; var l = H.leafOfTab(A.tabs[1]); 0", "0"),
+        ("var w = H.leafToPopout(l, {}); [asked.length, l.getContainer() === w].join()", "0,true"),
+        ("Popout.busy = false; later.splice(0).forEach(function (f) { f(); }); 0", "0"),
+        ("grant(true); 0", "0"),
+        ("[asked.length, l.getContainer() === w, w === Popout.wins.get('popout-1').item].join()", "1,true,true"),
+    ]);
+}
+
 #[test]
 fn each_window_has_its_own_component() {
     all(&[

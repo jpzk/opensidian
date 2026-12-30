@@ -336,7 +336,7 @@
         if (!recs.size) return;
         const live = new Set();
         for (const g of M().groups()) for (const t of g.tabs) live.add(t);
-        for (const [t, r] of [...recs]) if (!live.has(t) && !r.side) closeRec(r);
+        for (const [t, r] of [...recs]) if (!live.has(t) && !r.side && !r.wait) closeRec(r);
       }
       async function openTabView(g, t, at, active, guard) {   // insert t into g at `at` (no splice: tabclose census)
         if (typeof flushSave === "function") try { await flushSave(g); } catch (_) {}
@@ -527,7 +527,12 @@
         }
         leaf._pw = it;
         const done = () => { leaf._pw = null; };
-        Popout.open(g, g.tabs.indexOf(t), true, place, it).then(done, e => { done(); console.error("[plugin] moveLeafToPopout:", e); });
+        const go = async () => {         // another tab is on its way between windows: after it, or this one would stay behind
+          while (Popout.busy) await new Promise(f => setTimeout(f, 15));
+          const h = groupOfTab(t);
+          return h ? Popout.open(h, h.tabs.indexOf(t), true, place, it) : false;
+        };
+        go().then(done, e => { done(); console.error("[plugin] moveLeafToPopout:", e); });
         return it;
       }
       class WorkspaceTabs extends WorkspaceParent {
@@ -809,6 +814,8 @@
         if (t0 && !t0.kind) try { const ls = d.leafState(leaf); if (ls && ls.type === "markdown" && ls.state && typeof ls.state.file === "string") noteFile0 = ls.state.file; } catch (_) {}
         if (t0 || leaf._nt || split || !g.tabs.length) bindLeaf(leaf, t);
         const r = makeView(t, type, state, inst); if (!r) return;
+        r.wait = true;                   // its tab is in no pane yet: a sweep during the saves below must not close it
+        try {
         if (split && typeof splitWith === "function") {
           const prev = keepFocus ? M().fg() : null;   // splitWith focuses the new pane; WorkspaceLeaf.open gives focus back
           await splitWith(g, split, t);
@@ -861,6 +868,7 @@
           if (drop) { const j = g.tabs.indexOf(t0); if (j >= 0 && typeof closeTab === "function") await closeTab(g, j, "plugin-detach", "plugin", true); }
         }
         else await openTabView(g, t, at, true);
+        } finally { r.wait = false; }
         await r.opened;
         d.touch();
       }
