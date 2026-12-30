@@ -40,10 +40,15 @@ fn the_log_follows_its_end_until_the_user_scrolls_up() {
 }
 
 /// Every place that changes the log goes through logPlace: a direct jump to the end would take the user
-/// away from what they are reading.
+/// away from what they are reading. The one other write in the file is not the log: fitInput gives the
+/// prompt box its own scroll place back after measuring it (#712).
 #[test]
 fn only_log_place_moves_the_log() {
     let src = agentchat_js();
-    let writes = src.matches(".scrollTop = ").count();
-    assert_eq!(writes, func(&src, "logPlace").matches(".scrollTop = ").count(), "a scrollTop written outside logPlace");
+    let writes = |s: &str| s.matches(".scrollTop = ").count();
+    let fit = func(&src, "fitInput");
+    assert!(fit.starts_with("  function fitInput(ta) {\n"), "fitInput takes the prompt box as ta");
+    assert_eq!(fit.matches("\n    ta.scrollTop = top;").count(), 1, "fitInput puts the prompt box back where it was, once");
+    assert_eq!(writes(fit), 1, "fitInput writes the scrollTop of the prompt box and of nothing else");
+    assert_eq!(writes(&src), writes(func(&src, "logPlace")) + 1, "a scrollTop written outside logPlace and fitInput");
 }

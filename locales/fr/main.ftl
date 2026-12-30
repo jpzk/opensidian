@@ -765,7 +765,6 @@ menu-delete-stopped = Suppression interrompue :
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Supprimé. Les dossiers qui contiennent encore des fichiers que cette app n'affiche pas ont été conservés :
 menu-move-stopped = Déplacement interrompu :
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Déplacé. Les dossiers qui contiennent encore des fichiers que cette app n'affiche pas ont été conservés :
-menu-not-deleted-this-app-has-no-delete-for-these-files = Non supprimé : cette app ne peut pas supprimer ces fichiers :
 menu-not-in-this-vault = Hors de ce coffre :
 menu-remove-bookmark = Retirer le signet
 menu-select-one-item-to-rename-it = Sélectionnez un seul élément pour le renommer

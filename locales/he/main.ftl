@@ -765,7 +765,6 @@ menu-delete-stopped = המחיקה נעצרה:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = נמחק. תיקיות שעדיין מכילות קבצים שהאפליקציה לא מציגה נשמרו:
 menu-move-stopped = ההעברה נעצרה:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = הועבר. תיקיות שעדיין מכילות קבצים שהאפליקציה לא מציגה נשמרו:
-menu-not-deleted-this-app-has-no-delete-for-these-files = לא נמחק: האפליקציה לא יכולה למחוק את הקבצים האלה:
 menu-not-in-this-vault = לא בכספת הזו:
 menu-remove-bookmark = הסרת סימנייה
 menu-select-one-item-to-rename-it = בחרו פריט אחד בלבד כדי לשנות את שמו

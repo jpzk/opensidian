@@ -761,7 +761,6 @@ menu-delete-stopped = 删除已停止：
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = 已删除。仍包含本应用未列出文件的文件夹已保留：
 menu-move-stopped = 移动已停止：
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = 已移动。仍包含本应用未列出文件的文件夹已保留：
-menu-not-deleted-this-app-has-no-delete-for-these-files = 未删除：本应用无法删除这些文件：
 menu-not-in-this-vault = 不在此仓库中：
 menu-remove-bookmark = 移除书签
 menu-select-one-item-to-rename-it = 请只选择一项以重命名

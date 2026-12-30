@@ -765,7 +765,6 @@ menu-delete-stopped = Silme durduruldu:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Silindi. Bu uygulamanın listelemediği dosyaları hâlâ içeren klasörler korundu:
 menu-move-stopped = Taşıma durduruldu:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Taşındı. Bu uygulamanın listelemediği dosyaları hâlâ içeren klasörler korundu:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Silinmedi: bu uygulama şu dosyaları silemez:
 menu-not-in-this-vault = Bu kasada değil:
 menu-remove-bookmark = Yer imini kaldır
 menu-select-one-item-to-rename-it = Yeniden adlandırmak için yalnızca bir öğe seçin

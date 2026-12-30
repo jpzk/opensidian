@@ -765,7 +765,6 @@ menu-delete-stopped = حذف کرنا رک گیا:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = حذف ہو گیا۔ وہ فولڈر رکھے گئے جن میں اب بھی ایسی فائلیں ہیں جو یہ ایپ نہیں دکھاتی:
 menu-move-stopped = منتقلی رک گئی:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = منتقل ہو گیا۔ وہ فولڈر رکھے گئے جن میں اب بھی ایسی فائلیں ہیں جو یہ ایپ نہیں دکھاتی:
-menu-not-deleted-this-app-has-no-delete-for-these-files = حذف نہیں ہوا: یہ ایپ ان فائلوں کو حذف نہیں کر سکتی:
 menu-not-in-this-vault = اس والٹ میں نہیں:
 menu-remove-bookmark = بک مارک ہٹائیں
 menu-select-one-item-to-rename-it = نام بدلنے کے لیے صرف ایک آئٹم منتخب کریں

@@ -765,7 +765,6 @@ menu-delete-stopped = توقف الحذف:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = تم الحذف. احتُفظ بالمجلدات التي لا تزال تحتوي على ملفات لا يعرضها هذا التطبيق:
 menu-move-stopped = توقف النقل:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = تم النقل. احتُفظ بالمجلدات التي لا تزال تحتوي على ملفات لا يعرضها هذا التطبيق:
-menu-not-deleted-this-app-has-no-delete-for-these-files = لم يُحذف: لا يستطيع هذا التطبيق حذف هذه الملفات:
 menu-not-in-this-vault = ليس في هذا الخزنة:
 menu-remove-bookmark = إزالة الإشارة المرجعية
 menu-select-one-item-to-rename-it = حدد عنصرًا واحدًا لإعادة تسميته

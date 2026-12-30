@@ -761,7 +761,6 @@ menu-delete-stopped = 削除を中止しました:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = 削除しました。このアプリが一覧に表示しないファイルを含むフォルダーは残されました:
 menu-move-stopped = 移動を中止しました:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = 移動しました。このアプリが一覧に表示しないファイルを含むフォルダーは残されました:
-menu-not-deleted-this-app-has-no-delete-for-these-files = 削除されませんでした: このアプリはこれらのファイルを削除できません:
 menu-not-in-this-vault = この保管庫にありません:
 menu-remove-bookmark = ブックマークを削除
 menu-select-one-item-to-rename-it = 名前を変更するには項目を1つだけ選択してください

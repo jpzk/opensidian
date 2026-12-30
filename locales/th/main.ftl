@@ -765,7 +765,6 @@ menu-delete-stopped = หยุดการลบแล้ว:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = ลบแล้ว เก็บโฟลเดอร์ที่ยังมีไฟล์ที่แอปนี้ไม่ได้แสดงไว้:
 menu-move-stopped = หยุดการย้ายแล้ว:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = ย้ายแล้ว เก็บโฟลเดอร์ที่ยังมีไฟล์ที่แอปนี้ไม่ได้แสดงไว้:
-menu-not-deleted-this-app-has-no-delete-for-these-files = ไม่ได้ลบ: แอปนี้ลบไฟล์เหล่านี้ไม่ได้:
 menu-not-in-this-vault = ไม่อยู่ในห้องนิรภัยนี้:
 menu-remove-bookmark = ลบบุ๊กมาร์ก
 menu-select-one-item-to-rename-it = เลือกเพียงรายการเดียวเพื่อเปลี่ยนชื่อ

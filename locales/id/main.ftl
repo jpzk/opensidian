@@ -765,7 +765,6 @@ menu-delete-stopped = Penghapusan dihentikan:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Dihapus. Folder yang masih berisi file yang tidak dicantumkan aplikasi ini dipertahankan:
 menu-move-stopped = Pemindahan dihentikan:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Dipindahkan. Folder yang masih berisi file yang tidak dicantumkan aplikasi ini dipertahankan:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Tidak dihapus: aplikasi ini tidak dapat menghapus file berikut:
 menu-not-in-this-vault = Tidak ada di brankas ini:
 menu-remove-bookmark = Hapus penanda
 menu-select-one-item-to-rename-it = Pilih satu item saja untuk mengganti namanya

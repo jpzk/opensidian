@@ -767,7 +767,6 @@ menu-delete-stopped = Delete stopped:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Deleted. Folders that still hold files this app does not list were kept:
 menu-move-stopped = Move stopped:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Moved. Folders that still hold files this app does not list were kept:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Not deleted: this app has no delete for these files:
 menu-not-in-this-vault = Not in this vault:
 menu-remove-bookmark = Remove bookmark
 menu-select-one-item-to-rename-it = Select one item to rename it

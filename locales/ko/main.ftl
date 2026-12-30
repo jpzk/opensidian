@@ -761,7 +761,6 @@ menu-delete-stopped = 삭제 중단:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = 삭제했습니다. 이 앱이 목록에 표시하지 않는 파일이 남은 폴더는 유지했습니다:
 menu-move-stopped = 이동 중단:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = 이동했습니다. 이 앱이 목록에 표시하지 않는 파일이 남은 폴더는 유지했습니다:
-menu-not-deleted-this-app-has-no-delete-for-these-files = 삭제되지 않음: 이 앱은 다음 파일을 삭제할 수 없습니다:
 menu-not-in-this-vault = 이 보관함에 없음:
 menu-remove-bookmark = 북마크 제거
 menu-select-one-item-to-rename-it = 이름을 바꾸려면 항목 하나만 선택하세요
