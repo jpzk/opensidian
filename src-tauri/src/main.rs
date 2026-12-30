@@ -4418,8 +4418,7 @@ async fn await_switch(app: &tauri::AppHandle, p: &Path, pid: u32, sw: &spawn::Sw
             // goal winsize: app.exit fires no CloseRequested — save this vault's rect
             // here (the switch rect is the live one, switch_rect)
             {
-                use tauri::Manager;
-                if let Some(w) = main_win(&app) {
+                if let Some(w) = main_win(app) {
                     let r = WinRect { x: sw.x as f64, y: sw.y as f64, w: sw.w as f64, h: sw.h as f64, max: sw.max, dec: false, full: false, tiled: false, comp: false };
                     winsize_save(&w.as_ref().window(), r, "switch");
                 }
@@ -4583,7 +4582,6 @@ fn switch_show(app: tauri::AppHandle) {
     if SWITCH_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    use tauri::Manager;
     // vsfix: the span times the window placement + show (WM round trips the
     // user waits on during a switch); the early returns above are flag reads
     span_timed!("switch_show", {
@@ -4621,10 +4619,9 @@ fn switch_ready(app: tauri::AppHandle, v: State<Vault>) {
 /// when the restored record says so, so no resize is ever on screen. The log line carries
 /// wall-clock ms (call / after show) so a startup trace can split boot time from map latency.
 fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
-    use tauri::Manager;
     let ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let t0 = ms();
-    if let Some(w) = main_win(&app) {
+    if let Some(w) = main_win(app) {
         if BOOT_MAX.load(std::sync::atomic::Ordering::SeqCst) {
             let _ = w.maximize();
         }
@@ -12854,7 +12851,6 @@ fn main() {
             // (recon-zoom), which also confirms one press is half a level.
             let lvl = read_zoom_cfg();
             if lvl != 0.0 {
-                use tauri::Manager;
                 if let Some(w) = main_win(app.handle()) {
                     let _ = w.set_zoom(zoom_factor(lvl));
                 }
