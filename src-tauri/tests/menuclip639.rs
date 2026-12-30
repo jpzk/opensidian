@@ -162,7 +162,7 @@ fn i639_other_user_text_rows_use_the_same_cap() {
     assert!(mj.contains("function userRow(full, add, m)") && mj.contains("const USER_ROW_MAX = 60;"));
     assert!(mj.contains("d.textContent = OMenu.clip(base, USER_ROW_MAX);"), "#639: graph node label row not clipped");
     assert_eq!(mj.matches("if (f !== here) userRow(f, s => item(s,").count(), 2, "#639: both folder pick lists clip folder paths");
-    assert!(mj.contains("userRow(t.kind === \"gg\" ? \"Graph\" : t.name.split(\"/\").pop(), s => item(s,"), "#639: linked-tab pick list not clipped");
+    assert!(mj.contains("userRow(t.kind === \"gg\" ? I18N.t(\"graph-short\") : t.name.split(\"/\").pop(), s => item(s,"), "#639: linked-tab pick list not clipped");
     assert!(!mj.contains("item(f, () =>"), "#639: a folder path row without the cap");
 }
 

@@ -13,6 +13,9 @@
 //! tab bookmarks its file path (fileTabPath: a Path item, like a canvas), once.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -52,6 +55,7 @@ fn func(src: &str, name: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     // PLG stub: one live Excalidraw leaf whose view.file is the board's .md, one live canvas leaf
     ctx.evaluate(
         "var bmCache = []; var bmTree = [];\

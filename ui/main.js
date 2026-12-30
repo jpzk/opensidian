@@ -674,8 +674,8 @@ async function rBacklinks(n) {
     if (!n) return;
     const uh = document.createElement("div");
     uh.className = "rhead ulhead" + (ulOpen ? " open" : ""); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut");
-    uh.innerHTML = '<span class="tc">' + CHEV + '</span><span data-i18n="bl-unlinked"></span><span class="scount"></span>';
-    uh.querySelector("[data-i18n]").textContent = I18N.t("bl-unlinked");
+    uh.innerHTML = '<span class="tc">' + CHEV + '</span><span class="ultext"></span><span class="scount"></span>';
+    uh.querySelector(".ultext").textContent = I18N.t("bl-unlinked");
     uh.querySelector(".scount").textContent = ul.length;
     const ub = document.createElement("div");
     ub.hidden = !ulOpen;

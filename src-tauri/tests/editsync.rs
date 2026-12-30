@@ -9,6 +9,9 @@
 //! isolated in history, never a fresh editor state.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -16,6 +19,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/editsync.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     // CM6 stand-ins: apply() only needs isolateHistory / userEvent annotations and a view to dispatch on
     ctx.evaluate("var CMc = { isolateHistory: { of: v => ({ iso: v }) } }; \
                   var CMs = { Transaction: { userEvent: { of: v => ({ ev: v }) } } };");

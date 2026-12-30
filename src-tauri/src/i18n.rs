@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text", "area", "cur", "err", "keys", "links", "max", "mod", "names", "new", "note", "of", "old", "px", "query", "shown", "side", "size", "sub", "total", "type", "when", "where", "why"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -826,6 +826,14 @@ mod tests {
         ("bases-set-net-forced", &["settings-name", "snav-security", "sec-remotemedia"]),
         // "Lockdown mode › also turn off the clipboard": a sub-option of Lockdown mode
         ("sec-lockdownclipboard", &["sec-lockdown"]),
+        // i18n-audit: the notices and placeholders that name a switch
+        ("off-excalidraw", &["settings-name", "snav-core"]),
+        ("off-canvas", &["settings-name", "snav-core"]),
+        ("graph-canvas-off", &["settings-name", "snav-security", "sec-canvas"]),
+        ("media-why", &["settings-name", "snav-security", "sec-vaultmedia"]),
+        ("media-why-https", &["settings-name", "snav-security", "sec-remotemedia"]),
+        ("media-why-extoff", &["settings-name", "snav-security", "sec-remotemedia"]),
+        ("cv-media-off", &["settings-name", "snav-security", "sec-vaultmedia"]),
     ];
     #[test]
     fn path_references_use_the_same_locale_labels_as_the_ids_they_name() {
