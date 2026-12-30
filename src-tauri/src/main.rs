@@ -20602,8 +20602,8 @@ mod tests {
         }
         let drag = body_of("function tabDragStart(");
         assert!(
-            drag.contains("g.tabs.splice("),
-            "the third splice is no longer the drag — re-derive the census above"
+            drag.contains("Popout.take(g, tab)"),
+            "the drag no longer moves its tab through Popout.take — re-derive the census above"
         );
         for via in ["\"tabdrag-strip\"", "\"tabdrag-edge\""] {
             assert!(
