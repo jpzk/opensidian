@@ -38,12 +38,19 @@ function rows() { var b = document.querySelectorAll()[0]; return b ? b.children.
 function press(k, more) { var e = { key: k, stopped: false, preventDefault: function () { e.stopped = true; }, stopPropagation: function () {} }; for (var m in more || {}) e[m] = more[m]; return __osAgentComplete.key(e) + '/' + e.stopped; }
 "##;
 
-fn ctx() -> javascriptcore::Context {
+/// the script on an empty box, nothing loaded yet
+fn fresh() -> javascriptcore::Context {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/agentcomplete.js")).unwrap();
     let c = javascriptcore::Context::new();
     ev(&c, STUBS);
     ev(&c, &src);
-    ev(&c, "box('s1'); type('[['); type('')");   // the first list also loads the files (a promise: there from the next ev on)
+    ev(&c, "box('s1')");
+    c
+}
+
+fn ctx() -> javascriptcore::Context {
+    let c = fresh();
+    ev(&c, "type('[['); type('')");   // the first list also loads the files (a promise: there from the next ev on)
     c
 }
 
@@ -158,4 +165,15 @@ fn without_saved_prompts_a_slash_says_where_they_live() {
     assert_eq!(ev(&c, "press('Enter')"), "false/false");
     ev(&c, "type('/x')");
     assert_eq!(ev(&c, "rows()"), "-");
+}
+
+#[test]
+fn escape_before_the_files_are_loaded_keeps_the_list_closed() {
+    let c = fresh();
+    assert_eq!(ev(&c, "type('[['); press('Escape')"), "false/false", "no list on screen: the key is not taken");
+    assert_eq!(ev(&c, "rows()"), "-", "the files are there now, the list stays closed");
+    ev(&c, "type('[[pl')");
+    assert_eq!(ev(&c, "rows()"), "-");
+    ev(&c, "type('[[pl and [[pl')");
+    assert_ne!(ev(&c, "rows()"), "-", "the next [[ opens it");
 }

@@ -197,3 +197,4 @@
 #pane-agent .agc-ac[data-kind="prompt"] .agc-acname { flex: none; min-width: 0; max-width: 60% }
 #pane-agent .agc-ac[data-kind="prompt"] .agc-acdir { text-align: start }
 #pane-agent .agc-ac-none { padding: 8px 12px; font-size: 12px; color: var(--text-muted) }
+[dir="rtl"] #pane-agent .agc-ac[data-kind="file"] .agc-acdir { direction: ltr; unicode-bidi: isolate; text-align: left }   /* a path stays LTR (style.css, "Code, paths and shortcuts") on the row's far edge */
