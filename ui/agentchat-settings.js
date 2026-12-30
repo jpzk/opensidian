@@ -327,9 +327,9 @@
   function folder(pg) {
     const card = section(pg, "acs-sec-folder", "Sessions folder");
     const [, info] = row(card, null, tr("acs-folder-desc", "Each chat is saved as a note in this folder."));
-    const fi = input("folder", R.folder || "agent", tr("acs-sec-folder", "Sessions folder"));
+    const fi = input("folder", R.folder || "agent/transcripts", tr("acs-sec-folder", "Sessions folder"));
     let from = null;
-    autosave(fi, "folder", "agentchat_cfg_set", () => fi.value.trim() !== (R.folder || "agent"),
+    autosave(fi, "folder", "agentchat_cfg_set", () => fi.value.trim() !== (R.folder || "agent/transcripts"),
       () => { from = R.folder; return { change: { folder: fi.value.trim() } }; },
       r => { if (r && r.folder && r.folder !== from) { moveFrom = from; moveMsg = ""; } });
     info.appendChild(ctl(fi)); errRow(info, "folder");
