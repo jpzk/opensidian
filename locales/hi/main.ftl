@@ -764,7 +764,6 @@ menu-delete-stopped = हटाना रुका:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = हटा दिया गया। जिन फ़ोल्डरों में अब भी ऐसी फ़ाइलें हैं जिन्हें यह ऐप सूचीबद्ध नहीं करता, वे रखे गए:
 menu-move-stopped = ले जाना रुका:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = ले जाया गया। जिन फ़ोल्डरों में अब भी ऐसी फ़ाइलें हैं जिन्हें यह ऐप सूचीबद्ध नहीं करता, वे रखे गए:
-menu-not-deleted-this-app-has-no-delete-for-these-files = नहीं हटाया गया: यह ऐप इन फ़ाइलों को नहीं हटा सकता:
 menu-not-in-this-vault = इस वॉल्ट में नहीं:
 menu-remove-bookmark = बुकमार्क हटाएँ
 menu-select-one-item-to-rename-it = नाम बदलने के लिए केवल एक आइटम चुनें

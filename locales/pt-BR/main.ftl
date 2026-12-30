@@ -764,7 +764,6 @@ menu-delete-stopped = Exclusão interrompida:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Excluído. Pastas que ainda contêm arquivos que este app não lista foram mantidas:
 menu-move-stopped = Movimentação interrompida:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Movido. Pastas que ainda contêm arquivos que este app não lista foram mantidas:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Não excluído: este app não consegue excluir estes arquivos:
 menu-not-in-this-vault = Fora deste cofre:
 menu-remove-bookmark = Remover favorito
 menu-select-one-item-to-rename-it = Selecione um único item para renomeá-lo
