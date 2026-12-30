@@ -116,6 +116,17 @@ fn a_moved_leaf_stays_the_same_leaf() {
 }
 
 #[test]
+fn a_moved_empty_leaf_stays_the_same_leaf() {
+    all(&[
+        ("var l = H.popoutLeaf({}), w = l.getContainer(); String(H.leafToPopout(l, {}) === w) + asked.length", "true1"),   // on its way already: no second window
+        ("grant(true); 0", "0"),
+        ("Popout.wins.clear(); asked = []; var v = H.leafToPopout(l, {}); String(v !== w) + (l.getContainer() === v) + asked.length", "truetrue1"),
+        ("grant(true); 0", "0"),
+        ("String(l.getContainer() === v) + (v.children[0].children[0] === l) + (GL.get(Popout.wins.get('popout-1').last) === l)", "truetruetrue"),
+    ]);
+}
+
+#[test]
 fn each_window_has_its_own_component() {
     all(&[
         ("H.popoutLeaf({}); grant(true); 0", "0"),

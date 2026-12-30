@@ -498,8 +498,9 @@
       function winItem(r) { if (!r.item) r.item = newWinItem(r); r.item._n.r = r; return r.item; }
       /* openPopoutLeaf: a leaf at once, its window as soon as it is granted. Whatever opens in the leaf waits
          for it (landed); no window = a new tab, and the user was told why. */
-      function popoutLeaf(place) {
-        const l = new WorkspaceLeaf(d.app()), it = newWinItem(null);
+      function popoutLeaf(place, self) {
+        const l = self || new WorkspaceLeaf(d.app()), it = newWinItem(null);
+        l._split = null;
         l._nt = true; l._pw = it;
         l._pp = Popout.make(place, null, it).then(r => {
           l._pw = null; l._pp = null;
@@ -513,7 +514,13 @@
       /* moveLeafToPopout: the window's item at once, the leaf goes there as soon as the window is granted */
       function leafToPopout(leaf, place) {
         const it = newWinItem(null), t = leaf._t, g = t && groupOfTab(t);
-        if (leaf._side || !g) {          // a sidebar leaf, or an empty one: its view is built again in the new window
+        if (leaf._pw) return leaf._pw;   // on its way already
+        if (!leaf._side && !t) {         // an empty leaf: it IS the leaf of the new window's empty pane, as a moved tab keeps its leaf
+          const old = leaf._nt || leaf._split ? null : leaf._g0, w = popoutLeaf(place, leaf)._pw;
+          if (old) safe("moveLeafToPopout", async () => { await landed(leaf); if (leaf._g0 !== old && !old.tabs.length && inLayout(old) && !lonePane(old)) await collapseGroup(old, "popout"); });
+          return w;
+        }
+        if (leaf._side || !g) {          // a sidebar leaf: its view is built again in the new window
           const vs = leaf.getViewState(), n = popoutLeaf(place), w = n._pw;
           safe("moveLeafToPopout", async () => { await landed(n); if (vs.type && vs.type !== "empty") await n.setViewState(Object.assign({ active: true }, vs)); leaf.detach(); });
           return w;
@@ -1443,7 +1450,7 @@
     const groupLeaf = g => {
       if (!g) return null;
       let l = leafOf.get(g);
-      if (!l || l._t || l._nt || l._split) { l = new WorkspaceLeaf(K.app); l._g = g; leafOf.set(g, l); }
+      if (!l || l._t || l._nt || l._split || l._g !== g) { l = new WorkspaceLeaf(K.app); l._g = g; leafOf.set(g, l); }
       return l;
     };
     const bindGroupLeaf = (g, l) => { leafOf.set(g, l); };   // #763: openPopoutLeaf's leaf is the one of the new window's empty pane
