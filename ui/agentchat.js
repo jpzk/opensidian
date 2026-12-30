@@ -61,6 +61,7 @@
     }
     return s;
   }
+  const AC = window.__osAgentComplete;   // #714: the [[ list of the prompt box (agentcomplete.js)
   const visible = () => typeof sidePane !== "undefined" && sidePane === "agent";
   const ACTS = new Map();   // agent-ux: named press+release actions (pressAct, below)
   let downAct = "", actAt = 0;
@@ -260,12 +261,14 @@
     const s = st(cur), path = cur;
     if (s.running) return;
     const m = modelByName(s.model) || defModel();
-    s.items.push({ kind: "user", text });
+    const said = { kind: "user", text };
+    s.items.push(said);
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
     ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; follow = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
+      if (r && r.text) { said.text = r.text; if (cur === path && view === "chat") paint(); }   // #723: "/name" was sent as its saved prompt
     } catch (e) {
       s.running = false;
       s.items.push({ kind: "error", text: errStr(e) });
@@ -416,6 +419,7 @@
     pane.dataset.mode = view === "chat" && cur ? st(cur).mode : "";
     if (view === "chat" && cur) paintChat(pane, renVal, keepTop); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
     if (keepId) { const n = byId(keepId); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+    if (AC) AC.sync();
     census();
   }
   function btn(cls, ic, title, f) {
@@ -718,8 +722,9 @@
     ta.placeholder = s.items.length ? tr("agc-input-ph", "Ask the agent…") : tr("agc-input-ph-new", "Ask anything about your notes…");
     ta.value = s.draft || "";
     ta.oninput = () => { s.draft = ta.value; fitInput(ta); };
-    ta.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
+    ta.onkeydown = ev => { if (AC && AC.key(ev)) return; if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
     f.appendChild(ta);
+    if (AC) AC.bind(ta, f, cur);
     if (pop) f.appendChild(popover(pop, s));
     const row = el("div", "agc-frow");
     const ms = models(), curM = modelByName(s.model) || defModel();

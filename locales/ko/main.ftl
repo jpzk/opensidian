@@ -1084,6 +1084,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = 언급할 파일
+agc-ac-prompts = 저장된 프롬프트
+agc-ac-no-prompts = 저장된 프롬프트가 아직 없습니다. agent/prompts의 노트가 / 명령이 됩니다.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = 에이전트
