@@ -1,8 +1,28 @@
 # packaging/ci — release build environment
 
 The Linux release (`.github/workflows/release.yml`) compiles ONE binary per arch
-(x86_64, aarch64) and wraps it five ways. The GitHub runner is only a host: the
-binary and both AppImages are built inside a pinned Fedora 44 container.
+(x86_64, aarch64) and wraps it four ways (slim + portable AppImage, deb, rpm); the flatpak
+compiles in its own runtime. The GitHub runner is only a host: the binary is compiled in a
+pinned Debian 13 container and both AppImages are made in a pinned Fedora 44 container.
+
+## Why two build bases (#668)
+A program starts only on a glibc at least as new as the versions it was linked against. The
+1.0.1 binary was compiled on Fedora 44 and needed `GLIBC_2.43` for two libm functions (`atan2f`,
+`log10f`), so the slim AppImage and the deb did not start on Debian 13 (glibc 2.41).
+- **Binary** (= slim AppImage, deb, rpm): compiled in the `debian:trixie` image and apt snapshot that
+  `deb-build.sh` already pins. Limit: glibc 2.41. Debian's WebKitGTK headers are only linked against;
+  nothing of that container is shipped. Same Rust, so the same Rust code; the C compiler (link step
+  and C start files) is gcc 14 instead of gcc 16.
+- **Portable AppImage**: still bundles Fedora 44's WebKitGTK 2.54.3 and libraries. Those need glibc
+  2.43 themselves, so the portable still does not start on Debian 13. Moving the bundle to Debian 13
+  needs a Debian WebKitGTK that passes `webkit-wsa-gate.sh` (>= 2.54.3), a second SBOM path for deb
+  packages and a new review of the bundled library set: a separate change.
+- **Flatpak**: brings its own glibc with the GNOME runtime; the host glibc does not matter.
+
+`glibc-floor.sh <max> <ELF|dir>...` reads the version needs of the ELF files (`readelf -V`) and fails
+above the limit. It runs in `appimage-build.sh` (binary 2.41, portable AppDir 2.43) and in the
+`glibc-floor` job of `linux.yml`; the deb and rpm stages refuse any other binary (sha256).
+`STAGE=binary bash packaging/ci/appimage-build.sh . test` builds and checks only the binary.
 
 ## Portable build env (job `appimage`)
 - `appimage-build.sh <tree> <ver>` — entry point (also usable on a box with podman).
@@ -44,7 +64,7 @@ binary and both AppImages are built inside a pinned Fedora 44 container.
   installed from a floating repo except `apt-get install ./<deb>` on stock ubuntu-26.04,
   which is the point of that test. The rpm goes in with plain `rpm -i` (no dnf): its
   Requires must be met by the pinned set. Gates: portable AppImage on ubuntu-26.04 and
-  Fedora 44, deb on ubuntu-26.04, rpm on Fedora 44 (installed binary sha256 == AppImage
+  Fedora 44, deb on ubuntu-26.04 and Debian 13, rpm on Fedora 44 (installed binary sha256 == AppImage
   binary). Info only: ubuntu-24.04, debian-12 (glibc floor, digest-pinned image).
 - `mcp-smoke.sh [binary]`: agent access end to end on a debug or release binary (Xvfb,
   xdotool, python3; temp HOME). PASS iff the first-connect dialog is answered, tools/list

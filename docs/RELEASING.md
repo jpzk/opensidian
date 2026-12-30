@@ -65,8 +65,8 @@ does not run.
 
 The SBOM is generated **in the release build environment**, not on the runner host: the
 `appimage` job of `release.yml` (x86_64 and aarch64) runs `packaging/ci/appimage-build.sh` with
-`SBOM_TAG=<tag>`, and inside that same digest-pinned ubuntu:26.04 container (snapshot.ubuntu.com
-apt pins), right after `cargo build`, it runs
+`SBOM_TAG=<tag>`, and inside its digest-pinned Fedora 44 container (`fedora-pkgset.lock.tsv`), right
+after the AppImages are made from the binary (compiled in Debian 13, #668), it runs
 
     scripts/supply-chain/sbom-local.sh --release --webkit native -v <ver> -t <tag> --arch <arch> \
       --bin src-tauri/target/release/opensidian --pkgset dist/pkgset-<ver>-<arch>.tsv

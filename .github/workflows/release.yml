@@ -5,7 +5,7 @@
 # pinned by label (never a moving *-latest label): x86_64 on ubuntu-26.04 (= the image
 # the -latest label resolved to for v0.9.4), aarch64 natively on ubuntu-26.04-arm (no cross-compile).
 # <arch> = x86_64 | aarch64; every job below is a matrix over it, same steps:
-#   opensidian-<ver>-<arch>-slim.AppImage      packaging/ci/build-appimage.sh slim
+#   opensidian-<ver>-<arch>-slim.AppImage      packaging/ci/build-appimage.sh slim  (the binary: Debian 13, glibc 2.41, #668)
 #   opensidian-<ver>-<arch>-portable.AppImage  packaging/ci/build-appimage.sh portable
 #   opensidian-<ver>-<arch>.flatpak            packaging/flatpak/build.sh
 #   opensidian-<ver>-<arch>.rpm                packaging/ci/rpm-build.sh (fedora:44 GA by digest, per arch)
@@ -125,15 +125,18 @@ jobs:
           case "$GITHUB_REF" in refs/tags/v*) TAG=$GITHUB_REF_NAME;; *) TAG=v$V;; esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "tag $TAG"
       # The runner is only a HOST from here on (#189): ubuntu-26.04 floats by design, but nothing it
-      # ships is compiled in or bundled. The build environment is packaging/ci/appimage-build.sh's
-      # digest-pinned Fedora-Container-Base-Generic-44-1.7 OCI archive + the exact rpm set of
+      # ships is compiled in or bundled. packaging/ci/appimage-build.sh uses two pinned environments:
+      # the binary is compiled in the digest-pinned debian:trixie image + frozen snapshot of deb-build.sh
+      # (glibc 2.41, #668), then the AppImages and the SBOM are made in the digest-pinned
+      # Fedora-Container-Base-Generic-44-1.7 OCI archive + the exact rpm set of
       # packaging/ci/fedora-pkgset.lock.tsv (kojipkgs, sha256 + Fedora 44 GPG rpm -K, offline
-      # rpm install, no repo) + sha256-checked Rust (packaging/ci/fedora-env.sh).
+      # rpm install, no repo). Rust is sha256-checked in both. glibc-floor.sh fails the job when the
+      # binary needs more than glibc 2.41.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           workspaces: src-tauri
-          key: ${{ matrix.arch }}-pinned-env
+          key: ${{ matrix.arch }}-trixie-20260803   # = the container cargo runs in (#668): build scripts linked on Fedora 44 do not start there
       - name: appimagetool r13 (sha256-pinned, ${{ matrix.arch }})
         run: |
           eval "SHA=\$APPIMAGETOOL_SHA256_$ARCH"
@@ -228,6 +231,8 @@ jobs:
             dist/pkgset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
             dist/libset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
             dist/rpm-${{ matrix.arch }}.log
+            dist/binary-pkgset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
+            dist/apt-${{ matrix.arch }}.log
           retention-days: 90
           if-no-files-found: error
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -311,6 +316,7 @@ jobs:
   # rpm with plain `rpm -i` (no dnf, no repo) into the pinned Fedora 44 env (fedora-env.sh, same OCI
   # as rpm-build.sh), each /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X
   # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
+  # debian-13 (#668): `apt-get install ./<deb>` in the pinned Debian 13 container, then the launch.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
   smoke:
     name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
@@ -326,6 +332,8 @@ jobs:
           - { target: ubuntu-26.04, arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: fedora-44,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
           - { target: fedora-44,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
+          - { target: debian-13,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
+          - { target: debian-13,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false }
           - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false }
           - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false }
@@ -349,7 +357,7 @@ jobs:
           name: internal-release-binary-${{ matrix.arch }}
           path: dist/bin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        if: ${{ matrix.target == 'ubuntu-26.04' || matrix.target == 'debian-13' }}
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}.deb
           path: dist
@@ -439,7 +447,7 @@ jobs:
           P=dist/opensidian-$V-$ARCH-portable.AppImage; B=$(sha256sum dist/bin/opensidian | cut -d' ' -f1)
           chmod +x "$P"; echo "binary sha256 $B"; sha256sum "$P"
           PKG=''
-          [ "$TARGET" = ubuntu-26.04 ] && PKG=dist/opensidian-$V-$ARCH.deb
+          case "$TARGET" in ubuntu-26.04|debian-13) PKG=dist/opensidian-$V-$ARCH.deb;; esac
           [ "$TARGET" = fedora-44 ] && PKG=dist/opensidian-$V-$ARCH.rpm
           rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG || rc=$?
           {

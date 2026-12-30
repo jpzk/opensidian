@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # LINUX PR TEST STAGE (.github/workflows/linux.yml): the full cargo test + a build of src-tauri,
-# inside the SAME pinned build environment the release AppImages are built in.
+# inside the SAME pinned Fedora 44 environment the release AppImages are bundled in (the release binary itself
+# is compiled in Debian 13 since #668; linux.yml job glibc-floor builds it that way).
 #   linux-test.sh <opensidian-tree>        (needs podman + curl on the host; host arch = uname -m)
 # Env = packaging/ci/fedora-env.sh (fedport 2026-11-28), exactly as packaging/ci/appimage-build.sh uses
 #   it: the digest-pinned Fedora 44 OCI image + EVERY rpm of packaging/ci/fedora-pkgset.lock.tsv

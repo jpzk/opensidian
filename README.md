@@ -23,7 +23,7 @@ Download one from the [1.0.1 release](https://github.com/jpzk/opensidian/release
 | [portable AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64-portable.AppImage) | you want nothing to install: WebKit is bundled (needs only the X11/GL/font libraries every desktop has) | Fedora 44, Ubuntu 26.04 LTS |
 | [Flatpak](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64.flatpak) | you want it sandboxed; pulls the GNOME 49 runtime from Flathub on first install | Fedora 44, Ubuntu 26.04 LTS (`flatpak` package installed) |
 | [RPM](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64.rpm) | you run Fedora and want a system package with a menu entry and icon; dnf pulls WebKitGTK 4.1 for you | Fedora 44 (see the RPM note below) |
-| [DEB](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64.deb) | you run Debian or Ubuntu and want a system package with a menu entry and icon; apt pulls WebKitGTK 4.1 for you | Debian 13, Ubuntu 26.04 LTS (`sudo apt install ./opensidian-1.0.1-x86_64.deb`) |
+| [DEB](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64.deb) | you run Debian or Ubuntu and want a system package with a menu entry and icon; apt pulls WebKitGTK 4.1 for you | Ubuntu 26.04 LTS, Debian 13 after 1.0.1 (`sudo apt install ./opensidian-1.0.1-x86_64.deb`) |
 
 **Linux aarch64 (64-bit ARM):** the same five formats are in the release:
 [slim AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-aarch64-slim.AppImage),
@@ -35,8 +35,9 @@ Download one from the [1.0.1 release](https://github.com/jpzk/opensidian/release
 Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/releases/download/v1.0.1/SHA256SUMS),
 [SHA256SUMS.asc](https://github.com/jpzk/opensidian/releases/download/v1.0.1/SHA256SUMS.asc) (see [Verify your download](#verify-your-download)).
 
-**glibc ≥ 2.43, current distros only:** the AppImages, DEB and RPM are built on Ubuntu 26 and need glibc 2.43 or newer,
-so they do not start on older distros such as Ubuntu 24.04 LTS or Debian 12. On an older distro, use the Flatpak, which brings its own runtime.
+**glibc, current distros only:** up to 1.0.1 the AppImages, DEB and RPM need glibc 2.43 or newer, so they do not start on Debian 13 (glibc 2.41).
+After 1.0.1 the slim AppImage, DEB and RPM start with glibc 2.41, so on Debian 13 too. The portable AppImage still needs glibc 2.43,
+because the WebKit it bundles comes from Fedora 44. On an older distro such as Ubuntu 24.04 LTS or Debian 12, use the Flatpak, which brings its own runtime.
 
 **RPM on rpm 6 (e.g. Fedora 44):** the RPM itself is not GPG-signed (as in v0.9.2), and rpm 6 rejects unsigned
 packages by default (`does not verify: no signature`). [Verify the file](#verify-your-download) first. Then install the dependencies from your

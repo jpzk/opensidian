@@ -13,12 +13,16 @@
 #               release.yml); `restore` purges them before the deb install, so the deb sees the stock runner.
 #   fedora-44 = the pinned env; `rpm -i <rpm>` WITHOUT dnf/--nodeps: every Requires of the rpm must be
 #               satisfied by the pinned Fedora 44 set.
+#   debian-13 = debian:trixie-20260803 by digest, apt from its frozen snapshot (= deb-build.sh): `apt-get install
+#               ./<deb>`, then the installed binary (#668). No portable launch: its bundled Fedora 44 libraries
+#               need glibc 2.43, Debian 13 has 2.41.
 #   debian-12 = debian:bookworm-20261005 (2026-10-06) by multi-arch index digest, portable only.
 # rc 0 = every launch PASS (and installed binary sha256 == the AppImage binary).
 set -euo pipefail
 TGT=${1:?target} P=${2:?portable} B=${3:?binary sha256} PKG=${4:-}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); cd "$ROOT"
 DEBIAN12=docker.io/library/debian@sha256:2c037a04925515fdd6ea85ea14a682d0e79931f5e9f5d07b6dbfc6ba12f9e858
+DEBIAN13=docker.io/library/debian@sha256:34cd9e9fd437c0a095ec39cb2e73422c9f30821b0d0848ed74fd0d43bae4d958 SNAP13=20260803T000000Z   # = deb-build.sh
 say() { echo "[$(date -u +%H:%M:%S)] smoke-run[$TGT]: $*"; }
 die() { say "FAIL: $*"; exit 1; }
 F44=$(bash packaging/ci/fedora-env.sh image) || die "fedora image"
@@ -41,10 +45,14 @@ case "$TGT" in
   debian-12) TC=smoke-t-$$
              podman run -d --name "$TC" --network=host -v "$X11:$X11" -v "$ROOT:/w" -w /w "$DEBIAN12" sleep infinity >/dev/null
              RUN=(podman exec "$TC") APPDIR=/w ;;
+  debian-13) TC=smoke-t-$$
+             podman run -d --name "$TC" --network=host -v "$X11:$X11" -v "$ROOT:/w" -w /w "$DEBIAN13" sleep infinity >/dev/null
+             RUN=(podman exec "$TC") APPDIR=/w ;;
   *) die "unknown target $TGT" ;;
 esac
 rc=0
-bash packaging/ci/launch-smoke.sh "$TGT portable" 120 "$APPDIR/$P" "${RUN[@]}" | tee dist/smoke-portable.log || rc=1
+if [ "$TGT" = debian-13 ]; then say "portable: not launched, its bundled Fedora 44 libraries need glibc 2.43"
+else bash packaging/ci/launch-smoke.sh "$TGT portable" 120 "$APPDIR/$P" "${RUN[@]}" | tee dist/smoke-portable.log || rc=1; fi
 if [ -n "$PKG" ]; then
   case "$TGT" in
     ubuntu-26.04) if [ -f dist/host-dpkg-before.tsv ]; then bash packaging/ci/ubuntu-host-libs.sh restore; fi
@@ -61,6 +69,10 @@ if [ -n "$PKG" ]; then
                   done
                   sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "./$PKG" ;;
     fedora-44)    podman exec "$XC" rpm -i --test "/w/$PKG" && podman exec "$XC" rpm -i "/w/$PKG" ;;
+    debian-13)    podman exec -e SNAP="$SNAP13" "$TC" sh -ec 'rm -f /etc/apt/sources.list.d/*
+                    echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$SNAP trixie main" > /etc/apt/sources.list
+                    apt-get -q -o Acquire::Retries=3 update'
+                  podman exec -e DEBIAN_FRONTEND=noninteractive "$TC" apt-get -q -y -o Acquire::Retries=3 install --no-install-recommends "./$PKG" ;;
     *) die "no package install for $TGT" ;;
   esac
   got=$("${RUN[@]}" sha256sum /usr/bin/opensidian | cut -d' ' -f1); say "installed /usr/bin/opensidian sha256 $got"

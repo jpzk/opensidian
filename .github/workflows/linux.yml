@@ -7,7 +7,7 @@
 #
 # Jobs:
 #   test          ubuntu-26.04 (x86_64). packaging/ci/linux-test.sh runs, INSIDE the pinned release
-#                 build container (packaging/ci/fedora-env.sh, fedport 2026-11-28: the digest-pinned
+#                 bundling container (packaging/ci/fedora-env.sh, fedport 2026-11-28: the digest-pinned
 #                 Fedora 44 OCI image + every rpm of packaging/ci/fedora-pkgset.lock.tsv, sha256 + rpm -K
 #                 verified, installed set == lock; sha256-checked Rust 1.98.0 = appimage-build.sh's pins):
 #                   cargo test --locked --no-fail-fast   (src-tauri, = box T0 scope; fails on any red test
@@ -15,6 +15,8 @@
 #                   cargo build --locked --profile devfast
 #                 The host step runs scripts/supply-chain/rust-toolchain.sh --manifest-only first (the pin
 #                 the container's tarball check derives from). Logs are uploaded as an artifact.
+#   glibc-floor   both arches (#668): the release binary compiled with appimage-build.sh step 1 (Debian 13
+#                 container) needs at most glibc 2.41, plus the red fixtures of glibc-floor.sh.
 #   supply-chain  .github/workflows/supply-chain.yml via workflow_call, on workflow_dispatch only (a PR
 #                 head tested with pr=<n>): pin-check, cargo audit / deny / vet, vendored JS CVE, glib
 #                 vendor check, VEX check, gate self-tests. On push supply-chain.yml runs by itself.
@@ -142,6 +144,57 @@ jobs:
             ${{ runner.temp }}/linux-test/cargo-build.log
             ${{ runner.temp }}/linux-test/rpm.log
             ${{ runner.temp }}/linux-test/pkgset.tsv
+          if-no-files-found: warn
+          retention-days: 14
+
+  # #668: the release binary (slim AppImage, deb, rpm) must start on Debian 13 (glibc 2.41). Compiled with
+  # the release recipe itself (appimage-build.sh step 1), so a base or dependency change that raises the
+  # floor is red here, before a release run. The portable's bundle is checked in release.yml only.
+  glibc-floor:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: release binary needs glibc <= 2.41 (${{ matrix.arch }}, Debian 13 build container)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64,  runner: ubuntu-26.04 }
+          - { arch: aarch64, runner: ubuntu-26.04-arm }
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: glibc-floor.sh turns red on its fixtures
+        run: bash scripts/supply-chain/tests/glibc-floor.test.sh
+      - name: appimage-build.sh STAGE=binary (compile + floor check)
+        shell: bash
+        env:
+          STAGE: binary
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          [ "$(uname -m)" = "$ARCH" ] || { echo "runner is $(uname -m), matrix says $ARCH"; exit 1; }
+          bash packaging/ci/appimage-build.sh "$GITHUB_WORKSPACE" floorcheck 2>&1 | tee "$RUNNER_TEMP/binary-build.log"
+          { echo "### glibc floor of the release binary, $ARCH"; grep -E '^glibc floor:|^needed libraries:|^RESULT:|binary sha256' "$RUNNER_TEMP/binary-build.log"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: glibc-floor-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/binary-build.log
+            dist/binary-pkgset-floorcheck-${{ matrix.arch }}.tsv
+            dist/apt-${{ matrix.arch }}.log
           if-no-files-found: warn
           retention-days: 14
 
