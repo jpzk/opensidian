@@ -1432,7 +1432,7 @@
     K.exportValues.PopoverState = PopoverState;
   });
   reg("workspace:workspace", function (K) {
-    const { EA, Events, FileView, MarkdownView, Menu, TFile, View, WorkspaceLeaf, bridge, debounce, files, normalizePath, noteOf, parseLinktext, resolveLink, touch, vault, views } = K;
+    const { EA, Events, FileView, MarkdownView, Menu, TFile, View, WorkspaceLeaf, bridge, debounce, files, mk, normalizePath, noteOf, parseLinktext, resolveLink, touch, vault, views } = K;
     /* ------------------------------------------- workspace
        Leaves are the app's tabs (one per tab; an empty group has one), the
        layout tree is main.js's split tree (views.js), all read at call time.
@@ -1459,6 +1459,9 @@
         Object.defineProperty(mv, "file", { configurable: true, get: () => noteFile(l._t || views.activeTab(l._grp)) });
         const gv = new View(l); gv.getViewType = () => views.typeOfTab(l._t);
         gv.getDisplayText = () => (l._t && l._t.kind === "lg" ? "Graph of " + (l._t.center || "") : "Graph view");
+        // #763: the pane's content while the graph shows there, so a plugin finds its canvas and its window (as stock's view.contentEl)
+        const gc = mk("div", { cls: "view-content" });
+        Object.defineProperty(gv, "contentEl", { configurable: true, get: () => { const h = l._grp; return h && h.content && l._t && views.activeTab(h) === l._t ? h.content : gc; } });
         const ev = new View(l); ev.getViewType = () => "empty"; ev.navigation = true;   // a main-area view, as stock's empty view
         Object.defineProperty(l, "_v", { value: { mv, gv, ev }, writable: true, configurable: true });
       }

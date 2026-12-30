@@ -92,6 +92,7 @@ fn ctx() -> javascriptcore::Context {
       function row(k, v) { var d = {}; d[k] = v; return { dataset: d, getClientRects: function () { return HID[v] ? [] : [1]; } }; }
       var ROWS = [row("folder", "dir"), row("note", "Note"), row("canvas", "Board.canvas")].concat(treeOthers.map(function (p) { return row("file", p); }));
       var document = { body: {}, activeElement: null, querySelectorAll: function (s) { return ROWS.filter(function (r) { return !/folder/.test(s) || r.dataset.folder != null; }); } };
+      var Cur = { get active() { return document.activeElement; }, get body() { return document.body; }, bring: function () {} };   // #763: ui/curdoc.js, one window
       function press(k, mod) { var e = { key: k, ctrlKey: !!mod, preventDefault: function () {} }; return fopsKey(e); }
       function q() { return $("delbox").hidden ? "-" : $("delq").textContent; }
       function reset() { LOG = []; CLOSED = []; FAIL = null; treeSel = []; treeAnchor = null; delPending = null; $("delbox").hidden = true; }

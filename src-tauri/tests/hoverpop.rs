@@ -19,6 +19,7 @@ var window = this;
 function Node() {} function Element() {} function HTMLElement() {}
 HTMLElement.prototype.addEventListener = function () {};
 HTMLElement.prototype.removeEventListener = function () {};
+HTMLElement.prototype.nodeType = 1;
 HTMLElement.prototype.remove = function () { this.removed = true; };
 var document = { createElement: function (t) { var e = new HTMLElement(); e.tagName = t; return e; }, defaultView: this,
   addEventListener: function () {}, removeEventListener: function () {} };

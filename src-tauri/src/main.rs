@@ -20576,13 +20576,23 @@ mod tests {
 
         // 3. and nothing else takes a tab out of a group. THREE splices, each
         //    accounted for by name: two destroy the tab (closeTab, dropTab)
-        //    and one MOVES it to another group (tabDragStart) — the moved tab
-        //    still exists, so it is not a removal cause, but the pane it left
-        //    may collapse, and that collapse passes its own `via`.
+        //    and one MOVES it to another group (#763: Popout.take in
+        //    ui/popout.js, for a drag and for a move to another window) — the
+        //    moved tab still exists, so it is not a removal cause, but the pane
+        //    it left may collapse, and that collapse passes its own `via`.
+        let pop = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/popout.js")).unwrap();
+        let method = |header: &str| -> String {
+            let at = pop.find(header).unwrap_or_else(|| panic!("ui/popout.js no longer contains `{header}`"));
+            pop[at..at + pop[at..].find("\n  },").expect("end of the method")].to_string()
+        };
+        assert_eq!(pop.matches(".tabs.splice(").count(), 1, "ui/popout.js takes a tab out of a group outside Popout.take");
+        assert!(method("\n  take(g, t) {").contains("g.tabs.splice("), "Popout.take no longer moves the tab out");
+        // a window that closes takes its tabs with it: the one path there that empties a group
+        assert!(method("\n  drop(r, quiet) {").contains("tabGone("), "Popout.drop removes tabs without recording a cause");
         let splices = ui.matches("g.tabs.splice(").count();
         assert_eq!(
-            splices, 3,
-            "ui/main.js has {splices} `g.tabs.splice(` sites, not the 3 (closeTab, dropTab, tabDragStart) this test knows how to account for — a new one must name a cause before it ships"
+            splices, 2,
+            "ui/main.js has {splices} `g.tabs.splice(` sites, not the 2 (closeTab, dropTab) this test knows how to account for — a new one must name a cause before it ships"
         );
         for header in ["async function closeTab(", "async function dropTab("] {
             assert!(

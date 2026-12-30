@@ -58,6 +58,7 @@ fn cases() {
         ("a_failed_save_leaves_every_editor_dirty", ",,,A,AB,AB,AB"),
         ("a_background_tab_never_writes_older_text", r#"["ABone\ntwo\n","ABone\ntwo\n","ABone\ntwo\n"]"#),
         ("keys_in_one_pane_while_the_other_saves_are_not_lost_with_the_window", "1,aLATE,b,0,0"),
+        ("keys_still_on_their_way_when_the_window_closes_are_saved", "LASTKEYS,0,0"),
         ("a_window_that_cannot_save_hands_over_its_text_and_never_mixes_notes", r#"[["M","N0"],"KEEP","clean","","",0]KEEPclean"#),
         ("a_pane_whose_tab_left_never_saves_it_under_the_next_name", ",false,other,true,1,MINE,other"),
     ];

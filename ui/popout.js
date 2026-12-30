@@ -187,7 +187,25 @@ const Popout = {
   raise(label) { inv("popout_front", { label }).catch(e => console.warn("[popout] front:", e)); },
   /* something of the main window alone is about to take the keyboard (the search box). Without this its caret blinks
      there while the pop-out still gets the keys: the search text would be typed into the note. */
-  home() { if (Cur.win !== window) { Cur.to(window); Popout.raise("main"); } },
+  home() {
+    if (Cur.win === window) return;
+    const w = Cur.win;
+    Cur.to(window); Popout.raise("main");
+    Cur.pass = (e, v) => Popout.lend(e, v, w);
+  },
+  /* A compositor may refuse to move the keyboard (Wayland: weston does), and on X11 it takes a moment. Until the main
+     window has it, the keys still come to pop-out w: what is typed goes into the field the user asked for, never into
+     the note behind it. A press in the pop-out or a shortcut there ends it (Cur.to). -> true = the key is done */
+  lend(e, v, w) {
+    const el = document.activeElement;
+    if (v !== w || document.hasFocus() || !el || !el.matches("input, textarea") || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) { Cur.pass = null; return false; }
+    if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(e.key)) return !/^(Control|Alt|Meta)$/.test(e.key);
+    e.preventDefault(); e.stopImmediatePropagation();
+    if ([...e.key].length === 1) document.execCommand("insertText", false, e.key);
+    else if (e.key === "Backspace" || e.key === "Delete") document.execCommand(e.key === "Delete" ? "forwardDelete" : "delete");
+    else el.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, keyCode: e.keyCode, shiftKey: e.shiftKey, bubbles: true, cancelable: true }));
+    return true;
+  },
 
   /* a note that arrived in another window has the keyboard: what is typed next goes into it. Stock 1.15.0 does so
      for a copy, a link and a new leaf; after a MOVE it leaves the focus on <body> and drops the keys, we do not.
@@ -402,6 +420,7 @@ const Popout = {
     if (!r) { inv("popout_close", { label }).catch(() => {}); return; }
     if (r.closing) return;
     r.closing = true;
+    await Cur.quiet();                             // the last keys before the close may still be on their way
     // live sync: text typed in ANOTHER window sits in this window's editors too, unsaved for a moment. Its pane saves it first.
     const names = new Set(leaves(r.root).flatMap(g => g.tabs.filter(t => !t.kind).map(t => t.name)));
     for (const h of groups()) if (h.pop !== label && names.has(curOf(h)) && bufDirty(h)) { try { await saveBuf(h); } catch (e) { console.error("[popout] save:", e); } }
@@ -440,7 +459,7 @@ const Popout = {
       if (g.sim) cancelAnimationFrame(g.sim);      // a graph's machinery, as collapseGroup retires it
       g.simGen = 0; if (g.gwRelease) g.gwRelease();
       if (g.dprOff) g.dprOff();
-      for (const t of g.tabs) { if (!t.kind && !quiet) ucPush(t.name, null, "user-close", r.label); unlinkTab(g, t, true); if (t.view && t.view.cm) t.view.cm.destroy(); t.view = null; }
+      for (const t of g.tabs) { if (!quiet) tabGone("user-close", t, { dirty: false, flushed: true, via: "popout-close", tabsLeft: 0 }); if (!t.kind && !quiet) ucPush(t.name, null, "user-close", r.label); unlinkTab(g, t, true); if (t.view && t.view.cm) t.view.cm.destroy(); t.view = null; }
       g.tabs = []; g.active = -1; g.pane.remove();
     }
     if (state && gs.includes(state.focused)) { state.focused = null; const m = leaves(state.root); focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); }

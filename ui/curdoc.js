@@ -8,6 +8,8 @@
      Cur.onWin(type, fn, opt) / Cur.offWin(...)              the same on the window objects
      Cur.bring(id)                                           a dialog of index.html moves to the focused window
      Cur.isEl(x) / Cur.isNode(x)                             instanceof is false for a node of another window
+     Cur.rank(w)                                             which window was used last: the higher number
+     Cur.quiet()                                             resolves once no key is on its way any more
 
    A plugin's own listeners are NOT copied: as in stock, a plugin registers on a new window itself
    (workspace "window-open"), and a copy would call it twice.
@@ -15,6 +17,8 @@
 const Cur = (() => {
   const wins = [], reg = [], homes = new Map();   // pop-out windows; {win, type, fn, opt}; overlay element -> its place in index.html
   let cur = null;                                  // null = the main window
+  const used = new WeakMap();                      // window -> when it was used last, in steps
+  let step = 0, keys = 0, keyAt = -Infinity;       // key presses so far in all windows, and when the last one came
   const cap = o => o === true || !!(o && o.capture);
   const at = (win, w) => (win ? w : w.document);
   const each = (win, f) => { f(win ? window : document); for (const w of wins) if (!w.closed) f(at(win, w)); };
@@ -37,6 +41,17 @@ const Cur = (() => {
     moved: [],                                     // f(): the user went to another window of the app
     seen: [],                                      // f(what, rec): "open" | "close" a pop-out (ui/popout.js record), "tabs" = tabs changed window
     tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } },
+    rank: w => used.get(w) || 0,
+    /* The browser process hands us one key at a time, the next one when we are done with the last. A close request
+       does not queue behind them: it can arrive while keys the user pressed BEFORE it still wait there. So a close
+       that follows typing waits until none has come for a moment. At once when nobody was typing. */
+    async quiet() {
+      const t0 = performance.now();
+      if (t0 - keyAt > 2000) return;
+      for (let n = -1; n !== keys && performance.now() - t0 < 1500;) { n = keys; await new Promise(r => setTimeout(r, 150)); }
+    },
+    /* set by ui/popout.js home(): f(event, window) -> true = the key was meant for another window and is done */
+    pass: null,
     get win() { return cur && !cur.closed ? cur : window; },
     get doc() { return cur && !cur.closed ? cur.document : document; },
     get body() { return C.doc.body; },
@@ -68,7 +83,9 @@ const Cur = (() => {
     /* the user is in window w now */
     to(w) {
       if (w !== window && !wins.includes(w)) return;
+      used.set(w, ++step);
       if (C.win === w) return;
+      if (w !== window) C.pass = null;
       cur = w === window ? null : w;
       for (const f of C.moved) { try { f(); } catch (e) { console.error("[curdoc]", e); } }
     },
@@ -78,7 +95,7 @@ const Cur = (() => {
       const f = () => C.to(w);
       w.addEventListener("focus", f);
       w.addEventListener("pointerdown", f, true);
-      w.addEventListener("keydown", f, true);
+      w.addEventListener("keydown", e => { keys++; keyAt = performance.now(); if (!(C.pass && C.pass(e, w))) f(); }, true);
     },
     join(w) {
       C.track(w);                                  // first: every other listener finds Cur already right

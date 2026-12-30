@@ -16831,6 +16831,7 @@ let quitting = false;
 async function quitFlush(why) {
   if (quitting) return;
   quitting = true;
+  await Cur.quiet();                         // #763: keys pressed before the close may still be on their way to us
   let lost = [];
   try { lost = await leaveVault(); } catch (e) { /* flush what can be flushed; exit regardless */ }
   try { while (savesInFlight.size) await Promise.all([...savesInFlight]); } catch (e) { /* each one already ate its error */ }

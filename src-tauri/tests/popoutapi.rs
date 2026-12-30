@@ -122,3 +122,36 @@ fn each_window_has_its_own_component() {
         ("var w = H.floating().children[0], c = w.component; String(c._loaded) + (c === w.component) + (c !== H.mainRoot().component)", "truetruetrue"),
     ]);
 }
+
+/// A member that is used but does not exist is an exception at the moment of use, and nothing before it says so:
+/// Cur.rank was missing, so every tab drag that left its window stopped while a pop-out was open.
+#[test]
+fn every_member_of_cur_and_popout_that_is_used_exists() {
+    let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui");
+    let mut files = vec![];
+    let mut dirs = vec![ui.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_dir() { if !e.ends_with("vendor") { dirs.push(e); } } else if e.extension().is_some_and(|x| x == "js") { files.push(e); }
+        }
+    }
+    let c = javascriptcore::Context::new();
+    ev(&c, &std::fs::read_to_string(ui.join("curdoc.js")).unwrap().replacen("const Cur = ", "var Cur = ", 1));
+    ev(&c, &std::fs::read_to_string(ui.join("popout.js")).unwrap().replacen("const Popout = ", "var Popout = ", 1));
+    let (mut seen, mut bad) = (0, vec![]);
+    for f in &files {
+        let s = std::fs::read_to_string(f).unwrap();
+        for o in ["Cur", "Popout"] {
+            for (i, m) in s.match_indices(&format!("{o}.")) {
+                let id = |b: char| b.is_ascii_alphanumeric() || b == '_' || b == '$';
+                if s[..i].chars().next_back().is_some_and(|b| id(b) || b == '.') { continue; }
+                let name: String = s[i + m.len()..].chars().take_while(|&b| id(b)).collect();
+                if name.is_empty() { continue; }
+                seen += 1;
+                if ev(&c, &format!("String('{name}' in {o})")) != "true" { bad.push(format!("{}: {o}.{name}", f.display())); }
+            }
+        }
+    }
+    assert!(seen > 300, "only {seen} uses found: the scan is broken");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -108,7 +108,9 @@ function leaves(n) { return n.children ? n.children.flatMap(leaves) : [n]; }
 function lpCommit() {} function say(m) { said.push(m); } function focusGroup(g) { state.focused = g; } function updateTitle() {} function unlinkTab() {} function ucPush() {}
 function titleOf(n) { return n; } var scheduled = [];
 function scheduleSave(g) { g.saveT = 1; scheduled.push(g); }
-Object.assign(Cur, { tell: function () {}, leave: function () {} });
+function tabGone() {}
+var lastKeys = null;      // what the browser process still holds when a window is asked to close
+Object.assign(Cur, { tell: function () {}, leave: function () {}, quiet: async function () { var f = lastKeys; lastKeys = null; await 0; if (f) f(); } });
 async function loadActive(g) { await 0; var t = g.tabs[g.active]; if (t && t.view) { t.view.g = g; g.view = t.view; } g.gone = null; }
 function win(n) {        // main with a tab of note M, and a pop-out with n panes, all of note names N0, N1 ...
   var r = reset("", n + 1), m = r[0]; m.tabs[0].name = "M"; m.tabs[0].base = T(m); state.root.children = [m]; state.focused = m; said = []; files = {};
@@ -127,6 +129,11 @@ Object.assign(CASES, {
     var w = win(2), typed = 0; type(w.p[0], 0, "a"); type(w.p[1], 0, "b"); Popout.close("popout-1");
     for (var k = 0; k < 60; k++) { await pump(); if (files.N0 === "a" && !typed) { typed = 1; type(w.p[0], 1, "LATE"); } if (io.length) step(0); }
     var o = [typed, files.N0, files.N1, Popout.wins.size, said.length].join(); endWin(); return o;
+  },
+  async keys_still_on_their_way_when_the_window_closes_are_saved() {
+    var w = win(1), g = w.p[0]; type(g, 0, "LAS"); lastKeys = function () { type(g, 3, "TKEYS"); }; Popout.close("popout-1");
+    for (var k = 0; k < 30; k++) { await pump(); if (io.length) step(0); }
+    var o = [files.N0, Popout.wins.size, said.length].join(); endWin(); return o;
   },
   async a_window_that_cannot_save_hands_over_its_text_and_never_mixes_notes() {
     var w = win(1), g = w.p[0]; g.tabs.push(mk("clean", "B").tabs[0]); groups_.pop(); files.B = "clean";

@@ -98,6 +98,7 @@ var window = { getSelection: function () { return { removeAllRanges: function ()
 var HIDDEN = false;
 function getComputedStyle(el, pseudo) { return pseudo ? { marginBottom: '8px', height: 'auto', lineHeight: 'normal' } : { paddingTop: '0px', paddingLeft: '0px', paddingRight: '0px' }; }
 function setTimeout() {} function clearTimeout() {}
+var Cur = { get active() { return ACTIVE; }, get body() { return BODY; }, sel: function () { return window.getSelection(); } };   // #763: ui/curdoc.js, one window
 BODY = new El(); ACTIVE = BODY;
 "#;
 
