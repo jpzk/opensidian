@@ -467,5 +467,27 @@ const Popout = {
     updateTitle();
   },
 
+  /* The app page is loaded again (another CSP: security.js, plugins/loader.js). The code of every window lives in this page
+     and ends with it: a pop-out that stayed would take keys and save nothing. So the notes and the layout go to disk, then
+     the page goes; main.rs closes the old windows and restore() opens them again. A note that cannot be saved holds the
+     reload, its text is nowhere else. */
+  async renew() {
+    try { void state; } catch (_) { location.reload(); return; }   // main.js has not run yet: nothing is open
+    for (let said = false; ; said = true) {
+      await Cur.quiet();                           // keys on their way are part of the note
+      let draw = [];                               // drawings that could not be written
+      if (EXCAL && typeof EXCAL.flush === "function") { try { draw = await EXCAL.flush() || []; } catch (e) { console.error("[popout] save:", e); } }
+      for (const g of groups()) { try { await flushSave(g); await (g.saveQ || Promise.resolve()); } catch (e) { console.error("[popout] save:", e); } }
+      if (wsT) { clearTimeout(wsT); await wsFlush(true); }
+      await wsInFlight;
+      // looked at in the same task as the reload: no key can come in between
+      const t = groups().flatMap(g => g.tabs.filter(x => Popout.dirty(g, x)))[0];
+      if (!t && !draw.length) break;
+      if (!said) say("“" + titleOf(t ? t.name : draw[0]) + "” could not be saved. The new setting takes full effect once it is.", "popout");
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    location.reload();
+  },
+
   init() { TAURI.event.listen("popout-close", e => Popout.close(String(e.payload))); },
 };

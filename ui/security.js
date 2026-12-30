@@ -100,7 +100,7 @@
     try { sessionStorage.setItem(KEY, String(n + 1)); } catch (_) {}
     console.warn("[sec] reloading the page into the CSP of Load external resources=" + !!R.effective.remoteMedia + " Render media=" + !!R.effective.vaultMedia + " HTML canvas=" + !!R.effective.canvas + (stale.length ? " (unloading " + stale.join(",") + ")" : ""));
     Promise.resolve(inv("save_debounce_ms")).catch(() => 0)
-      .then(ms => setTimeout(() => location.reload(), (+ms || 0) + 300));
+      .then(ms => setTimeout(() => (typeof Popout === "undefined" ? location.reload() : Popout.renew()), (+ms || 0) + 300));   // #763: saves every window first
   }
   /* toggle 12 — Lockdown mode. Turning it ON raises every protection (security_set writes it at
      once), so this page dialog is the issue's confirm: what breaks, "also turn off the clipboard",

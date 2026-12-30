@@ -8111,6 +8111,11 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
             audiorec::page_started(w.label());
             use tauri::Manager;
             rec_close(w.app_handle(), w.label());
+            // #763: the code behind a pop-out lived in the page that just ended: the window would still take keys and
+            // save nothing. The new page opens its own from the layout (ui/popout.js renew, restore).
+            for p in popouts(w.app_handle()) {
+                let _ = p.destroy(); // reason: gone already
+            }
             // #144 toggles 8 + 9: a MAIN-FRAME load = a fresh realm, no community code in it
             // yet. Not page_csp: that also runs for an iframe's HTML, which a plugin could load
             // to wash the taint; load-changed is the webview's main frame only.
@@ -8862,6 +8867,17 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     Ok(agent_report(&key, &p))
 }
 
+/// #763: the window a setting was changed in and every pop-out: a protection turned on holds in all of them at once.
+/// A pop-out can call no command, so it is never `win` itself.
+fn page_wins(win: &tauri::Window) -> Vec<tauri::WebviewWindow> {
+    use tauri::Manager;
+    let own = win.app_handle().get_webview_window(win.label());
+    if own.is_none() {
+        eprintln!("[sec] no webview window {}", win.label());
+    }
+    own.into_iter().chain(popouts(win.app_handle())).collect()
+}
+
 #[tauri::command]
 async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<serde_json::Value, String> {
     let (field, on) = security::validate(&field, on)?;
@@ -8884,10 +8900,9 @@ async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<ser
     // toggle 5 live: WebGL itself, HTML canvas (forces it off) — the webview follows at once
     let applied = security::PAGE_WEBGL.load(std::sync::atomic::Ordering::SeqCst);
     if let Some(gl) = security::webgl_change(&security::effective(&cfg_value()), applied) {
-        use tauri::{Emitter, Manager};
-        match win.app_handle().get_webview_window(win.label()) {
-            Some(w) => sec_webgl(&w, gl),
-            None => eprintln!("[sec] webgl={gl}: no webview window {}", win.label()),
+        use tauri::Emitter;
+        for w in page_wins(&win) {
+            sec_webgl(&w, gl);
         }
         // whoever moved it (the pane, or a script calling the command): the page's graphs follow
         let _ = win.emit("security-webgl", gl);
@@ -8905,10 +8920,8 @@ async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<ser
     // toggle 9 live: the native gate + the WebKit setting follow the effective value at once
     let clip = security::effective(&cfg_value()).sec.app_clipboard;
     if clip != security::PAGE_APPCLIP.load(std::sync::atomic::Ordering::SeqCst) {
-        use tauri::Manager;
-        match win.app_handle().get_webview_window(win.label()) {
-            Some(w) => sec_clip(&w, clip),
-            None => eprintln!("[sec] appClipboard={clip}: no webview window {}", win.label()),
+        for w in page_wins(&win) {
+            sec_clip(&w, clip);
         }
     }
     Ok(security::report(&cfg_value()))

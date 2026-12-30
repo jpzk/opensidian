@@ -291,3 +291,52 @@ fn a_key_typed_in_a_popout_never_goes_into_the_main_windows_note() {
         assert_eq!(ev(&c, js), want, "{js}");
     }
 }
+
+/// The app page is loaded again (a stricter CSP). The code of every window ends with it, so what was typed in any of
+/// them is on disk before, a note that cannot be saved holds the reload, and the layout is written with its windows.
+#[test]
+fn the_page_goes_only_when_every_window_is_saved() {
+    let c = javascriptcore::Context::new();
+    ev(&c, r#"var log = [], bad = 0, later = [], console = { error: function () {} }, location = { reload: function () { log.push('reload'); } };
+      function setTimeout(f) { later.push(f); return 1; } function clearTimeout() {} function say(m) { log.push('say ' + m); } function titleOf(n) { return n; }
+      var Cur = { quiet: function () { log.push('quiet'); return Promise.resolve(); } }, EXCAL = null, wsInFlight = null, wsT = 5;
+      function wsFlush() { wsT = null; log.push('layout'); return Promise.resolve(); }
+      function tab(n) { return { name: n, base: '' }; }
+      var A = { tabs: [tab('Alpha')], active: 0, d: false }, P = { tabs: [tab('Beta')], active: 0, d: true, pop: 'popout-1' }, state = {};
+      function groups() { return [A, P]; } function bufDirty(g) { return g.d; }
+      function flushSave(g) { if (g.d) { if (bad > 0) { bad--; log.push('failed'); } else { g.d = false; log.push('saved ' + g.tabs[0].name); } } return Promise.resolve(true); }"#);
+    ev(&c, &include_str!("../../ui/popout.js").replacen("const Popout = ", "var Popout = ", 1));
+    for (js, want) in [
+        ("Popout.renew(); 0", "0"),
+        ("log.join()", "quiet,saved Beta,layout,reload"),
+        ("log = []; P.d = true; bad = 2; Popout.renew(); 0", "0"),
+        ("log.join('|')", "quiet|failed|say “Beta” could not be saved. The new setting takes full effect once it is."),
+        ("log = []; later.splice(0).forEach(function (f) { f(); }); 0", "0"),
+        ("log.join()", "quiet,failed"),                              // said once
+        ("log = []; later.splice(0).forEach(function (f) { f(); }); 0", "0"),
+        ("log.join()", "quiet,saved Beta,reload"),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+    for (f, s) in [("security.js", include_str!("../../ui/security.js")), ("loader.js", include_str!("../../ui/plugins/loader.js"))] {
+        assert_eq!(s.matches("location.reload()").count(), s.matches("location.reload() : Popout.renew()").count(), "ui/{f} reloads the page without saving the windows");
+    }
+}
+
+/// main.rs has no window in a unit test, so its two rules are read: a page that starts closes the windows of the page
+/// before it, and a protection switched on reaches the windows that are open.
+#[test]
+fn a_popout_outlives_neither_its_page_nor_a_protection() {
+    let src = include_str!("../src/main.rs");
+    let body = |head: &str| { let s = &src[src.find(head).unwrap_or_else(|| panic!("no {head}"))..]; &s[..s.find("\n}\n").expect("its end")] };
+    let page = body("fn page_window(");
+    let start = &page[page.find("PageLoadEvent::Started").expect("the page start hook")..];
+    let kill = start.find("for p in popouts(w.app_handle())").expect("a new page leaves the old pop-outs open");
+    assert!(start[kill..].contains("p.destroy()"));
+    let set = body("async fn security_set(");
+    for f in ["sec_webgl(&w, gl)", "sec_clip(&w, clip)"] {
+        let at = set.find(f).unwrap_or_else(|| panic!("security_set does not call {f}"));
+        assert!(set[..at].trim_end().ends_with("for w in page_wins(&win) {"), "{f} reaches the main window only");
+    }
+    assert!(body("fn page_wins(").contains("popouts("), "page_wins without the pop-outs");
+}
