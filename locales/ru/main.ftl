@@ -760,7 +760,6 @@ menu-delete-stopped = Удаление остановлено:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Удалено. Папки, в которых остались файлы, не показываемые этим приложением, сохранены:
 menu-move-stopped = Перемещение остановлено:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Перемещено. Папки, в которых остались файлы, не показываемые этим приложением, сохранены:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Не удалено: это приложение не может удалить эти файлы:
 menu-not-in-this-vault = Не в этом хранилище:
 menu-remove-bookmark = Удалить закладку
 menu-select-one-item-to-rename-it = Выберите один элемент, чтобы переименовать его

@@ -764,7 +764,6 @@ menu-delete-stopped = Eliminazione interrotta:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Eliminato. Le cartelle che contengono ancora file non elencati da questa app sono state mantenute:
 menu-move-stopped = Spostamento interrotto:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Spostato. Le cartelle che contengono ancora file non elencati da questa app sono state mantenute:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Non eliminato: questa app non può eliminare questi file:
 menu-not-in-this-vault = Non in questo vault:
 menu-remove-bookmark = Rimuovi segnalibro
 menu-select-one-item-to-rename-it = Seleziona un solo elemento per rinominarlo

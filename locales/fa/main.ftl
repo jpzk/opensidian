@@ -764,7 +764,6 @@ menu-delete-stopped = حذف متوقف شد:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = حذف شد. پوشه‌هایی که هنوز فایل‌هایی دارند که این برنامه نشان نمی‌دهد نگه داشته شدند:
 menu-move-stopped = انتقال متوقف شد:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = منتقل شد. پوشه‌هایی که هنوز فایل‌هایی دارند که این برنامه نشان نمی‌دهد نگه داشته شدند:
-menu-not-deleted-this-app-has-no-delete-for-these-files = حذف نشد: این برنامه نمی‌تواند این فایل‌ها را حذف کند:
 menu-not-in-this-vault = در این گاوصندوق نیست:
 menu-remove-bookmark = حذف نشانک
 menu-select-one-item-to-rename-it = برای تغییر نام فقط یک مورد را انتخاب کنید
