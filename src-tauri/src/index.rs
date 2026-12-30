@@ -1237,4 +1237,18 @@ mod tests {
         assert_eq!((joined, left), (vec!["outside.png".to_string()], vec![]));
         assert_eq!(ix.images(), ["caf\u{fffd}.png", "moved.png", "outside.png", "pasted.png"]);
     }
+
+    /// #775: this runs on every tick with a change, so a pass over 20,000 images that finds
+    /// nothing new costs one walk through two lists: no file is asked for
+    #[test]
+    fn follow_files_is_cheap_for_a_big_vault() {
+        let walk: Vec<String> = (0..20_000).map(|i| format!("img/{i:05}.png")).collect();
+        let mut ix = super::Index::default();
+        let (joined, _) = ix.follow_files(walk.iter(), |_| true);
+        assert_eq!((joined.len(), ix.images().len()), (20_000, 20_000));
+        let t = std::time::Instant::now();
+        let (joined, left) = ix.follow_files(walk.iter(), |p| panic!("asked the disk for {p}"));
+        eprintln!("follow_files: 20,000 images, nothing new: {:?}", t.elapsed());
+        assert!(joined.is_empty() && left.is_empty());
+    }
 }
