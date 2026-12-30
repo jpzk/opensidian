@@ -344,6 +344,7 @@ mod tests {
         assert!(cfg::validate(change_from_page(&json!({"defaultMode": "god"}), "v1").unwrap()).is_err(), "a mode outside ask/read/edit");
         assert!(change_from_page(&json!({"grantAdd": "mode:edit"}), "v1").is_err(), "a grant is never added from a page");
         assert!(change_from_page(&json!({"bind": "1:2"}), "v1").is_err());
+        assert!(change_from_page(&json!({"removed": ["agent/a.md"]}), "v1").is_err(), "a session leaves the list only through its own command");
         assert!(change_from_page(&json!({"prompt": {"text": 5}}), "v1").is_err());
     }
 
