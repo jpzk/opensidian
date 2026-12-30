@@ -329,6 +329,19 @@ fn notices(md: &str, out: &mut Vec<Item>) -> Result<(), String> {
     Ok(())
 }
 
+/// Err names a component without a licence or without a text. Only then a package that names the
+/// MIT License, but whose own files do not spell it out (objc2, fastdom, radix-ui), gets the
+/// standard terms: added first, they would hide that the text is missing.
+fn complete(items: &mut [Item]) -> Result<(), String> {
+    if let Some(i) = items.iter().find(|i| i.license.is_empty() || i.texts.is_empty() || i.texts.iter().any(|(_, t)| t.trim().is_empty())) {
+        return Err(format!("{} {}: no licence or an empty text", i.name, i.version));
+    }
+    for i in items.iter_mut().filter(|i| i.license == "MIT" && !i.texts.iter().any(|(_, t)| t.contains("Permission is hereby granted"))) {
+        i.texts.push(("MIT".into(), MIT_TERMS.into()));
+    }
+    Ok(())
+}
+
 /// everything, sorted by name; `root` = the repository. Also the files read (rerun-if-changed).
 pub fn collect(root: &Path) -> Result<(Vec<Item>, Vec<PathBuf>), String> {
     let mut r = Repo { root: root.to_path_buf(), inputs: Vec::new() };
@@ -338,15 +351,9 @@ pub fn collect(root: &Path) -> Result<(Vec<Item>, Vec<PathBuf>), String> {
     fonts(&mut r, &mut items)?;
     notices(&md, &mut items)?;
     items.sort_by_cached_key(|i| (i.name.trim_start_matches('@').to_lowercase(), i.version.clone(), i.origin));
-    // the package names the MIT License but its own files do not spell it out (objc2, fastdom, radix-ui)
-    for i in items.iter_mut().filter(|i| i.license == "MIT" && !i.texts.iter().any(|(_, t)| t.contains("Permission is hereby granted"))) {
-        i.texts.push(("MIT".into(), MIT_TERMS.into()));
-    }
     let mut seen = BTreeSet::new();
     items.retain(|i| seen.insert((i.name.clone(), i.version.clone(), i.origin)));
-    if let Some(i) = items.iter().find(|i| i.license.is_empty() || i.texts.is_empty() || i.texts.iter().any(|(_, t)| t.trim().is_empty())) {
-        return Err(format!("{} {}: no licence or an empty text", i.name, i.version));
-    }
+    complete(&mut items)?;
     Ok((items, r.inputs))
 }
 
