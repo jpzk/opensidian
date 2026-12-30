@@ -147,6 +147,8 @@ fn a_slash_as_the_first_word_lists_the_saved_prompts() {
     assert_eq!((ev(&c, "TA.value"), ev(&c, "rows()")), ("/summarize ".into(), "-".into()));
     ev(&c, "type('/summarize')");
     assert_eq!(ev(&c, "press('Enter')"), "false/false", "a full name is sent by Enter");
+    ev(&c, "type('/Summarize')");
+    assert_eq!(ev(&c, "press('Enter')"), "false/false", "in any case, as prompts.rs finds it");
     ev(&c, "type('/su the plan', 3); press('Tab')");
     assert_eq!(ev(&c, "TA.value"), "/sum the plan", "the rest stays, no second space");
     for t in ["see /su", "/etc/ho", "a\\n/su", "/su x"] {
@@ -158,6 +160,14 @@ fn a_slash_as_the_first_word_lists_the_saved_prompts() {
 }
 
 #[test]
+fn names_that_differ_only_in_case_send_the_marked_one() {
+    let c = ctx();
+    ev(&c, "LISTS.agentchat_prompts = [{ name: 'Sum', hint: '' }, { name: 'sum', hint: '' }]; type('/sum')");
+    assert_eq!(ev(&c, "rows()"), "*Sum|sum");
+    assert_eq!((ev(&c, "press('Enter')"), ev(&c, "TA.value")), ("true/true".into(), "/Sum ".into()), "the marked row, not the other one");
+}
+
+#[test]
 fn without_saved_prompts_a_slash_says_where_they_live() {
     let c = ctx();
     ev(&c, "LISTS.agentchat_prompts = []; type('/')");
@@ -165,6 +175,10 @@ fn without_saved_prompts_a_slash_says_where_they_live() {
     assert_eq!(ev(&c, "press('Enter')"), "false/false");
     ev(&c, "type('/x')");
     assert_eq!(ev(&c, "rows()"), "-");
+    ev(&c, "type('/')");
+    assert_eq!(ev(&c, "press('Escape')"), "true/true", "Escape closes the hint");
+    ev(&c, "type('/')");
+    assert_eq!(ev(&c, "document.querySelectorAll().length"), "0", "and it stays closed");
 }
 
 #[test]

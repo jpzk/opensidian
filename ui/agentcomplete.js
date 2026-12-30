@@ -134,7 +134,7 @@
     if (!open.rows.length && !none) return;
     const box = document.createElement("div");
     box.className = "agc-ac"; box.id = "agc-ac"; box.dataset.kind = open.kind;
-    if (none) { box.classList.add("agc-ac-none"); box.textContent = tr("agc-ac-no-prompts", "No saved prompts yet. A note in agent/prompts becomes a / command."); foot.appendChild(box); return; }
+    if (none) { box.classList.add("agc-ac-none"); box.setAttribute("role", "status"); box.textContent = tr("agc-ac-no-prompts", "No saved prompts yet. A note in agent/prompts becomes a / command."); foot.appendChild(box); return; }
     box.setAttribute("role", "listbox"); box.setAttribute("aria-label", open.kind === "prompt" ? tr("agc-ac-prompts", "Saved prompts") : tr("agc-ac-files", "Files to mention"));
     open.rows.forEach((p, i) => box.appendChild(row(p, i)));
     foot.appendChild(box);
