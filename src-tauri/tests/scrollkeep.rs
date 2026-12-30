@@ -56,8 +56,62 @@ fn redraw_keeps_the_scroll_position() {
     assert_eq!(r, "OK", "Ed.scrollKeep rows");
 }
 
+/// The page around the REAL `fReveal` (ui/main.js): a DOM scroller, one find hit, frames run by hand.
+const REVEAL_ENV: &str = r#"
+var fRv = "-", fRvEnd = null, F_MARK = "fmark", F_CUR = "fcur", frames = [], S = null;
+var requestAnimationFrame = f => { frames.push(f); }, updateTitle = () => {};
+var fSurf = () => S.sc, fState = () => ({ hits: [{ l: 5, c: 0 }], idx: 0 });
+var Element = class { get scrollHeight() { return this.h; } get scrollTop() { return this._t; }
+  set scrollTop(v) { this._t = Math.max(0, Math.min(this.h - this.clientHeight, v)); } scrollIntoView() {} };
+var HTMLElement = class extends Element { focus() {} };
+var Selection = class { setBaseAndExtent() {} collapse() {} addRange() {} removeAllRanges() {} extend() {} setPosition() {} };
+document.activeElement = null; document.getSelection = () => null;
+"#;
+
+const REVEAL_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  const mk = () => {
+    const sc = new HTMLElement(); sc.h = 8000; sc.clientHeight = 800; sc._t = 0;
+    let drawn = false;                                      // the hit's mark exists after the first redraw
+    sc.addEventListener = sc.removeEventListener = () => {}; sc.contains = () => false;
+    sc.getBoundingClientRect = () => ({ top: 0, bottom: 800, height: 800 });
+    sc.querySelector = () => drawn ? { getBoundingClientRect: () => ({ top: 300, bottom: 320, height: 20 }) } : null;
+    class DV { update() { drawn = true; sc.scrollTop -= 700; } }
+    class V { measure() { this.docView.update(); } requestMeasure(o) { this.measure(); if (o.write) o.write(); } }
+    const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.DV = DV;
+    Ed.scrollKeep(cm); S = { sc, cm };
+    Ed.cm = () => cm; Ed.sc = () => sc; Ed.revealAt = () => true;
+    return cm;
+  };
+  const check = (tag, fresh) => {
+    const cm = mk(), sc = cm.scrollDOM; let done = 0;
+    if (fresh) cm.docView = new cm.DV();                    // setState (a note was opened), no measure yet
+    fReveal({}, () => { done++; });
+    for (let i = 0; i < 20 && frames.length; i++) frames.shift()();
+    eq(tag + ": reveal done", done, 1); eq(tag + ": no reveal in flight", fRvEnd, null);
+    const log = fRv;
+    for (const n of [1, 2]) { sc.scrollTop = 3000; cm.measure(); eq(tag + ": position kept, redraw " + n, sc.scrollTop, 3000); }
+    eq(tag + ": reveal's own hook is off", fRv, log);
+  };
+  check("open note", false);
+  check("note opened a moment ago", true);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
 #[test]
-fn find_reveal_puts_the_wrapper_back() {
+fn find_reveal_keeps_the_guard() {
     let main = ui("main.js");
-    assert!(main.contains("if (dvOwn) dv.update = dvU; else delete dv.update;"), "fReveal unhook keeps Ed.scrollKeep's docView.update");
+    let from = main.find("function fReveal(g, done) {").expect("fReveal in ui/main.js");
+    let len = main[from..].find("\n}\n").expect("end of fReveal") + 3;
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("editor.js"));
+    ctx.evaluate(REVEAL_ENV);
+    ctx.evaluate(&main[from..from + len]);
+    if let Some(e) = ctx.exception() { panic!("setup did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(REVEAL_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "fReveal and Ed.scrollKeep");
 }

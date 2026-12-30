@@ -4084,7 +4084,7 @@ Ed.scrollKeep = function (cm) {
       return r;
     };
   };
-  cm._osKeep = 1;
+  cm._osKeep = hook;   // also called by fReveal: a docView that setState just made is not wrapped until the next measure
   cm.measure = function () { hook(); inM++; try { return ms.apply(this, arguments); } finally { inM--; } };
   hook();
 };

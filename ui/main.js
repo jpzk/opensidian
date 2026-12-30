@@ -18867,6 +18867,9 @@ function fReveal(g, done) {   // done(): called once the reveal has finished (sy
   // and every CM6 DOM redraw that moved the scroller (U<before>><after>)
   // (#672: Ed.scrollKeep's wrapper is an OWN property of this docView: unhook puts it back, a plain delete dropped it
   //  and the note jumped again on every later scroll)
+  // a note opened a moment ago has a docView without that wrapper: put it on first, or the next measure would wrap
+  //  OUR hook and unhook would delete both (the wrapper is never put on twice)
+  if (typeof cm._osKeep === "function") cm._osKeep();
   const dv = cm.docView, dvU = dv && dv.update, dvOwn = !!dv && Object.prototype.hasOwnProperty.call(dv, "update");
   if (dvU) dv.update = function () { const b0 = Math.round(P.get.call(sc)); const r = dvU.apply(this, arguments);
     const b1 = Math.round(P.get.call(sc)); if (b1 !== b0) fRv += "|U" + b0 + ">" + b1 + "/" + Math.round(sc.scrollHeight); return r; };
