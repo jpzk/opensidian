@@ -3432,6 +3432,10 @@ function mkView(g) {
 }
 function attachView(g, v) {          // v becomes g's live editor/lp/preview
   g.gone = null;                    // #763: the page shows its own tab again (Popout.take)
+  /* #763: the editor reads the selection, focus and styles of the document it is IN. Before the return below: a new
+     pane is built in the main document, and its first tab adopts the scratch view that was attached there. */
+  const doc = g.content.ownerDocument;
+  if (v.cm && v.cm.setRoot && doc) v.cm.setRoot(doc);
   if (g.view === v) return;
   // R26: the find bar belongs to the NOTE it was opened on. Its hits are model
   // positions in THAT text, and its marks are spans in THAT view's rows — both
@@ -3449,7 +3453,6 @@ function attachView(g, v) {          // v becomes g's live editor/lp/preview
   if (v.editor.parentNode !== g.content) g.content.prepend(v.editor, v.lp, v.preview);
   g.view = v; g.editor = v.editor; g.lp = v.lp; g.preview = v.preview;
   g.lpActive = v.lpActive; g.lpLines = v.lpLines;
-  if (v.cm && v.cm.setRoot && g.content.ownerDocument) v.cm.setRoot(g.content.ownerDocument);   // #763: a view that moved to (or from) a pop-out reads that document's selection and styles
 }
 function viewOf(g, t) {              // the tab's view; a tab-less scratch view is adopted
   if (t.view) return t.view;
