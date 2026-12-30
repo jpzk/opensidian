@@ -3305,7 +3305,7 @@ textarea.templater-prompt-input { min-height: 0 }
 .liccount { margin: 8px 0 }
 .licrow { min-height: 0; padding-block: 10px; content-visibility: auto; contain-intrinsic-block-size: auto 58px }
 .licrow .slabel { overflow-wrap: anywhere }
-.licver { color: var(--text-chrome-muted); margin-inline-start: 6px }
+.licver { color: var(--text-chrome-muted); margin-inline: 6px }   /* both sides: the <bdi> is always LTR, so "start" is the wrong side in an RTL locale */
 .licchev { margin-inline-end: 0 }
 .licrow[aria-expanded="true"] > .licchev { transform: rotate(180deg) }
 .lictexts { padding: 12px 17px; border-bottom: 1px solid var(--bg-surface) }
