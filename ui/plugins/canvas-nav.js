@@ -210,7 +210,7 @@
     const b = s.btn.set, want = c.readonly ? "lock" : "gear";
     if (b && b.dataset.icon !== want) { b.dataset.icon = want; b.innerHTML = ICON[want]; }
   }
-  const SETTINGS = [["g", "snapToGrid", "Snap to grid", "snapGrid"], ["o", "snapToObjects", "Snap to objects", "snapObjects"], ["ro", "readOnly", "Read-only", "readOnly"]];
+  const SETTINGS = [["g", "snapToGrid", "menu-snap-to-grid", "snapGrid"], ["o", "snapToObjects", "menu-snap-to-objects", "snapObjects"], ["ro", "readOnly", "menu-read-only", "readOnly"]];
   function closeSettings(c) {
     const s = c._cvnav; if (!s || !s.menu) return;
     s.menu.remove(); s.menu = null;
@@ -230,7 +230,7 @@
       it.className = "canvas-settings-item"; it.setAttribute("role", "menuitemcheckbox");
       it.setAttribute("aria-checked", c.options[k] ? "true" : "false");
       const ic = menuIconEl(icon); if (ic.firstChild) it.appendChild(ic);
-      const t = document.createElement("span"); t.textContent = label; it.appendChild(t);
+      const t = document.createElement("span"); t.textContent = I18N.t(label); it.appendChild(t);
       const ck = document.createElement("span"); ck.className = "canvas-settings-check"; ck.innerHTML = c.options[k] ? GI.check : ""; it.appendChild(ck);
       it.addEventListener("click", e => { e.stopPropagation(); setOption(c, k, !c.options[k]); closeSettings(c); });
       m.appendChild(it); s.items[tk] = it;
@@ -243,7 +243,7 @@
       mo.className = "canvas-settings-item canvas-settings-more"; mo.setAttribute("role", "menuitem");
       mo.style.cssText = "border-top:1px solid var(--background-modifier-border);margin-top:2px;padding-top:6px";
       const mic = menuIconEl("canvasMoreSettings"); if (mic.firstChild) mo.appendChild(mic);
-      const t = document.createElement("span"); t.textContent = "More canvas settings"; mo.appendChild(t);
+      const t = document.createElement("span"); t.textContent = I18N.t("cv-more-settings"); mo.appendChild(t);
       mo.addEventListener("click", e => { e.stopPropagation(); closeSettings(c); __osPluginSettings.openCanvasSettings(); });
       m.appendChild(mo); s.more = mo;
     }
@@ -258,21 +258,21 @@
   /* ------------------------------------------------ help + jump */
   // goal cvf-board (CVR-A-082): the board shortcuts, written from the public help page
   const HELP = [
-    ["Pan the board", "Space+drag or drag empty space"],
-    ["Pan sideways", "Shift+wheel"],
-    ["Zoom", "Ctrl+wheel or Space+wheel"],
-    ["Zoom to fit", "Shift+1"],
-    ["Zoom to selection", "Shift+2"],
-    ["Select all", "Ctrl+A"],
-    ["Add to the selection", "Shift+click"],
-    ["Create a card with specific size", "Ctrl+drag"],
-    ["Clone card", "Ctrl+drag"],
-    ["Constrain movement to axis", "Shift+drag"],
-    ["Disable snapping", "Alt"],
-    ["Edit a card", "Double-click"],
-    ["Remove card", "Backspace or Delete"],
-    ["Undo", "Ctrl+Z"],
-    ["Redo", "Ctrl+Y or Ctrl+Shift+Z"],
+    ["cvh-pan", "cvh-pan-k"],
+    ["cvh-side", "cvh-side-k"],
+    ["cvh-zoom", "cvh-zoom-k"],
+    ["cv-zoom-fit", "Shift+1"],
+    ["menu-zoom-to-selection", "Shift+2"],
+    ["cvh-all", "Ctrl+A"],
+    ["cvh-add", "cvh-add-k"],
+    ["cvh-size", "cvh-ctrl-drag"],
+    ["cvh-clone", "cvh-ctrl-drag"],
+    ["cvh-axis", "cvh-axis-k"],
+    ["cvh-nosnap", "Alt"],
+    ["cvh-edit", "cvh-edit-k"],
+    ["cvh-remove", "cvh-remove-k"],
+    ["menu-undo", "Ctrl+Z"],
+    ["menu-redo", "cvh-redo-k"],
   ];
   // the control icons: 24x24 Lucide geometry from the ONE registry (ui/icons.js lucideBody, 1.70.0); only `add` is bespoke
   const SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
@@ -292,12 +292,13 @@
   function openHelp(c) {
     if (help || !X || !X.Modal) return;
     const m = new X.Modal(c.app);
-    m.setTitle("Canvas help");
+    m.setTitle(I18N.t("cv-help"));
     m.onOpen = function () {
       for (const [what, keys] of HELP) {
         const r = document.createElement("div"); r.className = "canvas-help-row";
-        const a = document.createElement("span"); a.textContent = what; r.appendChild(a);
-        const b = document.createElement("span"); b.className = "canvas-help-keys"; b.textContent = keys; r.appendChild(b);
+        const a = document.createElement("span"); a.textContent = I18N.t(what); r.appendChild(a);
+        const b = document.createElement("span"); b.className = "canvas-help-keys"; b.textContent = I18N.t(keys);   // "Ctrl+A" has no message: t() gives it back as it is
+        r.appendChild(b);
         this.contentEl.appendChild(r);
       }
       help = this; ping(c);
@@ -308,13 +309,13 @@
     m.open();
   }
   const groupsOf = c => [...c.nodes.values()].filter(n => n.data.type === "group");
-  const groupName = g => String(g.data.label || "Untitled group");
+  const groupName = g => String(g.data.label || I18N.t("cv-group-untitled"));
   function openJump(c) {
     if (!X || !X.FuzzySuggestModal) return;
     const gs = groupsOf(c);
     const m = new X.FuzzySuggestModal(c.app);
-    m.setPlaceholder("Jump to group…");
-    m.emptyStateText = "No groups on this canvas.";
+    m.setPlaceholder(I18N.t("cv-jump-ph"));
+    m.emptyStateText = I18N.t("cv-jump-none");
     m.getItems = () => gs;
     m.getItemText = g => groupName(g);
     m.onChooseItem = g => { if (live(c) && c.nodes.get(g.id) === g) { jumpTo(c, g); ping(c); } };
@@ -327,7 +328,7 @@
     if (cmdsDone || !app || !app.commands || typeof app.commands.addCommand !== "function") return;
     cmdsDone = true;
     try {
-      app.commands.addCommand({ id: "canvas:jump-to-group", name: "Canvas: Jump to group",
+      app.commands.addCommand({ id: "canvas:jump-to-group", name: I18N.t("cmd-canvas-jump-to-group"),
         checkCallback: chk => { const c = board(); if (!c) return false; if (!chk) openJump(c); return true; } });
       // CVR-A-007: stock's palette has no zoom / help rows (Shift+1, Shift+2 and the controls cover them)
     } catch (e) { cmdsDone = false; console.error("[canvas] nav commands:", e); }
@@ -407,10 +408,10 @@
         c.controlsEl.appendChild(b);
         return b;
       };
-      s.btn.sel = btn("mod-zoom-selection", "Zoom to selection", GI.frame, () => zoomToSelection(c));
-      s.btn.reset = btn("mod-zoom-reset", "Reset zoom", "1:1", () => resetZoom(c));
-      s.btn.help = btn("mod-help", "Canvas help", "?", () => openHelp(c));
-      s.btn.set = btn("mod-settings", "Canvas settings", GI.gear, () => openSettings(c));
+      s.btn.sel = btn("mod-zoom-selection", I18N.t("menu-zoom-to-selection"), GI.frame, () => zoomToSelection(c));
+      s.btn.reset = btn("mod-zoom-reset", I18N.t("cv-zoom-reset"), "1:1", () => resetZoom(c));
+      s.btn.help = btn("mod-help", I18N.t("cv-help"), "?", () => openHelp(c));
+      s.btn.set = btn("mod-settings", I18N.t("cv-settings"), GI.gear, () => openSettings(c));
       stack(c);
     }
     // read-only also follows the file error (canvas.readonly setter): keep the padlock in step
@@ -430,15 +431,15 @@
      hit-tests by geometry, so sliding from button to button (a disabled one included) re-targets it. */
   const ORDER = [["set", ".mod-settings"], "|", ["in", ".mod-zoom-in"], ["reset", ".mod-zoom-reset"], ["fit", ".mod-zoom-fit"],
                  ["out", ".mod-zoom-out"], "|", ["undo", ".mod-undo"], ["redo", ".mod-redo"], "|", ["help", ".mod-help"]].concat(DEFER_073 ? ["|", ["add", ".mod-add-text"], ["sel", ".mod-zoom-selection"]] : []);
-  const TIP = { set: "Canvas settings", in: "Zoom in", reset: "Reset zoom", fit: "Zoom to fit (Shift + 1)", out: "Zoom out",
-                undo: "Undo", redo: "Redo", help: "Canvas help", add: "Add text node", sel: "Zoom to selection" };
+  const TIP = { set: "cv-settings", in: "cmd-window-zoom-in", reset: "cv-zoom-reset", fit: "cv-zoom-fit-key", out: "cmd-window-zoom-out",
+                undo: "menu-undo", redo: "menu-redo", help: "cv-help", add: "cv-add-text", sel: "menu-zoom-to-selection" };
   let tip = null;                          // {el, b: the button, c}
   function hideTip() { if (!tip) return; const c = tip.c; tip.el.remove(); tip = null; ping(c); }
   function showTip(c, b) {
     if (tip && tip.b === b) return;
     hideTip();
     const t = document.createElement("div");
-    t.className = "canvas-control-tip"; t.textContent = b.dataset.tip;
+    t.className = "canvas-control-tip"; t.textContent = b.getAttribute("aria-label") || b.dataset.tip;   // the label follows a language switch
     document.body.appendChild(t);
     const r = b.getBoundingClientRect(), tr = t.getBoundingClientRect();
     t.style.left = Math.round(r.left - 8 - tr.width) + "px";
@@ -456,8 +457,8 @@
         if (it === "|") { want.push(seps[k] || (seps[k] = Object.assign(document.createElement("div"), { className: "cvn-sep" }))); k++; continue; }
         const b = el.querySelector(it[1]); if (!b) continue;
         if (b.dataset.cvn !== it[0]) {
-          b.dataset.cvn = it[0]; b.dataset.tip = TIP[it[0]];
-          b.removeAttribute("title"); b.setAttribute("aria-label", TIP[it[0]]);
+          b.dataset.cvn = it[0]; b.dataset.tip = I18N.t(TIP[it[0]]); b.dataset.i18nAriaLabel = TIP[it[0]];
+          b.removeAttribute("title"); b.setAttribute("aria-label", I18N.t(TIP[it[0]]));
           if (it[0] !== "set") b.innerHTML = ICON[it[0]];
         }
         want.push(b);
@@ -516,7 +517,7 @@
     const th = g ? Number(g.get("zoomThreshold")) : 100;
     w.classList.toggle("cvn-hide-content", isFinite(th) && th > 0 && (c.zoom || 1) < 0.25 * th / 100);
   }
-  const CDM = [["card", "Add card"], ["note", "Add note from vault"], ["media", "Add media from vault"], ["web", "Add web page"], ["group", "Create group"]];
+  const CDM = [["card", "menu-add-card"], ["note", "menu-add-note-from-vault"], ["media", "menu-add-media-from-vault"], ["web", "menu-add-web-page"], ["group", "menu-create-group"]];
   const CDM_ICON = { card: "canvasAddCard", note: "canvasAddNote", media: "canvasAddMedia", web: "canvasAddWebPage", group: "canvasCreateGroup" };
   const MEDIA = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "mp3", "wav", "m4a", "ogg", "3gp", "flac", "mp4", "webm", "ogv", "mov", "mkv", "pdf"]);
   function freshId(c) {
@@ -538,7 +539,7 @@
     const fs = (c.app && c.app.vault && c.app.vault.getFiles ? c.app.vault.getFiles() : []).filter(pred);
     const m = new X.FuzzySuggestModal(c.app);
     m.setPlaceholder(title);
-    m.emptyStateText = "No matching files.";
+    m.emptyStateText = I18N.t("cv-no-files");
     m.getItems = () => fs;
     m.getItemText = f => f.path;
     m.onChooseItem = f => { if (live(c)) then(f.path); };
@@ -547,7 +548,7 @@
   function askUrl(c, then) {
     if (!X || !X.Modal) return;
     const m = new X.Modal(c.app);
-    m.setTitle("Add web page");
+    m.setTitle(I18N.t("menu-add-web-page"));
     const inp = document.createElement("input");
     inp.type = "text"; inp.value = "https://"; inp.style.width = "100%";
     m.contentEl.appendChild(inp);
@@ -566,9 +567,9 @@
     const R = { x: Math.round(r.x), y: Math.round(r.y), width: Math.max(1, Math.round(r.width)), height: Math.max(1, Math.round(r.height)) };
     const ext = p => String(p).split(".").pop().toLowerCase();
     if (a === "card" || a === "text") { c.createTextNode({ pos: R, size: R, focus: true }); ping(c); }
-    else if (a === "note") pickFile(c, "Add a note from the vault…", f => ext(f.path) === "md",
+    else if (a === "note") pickFile(c, I18N.t("cv-pick-note"), f => ext(f.path) === "md",
       p => { c.createFileNode({ file: p, pos: R, size: R }); c.renderEdges(); ping(c); });
-    else if (a === "media") pickFile(c, "Add media from the vault…", f => MEDIA.has(ext(f.path)),
+    else if (a === "media") pickFile(c, I18N.t("cv-pick-media"), f => MEDIA.has(ext(f.path)),
       p => { c.createFileNode({ file: p, pos: R, size: R }); c.renderEdges(); ping(c); });
     else if (a === "web") askUrl(c, u => addRaw(c, Object.assign({ id: freshId(c), type: "link", url: u }, R)));
     else if (a === "group") { c.deselectAll(); const g = addRaw(c, Object.assign({ id: freshId(c), type: "group" }, R), true); if (g) c.select(g, false); }
@@ -577,7 +578,7 @@
     if (cdm) try { cdm.m.hide(); } catch (_) {}
     if (!X || !X.Menu) return;
     const m = new X.Menu(), items = [];
-    for (const [a, label] of CDM) m.addItem(it => { it.setTitle(label).setIcon(MENU_ICON[CDM_ICON[a]]).onClick(() => modAct(c, a, r)); items.push([a, it]); });
+    for (const [a, label] of CDM) m.addItem(it => { it.setTitle(I18N.t(label)).setIcon(MENU_ICON[CDM_ICON[a]]).onClick(() => modAct(c, a, r)); items.push([a, it]); });
     const me = { c, m, items }; cdm = me;
     m.onHide(() => { if (cdm === me) cdm = null; ping(c); });
     m.showAtPosition({ x: e.clientX, y: e.clientY });

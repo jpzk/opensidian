@@ -55,7 +55,7 @@
       <!-- collapseall R3: Obsidian's order (recon-collapseall Q1): New note, New folder, Change sort order (#626), [Auto-reveal current file], Collapse/Expand all. The auto-reveal slot stays RESERVED so the toggle is the 5th slot, as in Obsidian. -->
       <!-- #626: Change sort order (3rd slot); glyph = Lucide arrow-up-narrow-wide, built at runtime from the registry (ui/icons.js lucideHydrate; THIRD-PARTY.md) -->
       <button id="fesortbtn" aria-haspopup="menu" title="Change sort order" data-i18n-title="ui-change-sort-order"><svg data-lucide="arrow-up-narrow-wide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><span class="hslot" aria-hidden="true"></span>
-      <button id="fecabtn" class="cabtn" title="Collapse all"></button>
+      <button id="fecabtn" class="cabtn" title="Collapse all" data-i18n-title="ui-collapse-all"></button>
     </div>
     <div id="fnew" hidden><input id="fname" placeholder="folder name" data-i18n-placeholder="ui-folder-name" spellcheck="false"></div>
     <div id="tree"></div>
@@ -117,12 +117,12 @@
       <div id="p-note" role="status" aria-live="polite"></div>
     </div>
     <div id="p-sub" hidden>
-      <input id="p-name" placeholder="Vault name" hidden>
-      <input id="p-path" spellcheck="false" title="location">
+      <input id="p-name" placeholder="Vault name" data-i18n-placeholder="intro-ph-name" hidden>
+      <input id="p-path" spellcheck="false" title="location" data-i18n-title="intro-loc">
       <ul id="p-dirs"></ul>
       <div id="p-err" role="alert"></div>
       <div id="p-btns">
-        <button id="p-back">Back</button>
+        <button id="p-back" data-i18n="intro-back">Back</button>
         <button id="p-go"></button>
         <button id="p-gonew" hidden></button>
       </div>
@@ -132,7 +132,7 @@
 </div>
 <div id="saveerr" hidden></div><!-- F1 dataloss: a save that did not land is never silent -->
 <div id="dropmsg" hidden></div><!-- R31.5: a refused drop says WHY; a drop that does nothing silently is a bug report -->
-<div id="anew" hidden><input id="apath" placeholder="path to an image file" spellcheck="false"></div><!-- R31.7 "Insert attachment": the same attach path a drop takes, for people (and probes) with no pointer -->
+<div id="anew" hidden><input id="apath" placeholder="path to an image file" data-i18n-placeholder="anew-ph" spellcheck="false"></div><!-- R31.7 "Insert attachment": the same attach path a drop takes, for people (and probes) with no pointer -->
 <div id="modal" hidden><div id="mbox">
   <input id="minput" class="prompt-input" spellcheck="false" autocomplete="off">
   <div id="mlist"></div>
@@ -142,7 +142,7 @@
   <div id="shead"><span data-i18n="settings-name">Settings</span><button id="sclose" title="Close" data-i18n-title="ui-close"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div><!-- BESPOKE glyph (not Lucide), drawn for this app -->
   <div id="sbody"><div id="snav"></div><div id="spage"></div></div>
 </div></div>
-<div class="rnmc"><div id="rnbox" class="modal" hidden><input id="rninput" spellcheck="false" autocomplete="off" placeholder="new name"></div></div><!-- #59 slice 3: .rnmc is display:contents, the box stays position:fixed; .modal-container is set only while a dialog is open (main.js dlgContainer) -->
+<div class="rnmc"><div id="rnbox" class="modal" hidden><input id="rninput" spellcheck="false" autocomplete="off" placeholder="new name" data-i18n-placeholder="rename-ph"></div></div><!-- #59 slice 3: .rnmc is display:contents, the box stays position:fixed; .modal-container is set only while a dialog is open (main.js dlgContainer) -->
 <!-- R34.4-R34.7 "Update links": the PROMPT that sits BETWEEN the rename and the
      link rewrite. The wording follows Obsidian's prompt: the title is
      "Update links", the body is a question, and #ulsay states the counted blast
@@ -150,13 +150,13 @@
      prompt (move_note returns it). Three buttons, "Always update" first and
      focused — measured in PIXELS on D2/D3/D4, not OCR'd. -->
 <div id="ulbox" hidden><div id="ulcard" class="modal">
-  <div id="ultitle">Update links</div>
-  <div id="ulq">Do you want to update internal links that link to this file?</div>
+  <div id="ultitle" data-i18n="ul-title">Update links</div>
+  <div id="ulq" data-i18n="ul-question">Do you want to update internal links that link to this file?</div>
   <div id="ulsay"></div>
   <div id="ulbtns">
-    <button id="ul-always">Always update</button>
-    <button id="ul-once">Just once</button>
-    <button id="ul-no">Do not update</button>
+    <button id="ul-always" data-i18n="ul-always">Always update</button>
+    <button id="ul-once" data-i18n="ul-once">Just once</button>
+    <button id="ul-no" data-i18n="ul-never">Do not update</button>
   </div>
 </div></div>
 <!-- R24.7 — DELETE ASKS FIRST. The dialog states three things the user cannot
@@ -183,22 +183,22 @@
      chooser does not have (16-dd2.png / 18-dd-up-shot.png / 19-crop.png) — so
      here the menu route moves a bookmark OUT of a group as well as in. -->
 <div id="bmebox" hidden><div id="bmecard">
-  <button id="bme-x" hidden aria-label="Close">×</button>
-  <div id="bmetitle">Edit bookmark</div>
-  <div class="bmerow"><span class="bmelbl">Path</span><input id="bme-path" readonly tabindex="-1"></div>
-  <div class="bmerow" id="bme-trow" hidden><span class="bmelbl">Title</span><input id="bme-title" spellcheck="false"></div>
-  <div class="bmerow"><span class="bmelbl">Bookmark group</span><select id="bme-grp"></select></div>
+  <button id="bme-x" hidden aria-label="Close" data-i18n-aria-label="ui-close">×</button>
+  <div id="bmetitle" data-i18n="bm-edit">Edit bookmark</div>
+  <div class="bmerow"><span class="bmelbl" data-i18n="bme-path">Path</span><input id="bme-path" readonly tabindex="-1"></div>
+  <div class="bmerow" id="bme-trow" hidden><span class="bmelbl" data-i18n="bme-title">Title</span><input id="bme-title" spellcheck="false"></div>
+  <div class="bmerow"><span class="bmelbl" data-i18n="bme-group">Bookmark group</span><select id="bme-grp"></select></div>
   <div id="bmebtns">
-    <button id="bme-no">Cancel</button>
-    <button id="bme-yes">Save</button>
+    <button id="bme-no" data-i18n="dlg-cancel">Cancel</button>
+    <button id="bme-yes" data-i18n="dlg-save">Save</button>
   </div>
 </div></div>
 <!-- #94: "Manage workspace layouts" (core Workspaces parity). Name + Save on top, then one row per saved layout:
      click the name to load it, the pencil renames in place, the bin deletes. Built by wsmRender (ui/main.js). -->
 <div id="wsmbox" hidden><div id="wsmcard">
-  <button id="wsmx" aria-label="Close">×</button>
-  <div id="wsmtitle">Manage workspace layouts</div>
-  <div id="wsmsaverow"><input id="wsmname" spellcheck="false" autocomplete="off" placeholder="Name of workspace layout"><button id="wsmsave">Save</button></div>
+  <button id="wsmx" aria-label="Close" data-i18n-aria-label="ui-close">×</button>
+  <div id="wsmtitle" data-i18n="ws-title">Manage workspace layouts</div>
+  <div id="wsmsaverow"><input id="wsmname" spellcheck="false" autocomplete="off" placeholder="Name of workspace layout" data-i18n-placeholder="ws-name-ph"><button id="wsmsave" data-i18n="dlg-save">Save</button></div>
   <div id="wsmlist"></div>
   <div id="wsmempty" hidden></div>
 </div></div>

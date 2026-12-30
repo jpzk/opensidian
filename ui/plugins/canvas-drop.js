@@ -272,7 +272,7 @@
     if (d.kind === "folder") {
       if (d.paths.length > CAP) {
         last.fold = d.name + "|n=0|cap=" + CAP;
-        say(c, "Canvas: " + d.name + " has " + d.paths.length + " files, over the limit of " + CAP + " files per folder drop");
+        say(c, I18N.t("cv-drop-cap-folder", { name: d.name, count: String(d.paths.length), max: String(CAP) }));
         return ping(c);
       }
       const ns = CV_DROP_FOLDER_STOCK ? placeRow(c, d.paths, anchor(p, { width: CARD, height: CARD })) : place(c, d.paths, p);
@@ -363,12 +363,12 @@
     if (!c.wrapperEl.isConnected || ro(c)) { last.bm = tag + "0|ref=" + ref + "|cap=" + CAP; return ping(c); }
     if (!out.length) {
       last.bm = tag + "0|ref=" + ref + "|cap=" + CAP;
-      say(c, "Canvas: the bookmark " + label + " has no file to add as a card");
+      say(c, I18N.t("cv-drop-bm-none", { name: String(label) }));
       return ping(c);
     }
     if (out.length > CAP) {
       last.bm = tag + "0|ref=" + ref + "|cap=" + CAP;
-      say(c, "Canvas: " + label + " has " + out.length + " files, over the limit of " + CAP + " files per bookmark group drop");
+      say(c, I18N.t("cv-drop-cap-bm", { name: String(label), count: String(out.length), max: String(CAP) }));
       return ping(c);
     }
     if (kind === "group") placeRow(c, out, anchor(p, { width: CARD, height: CARD }));
@@ -647,7 +647,7 @@
       try { rel = await inv("canvas_attach", { path, dataB64: data }); }
       catch (err) {
         const m = String((err && err.message) || err);
-        if (!/^EEXIST/.test(m) || i >= 200) { last.paste += "|err"; say(c, "Canvas: the pasted image was not saved — " + m); return ping(c); }
+        if (!/^EEXIST/.test(m) || i >= 200) { last.paste += "|err"; say(c, I18N.t("cv-paste-failed", { err: m })); return ping(c); }
         path = stem + " " + (i + 1) + "." + ext;
       }
     }

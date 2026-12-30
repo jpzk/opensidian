@@ -56,11 +56,11 @@
   const MINW = 50, MINH = 50; // a resize never makes a card smaller than this (CVR-B-109)
   const PANZ = 40;            // auto-pan zone at the pane edge, client px
   const PANV = 800;           // auto-pan speed at (or past) the edge, client px per second
-  const COLORS = [["1", "Red", "var(--color-red, #e93147)"], ["2", "Orange", "var(--color-orange, #ec7500)"],
-                  ["3", "Yellow", "var(--color-yellow, #e0ac00)"], ["4", "Green", "var(--color-green, #08b94e)"],
-                  ["5", "Cyan", "var(--color-cyan, #00bfbc)"], ["6", "Purple", "var(--color-purple, #7852ee)"]];
-  const ALIGN = [["left", "Align left edges", "⇤"], ["center", "Align horizontal centres", "↔"], ["right", "Align right edges", "⇥"],
-                 ["top", "Align top edges", "⤒"], ["middle", "Align vertical centres", "↕"], ["bottom", "Align bottom edges", "⤓"]];
+  const COLORS = [["1", "cv-c-red", "var(--color-red, #e93147)"], ["2", "cv-c-orange", "var(--color-orange, #ec7500)"],
+                  ["3", "cv-c-yellow", "var(--color-yellow, #e0ac00)"], ["4", "cv-c-green", "var(--color-green, #08b94e)"],
+                  ["5", "cv-c-cyan", "var(--color-cyan, #00bfbc)"], ["6", "cv-c-purple", "var(--color-purple, #7852ee)"]];
+  const ALIGN = [["left", "cvs-left", "⇤"], ["center", "cvs-centre", "↔"], ["right", "cvs-right", "⇥"],
+                 ["top", "cvs-top", "⤒"], ["middle", "cvs-middle", "↕"], ["bottom", "cvs-bottom", "⤓"]];
   let space = false, styled = false;
 
   const S = c => c._cvs;
@@ -108,21 +108,21 @@
     for (const x of [s.tbEl, s.palEl]) { x.addEventListener("pointerdown", stop); x.addEventListener("dblclick", stop); x.addEventListener("wheel", stop); }
     const btn = (parent, name, label, txt, fn) => {
       const b = el("button", "canvas-selection-btn mod-" + name, parent);
-      b.type = "button"; if (txt.startsWith("<svg")) b.innerHTML = txt; else b.textContent = txt; b.title = label; b.setAttribute("aria-label", label); b.dataset.action = name;
+      b.type = "button"; if (txt.startsWith("<svg")) b.innerHTML = txt; else b.textContent = txt; b.dataset.i18nTitle = b.dataset.i18nAriaLabel = label; b.title = I18N.t(label); b.setAttribute("aria-label", b.title); b.dataset.action = name;
       b.addEventListener("click", e => { e.stopPropagation(); fn(); });
       return b;
     };
     s.btn = {
-      remove: btn(s.tbEl, "remove", "Remove", GI.trash, () => { s.palette = false; if (!ro(c)) c.deleteSelection(); refresh(c); notify(c); }),
-      color: btn(s.tbEl, "color", "Set color", GI.color, () => { s.palette = !s.palette; s.align = false; refresh(c); notify(c); }),
-      zoom: btn(s.tbEl, "zoom", "Zoom to selection", GI.zoom, () => { zoomToSelection(c); }),
-      group: btn(s.tbEl, "group", "Create group", GI.group, () => { s.palette = false; s.align = false; if (!ro(c) && c.selection.size > 1 && window.CanvasMenus) window.CanvasMenus.groupAround(c, [...c.selection]); refresh(c); notify(c); }),
-      align: btn(s.tbEl, "align", "Align", GI.align, () => { s.align = !s.align; s.palette = false; refresh(c); notify(c); }),
-      edit: btn(s.tbEl, "edit", "Edit", GI.edit, () => { const n = only(c); s.palette = false; if (n && n.isEditable() && !ro(c)) n.startEditing(); refresh(c); notify(c); }),
+      remove: btn(s.tbEl, "remove", "menu-remove", GI.trash, () => { s.palette = false; if (!ro(c)) c.deleteSelection(); refresh(c); notify(c); }),
+      color: btn(s.tbEl, "color", "cv-set-color", GI.color, () => { s.palette = !s.palette; s.align = false; refresh(c); notify(c); }),
+      zoom: btn(s.tbEl, "zoom", "menu-zoom-to-selection", GI.zoom, () => { zoomToSelection(c); }),
+      group: btn(s.tbEl, "group", "menu-create-group", GI.group, () => { s.palette = false; s.align = false; if (!ro(c) && c.selection.size > 1 && window.CanvasMenus) window.CanvasMenus.groupAround(c, [...c.selection]); refresh(c); notify(c); }),
+      align: btn(s.tbEl, "align", "cv-align", GI.align, () => { s.align = !s.align; s.palette = false; refresh(c); notify(c); }),
+      edit: btn(s.tbEl, "edit", "menu-edit", GI.edit, () => { const n = only(c); s.palette = false; if (n && n.isEditable() && !ro(c)) n.startEditing(); refresh(c); notify(c); }),
     };
     s.pal = {};
     for (const [k, name, css] of COLORS) { const b = btn(s.palEl, "color-" + k, name, "", () => setColor(c, k)); b.style.background = css; s.pal[k] = b; }
-    s.pal.clear = btn(s.palEl, "color-clear", "No color", GI.x, () => setColor(c, ""));
+    s.pal.clear = btn(s.palEl, "color-clear", "cv-no-color", GI.x, () => setColor(c, ""));
     s.alEl = el("div", "canvas-selection-palette canvas-selection-align", c.wrapperEl); s.alEl.hidden = true;
     for (const x of ["pointerdown", "dblclick", "wheel"]) s.alEl.addEventListener(x, stop);
     s.al = {};

@@ -314,8 +314,8 @@
   const notice = m => { try { if (X && X.Notice) new X.Notice(m); } catch (_) {} };
   function refuse(c, sz) {
     nRef++; refused = { w: sz.w, h: sz.h, n: nRef };
-    notice("Image too large to export (" + fmtSize(sz) + "). Choose a smaller zoom or the current view.");
-    if (dlg && dlg.msgEl) dlg.msgEl.textContent = "Too large: at most " + MAX_SIDE + " px a side and " + (MAX_AREA / 1048576) + "M pixels.";
+    notice(I18N.t("cvx-too-large", { size: fmtSize(sz) }));
+    if (dlg && dlg.msgEl) dlg.msgEl.textContent = I18N.t("cvx-limit", { side: String(MAX_SIDE), area: String(MAX_AREA / 1048576) });
     ping(c);
   }
   async function exportImage(c, o) {
@@ -324,7 +324,7 @@
     const band = o.l ? bandOf(o.z) : 0;
     const cv = document.createElement("canvas"); cv.width = sz.w; cv.height = sz.h + band;
     const ctx = cv.getContext("2d");
-    if (!ctx) throw new Error(window.opensidianCanvasOff || "no 2D context");   // #144 toggle 6: names the switch
+    if (!ctx) throw new Error(window.opensidianCanvasOff || I18N.t("graph-canvas-off"));   // #144 toggle 6: names the switch
     const st = paint(c, ctx, sz, !!o.p);
     if (band) paintBand(c, ctx, sz.w, sz.h, band);
     const bytes = await bytesOf(await blobOf(cv));
@@ -334,7 +334,7 @@
     wrote.add(String(path).toLowerCase());
     nExp++;
     last = { glyphs: st.glyphs, bars: st.bars, w: sz.w, h: sz.h + band, file: path, n: nExp, dpr: dprOf() };
-    notice("Canvas exported to " + path);
+    notice(I18N.t("cvx-done", { path: String(path) }));
     ping(c);
     return path;
   }
@@ -344,7 +344,7 @@
     if (dlg || !X || !X.Modal) return;
     opt.z = 1; opt.p = 0; opt.l = 1;            // zoom, privacy and the footer start fresh on every run
     const m = new X.Modal(c.app || app);
-    m.setTitle("Export as image");
+    m.setTitle(I18N.t("cvx-title"));
     m.modalEl.classList.add("cvx-modal");
     const D = { m, c, b: {}, sizeEl: null, msgEl: null, to: "" };
     const mk = (tag, cls, parent, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; parent.appendChild(e); return e; };
@@ -356,7 +356,7 @@
     const sw = (parent, key, get, set) => {        // an Off/On switch
       const b = button(parent, key, "", () => set(get() ? 0 : 1)); b.setAttribute("role", "switch"); return b;
     };
-    const paintSw = (b, on) => { b.classList.toggle("is-active", !!on); b.setAttribute("aria-checked", on ? "true" : "false"); b.textContent = on ? "On" : "Off"; };
+    const paintSw = (b, on) => { b.classList.toggle("is-active", !!on); b.setAttribute("aria-checked", on ? "true" : "false"); b.textContent = on ? I18N.t("cvx-on") : I18N.t("cvx-off"); };
     function update(from) {
       for (const k of ["full", "view"]) D.b[k].classList.toggle("is-active", opt.mode === k);
       if (from !== "range") D.b.zr.value = String(opt.z);
@@ -364,19 +364,19 @@
       paintSw(D.b.priv, opt.p); paintSw(D.b.logo, opt.l);
       const sz = sizeOf(c, opt.mode, opt.z);
       D.sizeEl.textContent = fmtSize(sz);
-      D.bandEl.textContent = opt.l ? "+ " + bandOf(opt.z) + " px footer band" : "";
+      D.bandEl.textContent = opt.l ? I18N.t("cvx-band", { px: String(bandOf(opt.z)) }) : "";
       D.toEl.textContent = D.to || "…";
-      D.msgEl.textContent = tooBig(sz) ? "Too large to export: at most " + MAX_SIDE + " px a side and " + (MAX_AREA / 1048576) + "M pixels." : "";
+      D.msgEl.textContent = tooBig(sz) ? I18N.t("cvx-limit-export", { side: String(MAX_SIDE), area: String(MAX_AREA / 1048576) }) : "";
       ping(c);
     }
     D.update = update;
     m.onOpen = function () {
       const ce = this.contentEl;
       const row = label => { const r = mk("div", "cvx-row", ce); mk("div", "cvx-label", r, label); return mk("div", "cvx-ctl", r); };
-      let r = row("Area");
-      button(r, "full", "Whole canvas", () => { opt.mode = "full"; });
-      button(r, "view", "Current view", () => { opt.mode = "view"; });
-      r = row("Zoom");
+      let r = row(I18N.t("cvx-area"));
+      button(r, "full", I18N.t("cvx-whole"), () => { opt.mode = "full"; });
+      button(r, "view", I18N.t("cvx-view"), () => { opt.mode = "view"; });
+      r = row(I18N.t("cvh-zoom"));
       const zr = mk("input", "cvx-zoom", r); zr.type = "range"; zr.min = String(ZMIN); zr.max = String(ZMAX); zr.step = String(ZSTEP); D.b.zr = zr;
       zr.addEventListener("input", () => { opt.z = zClamp(parseFloat(zr.value) || 1); update("range"); });
       const zin = mk("input", "cvx-zin", r); zin.type = "text"; zin.inputMode = "decimal"; zin.size = 5; zin.spellcheck = false; D.b.zin = zin;
@@ -388,25 +388,25 @@
       zin.addEventListener("input", () => takeField(false));
       zin.addEventListener("change", () => takeField(true));
       zin.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); takeField(true); } });
-      r = row("Privacy mode (text as bars)");
+      r = row(I18N.t("cvx-privacy"));
       sw(r, "priv", () => opt.p, v => { opt.p = v; });
-      r = row("Footer band with app mark");
+      r = row(I18N.t("cvx-footer"));
       sw(r, "logo", () => opt.l, v => { opt.l = v; });
-      r = row("Image size");
+      r = row(I18N.t("cvx-size"));
       D.sizeEl = mk("span", "cvx-size", r);
       D.bandEl = mk("span", "cvx-band", r);
-      r = row("Saved as");
+      r = row(I18N.t("cvx-saved-as"));
       D.toEl = mk("span", "cvx-to", r);
       D.msgEl = mk("div", "cvx-warn", ce);
       const foot = mk("div", "cvx-foot", ce);
-      const go = mk("button", "mod-cta cvx-go", foot, "Export"); go.type = "button"; D.b.go = go;
+      const go = mk("button", "mod-cta cvx-go", foot, I18N.t("cvx-go")); go.type = "button"; D.b.go = go;
       go.addEventListener("click", e => {
         e.preventDefault(); e.stopPropagation();
         takeField(true);
         const o = { mode: opt.mode, z: opt.z, p: opt.p, l: opt.l, to: D.to }, sz = sizeOf(c, o.mode, o.z);
         if (tooBig(sz)) { refuse(c, sz); return; }   // refused before rasterising; the dialog stays for another choice
         m.close();
-        exportImage(c, o).catch(err => { console.error("[canvas] export:", err); notice("Canvas not exported — " + ((err && err.message) || err)); ping(c); });
+        exportImage(c, o).catch(err => { console.error("[canvas] export:", err); notice(I18N.t("cvx-failed", { err: String((err && err.message) || err) })); ping(c); });
       });
       dlg = D; update();
       freePath(c).then(p => { if (dlg === D) { D.to = p; update(); } }).catch(() => {});
@@ -426,11 +426,11 @@
     const cm = app && app.commands;
     if (!cm || typeof cm.addCommand !== "function") return;
     try {
-      cm.addCommand({ id: "canvas:export-image", name: "Canvas: Export as image", checkCallback: chk => {
+      cm.addCommand({ id: "canvas:export-image", name: I18N.t("cmd-canvas-export-image"), checkCallback: chk => {
         const c = boardOf();
         if (!c) return false;                     // listed whenever a board is the active view
         if (chk) return true;
-        if (!c.nodes.size) { notice("Nothing to export: this canvas is empty."); return true; }   // no dialog
+        if (!c.nodes.size) { notice(I18N.t("cvx-empty")); return true; }   // no dialog
         openDialog(c);
         return true;
       } });

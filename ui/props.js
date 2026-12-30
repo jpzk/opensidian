@@ -107,7 +107,7 @@
 
   // ---- the edit path: a model change of the CURRENT doc, dispatched as one transaction ----
   function write(cm, ch, why) {
-    if (!ch) { notice("Properties: " + why + " — the note was not changed"); return false; }
+    if (!ch) { notice(I18N.t("prop-unchanged", { why })); return false; }
     if (ch.from === ch.to && !ch.insert) return true;
     cm.dispatch({ changes: ch, userEvent: "input.props" });
     return true;
@@ -115,23 +115,23 @@
   const docText = cm => cm.state.doc.toString();
   function setValue(cm, key, type, value) {
     const M = PM();
-    return write(cm, M.setValue(docText(cm), key, type, value, Props.types), "the value of " + key + " cannot be written here");
+    return write(cm, M.setValue(docText(cm), key, type, value, Props.types), I18N.t("prop-nowrite", { key }));
   }
   function rename(cm, key, name) {
     if (!String(name).trim() || name === key) return false;
     Props.focus = { cm, key: String(name).trim(), part: "value" };   // BEFORE the dispatch: CM6 redraws the widget synchronously in it
-    const ok = write(cm, PM().rename(docText(cm), key, name), "a property named " + JSON.stringify(String(name).trim()) + " already exists");
+    const ok = write(cm, PM().rename(docText(cm), key, name), I18N.t("prop-exists", { name: String(name).trim() }));
     if (!ok) Props.focus = null;
     return ok;
   }
-  function remove(cm, key) { return write(cm, PM().remove(docText(cm), key), "the property " + key + " cannot be deleted"); }
+  function remove(cm, key) { return write(cm, PM().remove(docText(cm), key), I18N.t("prop-nodelete", { key })); }
   function add(cm, key) {
     const k = String(key || "").trim();
     if (!k) return false;
     const st = Props.types[k.toLowerCase()], M = PM();
     const type = st && M.KNOWN.indexOf(st) >= 0 ? st : M.RESERVED[k.toLowerCase()] || "text";
     Props.focus = { cm, key: k, part: "value" };   // BEFORE the dispatch (see rename)
-    const ok = write(cm, M.add(docText(cm), k, type, null), "a property named " + JSON.stringify(k) + " already exists");
+    const ok = write(cm, M.add(docText(cm), k, type, null), I18N.t("prop-exists", { name: k }));
     if (!ok) Props.focus = null;
     return ok;
   }
@@ -145,7 +145,7 @@
       else nv = v == null ? null : M.coerce(ty, typeof v === "string" ? v : String(v));
       if (nv !== undefined && M.fits(ty, nv)) setValue(cm, row.key, ty, nv);
     }
-    try { await Props.setType(row.key, ty); } catch (e) { notice("Properties: " + String(e && e.message || e)); }
+    try { await Props.setType(row.key, ty); } catch (e) { notice(I18N.t("err-props", { err: String(e && e.message || e) })); }
   }
 
   // ---- suggester: a .suggestion-container under the input, own DOM (no native popup) ----
@@ -470,9 +470,9 @@
   // ---- "Add file property" (Ctrl+;, the tab menu row) ----
   Props.addCommand = function (g) {
     const cm = typeof Ed !== "undefined" ? Ed.cm(g) : null;
-    if (!cm) { notice("Add file property: no note is open in an editor"); return; }
+    if (!cm) { notice(I18N.t("prop-add-nonote")); return; }
     const text = docText(cm), M = PM(), p = M.parse(text);
-    if (p && p.invalid) { notice("Add file property: the properties of this note are not valid YAML (" + p.invalid + ") — fix them in Source mode"); return; }
+    if (p && p.invalid) { notice(I18N.t("prop-add-invalid", { why: p.invalid })); return; }
     const src = g.view && g.view.lp && g.view.lp.classList.contains("src");
     if (src || Props.mode !== "visible") {
       // raw YAML: an empty line inside the block (a new block when there is none), caret on it
@@ -657,7 +657,7 @@
       const ok = ty != null && (cur == null || M.fits(ty, M.LISTY[ty] && typeof cur === "string" ? [cur] : cur));
       const v = ok && M.LISTY[ty] && typeof cur === "string" ? [cur] : cur;
       const row = { key: String(c.key == null ? "" : c.key), type: ty || "unknown", ok, value: ok ? v : undefined,
-                    why: ty == null ? "unknown type " + type : "the value is not a " + ty,
+                    why: ty == null ? I18N.t("pm-unknown", { type }) : I18N.t("pm-nota", { type: ty }),
                     raw: ": " + (cur === undefined ? "" : JSON.stringify(cur)) };
       node = valueWidget(null, row, false, nv => {
         if (Props.focus && Props.focus.cm == null) Props.focus = null;
@@ -733,7 +733,7 @@
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
     for (const t of types) item((t === ty ? "✓ " : "") + TYPE_LABEL[t], async () => {
       if (t === ty) return;
-      try { await Props.setType(p.name, t); } catch (e) { notice("Properties: " + String(e && e.message || e)); }
+      try { await Props.setType(p.name, t); } catch (e) { notice(I18N.t("err-props", { err: String(e && e.message || e) })); }
       hooks.refresh();
     }, TYPE_ICON[t]);
     m.appendChild(el("div", "sep"));

@@ -30,7 +30,7 @@
   if (!invoke || !S || typeof S.adoptBrowser !== "function") return;
 
   const SHOW = 100;            // rows rendered at once; the search narrows the rest
-  const SORTS = [["downloads", "Most downloaded"], ["name", "Name"], ["updated", "Recently updated"]];
+  const SORTS = [["downloads", "cpb-sort-downloads"], ["name", "bases-view-name"], ["updated", "cpb-sort-updated"]];
   let ctx = null;              // {host, page(), back(), title()} from settings.js, per open()
   let view = "W", rows = null, listErr = "", q = "", sort = "downloads", matches = 0, shown = 0;
   // typed = the text in the search box, q = the query the rows are filtered by (applied by a 120 ms debounce).
@@ -43,8 +43,8 @@
   let loads = 0;               // list loads completed (census: a Refresh is seen to land)
 
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
-  const msg = e => String(e && e.message || e || "unknown error");
-  const fmt = n => Number(n || 0).toLocaleString("en-US");
+  const msg = e => String(e && e.message || e || I18N.t("cpb-unknown-err"));
+  const fmt = n => Number(n || 0).toLocaleString(I18N.lang() === "en" ? "en-US" : I18N.lang());
   const page = () => ctx && ctx.page();
   const title = () => { if (ctx) ctx.title(); };
   function btn(label, cls, onclick) {
@@ -123,7 +123,7 @@
       row.dataset.store = r.id; row.tabIndex = 0;
       const info = el("div", "sinfo");
       info.appendChild(el("div", "slabel", r.name || r.id));
-      const bits = [r.author ? "By " + r.author : "", fmt(r.downloads) + " downloads", st.installed[r.id] ? "Installed" : ""].filter(Boolean);
+      const bits = [r.author ? I18N.t("cpb-by", { name: r.author }) : "", I18N.t("cpb-downloads-n", { count: fmt(r.downloads) }), st.installed[r.id] ? I18N.t("cpb-installed") : ""].filter(Boolean);
       info.appendChild(el("div", "sdesc", bits.join(" · ")));
       if (r.description) info.appendChild(el("div", "sdesc", r.description));
       row.appendChild(info);
@@ -131,11 +131,11 @@
       row.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openDetail(r.id); } };
       card.appendChild(row);
     }
-    if (!matches) card.appendChild(el("div", "sempty", q ? "Nothing in the list matches “" + q + "”." : "The list is empty."));
+    if (!matches) card.appendChild(el("div", "sempty", q ? I18N.t("cpb-no-match", { query: q }) : I18N.t("cpb-empty")));
     box.appendChild(card);
-    if (matches > shown) box.appendChild(el("div", "cpb-more", "Showing " + shown + " of " + fmt(matches) + ". Type to narrow the list."));
+    if (matches > shown) box.appendChild(el("div", "cpb-more", I18N.t("cpb-more", { shown: String(shown), total: fmt(matches) })));
     const c = box.parentNode && box.parentNode.querySelector(".cpb-count");
-    if (c) c.textContent = fmt(matches) + (matches === 1 ? " plugin" : " plugins");
+    if (c) c.textContent = matches === 1 ? I18N.t("cpb-count-one", { count: fmt(matches) }) : I18N.t("cpb-count-other", { count: fmt(matches) });
   }
   function applyQuery() {
     q = typed;
@@ -145,16 +145,16 @@
   }
   function renderList(pg) {
     const bar = el("div", "cpb-bar");
-    const back = btn("← Community plugins", "cpb-back", () => ctx.back()); back.id = "cpbback";
+    const back = btn("← " + I18N.t("cpb-back-list"), "cpb-back", () => ctx.back()); back.id = "cpbback";
     bar.appendChild(back);
     bar.appendChild(el("div", "cpb-count"));
     // the list and each repo's latest release are cached for a while (GitHub's anonymous rate limit);
     // this fetches both again, so a release published since shows up as an update
-    const rf = btn("Refresh", "", () => loadList(true)); rf.id = "cpbrefresh"; rf.title = "Fetch the list and the latest releases again";
+    const rf = btn(I18N.t("cpb-refresh"), "", () => loadList(true)); rf.id = "cpbrefresh"; rf.title = I18N.t("cpb-refresh-tip");
     bar.appendChild(rf);
     pg.appendChild(bar);
     const tools = el("div", "cpb-tools");
-    const inp = el("input", "cpb-q"); inp.id = "cpbq"; inp.type = "search"; inp.placeholder = "Search by name, author or description";
+    const inp = el("input", "cpb-q"); inp.id = "cpbq"; inp.type = "search"; inp.placeholder = I18N.t("cpb-search-ph");
     inp.value = typed; inp.spellcheck = false; inp.autocomplete = "off";
     inp.oninput = () => { typed = inp.value; clearTimeout(qt); qt = setTimeout(applyQuery, 120); };
     // typing stays in the box (the settings modal treats keys as chords); Esc clears it, then closes settings
@@ -166,7 +166,7 @@
     tools.appendChild(inp);
     const seg = el("div", "cpb-sort");
     for (const [k, label] of SORTS) {
-      const b = btn(label, "cpb-sortb" + (k === sort ? " on" : ""), () => {
+      const b = btn(I18N.t(label), "cpb-sortb" + (k === sort ? " on" : ""), () => {
         sort = k;
         for (const x of seg.children) x.classList.toggle("on", x.dataset.sort === k);
         renderRows(box); title();
@@ -222,7 +222,7 @@
       await ctx.host.refresh();
       ctx.host.disable(id);
       const r = await ctx.host.enable(id);
-      if (r && r.ok === false) throw new Error("updated, but it failed to load: " + msg(r.error));
+      if (r && r.ok === false) throw new Error(I18N.t("cpb-updated-noload", { err: msg(r.error) }));
     }
   });
   const uninstall = () => act("uninstall", async id => {
@@ -231,48 +231,48 @@
   });
   const enable = () => act("enable", async id => {
     const r = await ctx.host.setEnabled(id, true);
-    if (r && r.ok === false) throw new Error("enabled, but it failed to load: " + msg(r.error));
-    if (!ctx.host.state().trusted) note = "Enabled. It runs once restricted mode is off (Community plugins page).";
+    if (r && r.ok === false) throw new Error(I18N.t("cpb-enabled-noload", { err: msg(r.error) }));
+    if (!ctx.host.state().trusted) note = I18N.t("cpb-enabled-restricted");
   });
   function renderDetail(pg) {
     const bar = el("div", "cpb-bar");
-    const back = btn("← All plugins", "cpb-back", () => { sel = null; det = null; ok = ""; err = ""; note = ""; gen++; view = rows ? "L" : "W"; if (rows) render(); else loadList(false); });
+    const back = btn("← " + I18N.t("cpb-back-all"), "cpb-back", () => { sel = null; det = null; ok = ""; err = ""; note = ""; gen++; view = rows ? "L" : "W"; if (rows) render(); else loadList(false); });
     back.id = "cpbback";
     bar.appendChild(back);
     pg.appendChild(bar);
     const e = det && det.entry || (rows || []).find(r => r.id === sel) || { id: sel };
     const head = el("div", "cpb-head");
     head.appendChild(el("div", "cpb-name", e.name || sel));
-    const by = [e.author ? "By " + e.author : "", e.repo ? "github.com/" + e.repo : ""].filter(Boolean).join(" · ");
+    const by = [e.author ? I18N.t("cpb-by", { name: e.author }) : "", e.repo ? "github.com/" + e.repo : ""].filter(Boolean).join(" · ");
     if (by) head.appendChild(el("div", "sdesc", by));
     if (e.description) head.appendChild(el("div", "cpb-desc", e.description));
     pg.appendChild(head);
     if (!det) {
-      pg.appendChild(el("div", detErr ? "cpb-err" : "sempty", detErr ? "Could not load this plugin: " + detErr : "Loading…"));
+      pg.appendChild(el("div", detErr ? "cpb-err" : "sempty", detErr ? I18N.t("cpb-err-plugin", { err: detErr }) : I18N.t("agent-loading")));
       return;
     }
     const st = ctx.host.state();
     const inst = det.installed || "", latest = det.latest && det.latest.version || "";
     const facts = el("div", "cpb-facts");
     const fact = (k, v) => { const f = el("div", "cpb-fact"); f.appendChild(el("span", "cpb-k", k)); f.appendChild(el("span", "cpb-v", v)); facts.appendChild(f); };
-    fact("Latest version", latest || "no release" + (det.releaseError ? " (" + det.releaseError + ")" : ""));
-    if (inst) fact("Installed", inst + (det.update ? " — update available" : ""));
-    fact("Downloads", fmt(e.downloads));
-    if (det.audit && det.audit.files) fact("Files", det.audit.intact ? "match the sha256 recorded at install" : "changed since install");
+    fact(I18N.t("cpb-latest"), latest || I18N.t("cpb-no-release") + (det.releaseError ? " (" + det.releaseError + ")" : ""));
+    if (inst) fact(I18N.t("cpb-installed"), det.update ? I18N.t("cpb-inst-update", { version: inst }) : inst);
+    fact(I18N.t("cpb-downloads"), fmt(e.downloads));
+    if (det.audit && det.audit.files) fact(I18N.t("ui-files"), det.audit.intact ? I18N.t("cpb-files-ok") : I18N.t("cpb-files-changed"));
     pg.appendChild(facts);
     const acts = el("div", "cpb-acts");
     const a = (name, label, f, cls) => { const b = btn(busy === name ? label + "…" : label, cls, f); b.dataset.act = name; b.disabled = !!busy; acts.appendChild(b); };
-    if (!inst) { if (latest) a("install", "Install", install, "cpb-cta"); }
+    if (!inst) { if (latest) a("install", I18N.t("cpb-install"), install, "cpb-cta"); }
     else {
-      if (det.update) a("update", "Update to " + latest, update, "cpb-cta");
-      if (!st.enabled.includes(sel)) a("enable", "Enable", enable, det.update ? "" : "cpb-cta");
-      else acts.appendChild(el("span", "cpb-state", st.loaded.includes(sel) ? "Enabled, running" : st.trusted ? "Enabled" : "Enabled, not running: restricted mode is on"));
-      a("uninstall", "Uninstall", uninstall, "cpb-danger");
+      if (det.update) a("update", I18N.t("cpb-update-to", { version: latest }), update, "cpb-cta");
+      if (!st.enabled.includes(sel)) a("enable", I18N.t("tpl-enable"), enable, det.update ? "" : "cpb-cta");
+      else acts.appendChild(el("span", "cpb-state", st.loaded.includes(sel) ? I18N.t("cpb-st-running") : st.trusted ? I18N.t("cpb-st-enabled") : I18N.t("cpb-st-restricted")));
+      a("uninstall", I18N.t("cpb-uninstall"), uninstall, "cpb-danger");
     }
     pg.appendChild(acts);
     if (err) pg.appendChild(el("div", "cpb-err", err));
     else if (note) pg.appendChild(el("div", "cpb-note", note));
-    else if (ok === "install") pg.appendChild(el("div", "cpb-note", "Installed. Nothing runs until you enable it."));
+    else if (ok === "install") pg.appendChild(el("div", "cpb-note", I18N.t("cpb-installed-note")));
     pg.appendChild(el("div", "ssec", "README"));
     pg.appendChild(readme(det.readme));
   }
@@ -285,12 +285,12 @@
     else if (view === "L") renderList(pg);
     else {
       const bar = el("div", "cpb-bar");
-      const back = btn("← Community plugins", "cpb-back", () => ctx.back()); back.id = "cpbback";
+      const back = btn("← " + I18N.t("cpb-back-list"), "cpb-back", () => ctx.back()); back.id = "cpbback";
       bar.appendChild(back); pg.appendChild(bar);
       if (view === "E") {
-        pg.appendChild(el("div", "cpb-err", "Could not load the community plugin list: " + listErr));
-        pg.appendChild(btn("Try again", "cpb-cta", () => loadList(true)));
-      } else pg.appendChild(el("div", "sempty", "Loading the community plugin list…"));
+        pg.appendChild(el("div", "cpb-err", I18N.t("cpb-err-list", { err: listErr })));
+        pg.appendChild(btn(I18N.t("cpb-retry"), "cpb-cta", () => loadList(true)));
+      } else pg.appendChild(el("div", "sempty", I18N.t("cpb-loading")));
     }
     if (had) { const i = pg.querySelector("#cpbq"); if (i) { i.focus(); i.selectionStart = i.selectionEnd = i.value.length; } }
     title();

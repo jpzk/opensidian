@@ -77,7 +77,7 @@ const EdSync = {
     Ed.hfRestore(v);                       // fold-heading: a fresh state has no folds; the note's record re-applies (R7)
     return true;
   },
-  MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
+  MERGE_MSG: n => I18N.t("sync-merged", { name: String(n).replace(/\.md$/, "") }),
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose
      ACTIVE editor is dirty after the merge (the caller saves them). */

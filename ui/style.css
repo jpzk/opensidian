@@ -969,7 +969,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
           overflow: hidden; text-overflow: ellipsis }
 .outrow:hover { background: var(--bg-surface) }
 .outrow.unresolved { color: var(--text-chrome-dim); font-style: italic; cursor: default }
-.outrow.unresolved::after { content: "unresolved"; margin-inline-start: 6px; font-size: 10px;
+.outrow.unresolved::after { content: var(--i18n-css-unresolved, "unresolved"); margin-inline-start: 6px; font-size: 10px;
                             color: var(--border-strong); font-style: normal }
 .tocrow { display: flex; align-items: center; gap: var(--size-2-1, 2px); padding: 3px 6px 3px 0;
           color: var(--text-chrome-muted); cursor: pointer; white-space: nowrap; overflow: hidden }
@@ -2519,7 +2519,7 @@ body.floorrelayout #main { padding-right: 1px }
   display: block; padding: 12px 16px; margin: 8px 0; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px; line-height: 1.4;
   user-select: none }
-.lp .imgmiss::after, .image-view .imgmiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
+.lp .imgmiss::after, .image-view .imgmiss::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-missing, "could not be found.") }
 /* source mode (.lp.src) is raw markdown: markers are all revealed and the
    widget must not paint. With the caret merely ON the row the widget stays,
    exactly like the task checkbox of an edited "- [x] " line (R17.6). */
@@ -2527,7 +2527,7 @@ body.floorrelayout #main { padding-right: 1px }
 /* #144 toggle 1: the banner names the setting that is the cause (live preview paints
    data-why after the R29.4 sentence; reading view carries it as span.secwhy text),
    and an allowed https audio / video player sits like a vault one. */
-.lp .imgmiss[data-why]::after { content: "\201C" attr(data-miss) "\201D" " was blocked. " attr(data-why) }
+.lp .imgmiss[data-why]::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-blocked, "was blocked.") " " attr(data-why) }
 .lp .rmedia, .preview .rmedia { display: block; max-width: 100%; margin: 8px 0 }
 .lp.src .rmedia { display: none }
 /* #144 toggle 4 (Render media) off: "<file> — media rendering is off (Settings › Security ›
@@ -2536,7 +2536,7 @@ body.floorrelayout #main { padding-right: 1px }
 .pdf-view .imgmiss { display: block; padding: 12px 16px; margin: auto; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px; line-height: 1.4; user-select: none }
 .lp .imgmiss.secmedia::after, .image-view .imgmiss.secmedia::after, .audio-view .imgmiss.secmedia::after,
-.pdf-view .imgmiss.secmedia::after { content: attr(data-name) " \2014  media rendering is off " attr(data-why) }
+.pdf-view .imgmiss.secmedia::after { content: attr(data-name) " \2014  " var(--i18n-css-media-off, "media rendering is off") " " attr(data-why) }
 
 /* ---------- R33 frameless window: the app draws its own frame ----------
    tauri.conf.json ships `decorations: false`: there is no WM title bar and no WM
@@ -2712,7 +2712,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .pdf-embed .pdf-page { display: block; flex: 0 0 auto; width: 100%; height: auto; max-width: none;
   margin: 0 auto; background: var(--os-pdf-page-bg) }
 .pdf-embed.mod-broken .pdf-container::before {
-  content: "This PDF could not be rendered."; margin: auto; color: var(--text-chrome-muted); font-size: 14px }
+  content: var(--i18n-css-pdf-broken, "This PDF could not be rendered."); margin: auto; color: var(--text-chrome-muted); font-size: 14px }
 /* stock's missing-file banner is 37 px tall; the R29.4 banner shrunk to match */
 .lp .imgmiss.pdfmiss, .preview .imgmiss.pdfmiss { padding: 8px 16px }
 .lp.src .pdf-embed { display: none }
@@ -2724,7 +2724,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .audio-embed[data-err] > audio { display: none }
 .audio-embed[data-err]::after { content: attr(data-err); display: block; padding: 8px 16px; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px }
-.preview .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
+.preview .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-missing, "could not be found.") }
 .lp.src .audio-embed { display: none }
 /* #139 restricted vault: click-to-play — the player is hidden and nothing is read until the Play button is
    pressed (editor.js audioFill); the button's label is CSS (no text node: the row's textContent is its source) */
@@ -2735,7 +2735,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   background: var(--bg-surface); color: var(--text-chrome-muted); font: inherit; font-size: 14px; text-align: start }
 .audio-embed[data-c2p][data-st="loading"] > .audio-c2p { cursor: progress; opacity: .7 }
 .audio-embed[data-c2p] > .audio-c2p::before { content: "\25B6"; font-size: 12px }
-.audio-embed[data-c2p] > .audio-c2p::after { content: "Play audio (restricted vault: read on click)" }
+.audio-embed[data-c2p] > .audio-c2p::after { content: var(--i18n-css-play-audio, "Play audio (restricted vault: read on click)") }
 /* #116 the Audio recorder's indicator while the mic is open (main.js AREC): ribbon button is-active + a
    status item bottom-right, red dot + "Recording" */
 #arribbonbtn.is-active { color: var(--color-red, var(--os-fb-red)) }
@@ -2801,7 +2801,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   min-height: 0; padding: 16px; box-sizing: border-box }
 .audio-view .audio-embed { display: block; width: 100%; max-width: 480px; user-select: none }
 .audio-view .imgmiss { margin: auto }
-.audio-view .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
+.audio-view .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-missing, "could not be found.") }
 /* census C4 make-md: .app-container (ui/index.html) wraps the app chrome for plugins and
    themes that look it up. goal cp-makemd3: a REAL box, not display:contents — under
    display:contents the editor scrollers lost their bottom range (srclick R25.13c line-83

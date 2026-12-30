@@ -131,6 +131,18 @@
     // lang= picks the right CJK glyphs (Han unification); English keeps the page as it was (no lang)
     if (code === "en") document.documentElement.removeAttribute("lang"); else document.documentElement.setAttribute("lang", code);
     if (RTL.has(code)) document.documentElement.setAttribute("dir", "rtl"); else document.documentElement.removeAttribute("dir");
+    cssTexts();
+  }
+  /* text that style.css paints (content:) — a custom property per message, as a CSS string.
+     English sets none: the var() fallback in style.css is the English text. */
+  const CSS_TEXT = ["css-missing", "css-blocked", "css-media-off", "css-pdf-broken", "css-play-audio", "css-unresolved"];
+  function cssTexts() {
+    const st = document.documentElement.style;
+    for (const id of CSS_TEXT) {
+      const s = lang === "en" ? null : fmt(active, id);
+      if (s == null) st.removeProperty("--i18n-" + id);
+      else st.setProperty("--i18n-" + id, '"' + s.replace(/["\\\n]/g, c => (c === "\n" ? " " : "\\" + c)) + '"');
+    }
   }
   function emit() {
     apply(document);

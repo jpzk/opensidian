@@ -236,7 +236,7 @@
     try { setting.openTab(t); } catch (e) {
       console.error("[plugin] " + t.id + " settings display:", e);
       const pg = document.getElementById("spage");
-      if (pg && t._pane === undefined) pg.appendChild(el("div", "sempty", "This plugin's settings failed to render: " + (e && e.message || e)));
+      if (pg && t._pane === undefined) pg.appendChild(el("div", "sempty", I18N.t("set-render-failed", { err: String(e && e.message || e) })));
     }
     if (t._pane === undefined || t._pane === "community") updateTitle();   // main.js's panes update the census themselves
     return true;
@@ -478,7 +478,7 @@
   async function setAgentChatOn(on) {
     const a = chatApi(); if (!a) return;
     try { const v = await vinv("core-plugins", { [AGENT_CHAT]: !!on }); if (v && typeof v === "object") cvc.core = v; }
-    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    catch (e) { say_(I18N.t("err-core-plugins", { err: String(e && e.message || e) })); }
     await a.refresh();
     if (!on && typeof settingsOpen !== "undefined" && settingsOpen && sPane === "agentchat") showCorePane("core");
   }
@@ -558,7 +558,7 @@
     Object.assign(cvc.canvas, p);
     cvEmit(keys);
     cvQ = cvQ.then(() => vinv("canvas", p)).then(v => { if (v && typeof v === "object") cvc.canvas = v; },
-      e => say_("Canvas settings: " + String(e && e.message || e)));
+      e => say_(I18N.t("err-canvas-settings", { err: String(e && e.message || e) })));
     return cvQ;
   }
   Object.defineProperty(window, "__osCanvasCfg", { value: Object.freeze({
@@ -592,7 +592,7 @@
     for (const f of exc.subs) { try { f(keys); } catch (e) { console.error("[excalidraw] cfg listener:", e); } }
     exQ = exQ.then(() => vinv("excalidraw", p)).then(v => { if (v && typeof v === "object") exc.cfg = v; },
       e => {   // refused (settings.rs): say why and show what the file still holds
-        try { if (typeof say === "function") say("Excalidraw settings: " + String(e && e.message || e), "excalidraw"); } catch (_) {}
+        try { if (typeof say === "function") say(I18N.t("err-excal-settings", { err: String(e && e.message || e) }), "excalidraw"); } catch (_) {}
         return vinv("excalidraw").then(v => { exc.cfg = v && typeof v === "object" ? v : {}; rebuildExcalPage(); }, () => {});
       });
     return exQ;
@@ -614,7 +614,7 @@
     await (on ? p.enable() : p.disable());
     cvc.core.canvas = !!on;
     try { const v = await vinv("core-plugins", { canvas: !!on }); if (v && typeof v === "object") cvc.core = v; }
-    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    catch (e) { say_(I18N.t("err-core-plugins", { err: String(e && e.message || e) })); }
   }
   /* #116: any other core plugin's switch (Audio recorder): its enable()/disable() and the same
      core-plugins.json write ({"<id>": bool}, foreign keys merged by settings.rs) */
@@ -629,7 +629,7 @@
     const id = CORE_KEY[cid] || cid;   // goal bases-p2: Bases persists under our own key
     cvc.core[id] = !!on;
     try { const v = await vinv("core-plugins", { [id]: !!on }); if (v && typeof v === "object") cvc.core = v; }
-    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    catch (e) { say_(I18N.t("err-core-plugins", { err: String(e && e.message || e) })); }
   }
   /* boot: once main.js knows the vault (vaultPath, a bare global), read both files; a core-plugins.json
      that names canvas decides on/off for THIS vault (stock: per vault), else the app-wide choice stays */

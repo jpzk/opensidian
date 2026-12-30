@@ -23,7 +23,7 @@
   const IMG = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]);
   const MEDIA = new Set([...IMG, "mp3", "wav", "m4a", "ogg", "3gp", "flac", "mp4", "webm", "ogv", "mov", "mkv", "pdf"]);
   const PAD = 20;                       // group padding around the selection, canvas units
-  const STYLES = [["cover", "Cover"], ["ratio", "Fit"], ["repeat", "Repeat"]];
+  const STYLES = [["cover", () => I18N.m("Background style: Cover")], ["ratio", () => I18N.m("Background style: Fit")], ["repeat", () => I18N.m("Background style: Repeat")]];
   let open = null;                      // the picker / prompt on screen: {kind, type: "pick"|"prompt", m, input}
   let styled = false;
 
@@ -111,10 +111,10 @@
     name = String(name || "").trim().replace(/\.md$/i, "").replace(/[\\:*?"<>|]/g, "").replace(/^\/+|\/+$/g, "");
     if (!name) return;
     const dir = dirOf(c.path), path = (dir ? dir + "/" : "") + name + ".md";
-    if (app.vault.getAbstractFileByPath(path)) { notify(c, "Canvas: " + path + " already exists — pick another name"); return; }
+    if (app.vault.getAbstractFileByPath(path)) { notify(c, I18N.t("cv-exists-pick", { path })); return; }
     if (c.nodes.get(n.id) !== n || n.data.type !== "text") return;
     try { await app.vault.create(path, n.data.text); }
-    catch (e) { notify(c, "Canvas: " + path + " was not created — " + String((e && e.message) || e)); return; }
+    catch (e) { notify(c, I18N.t("cv-not-created", { path, err: String((e && e.message) || e) })); return; }
     if (c.nodes.get(n.id) !== n) return;
     const d = n.data;
     delete d.text; d.type = "file"; d.file = path;
@@ -139,7 +139,7 @@
   }
   function picker(c, kind, placeholder, items, text, choose) {
     const { X, app } = C(c).ctx;
-    if (!items.length) { notify(c, "Canvas: nothing to pick (" + kind + ")"); return null; }
+    if (!items.length) { notify(c, I18N.t("cv-nothing-to-pick")); return null; }
     class Pick extends X.FuzzySuggestModal {
       getItems() { return items; }
       getItemText(i) { return text(i); }
@@ -183,8 +183,8 @@
     setTimeout(() => grab(true), 250);
     return m;
   }
-  const pickNote = (c, then) => picker(c, "note", "Add a note from the vault…", files(c, f => f.extension === "md"), f => f.path, f => then(f.path));
-  const pickMedia = (c, then) => picker(c, "media", "Add media from the vault…", files(c, f => MEDIA.has(String(f.extension).toLowerCase())), f => f.path, f => then(f.path));
+  const pickNote = (c, then) => picker(c, "note", I18N.t("cv-pick-note"), files(c, f => f.extension === "md"), f => f.path, f => then(f.path));
+  const pickMedia = (c, then) => picker(c, "media", I18N.t("cv-pick-media"), files(c, f => MEDIA.has(String(f.extension).toLowerCase())), f => f.path, f => then(f.path));
   // the note's headings and ^blocks, read from its text (fenced code skipped)
   async function sections(c, n) {
     const { app } = C(c).ctx;
@@ -344,14 +344,14 @@
   // Rename: the file's name without its extension, selected; Enter renames in place (same folder, same extension)
   function renameFile(c, n) {
     const { app } = C(c).ctx, old = n.data.file, f = app.vault.getAbstractFileByPath(old);
-    if (!f) { notify(c, "Canvas: " + old + " is not in the vault"); return; }
+    if (!f) { notify(c, I18N.t("cv-not-in-vault", { path: old })); return; }
     const name = old.split("/").pop(), ext = extOf(old), stem = ext ? name.slice(0, name.length - ext.length - 1) : name;
-    prompt(c, "rename", "Rename file", stem, "", async v => {
+    prompt(c, "rename", I18N.t("dlg-rename-file"), stem, "", async v => {
       const nm = String(v || "").trim();
       if (!nm || nm === stem) return;
-      if (/[\\/:]/.test(nm) || nm.startsWith(".")) { notify(c, "Canvas: a file name cannot contain \\ / : or start with a dot"); return; }
+      if (/[\\/:]/.test(nm) || nm.startsWith(".")) { notify(c, I18N.t("cv-bad-name")); return; }
       const dir = dirOf(old), to = (dir ? dir + "/" : "") + nm + (ext ? "." + ext : "");
-      if (app.vault.getAbstractFileByPath(to)) { notify(c, "Canvas: " + to + " already exists"); return; }
+      if (app.vault.getAbstractFileByPath(to)) { notify(c, I18N.t("cv-exists", { path: to })); return; }
       try {
         try {
           if (app.fileManager && typeof app.fileManager.renameFile === "function") await app.fileManager.renameFile(f, to);
@@ -366,7 +366,7 @@
           const d = C(c) && C(c).ctx.deps;
           if (d && typeof d.mediaMoved === "function") await d.mediaMoved(old, to);
         }
-      } catch (e) { notify(c, "Canvas: " + old + " was not renamed — " + String((e && e.message) || e)); return; }
+      } catch (e) { notify(c, I18N.t("cv-not-renamed", { path: old, err: String((e && e.message) || e) })); return; }
       relink(c, old, to);
     });
   }
@@ -376,9 +376,9 @@
     const here = dirOf(old), dirs = new Set(["/"]);
     for (const x of files(c, () => true)) { let d = dirOf(x.path); while (d) { dirs.add(d); d = dirOf(d); } }
     dirs.delete(here || "/");
-    picker(c, "move", "Move " + f.name + " to…", [...dirs].sort(), s => s, async s => {
+    picker(c, "move", I18N.t("cv-move-to", { name: f.name }), [...dirs].sort(), s => s, async s => {
       const to = (s === "/" ? "" : s + "/") + f.name;
-      try { await app.fileManager.renameFile(f, to); } catch (e) { notify(c, "Canvas: " + old + " was not moved — " + String((e && e.message) || e)); return; }
+      try { await app.fileManager.renameFile(f, to); } catch (e) { notify(c, I18N.t("cv-not-moved", { path: old, err: String((e && e.message) || e) })); return; }
       relink(c, old, f.path);
     });
   }
@@ -387,12 +387,12 @@
     const { X, app } = C(c).ctx;
     const m = new X.Modal(app);
     m.modalEl.classList.add("canvas-menus-prompt", "canvas-menus-url");
-    m.setTitle("Enter URL");
+    m.setTitle(I18N.t("cv-enter-url"));
     const input = el("input", "", m.contentEl);
     input.type = "text"; input.spellcheck = false; input.value = ""; input.placeholder = "https://";
     const row = el("div", "modal-button-container", m.contentEl);
     const save = el("button", "mod-cta", row), cancel = el("button", "mod-cancel", row);
-    save.type = "button"; save.textContent = "Save"; cancel.type = "button"; cancel.textContent = "Cancel";
+    save.type = "button"; save.textContent = I18N.t("dlg-save"); cancel.type = "button"; cancel.textContent = I18N.t("dlg-cancel");
     const ok = () => {
       let u = String(input.value || "").trim();
       if (!u) { input.focus(); return; }
@@ -466,31 +466,31 @@
           item(I18N.m("Edit"), () => n.startEditing());
           item(I18N.m("Convert to file"), () => {
             const first = String(d.text || "").split("\n").map(s => s.replace(/^#+\s*/, "").trim()).find(Boolean) || "Untitled";
-            prompt(c, "convert", "Convert to file", first.slice(0, 60), "The card's text becomes a note of this name, in the canvas's folder.", v => convertToFile(c, n, v));
+            prompt(c, "convert", I18N.m("Convert to file"), first.slice(0, 60), I18N.t("cv-convert-hint"), v => convertToFile(c, n, v));
           });
           remove();
         } else if (d.type === "file") {
           const k = kindOf(d.file), note = k === "note";
           zoom();
-          item(I18N.m("Swap file"), () => picker(c, "swap", "Swap for another " + (k === "file" ? "file" : k) + "…",
+          item(I18N.m("Swap file"), () => picker(c, "swap", k === "note" ? I18N.t("cv-swap-note") : k === "canvas" ? I18N.t("cv-swap-canvas") : k === "media" ? I18N.t("cv-swap-media") : I18N.t("cv-swap-file"),
             files(c, f => f.path !== d.file && kindOf(f.path) === k), f => f.path, f => swapFile(c, n, f.path)));
           if (note) {
-            item(I18N.m("Edit"), () => editNote(c, n), { off: !n.isEditable(), why: "the note is not loaded" });
-            item(I18N.m("Narrow to heading"), () => sections(c, n).then(list => picker(c, "narrow", "Show only a heading…", list.filter(s => !s.sub.startsWith("#^")), s => s.label, s => narrow(c, n, s.sub))));
-            item(I18N.m("Narrow to block"), () => sections(c, n).then(list => picker(c, "block", "Show only a block…", list.filter(s => s.sub.startsWith("#^")), s => s.label, s => narrow(c, n, s.sub))));
+            item(I18N.m("Edit"), () => editNote(c, n), { off: !n.isEditable(), why: I18N.t("cv-why-notloaded") });
+            item(I18N.m("Narrow to heading"), () => sections(c, n).then(list => picker(c, "narrow", I18N.t("cv-narrow-heading"), list.filter(s => !s.sub.startsWith("#^")), s => s.label, s => narrow(c, n, s.sub))));
+            item(I18N.m("Narrow to block"), () => sections(c, n).then(list => picker(c, "block", I18N.t("cv-narrow-block"), list.filter(s => s.sub.startsWith("#^")), s => s.label, s => narrow(c, n, s.sub))));
           }
           sep();
           if (note) item(I18N.m("Open in new tab"), () => app.workspace.openLinkText(d.file, c.path || "", "tab"));
-          item(I18N.m("Open in new window"), null, { off: true, why: "opensidian has one window: no pop-out windows" });
+          item(I18N.m("Open in new window"), null, { off: true, why: whySoon() });
           sep();
           item(I18N.m("Rename"), () => renameFile(c, n));
           item(I18N.m("Move file to"), () => moveFile(c, n));
           if (note) item(bookmarked(d.file) ? I18N.m("Remove bookmark") : I18N.m("Bookmark"), () => { const b = G("toggleBm"); if (b) return b(noteName(d.file)); });
-          else item(I18N.m("Bookmark"), null, { off: true, why: "bookmarks hold note names; this card shows a " + k + " file" });
-          if (note) item(I18N.m("Merge entire file with"), null, { off: true, why: "no note merge in opensidian" });
+          else item(I18N.m("Bookmark"), null, { off: true, why: I18N.t("cv-why-bookmark") });
+          if (note) item(I18N.m("Merge entire file with"), null, { off: true, why: whySoon() });
           sep();
           item(I18N.m("Open in default app"), () => app.openWithDefaultApp(d.file));
-          item(I18N.m("Show in system explorer"), null, { off: true, why: "no file-manager handler reveals a path" });
+          item(I18N.m("Show in system explorer"), null, { off: true, why: whySoon() });
           item(I18N.m("Reveal file in navigation"), () => reveal(c, d.file));
           remove();
           sep();
@@ -515,12 +515,12 @@
           if (!onLabel) {                   // the body keeps cv-menus' background rows (cvmenus CV-075)
             sep();
             const bg = typeof d.background === "string" && d.background;
-            item(bg ? "Replace background" : "Set background", () => picker(c, "background", "Background image…",
+            item(bg ? I18N.m("Replace background") : I18N.m("Set background"), () => picker(c, "background", I18N.t("cv-pick-bg"),
               files(c, f => IMG.has(String(f.extension).toLowerCase())), f => f.path, f => setBackground(c, n, f.path)));
             if (bg) {
               item(I18N.m("Remove background"), () => setBackground(c, n, null));
               const cur = d.backgroundStyle || "cover";
-              for (const [v, label] of STYLES) item("Background style: " + label, () => setBackground(c, n, undefined, v), { on: cur === v });
+              for (const [v, label] of STYLES) item(label(), () => setBackground(c, n, undefined, v), { on: cur === v });
             }
           }
           remove();
@@ -528,7 +528,7 @@
       }
     } else {
       const p = c.toCanvas(e.clientX, e.clientY), o = c.options || {}, st = h && typeof h.state === "function" ? h.state(c) : null;
-      const why = lock ? "the board is read-only" : "";
+      const why = lock ? I18N.t("cv-why-ro") : "";
       item(I18N.m("Add card"), () => c.createTextNode({ pos: p, focus: true }), { off: lock, why });
       item(I18N.m("Add note from vault"), () => pickNote(c, path => addFile(c, path, p)), { off: lock, why });
       item(I18N.m("Add media from vault"), () => pickMedia(c, path => addFile(c, path, p)), { off: lock, why });
@@ -561,13 +561,13 @@
   }
 
   /* ---------------------------------------------- the card toolbar */
-  const TOOLS = [["text", "Text", "Drag to add a card"], ["note", "Note", "Drag to add a note from the vault"], ["media", "Media", "Drag to add media from the vault"]];
+  const TOOLS = [["text", "cv-tool-text", "cv-tool-text-tip"], ["note", "cv-tool-note", "cv-tool-note-tip"], ["media", "cv-tool-media", "cv-tool-media-tip"]];
   function toolbar(c) {
     const bar = el("div", "canvas-card-menu", c.wrapperEl);
     C(c).bar = bar;
     for (const [kind, label, title] of TOOLS) {
       const b = el("button", "canvas-card-menu-item mod-" + kind, bar);
-      b.type = "button"; b.textContent = label; b.title = title; b.setAttribute("aria-label", title); b.dataset.tool = kind;
+      b.type = "button"; b.dataset.i18n = label; b.dataset.i18nTitle = title; b.dataset.i18nAriaLabel = title; b.textContent = I18N.t(label); b.title = I18N.t(title); b.setAttribute("aria-label", b.title); b.dataset.tool = kind;
       let down = null;
       b.addEventListener("pointerdown", e => {
         e.stopPropagation(); if (e.button !== 0 || ro(c)) return; e.preventDefault();

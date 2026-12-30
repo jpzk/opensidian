@@ -655,12 +655,12 @@ const Ed = {
     const s = window.__osSecurity && window.__osSecurity.get();
     return !(s && s.pageMedia === false);
   },
-  MEDIA_WHY: "(Settings › Security › Render media)",
+  mediaWhy: () => I18N.t("media-why"),
   mediaOffEl(rel) {
     const s = Ed.el("span", "imgmiss secmedia");
     s.dataset.name = String(rel).split("/").pop();
     s.dataset.sec = "vaultMedia";
-    s.dataset.why = Ed.MEDIA_WHY;
+    s.dataset.why = Ed.mediaWhy();
     s.contentEditable = "false";
     return s;
   },
@@ -686,16 +686,16 @@ const Ed = {
       const on = Ed.remoteOn();
       if (on && /^https:\/\//i.test(target)) return Ed.remoteEl(target, alt);
       const s = Ed.el("span", "imgmiss");
-      s.dataset.miss = "remote image";
+      s.dataset.miss = I18N.t("media-remote-image");
       s.dataset.sec = "remoteMedia";
-      s.dataset.why = on ? "(Settings › Security › Load external resources: only https:// addresses load)"
-                         : "(Settings › Security › Load external resources is off)";
+      s.dataset.why = on ? I18N.t("media-why-https")
+                         : I18N.t("media-why-extoff");
       s.contentEditable = "false";
       return s;
     }
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {   // image_html: any other url_scheme -> "remote image" could not be found
       const s = Ed.el("span", "imgmiss");
-      s.dataset.miss = "remote image";
+      s.dataset.miss = I18N.t("media-remote-image");
       s.contentEditable = "false";
       return s;
     }
@@ -931,7 +931,7 @@ const Ed = {
       }, e => {
         const why = String(e && e.message || e);
         s.dataset.st = "error"; delete s.dataset.c2p;
-        s.dataset.err = /too large/.test(why) ? "Cannot play: the file is larger than 256 MB." : "Cannot play this file.";
+        s.dataset.err = /too large/.test(why) ? I18N.t("media-too-large") : I18N.t("media-cannot-play");
         if (typeof updateTitle === "function") updateTitle();
       });
     };
@@ -955,8 +955,8 @@ const Ed = {
       if (!b) {
         b = document.createElement("button");
         b.type = "button"; b.className = "audio-c2p";
-        b.title = "Play (restricted vault: the file is read when you press play)";
-        b.setAttribute("aria-label", "Play " + (s.dataset.alt || rel));
+        b.title = I18N.t("media-c2p-title");
+        b.setAttribute("aria-label", I18N.t("media-play-name", { name: s.dataset.alt || rel }));
         s.insertBefore(b, a);
       }
       b.addEventListener("mousedown", ev => ev.preventDefault());   // keep the editor's caret where it is
@@ -1005,7 +1005,7 @@ const Ed = {
     const bar = Ed.el("div", "pdf-toolbar");
     const zo = Ed.el("button", "pdf-zoom-out"), zi = Ed.el("button", "pdf-zoom-in");
     zo.type = zi.type = "button";
-    zo.setAttribute("aria-label", "Zoom out"); zi.setAttribute("aria-label", "Zoom in");
+    zo.setAttribute("aria-label", I18N.t("cmd-window-zoom-out")); zi.setAttribute("aria-label", I18N.t("cmd-window-zoom-in"));
     const cnt = Ed.el("span", "pdf-counter");
     bar.append(cnt, zo, zi);
     const box = Ed.el("div", "pdf-container");
@@ -1022,7 +1022,7 @@ const Ed = {
     zo.onclick = () => setZoom(zoom / 1.25);
     zi.onclick = () => setZoom(zoom * 1.25);
     const setCounter = (cur, of) => {
-      cnt.dataset.counter = cur + " of " + of;
+      cnt.dataset.counter = I18N.t("pdf-counter", { cur: String(cur), of: String(of) });
       s.dataset.cur = String(cur); s.dataset.of = String(parseInt(of, 10) || 0);
       if (typeof xiAgain === "function") xiAgain();        // census [pf:] re-publishes (one rAF)
     };

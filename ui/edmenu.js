@@ -25,7 +25,7 @@
    save/census plumbing is the usual one. Loaded before main.js: main.js names
    are used at run time only. */
 const EdMenu = (() => {
-  const NO_EXTRACT = "Missing subsystem: note extraction (a new note from the selection, linked back) is not implemented";
+  const NO_EXTRACT = () => whySoon();   // note extraction (a new note from the selection, linked back)
   const NO_BASE = () => I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)");   // goal bases-p2: the reason the row is grey
   const SEARCH_LABEL_MAX = 40, SEARCH_TIP_MAX = 200;   // #639: user-perceived characters shown in / behind the "Search for" row
   const groupAt = t => groups().find(g => { const cm = Ed.cm(g); return cm && cm.dom.contains(t); }) || null;
@@ -167,21 +167,22 @@ const EdMenu = (() => {
     const out = [...ADD];
     if (sel) out.push(
       searchRow(),
-      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT, "extractSelection"));
+      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT(), "extractSelection"));
     out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format", icon: "format" }, PAR, INS, "---", ...CLIP);
     return out;
   }
 
   // ---- C3-4: link / embed targets ----
-  const NO_RENAME = "Missing subsystem: renaming a note from a link — Rename... (cmdRename) renames the active tab's note; open the link first";
-  const NO_MOVE = "Missing subsystem: moving a note from a link — the folder list (moveNoteTo) is wired on the tab menu only";
-  const NO_FILEOPEN = "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path";
-  const NO_SYSEXP = "Missing subsystem: a file-manager handler — no command reveals a path in a file manager";
-  const NO_IMGTAB = "Missing subsystem: an image view — a tab here always holds a note, a graph or a canvas";
-  const NO_IMGCLIP = "Missing subsystem: an image clipboard write — clip_set_text (src-tauri/src/clip.rs) carries text only";
-  const NO_SWAP = "Missing subsystem: an attachment picker (a modal file suggester for the embed's new target)";
-  const NO_IMGFILE = "Missing subsystem: attachment file operations — rename/move/delete here work on notes (.md) only";
-  const WIN = () => (typeof DIS_WIN === "string" ? DIS_WIN : "Missing subsystem: a second OS window");
+  // why a row is disabled: the user reads one sentence (whySoon, ui/main.js); what is missing stands here
+  const NO_RENAME = () => whySoon();    // renaming a note from a link: Rename... (cmdRename) renames the active tab's note
+  const NO_MOVE = () => whySoon();      // moving a note from a link: the folder list (moveNoteTo) is wired on the tab menu only
+  const NO_FILEOPEN = () => whySoon();  // a file-path opener: open_external takes a URL, not a vault path
+  const NO_SYSEXP = () => whySoon();    // a file-manager handler: no command reveals a path in a file manager
+  const NO_IMGTAB = () => whySoon();    // an image view: a tab here always holds a note, a graph or a canvas
+  const NO_IMGCLIP = () => whySoon();   // an image clipboard write: clip_set_text (src-tauri/src/clip.rs) carries text only
+  const NO_SWAP = () => whySoon();      // an attachment picker (a modal file suggester for the embed's new target)
+  const NO_IMGFILE = () => whySoon();   // attachment file operations: rename/move/delete here work on notes (.md) only
+  const WIN = () => whySoon();          // a second OS window
   const R = (title, fn, section, why, icon) => ({ title, fn, section, why, icon });
 
   /* the note name a link target resolves to (notesCache = vault names without .md, main.js refreshTree) */
@@ -222,13 +223,13 @@ const EdMenu = (() => {
     R(I18N.m("Open in new window"), null, "open", WIN(), "openNewWindow"),
   ];
   const noteFileRows = (h, go) => [
-    R(I18N.m("Rename..."), null, "action", NO_RENAME, "rename"),
-    R(I18N.m("Move file to..."), null, "action", NO_MOVE, "moveFileTo"),
+    R(I18N.m("Rename..."), null, "action", NO_RENAME(), "rename"),
+    R(I18N.m("Move file to..."), null, "action", NO_MOVE(), "moveFileTo"),
     R(bmCache.includes(h.name) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), go(() => toggleBm(h.name)), "action", undefined, bmCache.includes(h.name) ? "removeBookmark" : "bookmark"),
   ];
   const noteSysRows = (h, go) => [
-    R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN, "openInDefaultApp"),
-    R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP, "showInSystemExplorer"),
+    R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN(), "openInDefaultApp"),
+    R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP(), "showInSystemExplorer"),
     R(I18N.m("Reveal file in navigation"), go(() => bmReveal(h.name)), "system", undefined, "revealFileInNavigation"),
   ];
   function imageRows(g, h, go) {
@@ -239,26 +240,26 @@ const EdMenu = (() => {
     });
     const sized = /\|\s*\d+(?:x\d+)?\s*\]\]$/.test(h.text);
     return [
-      R(I18N.m("Copy image"), null, "clipboard", NO_IMGCLIP, "copy"),
-      R(I18N.m("Swap file..."), null, "action", NO_SWAP, "swapFile"),
+      R(I18N.m("Copy image"), null, "clipboard", NO_IMGCLIP(), "copy"),
+      R(I18N.m("Swap file..."), null, "action", NO_SWAP(), "swapFile"),
       R(I18N.m("Remove image"), cut(() => ""), "action", undefined, "removeImage"),
       R(I18N.m("Reset size"), sized ? cut(s => s.replace(/\|\s*\d+(?:x\d+)?\s*\]\]$/, "]]")) : null, "action", sized ? undefined : "", "resetSize"),
       "---",
-      R(I18N.m("Open in new tab"), null, "open", NO_IMGTAB, "openInNewTab"),
-      R(I18N.m("Open to the right"), null, "open", NO_IMGTAB, "openToRight"),
+      R(I18N.m("Open in new tab"), null, "open", NO_IMGTAB(), "openInNewTab"),
+      R(I18N.m("Open to the right"), null, "open", NO_IMGTAB(), "openToRight"),
       R(I18N.m("Open in new window"), null, "open", WIN(), "openNewWindow"),
       "---",
-      R(I18N.m("Rename..."), null, "action", NO_IMGFILE, "rename"),
-      R(I18N.m("Move file to..."), null, "action", NO_IMGFILE, "moveFileTo"),
-      R(I18N.m("Bookmark..."), null, "action", "Missing subsystem: bookmarks of attachments — a bookmark is a note or PDF name (R9.4)", "bookmark"),
+      R(I18N.m("Rename..."), null, "action", NO_IMGFILE(), "rename"),
+      R(I18N.m("Move file to..."), null, "action", NO_IMGFILE(), "moveFileTo"),
+      R(I18N.m("Bookmark..."), null, "action", whySoon(), "bookmark"),   // no bookmarks of attachments: a bookmark is a note or PDF name (R9.4)
       "---",
       copyPath(h.path),
       "---",
-      R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN, "openInDefaultApp"),
-      R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP, "showInSystemExplorer"),
+      R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN(), "openInDefaultApp"),
+      R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP(), "showInSystemExplorer"),
       R(I18N.m("Reveal file in navigation"), go(() => bmReveal(h.path)), "system", undefined, "revealFileInNavigation"),
       "---",
-      { title: I18N.m("Delete image"), section: "danger", why: NO_IMGFILE, warn: true, icon: "delete" },
+      { title: I18N.m("Delete image"), section: "danger", why: NO_IMGFILE(), warn: true, icon: "delete" },
     ];
   }
   /* classify one source span: [[x]] / ![[x]] / [t](u) / ![a](u) / a bare url */
@@ -421,20 +422,20 @@ const EdMenu = (() => {
       ...(r > 0 ? [R(I18N.m("Move row up"), "row-up", "table.row.move", undefined, "moveUp")] : []),
       ...(r < nr - 1 ? [R(I18N.m("Move row down"), "row-down", "table.row.move", undefined, "moveDown")] : []), "---",
       R(I18N.m("Duplicate row"), "row-dup", "table.row.edit", undefined, "duplicate"),
-      R(I18N.m("Delete row"), "row-del", "table.row.edit", nr > 1 ? undefined : "The table has no other row", "delete")]);
+      R(I18N.m("Delete row"), "row-del", "table.row.edit", nr > 1 ? undefined : I18N.t("tbl-no-row"), "delete")]);
     const colSub = tidy([R(I18N.m("Add column to the left"), "col-left", "table.col.add", undefined, "tableAddColumn"), R(I18N.m("Add column to the right"), "col-right", "table.col.add", undefined, "tableAddColumn"), "---",
       ...(c > 0 ? [R(I18N.m("Move column left"), "col-move-left", "table.col.move", undefined, "moveLeft")] : []),
       ...(c < nc - 1 ? [R(I18N.m("Move column right"), "col-move-right", "table.col.move", undefined, "moveRight")] : []), "---",
       R(I18N.m("Align left"), "align-left", "table.col.align", undefined, "alignLeft"), R(I18N.m("Align center"), "align-center", "table.col.align", undefined, "alignCenter"), R(I18N.m("Align right"), "align-right", "table.col.align", undefined, "alignRight"), "---",
       R(I18N.m("Duplicate column"), "col-dup", "table.col.edit", undefined, "duplicate"),
-      R(I18N.m("Delete column"), "col-del", "table.col.edit", nc > 1 ? undefined : "The table has no other column", "delete")]);
+      R(I18N.m("Delete column"), "col-del", "table.col.edit", nc > 1 ? undefined : I18N.t("tbl-no-col"), "delete")]);
     const x = e.clientX, y = e.clientY;
     closeMenu();
     const B = OMenu.shell();
     B.el.dataset.mt = "editor:lp-table-" + (r === 0 ? "header" : "cell");
     B.add([{ title: I18N.m("Row"), section: "table", icon: "tableRow", sub: rowSub }, { title: I18N.m("Column"), section: "table", icon: "tableColumn", sub: colSub }, "---",
-      R(I18N.m("Sort by column (A to Z)"), "sort-asc", "table-sort", nr > 2 ? undefined : "Nothing to sort", "sortAsc"),
-      R(I18N.m("Sort by column (Z to A)"), "sort-desc", "table-sort", nr > 2 ? undefined : "Nothing to sort", "sortDesc")]);
+      R(I18N.m("Sort by column (A to Z)"), "sort-asc", "table-sort", nr > 2 ? undefined : I18N.t("tbl-no-sort"), "sortAsc"),
+      R(I18N.m("Sort by column (Z to A)"), "sort-desc", "table-sort", nr > 2 ? undefined : I18N.t("tbl-no-sort"), "sortDesc")]);
     placeMenu(B.el, x, y);
   }
 

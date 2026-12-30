@@ -141,7 +141,7 @@
           m.style.display = "none";
           if (cc.c2p) cc.c2p.hidden = true;
           const w = mk("div", "canvas-file-media-error", node.contentEl);
-          w.textContent = "Cannot play " + nameOf(p) + ": the file is larger than 256 MB.";
+          w.textContent = I18N.t("cv-play-too-large", { name: nameOf(p) });
           cc.err = w;
         } else console.error("[canvas] media card " + p + ":", e);
         ping(ctx);
@@ -173,8 +173,8 @@
       const b = mk("button", "canvas-file-media-c2p");
       node.contentEl.insertBefore(b, m);
       b.type = "button";
-      b.title = "Play (restricted vault: the file is read when you press play)";
-      b.setAttribute("aria-label", "Play " + nameOf(p));
+      b.title = I18N.t("media-c2p-title");
+      b.setAttribute("aria-label", I18N.t("media-play-name", { name: nameOf(p) }));
       b.addEventListener("pointerdown", ev => ev.stopPropagation());   // a press on the button is not a card drag
       b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); go(true); });
       m.addEventListener("play", () => { if (!cc.state) { m.pause(); go(true); } });
@@ -428,7 +428,7 @@
     if (!g.el) {
       g.el = mk("div", "canvas-link-suggest", document.body);
       g.list = mk("div", "canvas-link-suggest-list", g.el);
-      mk("div", "canvas-link-suggest-foot", g.el).textContent = "↑↓ choose · ↵ insert · esc dismiss";
+      mk("div", "canvas-link-suggest-foot", g.el).textContent = I18N.t("cv-suggest-foot");
       g.el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });
       g.el.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
     }
@@ -534,7 +534,7 @@
     if (secR && secR.pageMedia === false && (IMG.has(ext) || AUD.has(ext) || VID.has(ext))) {
       const w = mk("div", "canvas-file-media-error", host);
       w.dataset.sec = "vaultMedia";
-      w.textContent = nameOf(p) + " — media rendering is off (Settings › Security › Render media)";
+      w.textContent = I18N.t("cv-media-off", { name: nameOf(p) });
       node._cc = { kind: "secmedia", err: w };
       return true;
     }
@@ -632,7 +632,7 @@
      the colour palette gains a custom swatch whose small picker takes a #rrggbb value.
      Installed once per board, from the first group render, once canvas-select has built
      the toolbar. */
-  const GBTN = [["arrange", "Align and arrange", GI.align], ["label", "Edit label", GI.edit], ["background", "Set background", GI.image]];
+  const GBTN = [["arrange", "cv-align-arrange", GI.align], ["label", "menu-edit-label", GI.edit], ["background", "menu-set-background", GI.image]];
   const groupOf = c => { const n = c.selection.size === 1 ? [...c.selection][0] : null; return n && n.data && n.data.type === "group" && c.nodes.get(n.id) === n ? n : null; };
   const roOf = c => !!(c.readonly || (c.options && c.options.readOnly));
   const gping = c => ping(c._ccGX);
@@ -650,7 +650,7 @@
     const g = c._ccG = { btn: {}, on: null, custom: null, pick: null, hex: null, ok: null };
     const mkb = (parent, name, label, txt, fn) => {
       const b = mk("button", "canvas-selection-btn mod-" + name, parent);
-      b.type = "button"; if (txt.startsWith("<svg")) b.innerHTML = txt; else b.textContent = txt; b.title = label; b.setAttribute("aria-label", label); b.dataset.action = name;
+      b.type = "button"; if (txt.startsWith("<svg")) b.innerHTML = txt; else b.textContent = txt; b.dataset.i18nTitle = b.dataset.i18nAriaLabel = label; b.title = I18N.t(label); b.setAttribute("aria-label", b.title); b.dataset.action = name;
       b.addEventListener("click", e => { e.stopPropagation(); fn(e); });
       return b;
     };
@@ -658,7 +658,7 @@
     g.btn.label = mkb(s.tbEl, "label", GBTN[1][1], GBTN[1][2], () => { const n = groupOf(c); if (n && !roOf(c)) rename(n); });
     g.btn.background = mkb(s.tbEl, "background", GBTN[2][1], GBTN[2][2], () => { const n = groupOf(c); if (n && !roOf(c)) pickBackground(c, n); });
     for (const b of Object.values(g.btn)) b.hidden = true;
-    g.custom = mkb(s.palEl, "color-custom", "Custom color", "", () => openPick(c));
+    g.custom = mkb(s.palEl, "color-custom", "cv-color-custom", "", () => openPick(c));
     const sync = () => gsync(c);
     const sel = c.select;                            // the selection changes through select() (deselectAll included)
     c.select = function () { const r = sel.apply(this, arguments); sync(); return r; };
@@ -686,16 +686,16 @@
     const d = n.data;
     const kids = [...c.nodes.values()].filter(k => k !== n && k.data.type !== "group" &&
       k.data.x >= d.x && k.data.y >= d.y && k.data.x + k.data.width <= d.x + d.width && k.data.y + k.data.height <= d.y + d.height);
-    const NAMES = { "align-left": "Align left", "align-centre": "Align centre", "align-right": "Align right", "align-top": "Align top",
-      "align-middle": "Align middle", "align-bottom": "Align bottom", "distribute-horizontal": "Distribute horizontally",
-      "distribute-vertical": "Distribute vertically", "arrange-row": "Arrange in a row", "arrange-column": "Arrange in a column",
-      "arrange-grid": "Arrange in a grid" };
+    const NAMES = { "align-left": "cva-left", "align-centre": "cva-centre", "align-right": "cva-right", "align-top": "cva-top",
+      "align-middle": "cva-middle", "align-bottom": "cva-bottom", "distribute-horizontal": "cva-dist-h",
+      "distribute-vertical": "cva-dist-v", "arrange-row": "cva-row", "arrange-column": "cva-column",
+      "arrange-grid": "cva-grid" };
     const m = new X.Menu();
     for (const key of A.ops()) {
       if (!NAMES[key]) continue;
       const need = key.startsWith("distribute") ? 3 : 2;
       m.addItem(i => {
-        i.setTitle(NAMES[key]);
+        i.setTitle(I18N.t(NAMES[key]));
         if (ARRANGE_ICON[key]) i.setIcon(MENU_ICON[ARRANGE_ICON[key]]);
         if (kids.length < need) i.setDisabled(true);
         i.onClick(() => {
@@ -715,7 +715,7 @@
   function pickBackground(c, n) {
     const ctx = c._ccGX, X = ctx && ctx.X, app = ctx && ctx.app;
     if (!X || !X.FuzzySuggestModal || !app || !app.vault) return;
-    const NONE = { none: true, path: "No background" };
+    const NONE = { none: true, path: I18N.t("cv-bg-none") };
     let files = [];
     try { files = app.vault.getFiles().filter(f => IMG.has(String(f.extension || extOf(f.path)).toLowerCase())).map(f => ({ path: f.path })); } catch (_) {}
     if (typeof n.data.background === "string" && n.data.background) files.unshift(NONE);
@@ -731,7 +731,7 @@
       }
     }
     const p = new Pick(app);
-    if (typeof p.setPlaceholder === "function") p.setPlaceholder("Choose a background image");
+    if (typeof p.setPlaceholder === "function") p.setPlaceholder(I18N.t("cv-bg-choose"));
     p.open();
   }
 
@@ -753,7 +753,7 @@
     for (const ev of ["pointerdown", "dblclick", "wheel", "keyup", "contextmenu"]) p.addEventListener(ev, e => e.stopPropagation());
     const pre = mk("div", "canvas-group-picker-preview", p);
     const inp = g.hex = mk("input", "canvas-group-picker-hex", p);
-    inp.type = "text"; inp.spellcheck = false; inp.maxLength = 7; inp.placeholder = "#rrggbb"; inp.setAttribute("aria-label", "Hex color");
+    inp.type = "text"; inp.spellcheck = false; inp.maxLength = 7; inp.placeholder = "#rrggbb"; inp.setAttribute("aria-label", I18N.t("cv-hex"));
     const ok = g.ok = mk("button", "canvas-group-picker-ok", p);
     ok.type = "button"; ok.textContent = "OK";
     const first = [...c.selection][0], cur = first && first.data ? normHex(first.data.color) : "";

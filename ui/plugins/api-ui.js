@@ -25,7 +25,7 @@
         this.containerEl = mk("div", { cls: "modal-container mod-dim os-plugin-modal" });
         this.bgEl = this.containerEl.createDiv({ cls: "modal-bg" });
         this.modalEl = this.containerEl.createDiv({ cls: "modal" });
-        this.closeButtonEl = this.modalEl.createDiv({ cls: "modal-close-button", attr: { "aria-label": "Close" } });
+        this.closeButtonEl = this.modalEl.createDiv({ cls: "modal-close-button", attr: { "aria-label": I18N.t("ui-close") } });
         this.titleEl = this.modalEl.createDiv({ cls: "modal-title" });
         this.contentEl = this.modalEl.createDiv({ cls: "modal-content" });
         this.closeButtonEl.addEventListener("click", () => this.close());
@@ -87,7 +87,7 @@
       constructor(app) {
         super(app);
         this.limit = 100;
-        this.emptyStateText = "No results found.";
+        this.emptyStateText = I18N.t("suggest-none");
         this.modalEl.addClass("prompt");
         this.titleEl.remove(); this.contentEl.remove();
         this.inputEl = this.modalEl.createEl("input", { cls: "prompt-input", attr: { type: "text", spellcheck: "false" } });
@@ -480,8 +480,8 @@
           break;
         }
         case "color": s.addColorPicker(x => { if (typeof v0 === "string" && v0) x.setValue(v0); x.onChange(commit); }); break;
-        case "secret": s.setErrorMessage("unsupported in opensidian: secret storage is not available"); s.setDisabled(true); return;
-        default: s.setErrorMessage("unsupported setting control type: " + String(c.type)); return;
+        case "secret": s.setErrorMessage(I18N.t("sd-no-secret")); s.setDisabled(true); return;
+        default: s.setErrorMessage(I18N.t("sd-unsupported", { type: String(c.type) })); return;
       }
       if (typeof c.validate === "function" && v0 !== undefined)
         Promise.resolve().then(() => c.validate(v0)).then(m => { if (m && tab._dom === d) s.setErrorMessage(m); }, e => console.error("[plugin] validate:", e));
@@ -514,7 +514,7 @@
       }
       if (list) {
         if (typeof list.onDelete === "function") {
-          s.addExtraButton(b => b.setIcon("x").setTooltip("Delete").onClick(() => list.onDelete(idx)));
+          s.addExtraButton(b => b.setIcon("x").setTooltip(I18N.t("menu-delete")).onClick(() => list.onDelete(idx)));
           s.settingEl.tabIndex = 0;
           s.settingEl.addEventListener("keydown", e => { if ((e.key === "Delete" || e.key === "Backspace") && e.target === s.settingEl) { e.preventDefault(); list.onDelete(idx); } });
         }
@@ -589,7 +589,7 @@
         }
         if (!p.title) p.title = top.name == null ? "" : String(top.name);
         const back = new ExtraButtonComponent(p.titlebarEl);
-        back.setIcon("chevron-left").setTooltip("Back").onClick(() => {
+        back.setIcon("chevron-left").setTooltip(I18N.t("tpl-back")).onClick(() => {
           stack.pop(); const y = (tab._pageScroll || []).pop(); sdRender(tab);
           const sc = sdScroller(tab.containerEl); if (sc) sc.scrollTop = y || 0;
         });
@@ -743,7 +743,7 @@
       }
       /* a dismissal button; text defaults to "Cancel" (a function argument is called on click) */
       addCancelButton(arg) {
-        const text = typeof arg === "string" && arg ? arg : "Cancel", cb = typeof arg === "function" ? arg : null;
+        const text = typeof arg === "string" && arg ? arg : I18N.t("dlg-cancel"), cb = typeof arg === "function" ? arg : null;
         return this.addButton(b => { b.setButtonText(text).setCancel().onClick(() => { if (cb) cb(); }); });
       }
       open() { super.open(); const f = this._initialFocus; if (f && this._open) try { f.buttonEl.focus(); } catch (_) {} }
@@ -854,28 +854,28 @@
         const sel = this.selectEl; sel.empty();
         let ids = [];
         try { const s = this._store(); if (!s) throw new Error("secretStorage: no app"); ids = s.listSecrets(); this.errorEl.hidden = true; }
-        catch (e) { this.errorEl.setText(String((e && e.message) || e)); this.errorEl.hidden = false; sel.disabled = true; sel.createEl("option", { value: "", text: "Secret storage unavailable" }); return; }
+        catch (e) { this.errorEl.setText(String((e && e.message) || e)); this.errorEl.hidden = false; sel.disabled = true; sel.createEl("option", { value: "", text: I18N.t("sc-unavailable") }); return; }
         sel.disabled = !!this.disabled;
-        sel.createEl("option", { value: "", text: "No secret" });
+        sel.createEl("option", { value: "", text: I18N.t("sc-none") });
         for (const id of ids.slice().sort()) sel.createEl("option", { value: id, text: id });
-        if (this._value != null && !ids.includes(this._value)) sel.createEl("option", { value: this._value, text: this._value + " (missing)" });
-        sel.createEl("option", { value: SC_NEW, text: "New secret…" });
+        if (this._value != null && !ids.includes(this._value)) sel.createEl("option", { value: this._value, text: I18N.t("sc-missing", { name: this._value }) });
+        sel.createEl("option", { value: SC_NEW, text: I18N.t("sc-new") });
         sel.value = this._value == null ? "" : this._value;
       }
       _pick(id) { this._value = id; this._fill(); if (this._cb) this._cb(id); }
       _openForm() {
         if (this._form) return;
         const f = this._form = this.containerEl.createDiv({ cls: "os-secret-new" });
-        const idEl = f.createEl("input", { attr: { type: "text", placeholder: "id (e.g. my-api-key)", spellcheck: "false", autocomplete: "off" } });
-        const valEl = f.createEl("input", { attr: { type: "password", placeholder: "secret", autocomplete: "new-password" } });
+        const idEl = f.createEl("input", { attr: { type: "text", placeholder: I18N.t("sc-id-ph"), spellcheck: "false", autocomplete: "off" } });
+        const valEl = f.createEl("input", { attr: { type: "password", placeholder: I18N.t("sc-value-ph"), autocomplete: "new-password" } });
         const msg = f.createDiv({ cls: "os-secret-error" }); msg.hidden = true;
         const close = () => { valEl.value = ""; f.remove(); this._form = null; };
-        f.createEl("button", { text: "Save", cls: "mod-cta" }).addEventListener("click", () => {
+        f.createEl("button", { text: I18N.t("dlg-save"), cls: "mod-cta" }).addEventListener("click", () => {
           const id = idEl.value.trim();
           try { this._store().setSecret(id, valEl.value); } catch (e) { msg.setText(String((e && e.message) || e)); msg.hidden = false; return; }
           close(); this._pick(id);
         });
-        f.createEl("button", { text: "Cancel" }).addEventListener("click", close);
+        f.createEl("button", { text: I18N.t("dlg-cancel") }).addEventListener("click", close);
         idEl.focus();
       }
       setDisabled(d) { super.setDisabled(d); this._fill(); return this; }

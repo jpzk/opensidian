@@ -427,7 +427,7 @@ var TPL = null;
       let r;
       try { r = await inv("tpl_render", { req: { template: tpl, target, content, selection, active: active || null, tm, answers, mode } }); }
       catch (e) { terr("error", L_PARSE(), "-", label(tpl) + ": " + errStr(e)); return null; }
-      if (!r || typeof r !== "object") { terr("error", L_PARSE(), "-", label(tpl) + ": no result"); return null; }
+      if (!r || typeof r !== "object") { terr("error", L_PARSE(), "-", label(tpl) + ": " + I18N.t("tpl-no-result")); return null; }
       if (r.kind === "done") return r;
       if (r.kind === "refused") { refused(tpl, r); return null; }
       if (r.kind === "error") {
@@ -451,7 +451,7 @@ var TPL = null;
       }
       answers.push(a);
     }
-    terr("limit", L_PARSE(), "limit@0", label(tpl) + ": too many prompts");
+    terr("limit", L_PARSE(), "limit@0", label(tpl) + ": " + I18N.t("tpl-too-many"));
     return null;
   }
   async function confirmAndApply(tpl, ops, phase) {   // phase "ask": dialog only; "apply": run the confirmed ops

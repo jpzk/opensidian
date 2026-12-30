@@ -43,7 +43,7 @@ var FR = null;
     if (!plugin._loaded) await plugin.load();
     if (typeof state === "undefined" || !state) return;
     onGen++;
-    cq = cq.then(() => vinv("core-plugins", { "file-recovery": !!on })).catch(e => say("Core plugins: " + errStr(e), "file-recovery"));
+    cq = cq.then(() => vinv("core-plugins", { "file-recovery": !!on })).catch(e => say(I18N.t("err-core-plugins", { err: errStr(e) }), "file-recovery"));
     await cq;
   }
   /* the settings pane's reader / writer: get(k) = the stored value or its default; set(patch) = merge + write, in order */
@@ -66,7 +66,7 @@ var FR = null;
       wq = wq.then(() => vinv("file-recovery", p)).then(v => {
         if (v && typeof v === "object") { for (const k of Object.keys(file)) delete file[k]; Object.assign(file, v); ut(); }
       }, e => {
-        say("File recovery settings: " + errStr(e), "file-recovery");
+        say(I18N.t("err-fr-settings", { err: errStr(e) }), "file-recovery");
         return vinv("file-recovery").then(v => { for (const k of Object.keys(file)) delete file[k]; if (v && typeof v === "object") Object.assign(file, v); ut(); }, () => {});
       });
       return wq;
@@ -88,6 +88,7 @@ var FR = null;
   /* ---- formatting (stock A5 rows: "Sat, Nov 28, 2026 11:40 AM" / "84 B"; A15 notice: moment's fromNow wording) ---- */
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function fmtDate(ms) {
+    if (I18N.lang() !== "en") return new Date(ms).toLocaleString(I18N.lang(), { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
     const d = new Date(ms), h = d.getHours(), m = d.getMinutes();
     return DAYS[d.getDay()] + ", " + MONS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear() + " " +
       (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM");
@@ -108,17 +109,17 @@ var FR = null;
   const PREVIEW_MAX = 1 << 20;   // FR-TYPES-S2: the preview of a bigger snapshot is its first 1 MiB (Copy reads it in full)
   function fromNow(ms) {   // moment.js relativeTime thresholds (s 45, m 45, h 22, d 26, M 11)
     const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round;
-    if (s < 45) return "a few seconds ago";
-    if (s < 90) return "a minute ago";
-    const m = s / 60; if (m < 45) return r(m) + " minutes ago";
-    if (m < 90) return "an hour ago";
-    const h = m / 60; if (h < 22) return r(h) + " hours ago";
-    if (h < 36) return "a day ago";
-    const d = h / 24; if (d < 26) return r(d) + " days ago";
-    if (d < 45) return "a month ago";
-    if (d < 320) return r(d / 30.4) + " months ago";
-    if (d < 548) return "a year ago";
-    return r(d / 365) + " years ago";
+    if (s < 45) return I18N.t("ago-seconds");
+    if (s < 90) return I18N.t("ago-minute");
+    const m = s / 60; if (m < 45) return I18N.t("ago-minutes", { n: String(r(m)) });
+    if (m < 90) return I18N.t("ago-hour");
+    const h = m / 60; if (h < 22) return I18N.t("ago-hours", { n: String(r(h)) });
+    if (h < 36) return I18N.t("ago-day");
+    const d = h / 24; if (d < 26) return I18N.t("ago-days", { n: String(r(d)) });
+    if (d < 45) return I18N.t("ago-month");
+    if (d < 320) return I18N.t("ago-months", { n: String(r(d / 30.4)) });
+    if (d < 548) return I18N.t("ago-year");
+    return I18N.t("ago-years", { n: String(r(d / 365)) });
   }
   /* settings field text -> number (FR-ENTRY-13): JS number syntax ("1e2" = 100, "0.25"), >= min and <= max; null = blank
      (committed as 0, FR-STORE-08); undefined = rejected (silently: nothing is written, no notice) */
@@ -158,7 +159,7 @@ var FR = null;
     const m = el("div", "modal mod-sync-history mod-sidebar-layout"); m.id = "frcard";
     const left = el("div", "fr-left"), right = el("div", "fr-right");
     const sw = el("div", "fr-search search-input-container");
-    const input = el("input", "fr-input"); input.type = "search"; input.placeholder = "Choose a file..."; input.spellcheck = false; input.autocomplete = "off";
+    const input = el("input", "fr-input"); input.type = "search"; input.placeholder = I18N.t("fr-choose-ph"); input.spellcheck = false; input.autocomplete = "off";
     sw.appendChild(input);
     const pick = el("div", "fr-pick suggestion-container"); pick.hidden = true;
     pick.addEventListener("scroll", ut);   // census: [frpick=] row geometry follows a wheel / key scroll of the list (#472)
@@ -167,15 +168,15 @@ var FR = null;
     const head = el("div", "fr-head");
     const title = el("div", "fr-title");
     const ctl = el("div", "fr-ctl");
-    const dl = el("label", "fr-difflabel", "Show changes");
+    const dl = el("label", "fr-difflabel", I18N.t("fr-show-changes"));
     const diffT = el("div", "checkbox-container fr-diff"); diffT.tabIndex = 0; diffT.setAttribute("role", "switch");
-    const copy = el("button", "fr-copy", "Copy"), rest = el("button", "fr-restore", "Restore");
+    const copy = el("button", "fr-copy", I18N.t("menu-copy")), rest = el("button", "fr-restore", I18N.t("fr-restore"));
     copy.type = rest.type = "button";
     ctl.append(dl, diffT, copy, rest);
-    const x = el("div", "modal-close-button fr-close"); x.setAttribute("aria-label", "Close"); x.textContent = "×";
+    const x = el("div", "modal-close-button fr-close"); x.setAttribute("aria-label", I18N.t("ui-close")); x.textContent = "×";
     head.append(title, ctl);
     const body = el("div", "fr-body");
-    const empty = el("div", "fr-empty", "Please select a file on the left to view snapshots.");
+    const empty = el("div", "fr-empty", I18N.t("fr-pick-file"));
     right.append(head, body, empty);
     m.append(left, right, x);
     root.appendChild(m);
@@ -267,7 +268,7 @@ var FR = null;
       const raws = (mo.raw && mo.raw.get(p)) || [p];
       const all = await Promise.all(raws.map(r => inv("filehist_versions", { path: r }).then(a => (Array.isArray(a) ? a : []))));
       vers = [].concat(...all).sort((a, b) => b.ts_ms - a.ts_ms || b.seq - a.seq);
-    } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
+    } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
     if (!mo || mo.want !== p) return;
     mo.vers = Array.isArray(vers) ? vers : [];
     mo.title.textContent = label(p).split("/").pop();
@@ -297,7 +298,7 @@ var FR = null;
     const seq = mo.vers[i].seq;
     let t = "";
     const big = (mo.vers[i].size || 0) > PREVIEW_MAX;   // FR-TYPES-S2: never pull a 50 MB snapshot into the webview to preview it
-    try { t = await inv("filehist_read", big ? { seq, max: PREVIEW_MAX } : { seq }); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
+    try { t = await inv("filehist_read", big ? { seq, max: PREVIEW_MAX } : { seq }); } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
     if (!mo || mo.sel !== i) return;
     mo.text = String(t);
     mo.trunc = big;
@@ -307,7 +308,7 @@ var FR = null;
   }
   async function loadDiff() {
     const v = mo.vers[mo.sel]; if (!v) return;
-    try { mo.dl = await inv("filehist_diff", { seq: v.seq }); } catch (e) { mo.dl = []; say("File recovery: " + errStr(e), "file-recovery"); }
+    try { mo.dl = await inv("filehist_diff", { seq: v.seq }); } catch (e) { mo.dl = []; say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
   }
   async function setDiff(onp) {
     if (!mo) return;
@@ -397,9 +398,9 @@ var FR = null;
     if (!mo || mo.sel < 0) return;
     let text = mo.text;
     if (mo.trunc) {   // the preview of a big snapshot is cut: Copy reads the whole text
-      try { text = String(await inv("filehist_read", { seq: mo.vers[mo.sel].seq })); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); return; }
+      try { text = String(await inv("filehist_read", { seq: mo.vers[mo.sel].seq })); } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); return; }
     }
-    try { await inv("clip_set_text", { text }); say("Copied to your clipboard", "file-recovery"); }
+    try { await inv("clip_set_text", { text }); say(I18N.t("fr-copied"), "file-recovery"); }
     catch (e) { say(errStr(e), "secclip"); }
   }
   async function doRestore() {
@@ -410,7 +411,7 @@ var FR = null;
          spelling is gone from disk too (filehist::recreate_alias_ok), else writes the version's own path */
       const as = mo.file && mo.file !== v.path ? mo.file : null;
       const r = await inv("filehist_restore", as ? { seq: v.seq, asPath: as } : { seq: v.seq });
-      say("Successfully restored version from " + fromNow(r && r.ts_ms ? r.ts_ms : v.ts_ms), "file-recovery");
+      say(I18N.t("fr-restored", { when: fromNow(r && r.ts_ms ? r.ts_ms : v.ts_ms) }), "file-recovery");
       if (typeof refreshTree === "function") refreshTree().catch(() => {});   // A10: a deleted file comes back in the tree
       const p = mo.file;
       await refreshFiles();
@@ -418,11 +419,11 @@ var FR = null;
       // editsync (098) FR-CONC-04: the keyboard stays on the Restore button (a WebKitGTK click may leave it on <body>,
       // outside the modal's keydown) so Ctrl+Z right after Restore reaches the modal and undoes the restore
       if (mo && mo.rest && document.activeElement !== mo.rest && !mo.rest.disabled) mo.rest.focus({ preventScroll: true });
-    } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
+    } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
   }
   async function refreshFiles() {
     let f = [];
-    try { f = await inv("filehist_files"); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
+    try { f = await inv("filehist_files"); } catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); }
     if (!mo) return;
     /* FR-TYPES-15: one picker entry per NFC name; mo.raw = NFC name -> the stored spellings (NFD and/or NFC) */
     const raw = new Map();
@@ -472,11 +473,11 @@ var FR = null;
       const root = el("div", "modal-container fr-container fr-confbox"); root.id = "frconf";
       const m = el("div", "modal mod-file-recovery-clear");
       const hd = el("div", "modal-header"), ct = el("div", "modal-content");
-      hd.appendChild(el("div", "modal-title", "Clear history"));
-      ct.appendChild(el("p", "mod-warning", "Are you sure you want to delete all snapshots? Files inside your vault will not be affected."));
+      hd.appendChild(el("div", "modal-title", I18N.t("fr-clear-title")));
+      ct.appendChild(el("p", "mod-warning", I18N.t("fr-clear-warn")));
       m.append(hd, ct);
       const bs = el("div", "modal-button-container");
-      const yes = el("button", "mod-cta mod-destructive fr-yes", "Clear"), no = el("button", "mod-cancel fr-no", "Cancel");
+      const yes = el("button", "mod-cta mod-destructive fr-yes", I18N.t("acs-key-clear")), no = el("button", "mod-cancel fr-no", I18N.t("dlg-cancel"));
       yes.type = no.type = "button";
       bs.append(yes, no); m.appendChild(bs); root.appendChild(m);
       document.body.appendChild(root); conf = root; if (mo) mo.conf = root;
@@ -489,8 +490,8 @@ var FR = null;
   }
   async function clearAll() {
     if (!(await askClear())) return false;
-    try { await inv("filehist_clear"); say("Local history cleared.", "file-recovery"); }
-    catch (e) { say("File recovery: " + errStr(e), "file-recovery"); return false; }
+    try { await inv("filehist_clear"); say(I18N.t("fr-cleared"), "file-recovery"); }
+    catch (e) { say(I18N.t("err-fr", { err: errStr(e) }), "file-recovery"); return false; }
     if (mo) { await refreshFiles(); mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.list.innerHTML = ""; mo.input.value = ""; paintRight(); }
     return true;
   }
