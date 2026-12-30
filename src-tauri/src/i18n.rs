@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text", "area", "cur", "err", "keys", "links", "max", "mod", "names", "new", "note", "of", "old", "px", "query", "shown", "side", "size", "sub", "total", "type", "when", "where", "why"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text", "area", "cur", "err", "keys", "links", "max", "mod", "names", "new", "note", "of", "old", "px", "query", "shown", "side", "size", "sub", "total", "type", "when", "where", "why", "num"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -811,6 +811,23 @@ mod tests {
             assert_eq!(en(id, &[]).as_deref(), Some(s), "{id}");
         }
         assert!(bad.is_empty(), "{} Security page strings not extracted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// "Properties in document": the description tells the user which option to pick, so it quotes the option by the
+    /// name the list shows (case aside), in every language
+    #[test]
+    fn properties_in_document_names_its_source_option_as_the_list_does() {
+        let mut bad = vec![];
+        for (lang, _, _) in LANGS {
+            let (opt, desc) = (tr(lang, "propsdoc-source", &[]), tr(lang, "set-editor-properties-in-document-desc", &[]));
+            let quoted = [('"', '"'), ('“', '”'), ('„', '“'), ('«', '»'), ('「', '」')].iter().any(|(a, b)| {
+                desc.split(*a).skip(1).any(|r| r.split(*b).next().is_some_and(|q| q.trim().to_lowercase() == opt.to_lowercase()))
+            });
+            if !quoted {
+                bad.push(format!("{lang}: option {opt:?}, description {desc:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     /* coordinator (08:43Z): a string that names a settings path (X › Y › Z) uses the SAME words

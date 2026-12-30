@@ -108,18 +108,19 @@ var FR = null;
   const nfc = p => { try { return String(p).normalize("NFC"); } catch (_) { return String(p); } };
   const PREVIEW_MAX = 1 << 20;   // FR-TYPES-S2: the preview of a bigger snapshot is its first 1 MiB (Copy reads it in full)
   function fromNow(ms) {   // moment.js relativeTime thresholds (s 45, m 45, h 22, d 26, M 11)
-    const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round;
+    // num = the bare number: a language with several plural forms selects on it ({ $num -> [one] ... }); n is what is shown
+    const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round, cnt = v => ({ n: String(v), num: v });
     if (s < 45) return I18N.t("ago-seconds");
     if (s < 90) return I18N.t("ago-minute");
-    const m = s / 60; if (m < 45) return I18N.t("ago-minutes", { n: String(r(m)) });
+    const m = s / 60; if (m < 45) return I18N.t("ago-minutes", cnt(r(m)));
     if (m < 90) return I18N.t("ago-hour");
-    const h = m / 60; if (h < 22) return I18N.t("ago-hours", { n: String(r(h)) });
+    const h = m / 60; if (h < 22) return I18N.t("ago-hours", cnt(r(h)));
     if (h < 36) return I18N.t("ago-day");
-    const d = h / 24; if (d < 26) return I18N.t("ago-days", { n: String(r(d)) });
+    const d = h / 24; if (d < 26) return I18N.t("ago-days", cnt(r(d)));
     if (d < 45) return I18N.t("ago-month");
-    if (d < 320) return I18N.t("ago-months", { n: String(r(d / 30.4)) });
+    if (d < 320) return I18N.t("ago-months", cnt(r(d / 30.4)));
     if (d < 548) return I18N.t("ago-year");
-    return I18N.t("ago-years", { n: String(r(d / 365)) });
+    return I18N.t("ago-years", cnt(r(d / 365)));
   }
   /* settings field text -> number (FR-ENTRY-13): JS number syntax ("1e2" = 100, "0.25"), >= min and <= max; null = blank
      (committed as 0, FR-STORE-08); undefined = rejected (silently: nothing is written, no notice) */
