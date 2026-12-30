@@ -764,7 +764,6 @@ menu-delete-stopped = Đã dừng xóa:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Đã xóa. Các thư mục vẫn chứa tệp mà ứng dụng này không liệt kê đã được giữ lại:
 menu-move-stopped = Đã dừng di chuyển:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Đã di chuyển. Các thư mục vẫn chứa tệp mà ứng dụng này không liệt kê đã được giữ lại:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Chưa xóa: ứng dụng này không thể xóa các tệp sau:
 menu-not-in-this-vault = Không nằm trong kho này:
 menu-remove-bookmark = Xóa dấu trang
 menu-select-one-item-to-rename-it = Chỉ chọn một mục để đổi tên

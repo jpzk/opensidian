@@ -2985,7 +2985,7 @@ function fileMenuRows(R, p, where, o) {
     else exRenStart("file", p);
   }), null, "rename");
   const del = label => item(label,
-    run(() => k === "md" ? askDelete(nm) : k === "canvas" ? cvDelete(p) : fopsAskDelete([p])), null, "delete");   // #345: danger, every type
+    run(() => askDeletePath(p)), null, "delete");   // #345: danger, every type; #726: every type has a delete
   const merge = () => { if (k === "md") item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)", "mergeFile"); };
   const copyPath = () => item(I18N.m("Copy path"), run(() => fopsCopyPaths([p])), null, "copyPath");   // #579: clip_set_text
   const history = () => { if (frOn()) item(I18N.m("Open version history"), run(() => FR.open(p)), null, "fileVersionHistory"); };   // goal fh098: File recovery (absent while it is off)
@@ -6910,7 +6910,7 @@ function openTitleEdit(g, host, x, y) {
   const sel = window.getSelection();
   if (sel) {
     const r = rng && el.contains(rng.startContainer) ? rng : document.createRange();
-    if (!(rng && el.contains(rng.startContainer))) r.selectNodeContents(el), r.collapse(false);
+    if (r !== rng) { r.selectNodeContents(el); if (typeof x === "number") r.collapse(false); }   // #623: no click point = the whole name selected
     sel.removeAllRanges(); sel.addRange(r);
   }
   el.addEventListener("keydown", onTitleKey);
@@ -6920,6 +6920,20 @@ function openTitleEdit(g, host, x, y) {
   wrap.addEventListener("mousedown", e => onTitleRepress(e));   // #624: the second press of a double click
   updateTitle();
   return true;
+}
+
+/* #623: a note the user just made (New note: Ctrl+N, the explorer, a strip's "+", the empty tab; a note from a
+   template) opens its title with the whole name selected: type = rename, Tab / Enter = into the body, Escape = keep it.
+   The create roads call this after their loadActive; loadActive itself never does, so opening, restoring or switching
+   to a note leaves the title alone. That load awaits IPC: the title takes the keyboard only if the user is still where
+   the create put them (this pane, this note, nothing typed into its body, no prompt opened meanwhile). A title without
+   a box (hidden by a theme or snippet) does not open (titleBox) and the body keeps the caret loadActive gave it. */
+function openNewNoteTitle(g, name) {
+  if (g !== fg() || curOf(g) !== name || Ed.edited(g)) return false;
+  // "Create note to the right": a field of the pane it was called from still has the focus, and that is no prompt; the
+  // find bar over the new note is one
+  if (typingElsewhere(g) && !groups().some(h => h !== g && h.content.contains(document.activeElement))) return false;
+  return openTitleEdit(g, Ed.sc(g));
 }
 
 /* Scrolling the note away from under an absolutely-positioned overlay would
@@ -6945,12 +6959,35 @@ function onTitleKey(e) {
     closeTitleEdit();
     return;
   }
-  if (e.key === "Enter") {
+  // #623: a plain Tab goes to the body by Enter's road (same checks, same rename). Shift+Tab, the Tab chords and a
+  // Tab the IME still composes with stay the browser's
+  const tab = e.key === "Tab" && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing);
+  if (e.key === "Enter" || tab) {
     e.preventDefault(); e.stopPropagation();
     commitTitleEdit();
     return;
   }
+  if (titleChord(e)) return;
   e.stopPropagation();                       // a filename contains characters the R14 keymap binds
+}
+
+/* An app shortcut while the title is edited (#623: a new note opens there, and Ctrl+N then Ctrl+W must still close the
+   tab). The title is left as by a click elsewhere (onTitleBlur): the typed name is kept, a refused one reverts with its
+   notice. The command runs once the file has its new name: during the move it would save, close or list the note under
+   the old one. Left to the title: a key without Ctrl/Cmd/Alt (text; F-keys aside), a key the IME composes with, the
+   commands that edit the note's text (Ctrl+B ...), and Rename file, which this box already is. */
+const TITLE_APP = new Set(["editor:save-file", "editor:open-search", "editor:open-search-replace"]);
+function titleChord(e) {
+  const ch = e.isComposing ? null : chordOf(e), c = ch && keymap[ch];
+  if (!c || !/^(ctrl|alt)\+|^(shift\+)?f\d+$/.test(ch)) return false;
+  if (c.id === "workspace:edit-file-title" || (c.id.startsWith("editor:") && !TITLE_APP.has(c.id))) return false;
+  e.preventDefault(); e.stopPropagation();
+  titleLeave().then(() => { if (!ulPending && !delPending) c.run(); });   // R34.6: the Update links question comes first
+  return true;
+}
+async function titleLeave() {
+  if (titleCheck()) await commitTitleEdit();
+  else closeTitleEdit();
 }
 
 /* #159: stock 1.13.7 COMMITS the inline title when it loses focus (a click into the body renamed
@@ -7254,10 +7291,10 @@ async function askDelete(nm) {
   const files = bl.length, lines = bl.reduce((a, b) => a + b.lines.length, 0);
   openDelete(nm, files, lines);
 }
-function openDelete(nm, files, lines) {
-  delPending = { name: nm, files, lines };
+function openDelete(nm, files, lines, file) {   // file (#726): not a note, so no link count is stated
+  delPending = { name: nm, files, lines, file: !!file };
   $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
-  $("delsay").textContent = delSentence(files, lines);
+  $("delsay").textContent = file ? "" : delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
   $("del-no").focus();                       // the DEFAULT is Cancel — see style.css
@@ -7276,13 +7313,41 @@ async function delAnswer(kind) {
   const nm = delPending.name;
   const cv = !!delPending.canvas;             // cv-vault CV-148: a .canvas row asked (explorer menu Delete)
   const batch = delPending.batch;              // #579: a selection asked once for all of its items (fopsAskDelete)
+  const fl = !!delPending.file;               // #726: an image, PDF, drawing, .base, .txt, ... (askDeletePath)
   closeDelete();
   if (kind !== "yes") return;                // Cancel: the vault is not touched at all
   if (batch) { await fopsDeleteRun(batch); return; }
   if (cv) { await cvTrash(nm); return; }
+  if (fl) {                                   // #726: any other file row
+    try { await fileTrash(nm); } catch (err) { say(String(err && err.message || err)); return; }
+    await refreshTree();
+    await refreshBm();
+    updateTitle();
+    return;
+  }
   try { await inv("delete_note", { name: nm }); }
   catch (err) { say(String(err && err.message || err)); return; }
   await afterDelete(nm);
+}
+/* #726 — DELETE FOR EVERY FILE TYPE. An image, PDF, audio, video, drawing, .base, .txt or any other listed file is
+   deleted as a note is: the same confirmation naming the file (Cancel focused, Escape = Cancel), then one move to
+   the vault's .trash (trash_file, filemove.rs). The dialog states no link count for these: backlinks_ctx counts
+   links to notes only, and "No other note links to it." would be untrue for an embedded image.
+   askDeletePath() is the one entry for a single file path: the file menu's Delete and the Delete key. */
+function askDeletePath(p) {
+  if (/\.md$/.test(p)) return askDelete(wsPathIn(p));
+  if (/\.canvas$/i.test(p)) return cvDelete(p);
+  openDelete(p, 0, 0, true);
+}
+/* one file to .trash. A drawing's pending edit lands first, so the trashed copy is the newest; the views on the file
+   close only once it is gone from its place (a refused delete keeps them). Throws the backend's reason. */
+async function fileTrash(p) {
+  if (/\.excalidraw$/i.test(p) && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before delete:", e); }
+  await inv("trash_file", { path: p });
+  const ls = [];
+  try { PLG.app.workspace.iterateAllLeaves(l => { const v = l && l.view; if (v && ((v.file && v.file.path) || v.path) === p) ls.push(l); }); } catch (_) {}
+  for (const l of ls) try { await l.detach(); } catch (e) { console.error("[explorer] close the view of a deleted file:", e); }
+  if (treeFileFocus && treeFileFocus.p === p) treeFileFocus = null;
 }
 /* The note is gone from disk; now the UI stops claiming otherwise. Tabs first,
    because a tab holding an unsaved buffer of a deleted note would RESURRECT it:
@@ -7328,6 +7393,19 @@ $("delbox").addEventListener("keydown", e => {
   e.stopPropagation();
 });
 $("delbox").addEventListener("mousedown", e => { if (e.target === $("delbox")) e.preventDefault(); });  // click-off is not an answer
+$("delcard").tabIndex = -1;   // a press on the dialog's text keeps the keyboard in the dialog: Escape and Tab still answer
+/* #726: a drawing opened from its row mounts late and focuses itself. When Delete was pressed before that, the drawing
+   took the keyboard from the open question: Escape did nothing. As for the switcher (focusin, above), a focus that lands
+   outside the dialog goes back to Cancel, unless another layer (a plugin modal, a menu, the settings) asked for it. */
+function delKeepFocus(e) {
+  const box = $("delbox"), layer = a => !!(a && a.closest && a.closest(".modal-container, .menu, .ctxmenu, #settings"));
+  if (!delPending || !e.target || box.contains(e.target) || layer(e.target)) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (delPending && !(a && (box.contains(a) || layer(a)))) $("del-no").focus({ preventScroll: true });
+  }, 0);
+}
+document.addEventListener("focusin", delKeepFocus, true);
 
 /* [modal:del] + [del:<name>/<files>/<lines>/<focused button 0=Cancel,1=Delete>]
    + [delsay:<the stated sentence>] + [delx:<cx,cy>;<cx,cy>].
@@ -8466,8 +8544,7 @@ function fileRow(p, depth) {
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu (goal fh098 FR-ENTRY-05)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else if (bsOpens(p)) openBase(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;
-  if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
+  row.onauxclick = e => { const f = e.button === 1 && fmOpener(p); if (f) { e.preventDefault(); f(p, e); } };   // middle = new tab; #628: asked per click, a drawing row outlives an Excalidraw on/off
   return row;
 }
 
@@ -8942,7 +9019,7 @@ async function movePathTo(p, folder) {   // one vault path into <folder> ("" = t
 /* ---------- #579 SELECTED FOLDER OPERATIONS ----------
    A selection (treeSel) may hold folders, files, or both. Every batch op is COMPOSED from the backend commands a
    single item already goes through — create_dir, move_note (+ update_links on the vault's link setting), canvas_io
-   rename, move_file, delete_note, canvas_io trash, remove_empty_dir — one call per item, each with its own vault
+   rename, move_file, delete_note, canvas_io trash, trash_file, remove_empty_dir — one call per item, each with its own vault
    confinement (safe_rel / O_NOFOLLOW / O_EXCL). There is no new shell or fs shortcut on the JS side.
    fopsPlan() checks the WHOLE batch before anything is touched: a folder into itself or one of its subfolders, a name
    already taken in the target (or taken twice by the batch), a hidden / dot path, a target that is not a vault
@@ -9043,8 +9120,8 @@ async function fopsMove(paths, folder, asName) {
   return !fail;
 }
 /* Delete: ONE confirmation naming the count, then every file through its own delete path (delete_note -> .trash,
-   canvas_io trash -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). A file kind with no
-   delete path in this app (image, PDF, audio, drawing, ...) refuses the whole batch up front: nothing is deleted. */
+   canvas_io trash, trash_file -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). #726: every
+   listed file kind has a delete path, so a selection or a folder holding an image, a PDF, a drawing, ... goes too. */
 async function fopsDeletePlan(paths) {
   const { dirs, files } = await fopsListing();
   const roots = fopsRoots(paths, dirs);
@@ -9056,8 +9133,6 @@ async function fopsDeletePlan(paths) {
       rm.push(p, ...[...dirs].filter(d => d.startsWith(p + "/")));
     } else ops.push({ kind: files.get(p), old: p });
   }
-  const nod = ops.filter(o => o.kind === "file");
-  if (nod.length) return { err: I18N.m("Not deleted: this app has no delete for these files:") + " " + nod.map(o => o.old).slice(0, 3).join(", ") + (nod.length > 3 ? " (+" + (nod.length - 3) + ")" : ""), n: roots.length };
   rm.sort((a, b) => b.split("/").length - a.split("/").length);
   return { roots, ops, rm, n: roots.length, nd: roots.filter(p => dirs.has(p)).length };
 }
@@ -9080,6 +9155,8 @@ async function fopsDeleteRun(plan) {
     if (op.kind === "canvas") {
       await cvCloseLeaves(op.old);
       try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+    } else if (op.kind === "file") {
+      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
     } else {
       const nm = wsPathIn(op.old);
       try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
@@ -9144,29 +9221,47 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
   if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain a slash, a backslash or a colon, or start with a dot"), "fops"); return; }
   await fopsMove([old], fopsPar(old), nn);
 }, true);
-/* F2 / Delete on the explorer's folder: the keys act on the folder row last clicked (treeAnchor) or the selection,
+/* F2 / Delete on the explorer: the keys act on the row last clicked (treeAnchor) or the selection,
    ONLY while the explorer owns the keyboard — the last press landed in #tree and nothing editable holds focus — and
-   only when a folder is among the targets (a note keeps its own F2 = the active tab's rename). F2 is single-only. */
+   only on rows still on screen. F2 needs a folder among them (a file keeps its own F2 = the active tab's rename) and is
+   single-only. #726: Delete takes every row type: one file asks as its menu does, a folder / selection asks once. */
 let fopsKeyOwn = false;
 document.addEventListener("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
-function fopsKeyTargets() {
+function fopsKeyTargets(del, opened) {
   if (!fopsKeyOwn) return null;
   const a = document.activeElement;
-  if (a && a !== document.body && !$("tree").contains(a)) return null;
-  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
+  if (a && a !== document.body && !$("tree").contains(a) && !opened) return null;
+  if (a && !opened && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
   const t = treeSel.length ? treeSel.slice() : treeAnchor != null ? [treeAnchor] : [];
-  const isDir = p => [...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === p);
+  const rows = new Map([...document.querySelectorAll("#tree .trow")].map(r => [treeRowPath(r), r]));
+  if (del) return t.length && t.every(p => rows.has(p) && rows.get(p).getClientRects().length > 0) ? t : null;   // painted rows only: never a file inside a collapsed folder
+  const isDir = p => { const r = rows.get(p); return !!r && r.dataset.folder != null; };
   return t.some(isDir) ? t : null;
 }
-function fopsKey(e) {                      // from the global keydown, before the keymap; true = the key was ours
+function fopsKey(e, opened) {                      // from the global keydown, before the keymap; true = the key was ours
   if ((e.key !== "F2" && e.key !== "Delete") || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-  const t = fopsKeyTargets();
+  const t = fopsKeyTargets(e.key === "Delete", opened);
   if (!t) return false;
   e.preventDefault();
   if (e.key === "F2") { if (t.length === 1) fopsRename(t[0]); }   // Rename is single-only: F2 on a multi-selection does nothing
+  else if (t.length === 1 && ![...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === t[0])) askDeletePath(t[0]);
   else fopsAskDelete(t);
   return true;
 }
+/* #726: a note or a drawing opened from its row takes the focus as it mounts (the editor, Excalidraw's container) and
+   would keep Delete for itself. While the row press is the LAST thing the user did, Delete is still the explorer's:
+   caught here before the opened view sees it, and the confirmation (Cancel focused) comes first. Any other key or press
+   means the user moved on, and Delete is the view's again (a character of the note, the shapes of the drawing). */
+let fopsRowPress = false;
+document.addEventListener("mousedown", e => { fopsRowPress = e.button === 0 && !!(e.target && e.target.closest && e.target.closest("#tree .trow")); }, true);
+document.addEventListener("keydown", e => {
+  if (!fopsRowPress || /^(Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)) return;
+  fopsRowPress = false;
+  const a = document.activeElement;
+  if (e.key !== "Delete" || !a || !a.closest || !a.closest(".excalidraw, .cm-editor")) return;
+  if (settingsOpen || delPending || modalKind || menuEl || !$("rnbox").hidden) return;
+  if (fopsKey(e, true)) e.stopImmediatePropagation();
+}, true);
 async function treeMoveMany(paths, folder) { return fopsMove(paths, folder); }   // a selection drag (and #485's file selection)
 /* "Move N items to...": the folder prompt (openMoveModal's), minus every folder the batch cannot go into */
 async function openMoveManyModal(paths) {
@@ -9208,7 +9303,6 @@ function cmdMoveFile() {
 // .active highlight. R20: treeHighlight() is the zero-IPC half (tab switch /
 // focus change); refreshTree() re-lists the vault (watcher, create, rename).
 let treeSig = "", treeRows = new Map(), treeActive = null;
-let exTreeOn = false;                    // excal-ux B1: was the Excalidraw core plugin serving at the last listing (refreshTree)
 let treeOthers = [];                     // excal-ux B2: the non-note, non-canvas files the explorer lists (a rename checks a taken name against it)
 /* goal cvf-filecards CVR-B-037 (seam, coordinator grant 2026-10-26; cvf-media reuses it): a canvas file card that is the
    lone selection makes ITS file the active file while its board tab is the one showing — the explorer highlights its
@@ -9241,11 +9335,9 @@ function treeHighlight() {
 }
 async function refreshTree() {
   const mediaP = inv("canvas_io", { op: "media", path: "" }).catch(() => []);   // goal cv-journeys: audio / video rows, in parallel
-  const extraP = inv("tree_extra_files").catch(() => []);   // #485: "Detect all file extensions" on = every other file too (stock)
-  // goal excal-ux B1: plain drawings are listed while the Excalidraw core plugin serves them (off = a type nothing
-  // opens, as .canvas with Canvas off); a row opens the core view (fileRow)
-  exTreeOn = excalOn();
-  const excalP = exTreeOn ? inv("excal_io", { op: "list" }).catch(() => []) : Promise.resolve([]);
+  const extraP = inv("tree_extra_files").catch(() => []);   // .txt and .excalidraw always (#628, stock); #485: "Detect all file extensions" on = every other file too
+  // plain drawings (excal-ux B1) are among them whether or not the Excalidraw core plugin is on (#628, stock lists the
+  // file type without it); a row opens the core view while it is on (fileRow, fmOpener)
   // goal bases-p2 BASES-UI-5: .base files are listed (BASE tag) while the Bases core plugin is on
   bsTreeOn = basesOn();
   const basesP = bsTreeOn ? inv("bases_list").catch(() => []) : Promise.resolve([]);
@@ -9264,9 +9356,8 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const excals = await excalP;
   const bss = await basesP;
-  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : []), ...(Array.isArray(bss) ? bss : [])])];
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(bss) ? bss : [])])];
   treeOthers = others;
   if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
@@ -9883,6 +9974,7 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
   g.tabs.push(mkTab(name));
   g.active = g.tabs.length - 1;
   await loadActive(g);
+  openNewNoteTitle(g, name);                 // #623
 }
 async function cmdSave() {                   // force save, no debounce
   if (!state) return;
@@ -10048,7 +10140,18 @@ async function mdRun(it, e) {
   if (k === "qs") qsFocusEd();
   return v;
 }
+/* closed without a choice (Escape, a press beside it, the same hotkey again): the note that had the keyboard
+   has it again. Hiding the focused input leaves it with <body>, and what is typed next would go nowhere. */
+let mdFrom = null;                     // {g, t}: the note that had the keyboard when the modal opened
+function dismissModal() {
+  const f = mdFrom;
+  closeModal();
+  if (!f || fg() !== f.g || f.g.tabs[f.g.active] !== f.t || !isLp(f.t.mode)) return;
+  const cm = Ed.cm(f.g);
+  if (cm) cm.focus();
+}
 function openModal(kind, src) {
+  if (!modalKind) { const g = fg(), cm = g && Ed.cm(g); mdFrom = cm && cm.hasFocus ? { g, t: g.tabs[g.active] } : null; }
   mdEdSel = kind === "cp" ? edSelSnap() : null;   // BEFORE minput.focus() takes the selection
   modalKind = kind; mdSrc = src;
   $("minput").value = "";
@@ -10061,7 +10164,7 @@ function openModal(kind, src) {
 }
 function closeModal(keepTheme) {
   if (!modalKind) return;
-  modalKind = null;
+  modalKind = mdFrom = null;
   if (keepTheme !== true) themePreview(null);   // #769: closed without a pick -> the saved theme again
   mdNew = "";
   if (PLG && qsModal) PLG.app.keymap.popScope(qsModal.scope);
@@ -10283,9 +10386,9 @@ $("minput").onkeydown = async e => {
     if (e.shiftKey && mdNew) { const n = mdNew; closeModal(); await qsCreateNote(n); }
   }
 };
-$("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
+$("modal").onmousedown = e => { if (e.target === $("modal")) { e.preventDefault(); dismissModal(); } };
 async function cmdQuickSwitch() {
-  if (modalKind === "qs") return closeModal();
+  if (modalKind === "qs") return dismissModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
   try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
@@ -10451,7 +10554,7 @@ let EXCAL = null;
           im.src = url;
         }),
         notify: m => say(m, "excalidraw"),
-        changed: () => { updateTitle(); exRibbonSync(); if (excalOn() !== exTreeOn) refreshTree().catch(() => {}); },   // excal-ux B1: on/off re-lists the drawings
+        changed: () => { updateTitle(); exRibbonSync(); },   // #628: drawings are listed with the plugin off too
         // goal excal-settings: Settings > Core plugins > Excalidraw (settings.js, <vault>/.obsidian/excalidraw.json)
         cfg: {
           get: k => (window.__osExcalCfg ? __osExcalCfg.get(k) : undefined),
@@ -12090,6 +12193,7 @@ function folderMenuFull(item, sep, f) {
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
     await loadActive(g);
+    openNewNoteTitle(g, name);   // #623
   }, null, "newNote");
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
   if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too
@@ -13849,7 +13953,7 @@ function cpItems() {
     })));
 }
 function cmdPalette() {
-  modalKind === "cp" ? closeModal() : openModal("cp", cpItems);
+  modalKind === "cp" ? dismissModal() : openModal("cp", cpItems);
 }
 
 /* m5 F2 rename: inline prompt over the focused note tab; the disk move and the
@@ -14004,10 +14108,10 @@ document.addEventListener("keydown", e => {
   if (bmEdit) return;                      // R4X.7: and the Edit bookmark modal (its own handler: Escape = Cancel, Enter = Save)
   if (bmAdd) return;                       // bmactive: and its Add mode (Escape = Cancel, Enter = Save, typing = the Title input)
   if (wsmOpen) { if (e.key === "Escape") { e.preventDefault(); wsmClose(); } return; }   // #94: the workspace manager owns the keyboard (its box handler: Escape closes, Enter saves)
-  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords)
+  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords); titleChord there lets the app shortcuts through
   if (e.key === "Escape") {
     if (menuEl) { closeMenu(); return; }   // bmmenu: Obsidian closes an open context menu on Escape (recon 15-escape.png); the guards above keep settings' own Escape (R14) first
-    if (modalKind) { closeModal(); return; }
+    if (modalKind) { dismissModal(); return; }
     if (!$("rnbox").hidden) { $("rnbox").hidden = true; updateTitle(); return; }
     /* R26.14 FROM THE NOTE. The bar's own two inputs close it in their own
        handlers (and put the caret on the match). But focus does not stay in the

@@ -32,6 +32,15 @@
 #pane-agent .agc-assistant { align-self: stretch; background: transparent; padding: 2px 2px }
 #pane-agent .agc-md > :first-child { margin-top: 0 } #pane-agent .agc-md > :last-child { margin-bottom: 0 }
 #pane-agent .agc-md pre { overflow-x: auto }
+/* #728: no link rule reached the agent's markdown, so its anchors were the browser default (blue, underlined) in every
+   theme. Same variables as the note view and the canvas cards (style.css, #339); a plain link is (0,1,1), below a
+   theme's own .markdown-rendered link rules. */
+.agc-md a { color: var(--link-color, var(--text-accent)); font-weight: var(--link-weight, inherit); text-decoration: var(--link-decoration, underline) var(--link-decoration-thickness, auto); cursor: var(--cursor-link, pointer) }
+.agc-md a:hover { color: var(--link-color-hover, var(--link-color, var(--text-accent))); text-decoration-line: var(--link-decoration-hover, var(--link-decoration, underline)) }
+.agc-md a.wiki-unresolved { color: var(--link-unresolved-color, var(--link-color)); opacity: var(--link-unresolved-opacity, 1); filter: var(--link-unresolved-filter, none) }
+.agc-md a.ext { color: var(--link-external-color, var(--link-color)); text-decoration: var(--link-external-decoration, underline) var(--link-decoration-thickness, auto); filter: var(--link-external-filter, none) }
+.agc-md a.ext:hover { color: var(--link-external-color-hover, var(--link-external-color, var(--link-color))); text-decoration-line: var(--link-external-decoration-hover, var(--link-external-decoration, underline)) }
+.agc-md a.tag { color: var(--tag-color, var(--link-color)); background: var(--tag-bg); border-radius: var(--tag-radius, 2em); padding: var(--tag-padding-y, 0) var(--tag-padding-x, 7px); font-size: var(--tag-size, .875em); font-weight: var(--tag-weight, inherit); text-decoration: var(--tag-decoration, none); white-space: nowrap }
 #pane-agent .agc-tool { border: 1px solid var(--background-modifier-border); border-radius: 6px; font-size: 12px; padding: 2px 8px }
 #pane-agent .agc-tsum { cursor: pointer; color: var(--text-muted); font-family: var(--font-monospace, monospace) }
 #pane-agent .agc-terr .agc-tsum { color: var(--text-error) }
@@ -45,7 +54,7 @@
 #pane-agent .agc-permlog, #pane-agent .agc-info, #pane-agent .agc-notify, #pane-agent .agc-status { font-size: 11px; color: var(--text-muted); display: flex; gap: 6px; align-items: center }
 #pane-agent .agc-errcard { border: 1px solid var(--text-error); color: var(--text-error); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere }
 #pane-agent .agc-warn { font-size: 12px; color: var(--text-warning, var(--text-muted)); border-left: 2px solid currentColor; padding-left: 6px }
-#pane-agent .agc-foot { margin: 4px 24px 10px 14px; padding: 8px 8px 6px 12px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock */
+#pane-agent .agc-foot { margin: 4px 8px 8px; padding: 8px; border: 0; border-radius: 10px; background: var(--background-modifier-hover); display: flex; flex-direction: column; gap: 6px }   /* #648 F3/F4: no hairline above it; a card like the mock. #722: it spans the vault bar below it (style.css #vbar, 8px side insets): left edge = the vault switcher, right edge = the Settings gear button, its text on the 16px line of the folder icon and the chat text */
 #pane-agent .agc-input, #pane-agent .agc-input:hover, #pane-agent .agc-input:focus, #pane-agent .agc-input:focus-visible { width: 100%; box-sizing: border-box; resize: none; min-height: 19px; max-height: 40vh; overflow-y: auto; font: inherit; font-size: 13px; line-height: 1.45; padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--text-normal) }
 #pane-agent .agc-input::placeholder { color: var(--text-faint, var(--text-muted)) }
 #pane-agent .agc-frow { display: flex; align-items: center; gap: 6px }
@@ -156,7 +165,7 @@
    separators or outlines the mock does not draw (header, composer, tool groups, tool rows, the
    composer popover), the composer toolbar on the text's left edge, tool rows with a chevron and a
    coloured status mark, the open row as an inset card. */
-#pane-agent .agc-frow { margin-left: -6px }
+#pane-agent .agc-frow { margin-inline-start: -6px }
 #pane-agent .agc-tgroup { border: 0; border-radius: 0; overflow: visible }
 #pane-agent .agc-tghead { padding: 4px 2px; border-radius: 6px }
 #pane-agent .agc-tglabel { color: var(--text-muted) }
