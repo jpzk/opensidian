@@ -12991,6 +12991,7 @@ async function toggleSnippet(label) {
    this function knows three verbs and nothing else, so the palette row and
    the hotkey cannot drift from each other or from the backend. */
 let zoomTok = "1.0000@0";                  // [zoom:<factor>@<level>] census — the app's own belief
+let zoomMain = 0;                          // #763: the main window's level; a new pop-out starts with it, as in stock
 async function cmdZoom(action) {
   if (Cur.win !== window) return Popout.zoom(Cur.win, action);   // #763: a pop-out has its own zoom, as in stock
   try {
@@ -12998,6 +12999,7 @@ async function cmdZoom(action) {
     // the CLAMP is part of the census: pressing into the ceiling and the key
     // never arriving look identical in the factor alone, and telling those two
     // apart is exactly what the clamp assertions in the smoke phase need.
+    zoomMain = z.level;
     zoomTok = z.factor.toFixed(4) + "@" + z.level + (z.clamped ? "!" : "");
   } catch (e) {
     zoomTok = "err:" + errStr(e).replace(/[[\]|]/g, "").slice(0, 40);
@@ -13015,6 +13017,7 @@ async function cmdZoom(action) {
    updateTitle anyway. The restart assertion in `scripts/smoke.sh fast zoom` is
    what notices if this line is ever deleted. */
 inv("zoom_get").then(z => {
+  zoomMain = z.level;
   zoomTok = z.factor.toFixed(4) + "@" + z.level;
   if (typeof state !== "undefined" && state) updateTitle();
 }, () => { /* a backend that cannot answer is not a reason to blank the census */ });

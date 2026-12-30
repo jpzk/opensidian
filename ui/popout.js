@@ -323,6 +323,7 @@ const Popout = {
     const win = window.open("about:blank", "_blank");
     if (!win) { say("Could not open a new window", "popout"); return null; }
     const doc = win.document, host = doc.createElement("div");
+    const saved = !!root;                          // restore() brings its tree along
     root = root || { dir: "row", children: [mkGroup()], fractions: [1] };
     for (const g of leaves(root)) g.pop = label;
     const r = { label, win, host, item: item || null, last: leaves(root)[0], root, zoom: 0, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
@@ -334,6 +335,7 @@ const Popout = {
     Popout.chrome(); Popout.state(r);
     Cur.join(win);                                 // before our own: menus, dialogs and every hotkey now work in it (ui/curdoc.js)
     win.addEventListener("focus", () => { if (!r.closing) focusGroup(leaves(r.root).includes(r.last) ? r.last : leaves(r.root)[0]); });
+    if (zoomMain && !saved) Popout.zoom(win, "set", zoomMain);   // stock 1.15.0: a new window has the zoom of the main one, a restored one its own
     Popout.watchOn();
     Cur.tell("open", r);
     return r;
