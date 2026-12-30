@@ -1084,6 +1084,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = 언급할 파일
+agc-ac-prompts = 저장된 프롬프트
+agc-ac-no-prompts = 저장된 프롬프트가 아직 없습니다. agent/prompts의 노트가 / 명령이 됩니다.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = 에이전트
@@ -1161,6 +1164,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = 웹 검색
+acs-web-desc = 선택한 SearXNG 서버를 통해 Agent가 웹을 검색할 수 있게 합니다. 검색할 때마다 먼저 묻고 검색어만 보냅니다. 끄려면 비워 두세요.
+acs-web-server = SearXNG 서버
+acs-web-server-desc = https:// 주소. 일반 http://는 이 컴퓨터에만 허용됩니다. 서버가 JSON 형식을 허용해야 합니다.
 pdf-export-title = PDF로 내보내기
 pdf-export-desc = "{ $name }"을(를) 다음 설정으로 PDF로 내보냅니다.
 pdf-export-include-title = 파일 이름을 제목으로 포함

@@ -24,7 +24,7 @@ for other arguments.
 - Always allow -> state Confirming; the command shows ONE native consent window (consent.rs,
   default Cancel); only its Allow stores the grants (cfg Change::GrantAdd) + the audit line
   `[agentchat] grant <vault> <grant>` + a toast, then Decision::AllowAlways. Cancel = nothing
-  stored, the card stays.
+  stored, the card stays. A request without grants (websearch.rs) refuses this answer.
 
 Nothing here is ever read from a session file or the vault.
 */
@@ -187,6 +187,8 @@ impl Table {
                 e.stop.poke();
                 Ok(Step::Done)
             }
+            // a request without grants (web_search) has nothing to store: it asks every time
+            Answer::AlwaysAllow if e.grants.is_empty() => Err(reject("this request has no permanent grant")),
             Answer::AlwaysAllow => {
                 e.state = State::Confirming;
                 Ok(Step::Confirm { vault: e.vault.clone(), tool: e.tool.clone(), target: e.target.clone(), grants: e.grants.clone() })
@@ -695,6 +697,20 @@ mod tests {
         t.confirmed(&n, Some(true)).unwrap();
         assert_eq!(h.join().unwrap(), Decision::AllowAlways);
         assert!(t.confirmed(&n, Some(true)).is_err(), "nothing left to confirm");
+    }
+
+    /// #731: a request without grants (web_search) cannot be answered with Always allow
+    #[test]
+    fn always_allow_is_refused_when_there_is_nothing_to_grant() {
+        let t = leak(Table::new(TTL));
+        let (h, rec, _s) = ask_on(t, "s1", args());
+        let (n, hash) = card_of(&rec);
+        t.lock()[0].grants.clear();
+        assert!(t.answer("main", "s1", &n, &hash, Answer::AlwaysAllow).is_err());
+        assert!(!t.confirming(&n));
+        assert_eq!(t.waiting("s1"), 1, "the card stays");
+        assert_eq!(t.answer("main", "s1", &n, &hash, Answer::AllowOnce), Ok(Step::Done));
+        assert_eq!(h.join().unwrap(), Decision::AllowOnce);
     }
 
     #[test]

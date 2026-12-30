@@ -1088,6 +1088,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = پرونده‌ها برای اشاره
+agc-ac-prompts = پرامپت‌های ذخیره‌شده
+agc-ac-no-prompts = هنوز پرامپت ذخیره‌شده‌ای نیست. هر یادداشت در agent/prompts یک فرمان / می‌شود.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = عامل
@@ -1165,6 +1168,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = جستجوی وب
+acs-web-desc = به Agent امکان می‌دهد از طریق سرور SearXNG انتخابی شما در وب جستجو کند. پیش از هر جستجو می‌پرسد و فقط واژه‌های جستجو را می‌فرستد. برای خاموش کردن، خالی بگذارید.
+acs-web-server = سرور SearXNG
+acs-web-server-desc = نشانی https://؛ ‏http:// ساده فقط برای همین رایانه. سرور باید قالب JSON را مجاز کند.
 pdf-export-title = خروجی PDF
 pdf-export-desc = خروجی "{ $name }" به PDF با تنظیمات زیر.
 pdf-export-include-title = درج نام فایل به‌عنوان عنوان

@@ -1088,6 +1088,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = File untuk disebut
+agc-ac-prompts = Prompt tersimpan
+agc-ac-no-prompts = Belum ada prompt tersimpan. Catatan di agent/prompts menjadi perintah /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agen
@@ -1165,6 +1168,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Pencarian web
+acs-web-desc = Memungkinkan Agent mencari di web melalui server SearXNG pilihan Anda. Agent bertanya sebelum setiap pencarian dan hanya mengirim kata pencarian. Kosongkan untuk mematikannya.
+acs-web-server = Server SearXNG
+acs-web-server-desc = Alamat https://; http:// biasa hanya ke komputer ini. Server harus mengizinkan format JSON.
 pdf-export-title = Ekspor ke PDF
 pdf-export-desc = Ekspor "{ $name }" ke PDF dengan pengaturan berikut.
 pdf-export-include-title = Sertakan nama berkas sebagai judul
