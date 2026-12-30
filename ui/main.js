@@ -9561,6 +9561,7 @@ function pvFoldFlip(g, i) {
   pvQuiet(P, () => pvFold(g, P, g.editor.value));   // the fold is view state: not a touch of the retained DOM
   const b = P.querySelector('button.hfold[data-hfl="' + i + '"]');   // i is an integer: no selector injection
   if (b) b.focus();
+  updateTitle();   // the census is the title: a fold is no text or selection change, so nothing else refreshes it
 }
 /* fold-heading commands (RECON R5). Editing modes: CM6 through Ed.hfAll / Ed.hfStep (their fold state change
    writes the record via Ed.hfSave). Reading view has no text cursor, so only fold all / unfold all apply: the

@@ -2431,7 +2431,9 @@ Ed.hfBuild = function () {
       },
     }),
     CMl.foldService.of((state, from) => Ed.hfSpan(state, state.doc.lineAt(from).number - 1)),
-    plug,
+    // #594: CM6 draws a widget inside a mark only when the widget's precedence is not the lower one. Below Ed.lpExt the
+    // arrow of an indented item cut its span.lpre in two, and the row lost the #272 hanging indent.
+    CMs.Prec.highest(plug),
   ];
 };
 Ed.hfExt = () => Ed.hfOn() ? (Ed._hfExt || (Ed._hfExt = Ed.hfBuild())) : [];
