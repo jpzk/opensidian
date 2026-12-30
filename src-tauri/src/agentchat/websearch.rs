@@ -187,10 +187,15 @@ fn fetch(net: &dyn Transport, url: String, cancel: &Cancel, wall: Duration) -> R
     cancel.disarm();
     drop(done); // ends the timer
     let _ = timer.join();
+    // also when the transport noticed neither and still delivered (WinHTTP, see Residual)
+    if cancel.is() {
+        return Err(format!("{TOOL}: cancelled"));
+    }
+    if late.load(Ordering::SeqCst) {
+        return Err(format!("{TOOL}: no answer within {} s", wall.as_secs()));
+    }
     match r {
         Ok(()) => Ok(body),
-        Err(_) if cancel.is() => Err(format!("{TOOL}: cancelled")),
-        Err(_) if late.load(Ordering::SeqCst) => Err(format!("{TOOL}: no answer within {} s", wall.as_secs())),
         // the body of an error answer is the server's text: not passed on
         Err(NetErr::Status { code: 403, .. }) => Err(format!("{TOOL}: the server answered HTTP 403 (SearXNG: allow the json format in its settings)")),
         Err(NetErr::Status { code, .. }) => Err(format!("{TOOL}: the server answered HTTP {code}")),
@@ -379,6 +384,31 @@ mod tests {
             assert!(r.is_ok(), "the request was never cancelled");
             Err(NetErr::Cancelled)
         }
+    }
+
+    /// a transport that sees a cancel too late and still delivers
+    struct Late;
+    impl Transport for Late {
+        fn send(&self, _r: &Req, cancel: &Cancel, s: Sink) -> Result<(), NetErr> {
+            for _ in 0..2000 {
+                if cancel.is() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(cancel.is(), "the request was never cancelled");
+            s(b"{}").map_err(NetErr::Other)
+        }
+    }
+
+    #[test]
+    fn websearch_an_answer_after_the_wall_clock_or_a_stop_is_not_used() {
+        let e = fetch(&Late, BASE.into(), &Cancel::new(), Duration::from_millis(100)).unwrap_err();
+        assert!(e.contains("no answer within"), "{e}");
+        let c = Cancel::new();
+        c.cancel();
+        let e = fetch(&Late, BASE.into(), &c, Duration::from_secs(15)).unwrap_err();
+        assert!(e.contains("cancelled"), "{e}");
     }
 
     #[test]

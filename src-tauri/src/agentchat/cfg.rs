@@ -357,7 +357,9 @@ impl Cfg {
             .as_object()
             .map(|o| o.iter().filter(|(k, _)| vault_ok(k)).map(|(k, v)| (k.clone(), vault_cfg_of(v))).collect())
             .unwrap_or_default();
-        Cfg { endpoints, models, default_model, prompt: prompt_of(&a["prompt"]), web_search: norm_base(s(&a["webSearch"]["base"])).ok(), vaults }
+        // a hand-edited address that no request may use counts as off
+        let web_search = norm_base(s(&a["webSearch"]["base"])).ok().filter(|b| super::net::check(b).is_ok());
+        Cfg { endpoints, models, default_model, prompt: prompt_of(&a["prompt"]), web_search, vaults }
     }
 
     /// the state as the vault at `key` sees it: a record bound to another folder at the same
@@ -1159,6 +1161,11 @@ mod tests {
             apply(&mut v, &Change::WebSearch { base: Some(bad.into()) });
         }
         assert_eq!(Cfg::from_cfg(&v).web_search, None, "{v}");
+        for bad in ["https://192.168.1.5", "http://s.example", "https://u:p@s.example"] {
+            let mut h = json!({});
+            h[KEY] = json!({"webSearch": {"base": bad}});
+            assert_eq!(Cfg::from_cfg(&h).web_search, None, "hand-edited {bad}");
+        }
         apply(&mut v, &Change::WebSearch { base: Some("http://127.0.0.1:8888/".into()) });
         let c = Cfg::from_cfg(&v);
         assert_eq!(c.web_search.as_deref(), Some("http://127.0.0.1:8888"));

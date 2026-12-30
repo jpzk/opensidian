@@ -6,7 +6,7 @@
    and the field is emptied at once. Every change that widens what the Agent may do or moves a key is
    asked in a NATIVE window by Rust (Cancel changes nothing); this page only redraws from the answer.
    Sections (#648 settings steer): a) endpoints (radio = active, Edit, Add with an optional key),
-   a2) New chats (default model + refresh, default permission mode), then Advanced: e), b), c), d).
+   a2) New chats (default model + refresh, default permission mode), then Advanced: e), b2), b), c), d).
    b) models (whitelist, default, Fetch /models helper), b2) web search server (empty = off), c) system
    prompt (text + Reset, or a vault note), d) sessions folder (+ the offer to move existing sessions),
    e) tools / permissions (MCP's rows over the Agent's OWN policy, one change = one native window) and
@@ -301,7 +301,7 @@
     const [r, info] = row(card, tr("acs-web-server", "SearXNG server"), tr("acs-web-server-desc", "https:// address; plain http:// only to this machine. The server must allow the JSON format."));
     r.dataset.acs = "websearch"; r.dataset.on = R.webSearch ? "1" : "0";
     const wi = input("websearch", R.webSearch || "", tr("acs-web-server", "SearXNG server"));
-    wi.placeholder = "https://searxng.example.com"; wi.classList.add("acs-mono");
+    wi.placeholder = "https://searxng.example.com"; wi.classList.add("acs-mono"); wi.dir = "ltr";   // an address, also in a right-to-left UI
     autosave(wi, "websearch", "agentchat_cfg_set", () => wi.value.trim() !== (R.webSearch || ""), () => ({ change: { webSearch: wi.value.trim() } }));
     info.appendChild(ctl(wi)); errRow(info, "websearch");
   }
@@ -461,7 +461,7 @@
     build: pg => {
       R = null; err = errAt = ""; moveFrom = null; moveMsg = "";
       // opened anew: Advanced folded, its fields as stored
-      for (const k of ["advOpen", "ptext", "pnote", "folder", "include", "exclude"]) delete keep[k];
+      for (const k of ["advOpen", "websearch", "ptext", "pnote", "folder", "include", "exclude"]) delete keep[k];
       build(pg);
     },
     tok,
