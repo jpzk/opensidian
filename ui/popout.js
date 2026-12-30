@@ -12,6 +12,13 @@
 const Popout = {
   wins: new Map(),                                 // window label -> { label, win, host, root, last: its focused group }
   mainLast: null,                                  // the main window's last focused group
+  still: null,                                     // { g, main, tab, name }: the user came back from pop-out pane g to the main window and has used no pane there yet
+  /* stock 1.15.0, measured: a click into the sidebar does not change the active note. So the explorer row of the note
+     the pop-out was left on is the row of the ACTIVE note, and a click on it opens nothing. Any use of a main pane ends it. */
+  stillOn(name) {
+    const s = Popout.still, t = s && s.g.tabs[s.g.active], m = s && s.main.tabs[s.main.active];
+    return !!t && !t.kind && t.name === name && fg() === s.main && m === s.tab && (m ? m.name : null) === s.name;
+  },
   busy: false,
 
   /* the document of a pop-out: the app page's stylesheets, <html> attributes and <body> class. Copied

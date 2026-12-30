@@ -5417,6 +5417,7 @@ function pushTitle(t) {
 
 function focusGroup(g) {
   const prev = state.focused;
+  Popout.still = null;
   if (g.pop) Popout.of(g).last = g; else Popout.mainLast = g;   // #763: the pane a window comes back to
   if (prev === g) return;
   state.focused = g;
@@ -8477,7 +8478,7 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     row.className = "trow note";                // .active: treeHighlight()
     row.querySelector(".tn").textContent = nm.split("/").pop();
     row.dataset.note = nm;
-    row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = wsPathOut(nm); rowOpen(nm, e); };     // opentab REQ-1/3/5/7: replace in place; ctrl = new tab; cv-journeys: shift = range select
+    row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = wsPathOut(nm); if (!e.ctrlKey && !e.metaKey && Popout.stillOn(nm)) return; rowOpen(nm, e); };     // opentab REQ-1/3/5/7: replace in place; ctrl = new tab; cv-journeys: shift = range select
     row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); rowOpen(nm, e); } };   // opentab REQ-6: middle = new tab
     row.oncontextmenu = e => fileMenu(e, wsPathOut(nm));   // #611: the one file menu (R9.4: bookmark toggle)
     row.addEventListener("mousedown", e => treeDragStart(e, nm));   // R24.6: drag onto a folder row = move
@@ -16748,7 +16749,7 @@ Popout.init();   // #763
    waits for an answer (and a notice) comes along, so it is never left behind in a window nobody looks at. */
 Cur.moved.push(() => {
   closeMenu(); closeModal();
-  if (Cur.win === window && state && state.focused && state.focused.pop) { const m = leaves(state.root); focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); }   // back in the main window: its pane is the active one again, so a hotkey never acts on the pop-out
+  if (Cur.win === window && state && state.focused && state.focused.pop) { const m = leaves(state.root); const was = state.focused; focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); const f = fg(), t = f.tabs[f.active]; Popout.still = { g: was, main: f, tab: t, name: t ? t.name : null }; }   // back in the main window: its pane is the active one again, so a hotkey never acts on the pop-out
   for (const id of ["saveerr", "dropmsg", "notice", "anew", "settings", "rnbox", "ulbox", "delbox", "bmebox", "wsmbox", "pdfbox"]) { const e = $(id); if (e && !e.hidden) Cur.bring(id); }
 });
 TAURI.event.listen("app-quit", e => quitFlush(e.payload || "quit")).then(() => inv("quit_arm")).catch(() => {});
