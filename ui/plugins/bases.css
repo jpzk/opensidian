@@ -276,11 +276,11 @@ body.theme-light {
   font-size: var(--font-ui-smaller, 12px); color: var(--text-on-accent, #fff); background: var(--background-modifier-error, var(--text-error, #c33)); border-radius: 4px; padding: 0 6px; line-height: 18px; pointer-events: none; }
 .bases-cell-editor-error[hidden] { display: none; }
 /* SEM-17 conflict prompt: keep mine / take theirs */
-.bases-cell-conflict { position: fixed; inset: 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; }
-.bases-cell-conflict .modal-bg { position: absolute; inset: 0; background: var(--background-modifier-cover, rgba(0, 0, 0, .4)); }
-.bases-cell-conflict .modal { position: relative; max-width: 420px; padding: 16px 20px; border-radius: 8px; background: var(--modal-background, var(--background-primary)); border: 1px solid var(--modal-border-color, var(--background-modifier-border)); }
-.bases-cell-conflict .modal-title { font-weight: 600; margin-bottom: 8px; }
-.bases-cell-conflict .modal-button-container { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+:is(.bases-cell-conflict, .bases-kanban-move) { position: fixed; inset: 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; }
+:is(.bases-cell-conflict, .bases-kanban-move) .modal-bg { position: absolute; inset: 0; background: var(--background-modifier-cover, rgba(0, 0, 0, .4)); }
+:is(.bases-cell-conflict, .bases-kanban-move) .modal { position: relative; max-width: 420px; padding: 16px 20px; border-radius: 8px; background: var(--modal-background, var(--background-primary)); border: 1px solid var(--modal-border-color, var(--background-modifier-border)); }
+:is(.bases-cell-conflict, .bases-kanban-move) .modal-title { font-weight: 600; margin-bottom: 8px; }
+:is(.bases-cell-conflict, .bases-kanban-move) .modal-button-container { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* ---------------------------------------------------------------- cards (goal bases-p5, BASES-UI-24..29)
    Geometry mirrors bases-cards.js (virtual flow: every card of a layout has the same height):

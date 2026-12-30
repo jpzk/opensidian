@@ -1956,7 +1956,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .fsearch:focus { border-color: var(--border-focus-ring) }
 .fcands { max-height: 360px; overflow-y: auto; border-top: 1px solid var(--bg-surface) }
 .sbtn { padding: 4px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 4px; white-space: nowrap }
-.sbtn.acc { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--bg-ribbon) }
+:where(button.sbtn) { color: var(--text-normal); font-family: inherit }   /* design audit: a <button> does not inherit its ink, WebKit gave it black */
+:where(.sbtn.mod-warning) { color: var(--text-error) }
+:is(.sbtn.acc, .sbtn.mod-cta) { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent) }
 /* bug-ui #9: a clickable in Settings shows the hand, never the text I-beam the UA hands a
    <span role=button> (cursor:auto over text). Disabled controls keep the arrow. */
 .sbtn, .supdlink, #sbox [role=button], #sbox button { cursor: pointer }
@@ -2777,11 +2779,13 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 #ldcard .ldbtns button { box-sizing: border-box; height: 30px; border: 0; border-radius: 5px; padding: 0 12px;
   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500; cursor: pointer }
 #ldcard .ldbtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
+:root[data-vthemecompat] :is(#ldcard .ldbtns button, #frconf button:not(.mod-destructive), #bme-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }   /* design audit: the plain answers follow the theme, like #ulbtns above */
+:is(:root, :root[data-vthemecompat]) #ldcard .ldbtns button.mod-cta { background-color: var(--interactive-accent); color: var(--text-on-accent) }
 .ssecrestartbtn { margin-inline-start: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; font-size: 12px; cursor: pointer }
 /* #295 Settings › Security › Microphone: ask | always allow | off (ui/security.js micRow) */
 .ssecmicseg { gap: 4px }
 .ssecmicseg .sbtn { font-size: 13px; color: var(--text-normal) }
-.ssecmicseg .sbtn.acc { color: var(--bg-ribbon) }
+.ssecmicseg .sbtn.acc { color: var(--text-on-accent) }
 .srow.dis .ssecmicseg .sbtn { opacity: .55 }
 /* issue #44: the PDF view (a "pdf" leaf, main.js PDFV) — the same frame, filling the pane */
 .os-pv > .view-content.pdf-view { padding: 0; overflow: hidden; display: flex; flex-direction: column }

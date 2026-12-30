@@ -298,3 +298,54 @@ body.os-has-plugin-status #main .status { bottom: 30px }
    element specificity, so a plugin's own table styles (dataview's TABLE view) still win. */
 :where(.block-language-dataview, .block-language-dataviewjs) :where(table:not(.table-view-table)) :is(th, td) {
   border: 1px solid var(--border) }
+
+/* Design audit: controls that had no rule of their own and fell back to WebKit's grey button / white field in every
+   theme. One place for all of them; the check is src-tauri/tests/unstyled_controls.rs: a new <button> or text field
+   needs a rule that paints it, or a name in this list. Zero specificity (:where), so a rule of the control itself and
+   a theme's own `button` / `input` rule still win. The --osb-* names are private to this block. */
+:where(button) { --osb-bg: var(--interactive-normal, var(--bg-surface)); --osb-ink: var(--text-normal); --osb-line: var(--background-modifier-border, var(--border)); --osb-ring: none; --osb-fade: 1; --osb-cur: pointer }
+:where(button:hover) { --osb-bg: var(--interactive-hover, var(--interactive-normal, var(--bg-surface))) }
+:where(button.mod-cta) { --osb-bg: var(--interactive-accent); --osb-ink: var(--text-on-accent); --osb-line: var(--interactive-accent) }
+:where(button.mod-cta:hover) { --osb-bg: var(--interactive-accent-hover, var(--interactive-accent)) }
+:where(button:focus-visible) { --osb-ring: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
+:where(button:disabled) { --osb-fade: .5; --osb-cur: default }
+:where(.agc-cbtns button, .agc-dlg-btns button, .mermaid-guard-allow, .os-excalidraw-browse, .cvm-missing-btns button, .cvf-ro-btn, .canvas-group-picker-ok,
+  .bases-cell-conflict button, .bases-kanban-move button, .bases-toolbar-menu-actions button, .ssecrestartbtn) {
+  background-color: var(--osb-bg); color: var(--osb-ink); border: 1px solid var(--osb-line); border-radius: var(--button-radius, 4px);
+  padding: 4px 12px; font: inherit; font-size: 13px; cursor: var(--osb-cur); opacity: var(--osb-fade); box-shadow: var(--osb-ring); outline: none }
+/* flat buttons: the canvas selection and connection toolbars (like the card menu next to them), icon buttons in the Bases menus and in Settings */
+:where(.canvas-selection-toolbar, .canvas-selection-palette, .canvas-edge-toolbar, .canvas-edge-popup) > :where(button),
+:where(.bases-toolbar-menu, #spage) :where(button.clickable-icon) {
+  background: none; color: var(--text-muted); border: 0; border-radius: var(--button-radius, 4px); font: inherit; font-size: 12px }
+:where(.canvas-selection-toolbar, .canvas-selection-palette, .canvas-edge-toolbar, .canvas-edge-popup) > :where(button:hover),
+:where(.bases-toolbar-menu, #spage) :where(button.clickable-icon:hover) {
+  background-color: var(--background-modifier-hover); color: var(--text-normal) }
+:where(.canvas-selection-toolbar, .canvas-selection-palette, .canvas-edge-toolbar, .canvas-edge-popup) > :where(button:focus-visible),
+:where(.bases-toolbar-menu, #spage) :where(button.clickable-icon:focus-visible) {
+  outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: -2px }
+/* text fields */
+:where(.bases-toolbar-menu :is(input:not([type="checkbox"]), textarea), .os-plugin-modal :is(input:is([type="text"], [type="search"], [type="number"], [type="password"]), textarea),
+  .canvas-edge-label-input, .canvas-edge-hex-input, .canvas-group-label-input, .cvm-pdf-page, .agc-hinput, .kc-idin, .kc-valin, .props-vrename,
+  .agenttcpport, .agenttcpbind, .agentfolders, .acs-prompt) {
+  background-color: var(--background-modifier-form-field, var(--bg-base)); color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border, var(--border)); border-radius: var(--input-radius, 4px); padding: 4px 8px; font: inherit; font-size: 13px }
+:where(.bases-toolbar-menu :is(input:not([type="checkbox"]), textarea), .os-plugin-modal :is(input:is([type="text"], [type="search"], [type="number"], [type="password"]), textarea),
+  .canvas-edge-label-input, .canvas-edge-hex-input, .canvas-group-label-input, .cvm-pdf-page, .agc-hinput, .kc-idin, .kc-valin, .props-vrename,
+  .agenttcpport, .agenttcpbind, .agentfolders, .acs-prompt):where(:focus) {
+  outline: none; border-color: var(--background-modifier-border-focus, var(--border-focus-ring)) }
+/* dropdowns: the PDF dialog's look (style.css .pdf-select) */
+:where(.bases-toolbar-menu select, .acs-sel) { -webkit-appearance: none; appearance: none; min-height: 26px; padding: 0 24px 0 8px; border: 0; border-radius: var(--input-radius, 4px);
+  background-color: var(--dropdown-background, var(--interactive-normal)); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+  box-shadow: var(--input-shadow, inset 0 0 0 1px var(--border)); color: var(--text-normal); font: inherit; font-size: 13px; cursor: pointer }
+:where(.bases-toolbar-menu select, .acs-sel):where(:focus-visible) { outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: 1px }
+/* checkboxes outside the note: the note's own look (style.css .lp / .preview input[type=checkbox]) without its text offsets */
+:where(.ldclip, .ssecclip, .ostpl-ack, .bases-toolbar-menu, .bases-table-cell, .bases-cards-line, .bases-list-property, .metadata-property) :where(input[type="checkbox"]:not(.lp *, .preview *)) {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; position: relative; flex-shrink: 0; margin: 0; padding: 0; vertical-align: -3px;
+  width: var(--checkbox-size, 14px); height: var(--checkbox-size, 14px); border: 1px solid var(--checkbox-border-color); border-radius: var(--checkbox-radius, 3px); background: none }
+:where(.ldclip, .ssecclip, .ostpl-ack, .bases-toolbar-menu, .bases-table-cell, .bases-cards-line, .bases-list-property, .metadata-property) :where(input[type="checkbox"]:checked:not(.lp *, .preview *)) {
+  background-color: var(--checkbox-color); border-color: var(--checkbox-color) }
+:where(.ldclip, .ssecclip, .ostpl-ack, .bases-toolbar-menu, .bases-table-cell, .bases-cards-line, .bases-list-property, .metadata-property) :where(input[type="checkbox"]:checked:not(.lp *, .preview *))::after {
+  content: ""; position: absolute; box-sizing: border-box; inset-inline-start: 32%; top: 6%; width: 36%; height: 70%; border: solid var(--checkbox-marker-color); border-width: 0 2px 2px 0; transform: rotate(45deg) }
+:where(.ldclip, .ssecclip, .ostpl-ack, .bases-toolbar-menu, .metadata-property) :where(input[type="checkbox"]:focus-visible:not(.lp *, .preview *)) {
+  outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: 1px }
