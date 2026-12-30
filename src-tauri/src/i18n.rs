@@ -862,7 +862,7 @@ mod tests {
         let mut bad = vec![];
         for lang in LANGS.iter().map(|l| l.0) {
             for (msg, comps) in PATHS {
-                let have = tr(lang, msg, &[]);
+                let have = tr(lang, msg, &[("name", "x")]); // cv-media-off names the file; a message without { $name } ignores it
                 let want = comps.iter().map(|c| tr(lang, c, &[])).collect::<Vec<_>>().join(" › ");
                 let want = if comps.len() == 1 { format!("{want} › ") } else { want };
                 if !have.contains(&want) {

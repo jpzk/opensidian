@@ -8,6 +8,9 @@
 //! title only calls preventDefault.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -81,6 +84,7 @@ fn ev(c: &javascriptcore::Context, js: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, DOM);
     for f in ["titleBox", "openTitleEdit", "titlePress", "onTitleRepress", "onTitleScroll", "closeTitleEdit", "onTitleKey",
               "onTitleBlur", "commitTitleEdit", "titleCheck", "onTitleInput"] {
