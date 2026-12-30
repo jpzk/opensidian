@@ -10048,7 +10048,18 @@ async function mdRun(it, e) {
   if (k === "qs") qsFocusEd();
   return v;
 }
+/* closed without a choice (Escape, a press beside it, the same hotkey again): the note that had the keyboard
+   has it again. Hiding the focused input leaves it with <body>, and what is typed next would go nowhere. */
+let mdFrom = null;                     // {g, t}: the note that had the keyboard when the modal opened
+function dismissModal() {
+  const f = mdFrom;
+  closeModal();
+  if (!f || fg() !== f.g || f.g.tabs[f.g.active] !== f.t || !isLp(f.t.mode)) return;
+  const cm = Ed.cm(f.g);
+  if (cm) cm.focus();
+}
 function openModal(kind, src) {
+  if (!modalKind) { const g = fg(), cm = g && Ed.cm(g); mdFrom = cm && cm.hasFocus ? { g, t: g.tabs[g.active] } : null; }
   mdEdSel = kind === "cp" ? edSelSnap() : null;   // BEFORE minput.focus() takes the selection
   modalKind = kind; mdSrc = src;
   $("minput").value = "";
@@ -10061,7 +10072,7 @@ function openModal(kind, src) {
 }
 function closeModal() {
   if (!modalKind) return;
-  modalKind = null;
+  modalKind = mdFrom = null;
   mdNew = "";
   if (PLG && qsModal) PLG.app.keymap.popScope(qsModal.scope);
   $("modal").hidden = true;
@@ -10273,9 +10284,9 @@ $("minput").onkeydown = async e => {
     if (e.shiftKey && mdNew) { const n = mdNew; closeModal(); await qsCreateNote(n); }
   }
 };
-$("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
+$("modal").onmousedown = e => { if (e.target === $("modal")) { e.preventDefault(); dismissModal(); } };
 async function cmdQuickSwitch() {
-  if (modalKind === "qs") return closeModal();
+  if (modalKind === "qs") return dismissModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
   try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
@@ -13812,7 +13823,7 @@ function cpItems() {
     })));
 }
 function cmdPalette() {
-  modalKind === "cp" ? closeModal() : openModal("cp", cpItems);
+  modalKind === "cp" ? dismissModal() : openModal("cp", cpItems);
 }
 
 /* m5 F2 rename: inline prompt over the focused note tab; the disk move and the
@@ -13970,7 +13981,7 @@ document.addEventListener("keydown", e => {
   if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords)
   if (e.key === "Escape") {
     if (menuEl) { closeMenu(); return; }   // bmmenu: Obsidian closes an open context menu on Escape (recon 15-escape.png); the guards above keep settings' own Escape (R14) first
-    if (modalKind) { closeModal(); return; }
+    if (modalKind) { dismissModal(); return; }
     if (!$("rnbox").hidden) { $("rnbox").hidden = true; updateTitle(); return; }
     /* R26.14 FROM THE NOTE. The bar's own two inputs close it in their own
        handlers (and put the caret on the match). But focus does not stay in the
