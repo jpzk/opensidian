@@ -17,7 +17,7 @@
 //! Frontend receives one tauri event `vault-changed` per tick with changes.
 use crate::index::{notes_of, Index};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
@@ -658,37 +658,53 @@ pub fn others_diff(prev: &Others, cur: &Others) -> FileChange {
         }
     }
     c.removed = prev.keys().filter(|p| !cur.contains_key(*p)).cloned().collect();
-    let key = |p: &str, m: &OtherMeta| (ext_of(p).to_ascii_lowercase(), *m);
-    let mut pairs = Vec::new();
-    for a in &c.added {
-        let ka = key(a, &cur[a]);
-        let olds: Vec<&String> = c.removed.iter().filter(|r| key(r, &prev[*r]) == ka).collect();
-        let twins = c.added.iter().filter(|o| key(o, &cur[*o]) == ka).count();
-        if olds.len() == 1 && twins == 1 {
-            pairs.push((olds[0].clone(), a.clone()));
-        }
+    if c.added.is_empty() || c.removed.is_empty() {
+        return c; // nothing to pair
     }
-    for (o, n) in &pairs {
-        c.removed.retain(|r| r != o);
-        c.added.retain(|a| a != n);
+    // #775: one pass per list. A folder of 20,000 images that moves is 20,000 of each, and
+    // this used to compare every added name with every other added and removed one
+    let key = |p: &str, m: &OtherMeta| (ext_of(p).to_ascii_lowercase(), *m);
+    let pairs: Vec<(String, String)> = {
+        let mut by: HashMap<_, (Vec<&String>, usize)> = HashMap::new();
+        for r in &c.removed {
+            by.entry(key(r, &prev[r])).or_default().0.push(r);
+        }
+        for a in &c.added {
+            by.entry(key(a, &cur[a])).or_default().1 += 1;
+        }
+        let old_of = |a: &String| match by.get(&key(a, &cur[a])) {
+            Some((olds, 1)) if olds.len() == 1 => Some((olds[0].clone(), a.clone())),
+            _ => None,
+        };
+        c.added.iter().filter_map(old_of).collect()
+    };
+    {
+        let olds: HashSet<&String> = pairs.iter().map(|(o, _)| o).collect();
+        let news: HashSet<&String> = pairs.iter().map(|(_, n)| n).collect();
+        c.removed.retain(|r| !olds.contains(r));
+        c.added.retain(|a| !news.contains(a));
     }
     c.renamed = pairs;
     c
 }
 
 /// one tick's non-note change for `root`, against the baseline this process
-/// keeps per vault root (the first call for a root seeds it silently)
-pub fn others_tick(root: &Path) -> FileChange {
+/// keeps per vault root (the first call for a root seeds it silently).
+/// #775: the index's image list (`list_images`: the explorer's image and PDF rows, embeds)
+/// follows the same walk before the UI hears of the change, so its refresh reads the new
+/// list. What the list learned and no change names (see Index::follow_files) is added to
+/// the change, or the UI would not refresh for it.
+pub fn others_tick(root: &Path, index: &std::sync::Mutex<Index>) -> FileChange {
     static BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, Others>> = std::sync::Mutex::new(BTreeMap::new());
     let mut cur = others(root);
     let mut b = BASE.lock().unwrap_or_else(|e| e.into_inner());
-    let c = match b.get(root) {
+    let vfs = crate::vaultfs::Vault::open(root).ok();
+    let alive = |p: &str| vfs.as_ref().and_then(|v| v.p_stat(Path::new(p)).ok()).filter(|s| s.kind == "file").map(|s| (s.mtime_ms, s.size));
+    let mut c = match b.get(root) {
         Some(prev) => {
             let mut c = others_diff(prev, &cur);
             // THE S1 GUARD for these files too: a removal is a claim about the disk
             // (a removed open .base empties its leaf), so a claimed one is stat'ed
-            let vfs = crate::vaultfs::Vault::open(root).ok();
-            let alive = |p: &str| vfs.as_ref().and_then(|v| v.p_stat(Path::new(p)).ok()).filter(|s| s.kind == "file").map(|s| (s.mtime_ms, s.size));
             let mut healed = Vec::new();
             for r in c.removed.iter().chain(c.renamed.iter().map(|(o, _)| o)) {
                 if let Some(m) = alive(r) {
@@ -718,6 +734,18 @@ pub fn others_tick(root: &Path) -> FileChange {
             FileChange::default()
         }
     };
+    let (joined, left) = match vfs {
+        Some(_) => index.lock().unwrap_or_else(|e| e.into_inner()).follow_files(cur.keys(), |p| alive(p).is_some()),
+        None => Default::default(), // the vault could not be opened: this walk says nothing about it
+    };
+    if !joined.is_empty() || !left.is_empty() {
+        let known: HashSet<String> = c.added.iter().chain(&c.removed).chain(c.renamed.iter().flat_map(|(o, n)| [o, n])).cloned().collect();
+        let news = |l: Vec<String>| l.into_iter().filter(|p| !known.contains(p)).collect::<Vec<_>>();
+        c.added.extend(news(joined));
+        c.removed.extend(news(left));
+        c.added.sort();
+        c.removed.sort();
+    }
     b.insert(root.to_path_buf(), cur);
     c
 }
@@ -1276,6 +1304,17 @@ mod tests {
         // a different extension is never the same file
         let c = others_diff(&o(&[("x.base", 1, 10)]), &o(&[("x.png", 1, 10)]));
         assert!(c.renamed.is_empty() && c.added == ["x.png"] && c.removed == ["x.base"]);
+        // a pair next to files that do not pair keeps both lists in order (#775)
+        let c = others_diff(&o(&[("a.png", 1, 1), ("b.png", 2, 2), ("c.png", 3, 3)]), &o(&[("d.png", 4, 4), ("e.png", 2, 2), ("f.png", 5, 5)]));
+        assert_eq!(c.renamed, vec![("b.png".to_string(), "e.png".to_string())]);
+        assert!(c.added == ["d.png", "f.png"] && c.removed == ["a.png", "c.png"], "{c:?}");
+        // #775: a folder of 20,000 images that moves is one pass, not 20,000 x 20,000 compares
+        let many = |d: &str| -> Others { (0..20_000).map(|i| (format!("{d}/{i:05}.png"), (i, 9))).collect() };
+        let (prev, cur) = (many("old"), many("new"));
+        let t = std::time::Instant::now();
+        let c = others_diff(&prev, &cur);
+        assert!(c.renamed.len() == 20_000 && c.added.is_empty() && c.removed.is_empty());
+        assert!(t.elapsed() < Duration::from_secs(10), "20,000 moved files took {:?}", t.elapsed());
         // notes are not listed at all; a dot folder neither
         let root = tmp("others");
         fs::write(root.join("n.md"), "x").unwrap();

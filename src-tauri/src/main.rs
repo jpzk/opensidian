@@ -11041,9 +11041,10 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         _ => watcher::Change::default(),
     };
     // Bases P2 (§4.5): .base files and every other non-note file, stat only,
-    // on the same walk ticks (the gate fires for any non-dot name)
+    // on the same walk ticks (the gate fires for any non-dot name). The index's
+    // image list follows them (#775)
     let mut change = change;
-    change.files = span_timed!("watcher_others", watcher::others_tick(&root));
+    change.files = span_timed!("watcher_others", watcher::others_tick(&root, &v.index));
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
     // The store opens with the vault, not with the first note: its load prune
@@ -20815,6 +20816,60 @@ mod vaultbleed_tests {
         let ch2 = watch_tick(&v, &mut prev);
         assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
         let _ = (fs::remove_dir_all(&a), fs::remove_file(&out));
+    }
+
+    /* #775: an exported PDF, or an image / PDF another program puts into the vault, removes
+       or renames, is in the list the explorer reads (list_images) when the tick reports the
+       change, not only after a restart. The list always equals a fresh Index::build. */
+    #[test]
+    fn image_list_follows_files_changed_outside() {
+        let a = mk("imgfollow", &[("A", "a\n")]);
+        fs::write(a.join("start.png"), b"x").unwrap();
+        let v = vault_at(&a);
+        let images = |v: &Arc<Vault>| v.index.lock().unwrap().images().to_vec();
+        // another program writes one after the start scan, before the first tick
+        fs::write(a.join("early.pdf"), b"x").unwrap();
+        let mut prev = None;
+        let ch = watch_tick(&v, &mut prev);
+        assert_eq!(ch.files.added, ["early.pdf"], "the first tick reports it: {ch:?}");
+        assert_eq!(images(&v), ["early.pdf", "start.png"]);
+        let mut tick = |want: &[&str], what: &str| {
+            // the walk gate needs its inotify event drained; retry a few ticks
+            let mut c = watcher::Change::default();
+            for _ in 0..40 {
+                c = watch_tick(&v, &mut prev);
+                if !c.is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            assert_eq!(images(&v), want, "{what}: {c:?}");
+            assert_eq!(images(&v), Index::build(&a).images(), "{what}: not the list of a restart");
+            assert!(watch_tick(&v, &mut prev).is_empty(), "{what}: a steady tick reports nothing");
+            c
+        };
+        // the export's own write (export_pdf_core)
+        vaultfs::Vault::open(&a).unwrap().write_atomic(Path::new("Export.pdf"), b"%PDF-", false).unwrap();
+        let c = tick(&["Export.pdf", "early.pdf", "start.png"], "exported PDF");
+        assert_eq!(c.files.added, ["Export.pdf"]);
+        fs::create_dir_all(a.join("sub")).unwrap();
+        fs::write(a.join("sub/new.JPG"), b"jpg").unwrap();
+        fs::write(a.join("data.csv"), b"1").unwrap();
+        tick(&["Export.pdf", "early.pdf", "start.png", "sub/new.JPG"], "added");
+        fs::rename(a.join("start.png"), a.join("renamed.png")).unwrap();
+        tick(&["Export.pdf", "early.pdf", "renamed.png", "sub/new.JPG"], "renamed");
+        fs::rename(a.join("sub"), a.join("moved")).unwrap();
+        tick(&["Export.pdf", "early.pdf", "moved/new.JPG", "renamed.png"], "folder renamed");
+        fs::remove_file(a.join("early.pdf")).unwrap();
+        fs::remove_dir_all(a.join("moved")).unwrap();
+        tick(&["Export.pdf", "renamed.png"], "removed");
+        // pasted here (the index knows it), deleted outside before any walk saw it
+        fs::write(a.join("pasted.png"), b"x").unwrap();
+        v.index.lock().unwrap().add_image("pasted.png");
+        fs::remove_file(a.join("pasted.png")).unwrap();
+        let c = tick(&["Export.pdf", "renamed.png"], "pasted, then deleted outside");
+        assert_eq!(c.files.removed, ["pasted.png"], "the UI has to refresh for it: {c:?}");
+        let _ = fs::remove_dir_all(&a);
     }
 
     /* Bases P2 baseslive folder-move (g1-r3f: L2 -> L back produced no vault-changed, [vc:5] frozen):
