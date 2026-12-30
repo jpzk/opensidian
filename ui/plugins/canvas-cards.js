@@ -89,7 +89,7 @@
   }
   function mediaRevoke(cc) {
     if (cc) clearTimeout(cc.t);
-    if (cc && cc.io) { cc.io.disconnect(); cc.io = null; }
+    if (cc && cc.io) { cc.io(); cc.io = null; }
     if (cc && cc.blob) { URL.revokeObjectURL(cc.blob); MEDIA.live.delete(cc.blob); cc.blob = ""; }
   }
   // af-fix 1a / #196: pageEval says which CSP header THIS page got (fixed at load). Both headers carry
@@ -122,7 +122,7 @@
     const go = play => {
       if (cc.state) return;
       cc.state = "loading";
-      if (cc.io) { cc.io.disconnect(); cc.io = null; }
+      if (cc.io) { cc.io(); cc.io = null; }
       clearTimeout(cc.t);
       mediaBlob(p).then(u => {
         if (node._cc !== cc || !m.isConnected) { URL.revokeObjectURL(u); return; }
@@ -153,13 +153,12 @@
         return;
       }
       if (typeof IntersectionObserver !== "function") return;
-      if (cc.io) cc.io.disconnect();
-      cc.io = new IntersectionObserver(en => {
+      if (cc.io) cc.io();
+      cc.io = Cur.watch(m, en => {
         const e = en[en.length - 1];
         clearTimeout(cc.t);
         if (e.isIntersecting && m.getClientRects().length) cc.t = setTimeout(go, MEDIA_DWELL);
       });
-      cc.io.observe(m);
     }
     mediaTrusted().then(ok => {
       if (node._cc !== cc || !m.isConnected) return;

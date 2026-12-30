@@ -166,3 +166,52 @@ fn every_member_of_cur_and_popout_that_is_used_exists() {
     assert!(seen > 300, "only {seen} uses found: the scan is broken");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// the app page's frames and "is it on the screen" while pop-outs exist (ui/curdoc.js)
+const FRAMES: &str = r#"
+var log = [];
+function mkWin(name) { var h = {}, q = [], n = 0, d = { hidden: false, addEventListener: function (t, f) { h[t] = f; }, removeEventListener: function () {} };
+  var w = { name: name, closed: false, document: d, addEventListener: function () {}, removeEventListener: function () {},
+    requestAnimationFrame: function (f) { n++; q.push([n, f]); return n; }, cancelAnimationFrame: function (i) { q = q.filter(function (x) { return x[0] !== i; }); },
+    IntersectionObserver: function (f) { this.observe = function (e) { log.push(name + '+' + e.id); }; this.disconnect = function () { log.push(name + '-'); }; },
+    hide: function (v) { d.hidden = v; if (h.visibilitychange) h.visibilitychange(); }, frame: function () { var o = q; q = []; o.forEach(function (x) { x[1](5); }); return o.length; } };
+  d.defaultView = w; return w; }
+var performance = { now: function () { return 777; } }, setTimeout = function () { return 0; };
+var M = mkWin('main'), P1 = mkWin('p1'), P2 = mkWin('p2');
+for (var k of ['requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver']) window[k] = M[k];
+document = M.document; document.defaultView = window; M.document.getElementById = function () { return null; };
+var native = window.requestAnimationFrame; 0
+"#;
+
+#[test]
+fn a_hidden_main_window_does_not_stop_the_frames_of_a_popout() {
+    let c = ctx();
+    ev(&c, FRAMES);
+    for (js, want) in [
+        ("var a = requestAnimationFrame(function () { log.push('early'); }); Cur.join(P1); String(window.requestAnimationFrame !== native)", "true"),
+        ("cancelAnimationFrame(a); String(M.frame())", "0"),                                                      // asked before the first pop-out, cancelled after
+        ("requestAnimationFrame(function (t) { log.push('a' + t); }); [P1.frame(), M.frame(), log].join()", "0,1,a5"),
+        ("log = []; requestAnimationFrame(function (t) { log.push('b' + t); }); M.hide(true); [M.frame(), P1.frame(), log].join()", "0,1,b777"),   // one that waited moves on, once
+        ("log = []; var i = requestAnimationFrame(function () { log.push('no'); }); cancelAnimationFrame(i); [P1.frame(), log.length].join()", "0,0"),
+        ("Cur.join(P2); requestAnimationFrame(function () { log.push('c'); }); P1.hide(true); [P1.frame(), P2.frame(), log].join()", "0,1,c"),
+        ("log = []; requestAnimationFrame(function () { log.push('d'); }); P2.closed = true; Cur.leave(P2); P1.hide(false); [P2.frame(), P1.frame(), log].join()", "0,1,d"),   // its window went
+        ("log = []; requestAnimationFrame(function () { log.push('e'); }); M.hide(false); [P1.frame(), M.frame(), log].join()", "0,1,e"),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+}
+
+#[test]
+fn what_is_on_the_screen_is_asked_of_the_window_it_is_in() {
+    let c = ctx();
+    ev(&c, FRAMES);
+    for (js, want) in [
+        ("Cur.join(P1); var el = { id: 'x', ownerDocument: P1.document }, off = Cur.watch(el, function () {}); 0", "0"),
+        ("String(log)", "p1+x"),
+        ("log = []; Cur.tell('tabs', null); String(log)", ""),                       // the same window: nothing is made again
+        ("el.ownerDocument = document; Cur.tell('tabs', null); String(log)", "p1-,main+x"),
+        ("log = []; off(); el.ownerDocument = P1.document; Cur.tell('tabs', null); String(log)", "main-"),
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+}

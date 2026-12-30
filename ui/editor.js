@@ -883,7 +883,7 @@ const Ed = {
       const a = s.querySelector("audio");
       if (!s.isConnected) {
         URL.revokeObjectURL(u); A.live.delete(u);
-        if (s._io) { s._io.disconnect(); s._io = null; }
+        if (s._io) { s._io(); s._io = null; }
       } else if (s._io && !s._vis && s._hid && now - s._hid > Ed.AUDIO_IDLE && (!a || a.paused)) {
         URL.revokeObjectURL(u); A.live.delete(u);
         if (a) { a.removeAttribute("src"); a.load(); }
@@ -938,11 +938,10 @@ const Ed = {
     const observe = load => {
       if (typeof IntersectionObserver !== "function") { if (load) setTimeout(go, 0); return; }
       // kept for the embed's life: _vis/_hid feed audioSweep's off-screen revoke; trusted: back on screen -> go() reloads
-      s._io = new IntersectionObserver(en => {
+      s._io = Cur.watch(s, en => {
         const e = en[en.length - 1]; s._vis = e.isIntersecting;
         if (e.isIntersecting) { if (load) setTimeout(go, 150); } else s._hid = Date.now();
       });
-      s._io.observe(s);
     };
     Ed.audioTrusted().then(ok => {
       if (ok) {

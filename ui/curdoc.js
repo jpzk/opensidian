@@ -10,6 +10,7 @@
      Cur.isEl(x) / Cur.isNode(x)                             instanceof is false for a node of another window
      Cur.rank(w)                                             which window was used last: the higher number
      Cur.quiet()                                             resolves once no key is on its way any more
+     Cur.watch(el, fn)                                       el comes on or goes off the screen, in any window
 
    A plugin's own listeners are NOT copied: as in stock, a plugin registers on a new window itself
    (workspace "window-open"), and a copy would call it twice.
@@ -37,10 +38,33 @@ const Cur = (() => {
   const box = w => w.document.querySelector(".app-container") || w.document.body;
   const home = el => { const p = homes.get(el); if (p) { homes.delete(el); p.replaceWith(el); } };
 
+  /* A minimized main window paints no frames, and everything here waits for the main window's frames: the look of a
+     pop-out, its graph, its lists. So while the main window is hidden and a pop-out is not, a frame is asked of the
+     pop-out, and one that already waits goes there too. From the first pop-out on; without one nothing is replaced. */
+  const wait = new Map();                          // our id -> { f, w: the window asked, n: its id }
+  let own = null, drop = null, last = 1e9;         // the main window's own two functions; our ids never meet its ids
+  const ask = (id, q) => {
+    const w = document.hidden ? wins.find(x => !x.closed && !x.document.hidden) : null;
+    const run = t => { if (wait.get(id) !== q || q.w !== (w || window)) return; wait.delete(id); q.f(w ? performance.now() : t); };   // a pop-out's clock starts when it opened
+    q.w = w || window;
+    q.n = w ? w.requestAnimationFrame(run) : own(run);
+  };
+  const undo = q => { try { if (q.w === window) drop(q.n); else q.w.cancelAnimationFrame(q.n); } catch (_) {} };   // reason: its window may be gone
+  const again = () => { for (const [id, q] of [...wait]) { undo(q); ask(id, q); } };
+  const frames = () => {
+    if (own) return;
+    own = window.requestAnimationFrame.bind(window); drop = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = f => { const id = ++last, q = { f }; wait.set(id, q); ask(id, q); return id; };
+    window.cancelAnimationFrame = id => { const q = wait.get(id); if (!q) return drop(id); wait.delete(id); undo(q); };
+    document.addEventListener("visibilitychange", again);
+  };
+  const eyes = new WeakMap(), looked = new Set();  // C.watch: element -> look again; the elements, weakly
+  const look = () => { for (const r of [...looked]) { const el = r.deref(), f = el && eyes.get(el); if (f) f(); else looked.delete(r); } };
+
   const C = {
     moved: [],                                     // f(): the user went to another window of the app
     seen: [],                                      // f(what, rec): "open" | "close" a pop-out (ui/popout.js record), "tabs" = tabs changed window
-    tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } },
+    tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } look(); },
     rank: w => used.get(w) || 0,
     /* The browser process hands us one key at a time, the next one when we are done with the last. A close request
        does not queue behind them: it can arrive while keys the user pressed BEFORE it still wait there. So a close
@@ -80,6 +104,22 @@ const Cur = (() => {
       box(C.win).appendChild(el);
     },
 
+    /* fn(entries) when el comes on or goes off the screen, in whichever window it is. An observer without a root sees only
+       the window it was made by, so it is made again when a tab has gone to another window. -> disconnect */
+    watch(el, fn) {
+      let win = null, io = null;
+      const arm = () => {
+        const w = el.ownerDocument.defaultView || window;
+        if (w === win) return;
+        if (io) io.disconnect();
+        win = w; io = new w.IntersectionObserver(fn); io.observe(el);
+      };
+      eyes.set(el, arm); looked.add(new WeakRef(el));
+      const now = () => { if (eyes.get(el) === arm) arm(); };
+      Promise.resolve().then(now); setTimeout(now, 300);   // an editor or a view is built first and put into its window after
+      return () => { if (eyes.get(el) === arm) eyes.delete(el); if (io) io.disconnect(); win = null; io = null; };
+    },
+
     /* the user is in window w now */
     to(w) {
       if (w !== window && !wins.includes(w)) return;
@@ -101,6 +141,7 @@ const Cur = (() => {
       C.track(w);                                  // first: every other listener finds Cur already right
       wins.push(w);
       for (const r of reg) at(r.win, w).addEventListener(r.type, r.fn, r.opt);
+      frames(); w.document.addEventListener("visibilitychange", again);
     },
     wins: () => wins.filter(w => !w.closed),       // the pop-outs' window objects
     /* w is about to go: the app's own overlays return to index.html, or they would die with it */
@@ -111,6 +152,7 @@ const Cur = (() => {
       if (cur === w) { C.to(window); cur = null; }           // null also when w is closed already (to() then sees no change)
       wins.splice(i, 1);
       for (const r of reg) { try { at(r.win, w).removeEventListener(r.type, r.fn, r.opt); } catch (_) {} }
+      again();                                     // a frame asked of it would never come
     },
   };
   return C;
