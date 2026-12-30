@@ -6607,6 +6607,7 @@ function tabBmWhy(tab) {                     // -> null (bookmarkable) or {code,
   return null;
 }
 function tabDragStart(e, g, i) {
+  if (e.button === 2) e.preventDefault();    // the menu comes, the keyboard stays in the note: keys pressed just before arrive after this press and went nowhere
   if (e.button !== 0 || e.target.closest(".x")) return;
   const sx = e.clientX, sy = e.clientY;
   let ghost = null, target = null, hl = null, zones = null, raf = 0, last = null, rsR = null;
