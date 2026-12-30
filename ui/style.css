@@ -1208,6 +1208,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
           color: var(--status-bar-text-color, var(--text-chrome-muted)); z-index: var(--layer-status-bar, 5); pointer-events: none }
 .status > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .status[hidden] { display: none }
+.is-popout-window .status { display: none }   /* #763: stock shows no status bar in a pop-out */
 
 /* vault picker = #577 INTRO SCREEN: it fills the window (no card, no backdrop: #picker IS the screen and
    tracks every resize through inset:0). NO THEMES: its colours are OUR base light/dark tokens written out
