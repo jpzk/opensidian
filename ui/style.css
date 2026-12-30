@@ -1406,6 +1406,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .graph-controls .gf-btn svg { width: var(--icon-size, 18px); height: var(--icon-size, 18px); stroke-width: var(--icon-stroke, 1.75px); display: block }
 .graph-controls .mod-open { display: none }
 .graph-controls.is-close { width: 44px; padding: 6px 0 }
+/* #729: closed, the card is a flat tile around its gear: no hairline, no shadow. The fill stays (stock, #327). Transparent border: the gear keeps its place */
+.graph-controls.is-close { border-color: transparent; box-shadow: none }
 .graph-controls.is-close .gf-btns, .graph-controls.is-close .graph-control-section { display: none }
 .graph-controls.is-close .mod-open { display: block; width: 30px; padding: 4px 6px; margin: 0 auto }
 .graph-controls .gf-head { display: flex; align-items: center; gap: 4px; padding: 4px 12px; cursor: pointer; user-select: none }
@@ -2116,9 +2118,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   content: attr(data-title);
   margin-top: 0; margin-bottom: var(--inline-title-margin-bottom, 0.5em); user-select: none;
 }
-/* issue #142 (operator 2026-11-16): the live-preview title band is a DOUBLE-click target — a single press
-   opens nothing — so it shows the pointer, not the I-beam. The reading view's title opens nothing at all
-   and keeps the reading view's arrow (rvcursor). The open .titleedit is the caret surface (cursor: text). */
+/* The live-preview title band shows the pointer (issue #142, operator 2026-11-16); one click opens its editor (#624).
+   The reading view's title opens nothing at all and keeps the reading view's arrow (rvcursor). The open .titleedit
+   is the caret surface (cursor: text). */
 .lp[data-title]::before { cursor: pointer }
 .preview[data-title]::before { cursor: default }
 /* R34.15 (R32.4 restated as a NUMERIC condition) — HOW THE TITLE BECOMES
