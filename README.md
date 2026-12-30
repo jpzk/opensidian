@@ -19,7 +19,7 @@ Download one from the [1.0.1 release](https://github.com/jpzk/opensidian/release
 
 | Download | Choose it if | Tested on |
 |---|---|---|
-| [slim AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64-slim.AppImage) | you want the smallest file and have WebKitGTK 4.1 | Fedora 44 (`sudo dnf install webkit2gtk4.1`), Ubuntu 26.04 LTS (`sudo apt install libwebkit2gtk-4.1-0`) |
+| [slim AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64-slim.AppImage) | you want the smallest file and have WebKitGTK 4.1 | Fedora 44 (`sudo dnf install webkit2gtk4.1`), Ubuntu 26.04 LTS, Debian 13 after 1.0.1 (`sudo apt install libwebkit2gtk-4.1-0`) |
 | [portable AppImage](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64-portable.AppImage) | you want nothing to install: WebKit is bundled (needs only the X11/GL/font libraries every desktop has) | Fedora 44, Ubuntu 26.04 LTS |
 | [Flatpak](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64.flatpak) | you want it sandboxed; pulls the GNOME 49 runtime from Flathub on first install | Fedora 44, Ubuntu 26.04 LTS (`flatpak` package installed) |
 | [RPM](https://github.com/jpzk/opensidian/releases/download/v1.0.1/opensidian-1.0.1-x86_64.rpm) | you run Fedora and want a system package with a menu entry and icon; dnf pulls WebKitGTK 4.1 for you | Fedora 44 (see the RPM note below) |

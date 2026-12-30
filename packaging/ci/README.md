@@ -24,6 +24,14 @@ above the limit. It runs in `appimage-build.sh` (binary 2.41, portable AppDir 2.
 `glibc-floor` job of `linux.yml`; the deb and rpm stages refuse any other binary (sha256).
 `STAGE=binary bash packaging/ci/appimage-build.sh . test` builds and checks only the binary.
 
+`deb-depends-check.sh <Depends file> <binary>` (called by `deb-build.sh`): only minimum versions (`>=`) in Depends,
+and a libc6 minimum that is not lower than what the binary needs. `glibc-counter-test.sh` (dispatched `linux.yml`
+runs): the published 1.0.1 deb must install on Debian 13, fail there with `GLIBC_2.43`, and be rejected by
+`glibc-floor.sh`. These failures are expected and count as a pass; the step is red when they do not happen.
+
+The SBOM is made in the Fedora container (its rpm database is what the portable bundles). It also records where the
+binary was compiled: `opensidian:binary:build-base` (Debian image digest + snapshot) and `opensidian:binary:sha256`.
+
 ## Portable build env (job `appimage`)
 - `appimage-build.sh <tree> <ver>` — entry point (also usable on a box with podman).
 - `fedora-env.sh` — the environment, shared with `linux-test.sh` (linux.yml PR tests):
@@ -64,7 +72,8 @@ above the limit. It runs in `appimage-build.sh` (binary 2.41, portable AppDir 2.
   installed from a floating repo except `apt-get install ./<deb>` on stock ubuntu-26.04,
   which is the point of that test. The rpm goes in with plain `rpm -i` (no dnf): its
   Requires must be met by the pinned set. Gates: portable AppImage on ubuntu-26.04 and
-  Fedora 44, deb on ubuntu-26.04 and Debian 13, rpm on Fedora 44 (installed binary sha256 == AppImage
+  Fedora 44, deb on ubuntu-26.04 and Debian 13, slim AppImage on Debian 13 (fresh container with only
+  `libwebkit2gtk-4.1-0`), rpm on Fedora 44 (installed binary sha256 == AppImage
   binary). Info only: ubuntu-24.04, debian-12 (glibc floor, digest-pinned image).
 - `mcp-smoke.sh [binary]`: agent access end to end on a debug or release binary (Xvfb,
   xdotool, python3; temp HOME). PASS iff the first-connect dialog is answered, tools/list

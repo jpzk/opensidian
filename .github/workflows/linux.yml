@@ -17,6 +17,7 @@
 #                 the container's tarball check derives from). Logs are uploaded as an artifact.
 #   glibc-floor   both arches (#668): the release binary compiled with appimage-build.sh step 1 (Debian 13
 #                 container) needs at most glibc 2.41, plus the red fixtures of glibc-floor.sh.
+#                 Dispatched runs also do the counter-test (glibc-counter-test.sh): the published 1.0.1 deb must fail.
 #   supply-chain  .github/workflows/supply-chain.yml via workflow_call, on workflow_dispatch only (a PR
 #                 head tested with pr=<n>): pin-check, cargo audit / deny / vet, vendored JS CVE, glib
 #                 vendor check, VEX check, gate self-tests. On push supply-chain.yml runs by itself.
@@ -187,12 +188,20 @@ jobs:
           [ "$(uname -m)" = "$ARCH" ] || { echo "runner is $(uname -m), matrix says $ARCH"; exit 1; }
           bash packaging/ci/appimage-build.sh "$GITHUB_WORKSPACE" floorcheck 2>&1 | tee "$RUNNER_TEMP/binary-build.log"
           { echo "### glibc floor of the release binary, $ARCH"; grep -E '^glibc floor:|^needed libraries:|^RESULT:|binary sha256' "$RUNNER_TEMP/binary-build.log"; } >> "$GITHUB_STEP_SUMMARY"
+      # both failures of the published 1.0.1 deb are expected; the step is red when they do NOT happen
+      - name: counter-test (the published 1.0.1 deb fails on Debian 13, glibc-floor.sh rejects it)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          bash packaging/ci/glibc-counter-test.sh "$RUNNER_TEMP"
+          { echo "### counter-test, 1.0.1 deb on Debian 13, $(uname -m)"; grep -E '^PRETTY_NAME|GLIBC_2.43|^START|^RESULT' "$RUNNER_TEMP/glibc-counter-test.log"; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: glibc-floor-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/binary-build.log
+            ${{ runner.temp }}/glibc-counter-test.log
             dist/binary-pkgset-floorcheck-${{ matrix.arch }}.tsv
             dist/apt-${{ matrix.arch }}.log
           if-no-files-found: warn

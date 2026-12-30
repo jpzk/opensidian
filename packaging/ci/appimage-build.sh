@@ -131,7 +131,7 @@ if [ -n "$SBOM_TAG" ]; then
   SBOM_COMMIT=$(git -C "$T" rev-parse HEAD) SBOM_EPOCH=$(git -C "$T" log -1 --format=%ct)
   SBOM_DIRTY=false; [ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || SBOM_DIRTY=true
 fi
-podman run --rm --network=host -e BIN_SHA="$BIN_SHA" -e GLIBC_MAX="$GLIBC_MAX" -e PORTABLE_GLIBC_MAX="$PORTABLE_GLIBC_MAX" -e SBOM_TAG="$SBOM_TAG" -e SBOM_COMMIT="$SBOM_COMMIT" -e SBOM_DIRTY="$SBOM_DIRTY" -e SBOM_EPOCH="$SBOM_EPOCH" -e SBOM_PKGS="$SBOM_PKGS" -e V="$V" -e ARCH="$ARCH" -e TGT="$TGT" -e RUST="$RUST" -e PKGS="$PKGS" -e IMGREF="$IMG" \
+podman run --rm --network=host -e BIN_SHA="$BIN_SHA" -e SBOM_BINARY_BASE="$DEB_IMG snapshot $DEB_SNAP" -e GLIBC_MAX="$GLIBC_MAX" -e PORTABLE_GLIBC_MAX="$PORTABLE_GLIBC_MAX" -e SBOM_TAG="$SBOM_TAG" -e SBOM_COMMIT="$SBOM_COMMIT" -e SBOM_DIRTY="$SBOM_DIRTY" -e SBOM_EPOCH="$SBOM_EPOCH" -e SBOM_PKGS="$SBOM_PKGS" -e V="$V" -e ARCH="$ARCH" -e TGT="$TGT" -e RUST="$RUST" -e PKGS="$PKGS" -e IMGREF="$IMG" \
   -v "$RPMS":/rpms:ro -v "$T":/w -v "$RT":/rust.tar.xz:ro -v "$TOOL":/appimagetool:ro -v "$CARGO_CACHE":/cargo-home -w /w "$IMG" bash -euo pipefail -c '
   say(){ echo "[$(date +%H:%M:%S)] [appimage/fc44] $*"; }
   say "$(cat /etc/fedora-release)"
@@ -168,7 +168,7 @@ podman run --rm --network=host -e BIN_SHA="$BIN_SHA" -e GLIBC_MAX="$GLIBC_MAX" -
   if [ -n "$SBOM_TAG" ]; then
     say "SBOM: sbom-local.sh --release in the build container ($SBOM_TAG, $ARCH, commit $SBOM_COMMIT dirty=$SBOM_DIRTY)"
     rm -rf /w/dist/sbom
-    SBOM_COMMIT="$SBOM_COMMIT" SBOM_DIRTY="$SBOM_DIRTY" SOURCE_DATE_EPOCH="$SBOM_EPOCH" \
+    SBOM_COMMIT="$SBOM_COMMIT" SBOM_DIRTY="$SBOM_DIRTY" SOURCE_DATE_EPOCH="$SBOM_EPOCH" SBOM_BINARY_BASE="$SBOM_BINARY_BASE" \
       bash scripts/supply-chain/sbom-local.sh --release --webkit native -o /w/dist/sbom -v "$V" -t "$SBOM_TAG" --arch "$ARCH" \
         --bin /w/src-tauri/target/release/opensidian --pkgset "$O"
     ls -l /w/dist/sbom; cat /w/dist/sbom/opensidian-$V-$ARCH.cdx.json.sha256

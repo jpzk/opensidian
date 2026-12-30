@@ -165,9 +165,10 @@ jobs:
           ls dist/opensidian-$V-$ARCH-slim.AppImage dist/opensidian-$V-$ARCH-portable.AppImage
           S=dist/sbom/opensidian-$V-$ARCH.cdx.json
           (cd dist/sbom && sha256sum -c opensidian-$V-$ARCH.cdx.json.sha256)
-          jq -e --arg tag "$SBOM_TAG" '(.metadata.properties | map({key: .name, value: .value}) | from_entries) as $p
+          jq -e --arg tag "$SBOM_TAG" --arg bin "$(sha256sum out/bin/opensidian | cut -d" " -f1)" '(.metadata.properties | map({key: .name, value: .value}) | from_entries) as $p
             | $p["opensidian:sbom-local:skipped"] == "" and $p["opensidian:sbom-local:release"] == "true"
-            and .metadata.component.purl == "pkg:github/jpzk/opensidian@\($tag)"' "$S" >/dev/null
+            and .metadata.component.purl == "pkg:github/jpzk/opensidian@\($tag)"
+            and $p["opensidian:binary:sha256"] == $bin and ($p["opensidian:binary:build-base"] | startswith("docker.io/library/debian@sha256:"))' "$S" >/dev/null
           {
             echo "### SBOM $ARCH (in the build container)"
             echo "components $(jq '.components | length' "$S"), without licenses $(jq '[.components[] | select((.licenses // []) | length == 0)] | length' "$S"), sha256 $(cut -d' ' -f1 "$S.sha256")"
@@ -317,6 +318,7 @@ jobs:
   # as rpm-build.sh), each /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X
   # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
   # debian-13 (#668): `apt-get install ./<deb>` in the pinned Debian 13 container, then the launch.
+  # Then the slim AppImage in a second, fresh one that has only libwebkit2gtk-4.1-0.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
   smoke:
     name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
@@ -360,6 +362,11 @@ jobs:
         if: ${{ matrix.target == 'ubuntu-26.04' || matrix.target == 'debian-13' }}
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}.deb
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ matrix.target == 'debian-13' }}
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}-slim.AppImage
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ matrix.target == 'fedora-44' }}
@@ -448,11 +455,12 @@ jobs:
           chmod +x "$P"; echo "binary sha256 $B"; sha256sum "$P"
           PKG=''
           case "$TARGET" in ubuntu-26.04|debian-13) PKG=dist/opensidian-$V-$ARCH.deb;; esac
+          SLIM=''; if [ "$TARGET" = debian-13 ]; then SLIM=dist/opensidian-$V-$ARCH-slim.AppImage; chmod +x "$SLIM"; sha256sum "$SLIM"; fi
           [ "$TARGET" = fedora-44 ] && PKG=dist/opensidian-$V-$ARCH.rpm
-          rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG || rc=$?
+          rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG $SLIM || rc=$?
           {
             echo "### launch smoke $TARGET $ARCH (gate ${{ matrix.gate }})"
-            for f in dist/smoke-portable.log dist/smoke-installed.log; do [ -s "$f" ] || continue
+            for f in dist/smoke-portable.log dist/smoke-installed.log dist/smoke-slim.log; do [ -s "$f" ] || continue
               echo "- ${f#dist/smoke-}: $(grep -m1 PRETTY_NAME "$f" || true) $(grep -m1 'glibc:' "$f" || true) -> $(tail -n1 "$f")"; done
           } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
