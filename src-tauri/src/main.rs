@@ -7955,6 +7955,18 @@ fn popout_win(
     }
 }
 
+/// the window the user's action went to gets the keyboard: a note dropped in another window, the search box of
+/// the main window asked for from a pop-out. Only between our own windows (popout::may_front).
+#[tauri::command]
+fn popout_front(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    use tauri::Manager;
+    let ours = app.webview_windows().into_values().any(|w| w.is_focused().unwrap_or(false));
+    if !popout::may_front(&label, ours) {
+        return Err(format!("{label} is not brought forward (one of our windows has the keyboard: {ours})"));
+    }
+    app.get_webview_window(&label).ok_or("no such window")?.set_focus().map_err(|e| e.to_string())
+}
+
 /// the UI saved a pop-out's notes and took its panes down: the window may go
 #[tauri::command]
 fn popout_close(app: tauri::AppHandle, label: String) -> Result<(), String> {
@@ -13003,7 +13015,7 @@ fn main() {
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
-            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close, popout_win,
+            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close, popout_front, popout_win,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets

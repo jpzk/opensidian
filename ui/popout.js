@@ -183,7 +183,11 @@ const Popout = {
     });
   },
   winOf: g => g.pane.ownerDocument.defaultView || window,
-  front(g) { inv("popout_front", { label: g.pop || "main" }).catch(() => {}); },   // the user's hand is in that window now
+  front(g) { Popout.raise(g.pop || "main"); },    // the user's hand is in that window now
+  raise(label) { inv("popout_front", { label }).catch(e => console.warn("[popout] front:", e)); },
+  /* something of the main window alone is about to take the keyboard (the search box). Without this its caret blinks
+     there while the pop-out still gets the keys: the search text would be typed into the note. */
+  home() { if (Cur.win !== window) { Cur.to(window); Popout.raise("main"); } },
 
   /* a note that arrived in another window has the keyboard: what is typed next goes into it. Stock 1.15.0 does so
      for a copy, a link and a new leaf; after a MOVE it leaves the focus on <body> and drops the keys, we do not.

@@ -29,6 +29,12 @@ pub fn is_popout(label: &str) -> bool {
     label.starts_with(PREFIX)
 }
 
+/// may window `label` take the keyboard? Only the app window and pop-outs, and only while one of our own
+/// windows has it (`ours`): the app never pulls the keyboard out of another program.
+pub fn may_front(label: &str, ours: bool) -> bool {
+    ours && (label == "main" || is_popout(label))
+}
+
 /// a webview that may call no command at all
 pub fn refuses_ipc(label: &str) -> bool {
     is_popout(label)
@@ -124,6 +130,28 @@ pub static GATE: Mutex<Gate> = Mutex::new(Gate::new());
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keyboard_moves_only_between_our_own_windows() {
+        assert!(may_front("main", true) && may_front("popout-1", true));
+        assert!(!may_front("main", false) && !may_front("popout-1", false), "taken from another program");
+        assert!(!may_front("consent", true) && !may_front("", true), "a window that is neither the app's nor a pop-out");
+    }
+
+    /// popout_front was called by the page for a day before it existed, and the error was swallowed
+    #[test]
+    fn every_popout_command_the_page_calls_is_registered() {
+        let (js, rs) = (include_str!("../../ui/popout.js"), include_str!("main.rs"));
+        let list = &rs[rs.find("popout_arm, ").expect("the command list")..];
+        let list = &list[..list.find('\n').unwrap()];
+        let mut n = 0;
+        for s in js.split("inv(\"popout_").skip(1) {
+            let name = format!("popout_{}", &s[..s.find('"').unwrap()]);
+            assert!(list.contains(&format!("{name},")), "ui/popout.js calls {name}, main.rs does not register it");
+            n += 1;
+        }
+        assert!(n >= 4, "found only {n} calls: did the page's way to call change?");
+    }
 
     #[test]
     fn a_grant_opens_one_blank_window() {

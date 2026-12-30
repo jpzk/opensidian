@@ -1214,7 +1214,7 @@ function setPane(p) {
     $("stab-" + k).classList.toggle("active", k === p);
   }
   if (PVHOST) PVHOST.sideHide("left");    // plugin-views: a plugin view's pane in the left sidebar hides
-  if (p === "search") $("sinput").focus();
+  if (p === "search") { Popout.home(); $("sinput").focus(); }   // #763: asked for in a pop-out, the main window takes the keyboard, as in stock
   if (p === "bm") refreshBm();               // re-read: disk is the truth
   if (p === "agent" && window.__osAgentChat) window.__osAgentChat.show();   // agent-core: list (or a new session when there is none)
   updateTitle();
