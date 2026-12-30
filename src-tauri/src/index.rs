@@ -639,19 +639,9 @@ impl Index {
         }
     }
 
-    /// #775: the image list follows the disk while the app runs. `files` = every non-note
-    /// file the watcher's walk just listed (sorted; the same dot, symlink and regular-file
-    /// rules as `walk`), so the vault is not walked again for this: one merge pass over two
-    /// sorted lists. Afterwards the list is what a fresh `Index::build` would hold. Returns
-    /// (joined, left).
-    ///
-    /// The walk is a moment old, and the app itself adds, moves and deletes images under
-    /// the index lock, so every difference is checked with `on_disk` before it counts: an
-    /// image pasted after the walk stays, one moved away after it does not come back.
-    /// Comparing the lists, rather than applying the tick's changes, also covers what no
-    /// change reports: a file that landed between the index walk and the first tick, and
-    /// an image made here and deleted outside before any walk saw it.
-    pub fn follow_files<'a>(&mut self, files: impl Iterator<Item = &'a String>, on_disk: impl Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+    /// #775, see `follow_files`: (joined, left) = the images of `files` this list lacks, and
+    /// those it holds that `files` lacks. One merge pass over two sorted lists, no disk access.
+    fn image_drift<'a>(&self, files: impl Iterator<Item = &'a String>) -> (Vec<String>, Vec<String>) {
         let (mut joined, mut left) = (Vec::new(), Vec::new());
         let mut have = self.images.iter().peekable();
         for f in files.filter(|f| is_image_name(f)) {
@@ -663,17 +653,6 @@ impl Index {
             }
         }
         left.extend(have.cloned());
-        // a name that is not UTF-8 is in this list with U+FFFD in it; the watcher does not
-        // report such files and no stat finds one, so it stays as the start walk listed it
-        left.retain(|p| !p.contains('\u{fffd}') && !on_disk(p));
-        joined.retain(|p| on_disk(p));
-        if !left.is_empty() {
-            self.images.retain(|p| left.binary_search(p).is_err());
-        }
-        if !joined.is_empty() {
-            self.images.extend(joined.iter().cloned());
-            self.images.sort();
-        }
         (joined, left)
     }
 
@@ -1146,6 +1125,42 @@ pub fn link_mention(content: &str, base: &str, line: u32, col: u32, len: u32) ->
     Some(lines.join("\n"))
 }
 
+/// #775: the image list follows the disk while the app runs. `files` = every non-note
+/// file the watcher's walk listed (sorted; the same dot, symlink and regular-file rules
+/// as `walk`), so the vault is not walked again for this. Afterwards the list is what a
+/// fresh `Index::build` would hold. Returns (joined, left).
+///
+/// The walk is a moment old, and the app itself adds, moves and deletes images, so every
+/// difference is checked with `on_disk` before it counts: an image pasted after the walk
+/// stays, one moved away after it does not come back. Comparing the lists, rather than
+/// applying the tick's changes, also covers what no change reports: a file that landed
+/// between the index walk and the first tick, and an image made here and deleted outside
+/// before any walk saw it.
+///
+/// The index lock is held to compare the lists and to write the result, never while the
+/// disk is asked: a slow disk must not hold up a command that reads the index. An image the
+/// app changes between the check and the write raises a vault event, so the next tick
+/// walks again and puts it right.
+pub fn follow_files<'a>(index: &std::sync::Mutex<Index>, files: impl Iterator<Item = &'a String>, on_disk: impl Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+    let lock = || index.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut joined, mut left) = lock().image_drift(files);
+    // a name that is not UTF-8 is in this list with U+FFFD in it; the watcher does not
+    // report such files and no stat finds one, so it stays as the start walk listed it
+    left.retain(|p| !p.contains('\u{fffd}') && !on_disk(p));
+    joined.retain(|p| on_disk(p));
+    if joined.is_empty() && left.is_empty() {
+        return (joined, left);
+    }
+    let mut ix = lock();
+    // the app may have done the same meanwhile: only what this call changes is reported
+    joined.retain(|p| ix.images.binary_search(p).is_err());
+    left.retain(|p| ix.images.binary_search(p).is_ok());
+    ix.images.retain(|p| left.binary_search(p).is_err());
+    ix.images.extend(joined.iter().cloned());
+    ix.images.sort();
+    (joined, left)
+}
+
 #[cfg(test)]
 mod tests {
     /// Bases P4 (BASES-SEM-16): a BOM before the opening fence does not hide the frontmatter
@@ -1208,20 +1223,20 @@ mod tests {
         for f in ["b.png", "d/old.pdf", "gone.jpg", "stay.webp"] {
             std::fs::write(root.join(f), b"x").unwrap();
         }
-        let mut ix = super::Index::build(&root);
+        let ix = std::sync::Mutex::new(super::Index::build(&root));
         let on_disk = |p: &str| root.join(p).is_file();
         let none: (Vec<String>, Vec<String>) = Default::default();
-        assert_eq!(ix.follow_files(super::attachments_of(&root).iter(), on_disk), none, "nothing changed");
+        assert_eq!(super::follow_files(&ix, super::attachments_of(&root).iter(), on_disk), none, "nothing changed");
         for f in ["a.PDF", "d/x.svg", "z.gif", "n.txt", "clip.webm", "pdf", ".hidden/a.png", ".dot.png", "Note.md"] {
             std::fs::write(root.join(f), b"x").unwrap();
         }
         std::fs::remove_file(root.join("gone.jpg")).unwrap();
         std::fs::rename(root.join("d/old.pdf"), root.join("d/new.pdf")).unwrap();
-        let (joined, left) = ix.follow_files(super::attachments_of(&root).iter(), on_disk);
+        let (joined, left) = super::follow_files(&ix, super::attachments_of(&root).iter(), on_disk);
         assert_eq!(joined, ["a.PDF", "d/new.pdf", "d/x.svg", "z.gif"]);
         assert_eq!(left, ["d/old.pdf", "gone.jpg"]);
-        assert_eq!(ix.images(), super::Index::build(&root).images());
-        assert_eq!(ix.images(), ["a.PDF", "b.png", "d/new.pdf", "d/x.svg", "stay.webp", "z.gif"]);
+        assert_eq!(ix.lock().unwrap().images(), super::Index::build(&root).images());
+        assert_eq!(ix.lock().unwrap().images(), ["a.PDF", "b.png", "d/new.pdf", "d/x.svg", "stay.webp", "z.gif"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1232,10 +1247,31 @@ mod tests {
         for p in ["moved.png", "pasted.png", "caf\u{fffd}.png"] {
             ix.add_image(p);
         }
+        let ix = std::sync::Mutex::new(ix);
         let walk: Vec<String> = ["before-move.png", "outside.png"].map(String::from).into();
-        let (joined, left) = ix.follow_files(walk.iter(), |p| ["moved.png", "pasted.png", "outside.png"].contains(&p));
+        let (joined, left) = super::follow_files(&ix, walk.iter(), |p| ["moved.png", "pasted.png", "outside.png"].contains(&p));
         assert_eq!((joined, left), (vec!["outside.png".to_string()], vec![]));
-        assert_eq!(ix.images(), ["caf\u{fffd}.png", "moved.png", "outside.png", "pasted.png"]);
+        assert_eq!(ix.lock().unwrap().images(), ["caf\u{fffd}.png", "moved.png", "outside.png", "pasted.png"]);
+    }
+
+    /// #775: a slow disk must not hold up the commands that read the index (a start reads it
+    /// for the explorer), so the lock is free while the disk is asked. An image the app adds
+    /// in that moment is not lost and not reported twice.
+    #[test]
+    fn follow_files_asks_the_disk_without_the_index_lock() {
+        let mut ix = super::Index::default();
+        ix.add_image("gone.png");
+        let ix = std::sync::Mutex::new(ix);
+        let walk: Vec<String> = ["new.png", "same.png"].map(String::from).into();
+        let asked = std::cell::Cell::new(0);
+        let (joined, left) = super::follow_files(&ix, walk.iter(), |p| {
+            asked.set(asked.get() + 1);
+            ix.try_lock().expect("the index lock is held during a stat").add_image("same.png");
+            p != "gone.png"
+        });
+        assert_eq!(asked.get(), 3);
+        assert_eq!((joined, left), (vec!["new.png".to_string()], vec!["gone.png".to_string()]));
+        assert_eq!(ix.lock().unwrap().images(), ["new.png", "same.png"]);
     }
 
     /// #775: this runs on every tick with a change, so a pass over 20,000 images that finds
@@ -1243,11 +1279,11 @@ mod tests {
     #[test]
     fn follow_files_is_cheap_for_a_big_vault() {
         let walk: Vec<String> = (0..20_000).map(|i| format!("img/{i:05}.png")).collect();
-        let mut ix = super::Index::default();
-        let (joined, _) = ix.follow_files(walk.iter(), |_| true);
-        assert_eq!((joined.len(), ix.images().len()), (20_000, 20_000));
+        let ix = std::sync::Mutex::new(super::Index::default());
+        let (joined, _) = super::follow_files(&ix, walk.iter(), |_| true);
+        assert_eq!((joined.len(), ix.lock().unwrap().images().len()), (20_000, 20_000));
         let t = std::time::Instant::now();
-        let (joined, left) = ix.follow_files(walk.iter(), |p| panic!("asked the disk for {p}"));
+        let (joined, left) = super::follow_files(&ix, walk.iter(), |p| panic!("asked the disk for {p}"));
         eprintln!("follow_files: 20,000 images, nothing new: {:?}", t.elapsed());
         assert!(joined.is_empty() && left.is_empty());
     }

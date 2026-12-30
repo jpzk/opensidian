@@ -689,22 +689,17 @@ pub fn others_diff(prev: &Others, cur: &Others) -> FileChange {
 }
 
 /// one tick's non-note change for `root`, against the baseline this process
-/// keeps per vault root (the first call for a root seeds it silently).
-/// #775: the index's image list (`list_images`: the explorer's image and PDF rows, embeds)
-/// follows the same walk before the UI hears of the change, so its refresh reads the new
-/// list. What the list learned and no change names (see Index::follow_files) is added to
-/// the change, or the UI would not refresh for it.
-pub fn others_tick(root: &Path, index: &std::sync::Mutex<Index>) -> FileChange {
-    static BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, Others>> = std::sync::Mutex::new(BTreeMap::new());
+/// keeps per vault root (the first call for a root seeds it silently)
+pub fn others_tick(root: &Path) -> FileChange {
     let mut cur = others(root);
-    let mut b = BASE.lock().unwrap_or_else(|e| e.into_inner());
-    let vfs = crate::vaultfs::Vault::open(root).ok();
-    let alive = |p: &str| vfs.as_ref().and_then(|v| v.p_stat(Path::new(p)).ok()).filter(|s| s.kind == "file").map(|s| (s.mtime_ms, s.size));
-    let mut c = match b.get(root) {
-        Some(prev) => {
+    let mut b = OTHERS_BASE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = match b.get(root) {
+        Some((prev, _)) => {
             let mut c = others_diff(prev, &cur);
             // THE S1 GUARD for these files too: a removal is a claim about the disk
             // (a removed open .base empties its leaf), so a claimed one is stat'ed
+            let vfs = crate::vaultfs::Vault::open(root).ok();
+            let alive = |p: &str| vfs.as_ref().and_then(|v| v.p_stat(Path::new(p)).ok()).filter(|s| s.kind == "file").map(|s| (s.mtime_ms, s.size));
             let mut healed = Vec::new();
             for r in c.removed.iter().chain(c.renamed.iter().map(|(o, _)| o)) {
                 if let Some(m) = alive(r) {
@@ -734,20 +729,35 @@ pub fn others_tick(root: &Path, index: &std::sync::Mutex<Index>) -> FileChange {
             FileChange::default()
         }
     };
-    let (joined, left) = match vfs {
-        Some(_) => index.lock().unwrap_or_else(|e| e.into_inner()).follow_files(cur.keys(), |p| alive(p).is_some()),
-        None => Default::default(), // the vault could not be opened: this walk says nothing about it
-    };
-    if !joined.is_empty() || !left.is_empty() {
-        let known: HashSet<String> = c.added.iter().chain(&c.removed).chain(c.renamed.iter().flat_map(|(o, n)| [o, n])).cloned().collect();
-        let news = |l: Vec<String>| l.into_iter().filter(|p| !known.contains(p)).collect::<Vec<_>>();
-        c.added.extend(news(joined));
-        c.removed.extend(news(left));
-        c.added.sort();
-        c.removed.sort();
-    }
-    b.insert(root.to_path_buf(), cur);
+    b.insert(root.to_path_buf(), (cur, true));
     c
+}
+
+/// vault root -> (its files at the last walk, true = the index has not followed that walk yet)
+static OTHERS_BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, (Others, bool)>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// #775: the index's image list (`list_images`: the explorer's image and PDF rows, embeds)
+/// follows the last walk of `others_tick`, before the UI hears of the change, so its refresh
+/// reads the new list. What the list learned and no change names (see index::follow_files)
+/// is added to `c`, or the UI would not refresh for it. Once per walk; free when there was none.
+pub fn images_follow(root: &Path, index: &std::sync::Mutex<Index>, c: &mut FileChange) {
+    let mut b = OTHERS_BASE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((files, due)) = b.get_mut(root) else { return };
+    if !std::mem::take(due) {
+        return;
+    }
+    // the vault could not be opened: the walk says nothing about it
+    let Ok(vfs) = crate::vaultfs::Vault::open(root) else { return };
+    let on_disk = |p: &str| vfs.p_stat(Path::new(p)).is_ok_and(|s| s.kind == "file");
+    let (joined, left) = crate::index::follow_files(index, files.keys(), on_disk);
+    if joined.is_empty() && left.is_empty() {
+        return;
+    }
+    let known: HashSet<String> = c.added.iter().chain(&c.removed).chain(c.renamed.iter().flat_map(|(o, n)| [o, n])).cloned().collect();
+    c.added.extend(joined.into_iter().filter(|p| !known.contains(p)));
+    c.removed.extend(left.into_iter().filter(|p| !known.contains(p)));
+    c.added.sort();
+    c.removed.sort();
 }
 
 #[cfg(test)]

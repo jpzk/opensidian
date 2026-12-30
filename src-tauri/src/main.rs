@@ -10940,9 +10940,13 @@ fn spawn_watcher(app: tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     std::thread::spawn(move || {
         let mut prev: Option<(PathBuf, watcher::Snapshot)> = None;
+        // #775: the image list starts to follow one tick AFTER the tick that found the window
+        // shown, so this step can never take the index or the disk from a start
+        let mut shown = false;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
-            let change = watch_tick(&app.state::<Vault>(), &mut prev);
+            let follow = std::mem::replace(&mut shown, window_shown());
+            let change = watch_tick(&app.state::<Vault>(), &mut prev, follow);
             if !change.is_empty() {
                 if census::on() {
                     // harness probe (baseslive): what each tick told the UI, one line per emit
@@ -10963,9 +10967,17 @@ fn spawn_watcher(app: tauri::AppHandle) {
     });
 }
 
+/// is the window on screen? A window that starts hidden is shown when its UI is in, or by its
+/// fail-open timer (#281: BOOT_GATE, a vault switch: SWITCH_SHOWN); the picker's never was hidden.
+fn window_shown() -> bool {
+    (!BOOT_GATE.armed() || BOOT_GATE.shown()) && (SWITCHED.get().is_none() || SWITCH_SHOWN.load(std::sync::atomic::Ordering::SeqCst))
+}
+
 /// One watcher tick, Tauri-free so cargo tests can drive it against a real
 /// Vault (vaultbleed). Returns what the UI is told; `prev` is the baseline.
-fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> watcher::Change {
+/// `follow` = the index's image list may follow the walk (#775); while it is false (the
+/// app is starting) the walk is kept, and the first tick with true catches up.
+fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>, follow: bool) -> watcher::Change {
     let Some(root) = cur_vault(v) else {
         *prev = None;
         return watcher::Change::default();
@@ -10980,7 +10992,11 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
     if !watcher::gate_wants_walk(&root) && matches!(&*prev, Some((r, _)) if *r == root) {
         FILEHIST.ensure_open(&root, &hist_locate);
         FILEHIST.tick(&root);
-        return watcher::Change::default();
+        let mut c = watcher::Change::default();
+        if follow {
+            watcher::images_follow(&root, &v.index, &mut c.files); // a walk made during the start
+        }
+        return c;
     }
     let mut cur = watcher::snapshot(&root);
     let mut hist_oversized: Vec<String> = Vec::new(); // FR-STORE-33, see watcher::healed_changed
@@ -11041,10 +11057,13 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         _ => watcher::Change::default(),
     };
     // Bases P2 (§4.5): .base files and every other non-note file, stat only,
-    // on the same walk ticks (the gate fires for any non-dot name). The index's
-    // image list follows them (#775)
+    // on the same walk ticks (the gate fires for any non-dot name)
     let mut change = change;
-    change.files = span_timed!("watcher_others", watcher::others_tick(&root, &v.index));
+    change.files = span_timed!("watcher_others", watcher::others_tick(&root));
+    // #775: the index's image list follows that walk
+    if follow {
+        span_timed!("watcher_images", watcher::images_follow(&root, &v.index, &mut change.files));
+    }
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
     // The store opens with the vault, not with the first note: its load prune
@@ -20541,6 +20560,10 @@ mod ll293_tests {
 #[cfg(test)]
 mod vaultbleed_tests {
     use super::*;
+    /// a tick of a running app: the window is up
+    fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> watcher::Change {
+        super::watch_tick(v, prev, true)
+    }
     use std::sync::Arc;
 
     fn mk(tag: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -20869,6 +20892,28 @@ mod vaultbleed_tests {
         fs::remove_file(a.join("pasted.png")).unwrap();
         let c = tick(&["Export.pdf", "renamed.png"], "pasted, then deleted outside");
         assert_eq!(c.files.removed, ["pasted.png"], "the UI has to refresh for it: {c:?}");
+        let _ = fs::remove_dir_all(&a);
+    }
+
+    /* #775: until the window is up the tick does not touch the image list (the start needs the
+       index and the disk). What the walk saw meanwhile is caught up with by the first tick
+       after that, also when nothing moved since, so that no new walk is due. */
+    #[test]
+    fn image_list_waits_for_the_window() {
+        let a = mk("imgwait", &[("A", "a\n")]);
+        let v = vault_at(&a);
+        let images = |v: &Arc<Vault>| v.index.lock().unwrap().images().to_vec();
+        fs::write(a.join("early.pdf"), b"x").unwrap();
+        let mut prev = None;
+        for _ in 0..3 {
+            let ch = super::watch_tick(&v, &mut prev, false);
+            assert!(ch.is_empty(), "nothing to tell a UI that is starting: {ch:?}");
+            assert!(images(&v).is_empty(), "the image list was touched during the start: {:?}", images(&v));
+        }
+        let ch = super::watch_tick(&v, &mut prev, true);
+        assert_eq!(ch.files.added, ["early.pdf"], "the first tick after the start reports it: {ch:?}");
+        assert_eq!(images(&v), ["early.pdf"]);
+        assert!(super::watch_tick(&v, &mut prev, true).is_empty(), "and only that one");
         let _ = fs::remove_dir_all(&a);
     }
 
