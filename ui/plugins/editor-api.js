@@ -915,7 +915,7 @@
       console.error("[plugin] embed " + linktext + ":", e);
       span.classList.add("embed-error");
       const d = document.createElement("div"); d.className = "embed-error-message";
-      d.textContent = "Unable to render embed “" + linktext + "”: " + ((e && e.message) || String(e));
+      d.textContent = I18N.t("embed-failed", { name: linktext, err: (e && e.message) || String(e) });
       span.appendChild(d);
     }
     function embedPass(scope, sourcePath, holder, displayMode) {

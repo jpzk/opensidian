@@ -79,7 +79,7 @@ var CAL = null;
       if (!vid || g !== gen) return;
       const s = {}; for (const k of Object.keys(DEF)) if (own(cfg, k) && cfg[k] !== DEF[k]) s[k] = cfg[k];
       await inv("ls_set", { key: vid + "-calendar", value: { enabled: !!plugin.enabled, settings: s } });
-    }).catch(e => { if (typeof say === "function") say("Calendar: " + (e && e.message || e), "calendar"); });
+    }).catch(e => { if (typeof say === "function") say(tk("ui-calendar", "Calendar") + ": " + (e && e.message || e), "calendar"); });
     return wq;
   }
   function clean(s) {   // a stored record, typed back to the defaults' shapes (a hand-edited store cannot inject)

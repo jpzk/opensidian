@@ -204,7 +204,7 @@
     " font: inherit; font-size: var(--font-ui-small, 13px); color: var(--text-normal, #ddd); background: var(--interactive-normal, #363636); border: 1px solid var(--background-modifier-border, #444); border-radius: var(--radius-s, 4px); cursor: pointer }\n" +
     ".canvas-node-container > .canvas-file-media-c2p[hidden] { display: none }\n" +
     ".canvas-node-container > .canvas-file-media-c2p::before { content: \"\\25B6\"; font-size: 12px }\n" +
-    ".canvas-node-container > .canvas-file-media-c2p::after { content: \"Play (restricted vault: read on click)\" }\n" +
+    ".canvas-node-container > .canvas-file-media-c2p::after { content: var(--i18n-css-play, \"Play (restricted vault: read on click)\") }\n" +
     ".canvas-file-other { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px }\n" +
     ".canvas-file-other-ext { color: var(--text-muted, #999); font-size: 12px; text-transform: uppercase }\n" +
     ".canvas-node-label > .canvas-group-label-input { font: inherit; color: var(--text-normal, #ddd); min-width: 160px }\n" +
@@ -560,7 +560,7 @@
     }
     const box = mk("div", "canvas-file-other", host);
     mk("div", "canvas-file-other-name", box).textContent = nameOf(p);
-    mk("div", "canvas-file-other-ext", box).textContent = ext || "file";
+    mk("div", "canvas-file-other-ext", box).textContent = ext || I18N.t("cv-file-noext");
     node._cc = { kind: "other", open: (node._cc && node._cc.open) || 0 };
     return true;
   }

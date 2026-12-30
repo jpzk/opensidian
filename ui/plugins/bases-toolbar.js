@@ -392,7 +392,7 @@
         const keyOf = x => x.key == null ? null : String(x.key);
         const list = el("div", "bases-toolbar-items bases-group-order"); content.append(list);
         const rows = (c.groups || []).slice();
-        for (const k of shown) if (!rows.some(x => keyOf(x) === k)) rows.push({ label: k == null ? "None" : k, key: k, count: 0 });
+        for (const k of shown) if (!rows.some(x => keyOf(x) === k)) rows.push({ label: k == null ? I18N.t("bases-none") : k, key: k, count: 0 });
         const putOrder = vals => write(v, { kind: "viewKey", view: c.ref, key: "groupOrder", value: vals });
         for (const x of rows) {
           const r = el("div", "bases-toolbar-menu-item bases-group-order-item");

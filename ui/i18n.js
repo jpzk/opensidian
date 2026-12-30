@@ -135,7 +135,7 @@
   }
   /* text that style.css paints (content:) — a custom property per message, as a CSS string.
      English sets none: the var() fallback in style.css is the English text. */
-  const CSS_TEXT = ["css-missing", "css-blocked", "css-media-off", "css-pdf-broken", "css-play-audio", "css-unresolved"];
+  const CSS_TEXT = ["css-missing", "css-blocked", "css-media-off", "css-pdf-broken", "css-play", "css-play-audio", "css-unresolved"];
   function cssTexts() {
     const st = document.documentElement.style;
     for (const id of CSS_TEXT) {

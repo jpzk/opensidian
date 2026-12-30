@@ -1913,3 +1913,7 @@ sc-id-ph = id (e.g. my-api-key)
 sc-value-ph = secret
 view-no-file = No file
 drag-files = { $count } files
+css-play = Play (restricted vault: read on click)
+embed-failed = Unable to render embed “{ $name }”: { $err }
+cv-file-noext = file
+toc-untitled = (untitled)

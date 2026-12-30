@@ -973,7 +973,7 @@ async function rOutline(n) {
       row.className = "tocrow open"; row.dataset.line = h.line;
       row.style.paddingInlineStart = (6 + (lv - 1) * 12) + "px";
       row.innerHTML = '<span class="tc"></span><span class="tn"></span>';
-      row.querySelector(".tn").textContent = h.text || "(untitled)";
+      row.querySelector(".tn").textContent = h.text || I18N.t("toc-untitled");
       const kids = document.createElement("div");
       kids.className = "tockids";
       parent.appendChild(row); parent.appendChild(kids);
