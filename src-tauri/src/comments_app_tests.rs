@@ -203,3 +203,66 @@ fn comments_saving_a_note_does_not_resolve_and_writes_no_comment_file() {
     assert_eq!(resolve::runs_on_this_thread(), runs + 1);
     assert!(t.tick().comments.is_empty());
 }
+
+/// The window's commands on a real vault: one round, seen by the watcher as our own work, and
+/// the note keeps its bytes (criterion 7).
+#[test]
+fn comments_commands_round_leaves_the_note_and_the_watcher_alone() {
+    use opensidian_lib::comments::api::Place;
+    let mut t = T::new("cmds");
+    let data = t.root.with_extension("data");
+    let _ = fs::remove_dir_all(&data);
+    hist_test_vault(&t.root, &data);
+    let hut = t.root.join("trips/hut.md");
+    let (bytes, time) = (fs::read(&hut).unwrap(), fs::metadata(&hut).unwrap().modified().unwrap());
+    let user = |v: &Vault, text: &str, place: Place<'_>| commentcmd::as_user(v, |c| c.add("trips/hut", None, place, text));
+
+    let sel = Place::Selection { from: 31, to: 51, text: "The hut opens in May" };
+    let w = user(&t.v, "Is this right?", sel).unwrap();
+    let whole = user(&t.v, "Good note.", Place::WholeNote).unwrap();
+    // the selection is not there any more
+    let old = Place::Selection { from: 30, to: 50, text: "The hut opens in May" };
+    assert!(user(&t.v, "x", old).unwrap_err().contains("changed"));
+    let r = commentcmd::as_user(&t.v, |c| c.reply(&w.id, "Yes.")).unwrap();
+    commentcmd::as_user(&t.v, |c| c.edit(&r.id, "Yes, it is.")).unwrap();
+    commentcmd::as_user(&t.v, |c| c.set_resolved(&w.id, true)).unwrap();
+    let view = commentcmd::as_user(&t.v, |c| c.refresh("trips/hut")).unwrap();
+    let ids: Vec<_> = view.threads.iter().map(|x| (x.id.as_str(), x.resolved, x.messages.len())).collect();
+    assert_eq!(ids, [(whole.id.as_str(), false, 1), (w.id.as_str(), true, 2)]);
+    commentcmd::as_user(&t.v, |c| c.delete(&whole.id, false)).unwrap();
+    assert_eq!(t.bytes().len(), 2);
+
+    for _ in 0..3 {
+        let c = t.tick();
+        assert!(c.comments.is_empty() && c.is_empty(), "{c:?}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!((fs::read(&hut).unwrap(), fs::metadata(&hut).unwrap().modified().unwrap()), (bytes, time));
+    let _ = fs::remove_dir_all(&data);
+}
+
+/// Criterion 4 through the commands: commenting keeps the version it stands on, "History
+/// length" does not take it while the thread is open, and it goes after resolve.
+#[test]
+fn comments_commands_keep_the_base_version_until_resolved() {
+    use opensidian_lib::comments::{api::Place, pins};
+    let t = T::new("pins");
+    let data = t.root.with_extension("data");
+    let _ = fs::remove_dir_all(&data);
+    hist_test_vault(&t.root, &data);
+    let sel = Place::Selection { from: 31, to: 51, text: "The hut opens in May" };
+    let w = commentcmd::as_user(&t.v, |c| c.add("trips/hut", None, sel, "?")).unwrap();
+    // the passage is written anew: only the kept version still tells where it was
+    write_note_inner(&t.v, "trips/hut", "The trail is closed in winter. Opening is in June and it sleeps twelve.\n", None).unwrap();
+    let much_later = filehist::now_ms() + 400 * 86_400_000;
+    let prune_and_look = || {
+        FILEHIST.with(&t.root, &hist_locate, |h| {
+            h.prune(much_later, &pins::open_bases(&t.root).unwrap()).unwrap();
+            h.version_by_hash("trips/hut.md", &w.revision).map(|v| v.1)
+        }).expect("File recovery is on")
+    };
+    assert_eq!(prune_and_look().as_deref(), Some(NOTE.as_bytes()));
+    commentcmd::as_user(&t.v, |c| c.set_resolved(&w.id, true)).unwrap();
+    assert_eq!(prune_and_look(), None, "not released after resolve");
+    let _ = fs::remove_dir_all(&data);
+}

@@ -10,6 +10,7 @@
 //! - [`id`]: comment ids, `c-` + 8 Crockford base32 characters.
 //! - [`author`]: who wrote a message. Built by the app from the channel a call
 //!   came in on, never from an argument.
+//! - [`clock`]: the local time in `created`.
 //! - [`folder`]: the comment folder setting and its validation.
 //! - [`file`]: parse and serialize one comment file. Properties the app does
 //!   not know are kept byte for byte; a file with a newer `v` is read-only.
@@ -20,6 +21,7 @@
 //!   [`diffmap`] (through the version commented on) and [`budget`] (time limit).
 //! - [`pins`]: the note versions file history has to keep for open threads.
 //! - [`index`]: note -> comments in memory, a part of the vault index.
+//! - [`api`]: what the window and the agents can do with comments, and who may.
 //! - [`refresh`]: the background pass over the comments of one note.
 //! - [`units`]: file bytes, text and editor positions, converted only there.
 //!
@@ -27,8 +29,10 @@
 //! have written them. Every reader has a size limit and nothing here panics on
 //! bad content.
 
+pub mod api;
 pub mod author;
 pub mod budget;
+pub mod clock;
 pub mod diffmap;
 pub mod file;
 pub mod folder;

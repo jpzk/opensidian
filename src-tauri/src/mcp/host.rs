@@ -20,8 +20,10 @@
    - command_run: a typed `agent:intent` event through a sink the app installs
      (a fixed switch in the UI, never evaluated text).
    - Inbox: "Send to agent" items per session, with a condition variable for `wait`. */
-use super::uiask;
+use super::{comments, uiask};
 use crate::index::Index;
+use opensidian_lib::comments::{author::Author, folder::Folder};
+use opensidian_mcp_core::comments::{self as port, Anchor, Sees};
 use opensidian_mcp_core::host::{ChangeKind, ChangeRecord, Entry, EntryKind, Host, HostError, SearchHit, SearchPage, SearchQuery, UiIntent, UiOutcome};
 use opensidian_mcp_core::paths::VaultPath;
 use serde_json::{json, Value};
@@ -71,6 +73,8 @@ pub struct AppHost {
     /// writers never use it), so File recovery records it under this name and the change
     /// feed and the modal show it. `agent:unknown` until the session is admitted.
     pub agent: String,
+    /// the author of the comments this connection writes (#781)
+    pub who: Author,
 }
 
 fn now_ms() -> u64 {
@@ -124,12 +128,13 @@ fn kind_of(name: &str) -> EntryKind {
 
 impl AppHost {
     pub fn new(root: PathBuf, index: Arc<Mutex<Index>>, shared: Arc<Shared>) -> AppHost {
-        AppHost { root, index, shared, agent: "agent:unknown".to_string() }
+        AppHost { root, index, shared, agent: "agent:unknown".to_string(), who: Author::mcp("unknown") }
     }
 
     /// the writer File recovery records for this session (`agent:<name>`)
     pub fn set_agent(&mut self, client: &str) {
         self.agent = format!("agent:{client}");
+        self.who = Author::mcp(client);
     }
 
     /// a canvas write with the File recovery hooks the editor's canvas saves get
@@ -161,13 +166,33 @@ impl AppHost {
     fn read_locked(&self, path: &VaultPath) -> Result<String, HostError> {
         let rel = rel_of(path)?;
         let b = self.vfs()?.p_read(&rel, READ_CAP).map_err(|e| io_err(path, e))?;
-        String::from_utf8(b).map_err(|_| HostError::Refused(format!("{} is not UTF-8 text", path.as_string())))
+        let text = String::from_utf8(b).map_err(|_| HostError::Refused(format!("{} is not UTF-8 text", path.as_string())))?;
+        // #781: a comment is read with the comment tools, which know who may see it
+        if comments::is_comment(path, &text) {
+            return Err(HostError::NotFound(path.as_string()));
+        }
+        Ok(text)
+    }
+
+    /// has this folder comment files and nothing else?
+    fn only_comments(&self, v: &crate::vaultfs::Vault, rel: &Path) -> bool {
+        v.p_list(rel).is_ok_and(|l| {
+            let is = |n: &str, k: &str| k == "file" && VaultPath::parse(&crate::vaultfs::rel_slash(&rel.join(n))).is_ok_and(|p| comments::comment_name(&p) && self.read_locked(&p).is_err());
+            !l.is_empty() && l.iter().all(|(n, k)| is(n, k))
+        })
     }
 
     /// write an EXISTING note or canvas; the caller holds the index lock (`ix`)
     fn write_with(&self, ix: &mut Index, path: &VaultPath, text: &str) -> Result<(), HostError> {
         rel_of(path)?;
         self.recovery_on()?;
+        // #781: neither over a comment nor into one
+        if comments::comment_name(path) {
+            self.read_locked(path)?;
+        }
+        if comments::is_comment(path, text) {
+            return self.may_be_note(path, text);
+        }
         if let Some(k) = note_key(path) {
             if !self.exists(path) {
                 return Err(HostError::NotFound(path.as_string()));
@@ -206,6 +231,13 @@ impl AppHost {
                     _ if old.is_none() && prev.is_none() => (ChangeKind::Created, text(&e.sha)),
                     _ => (ChangeKind::Modified, text(&e.sha)),
                 };
+                // #781: comment files are not told of. Without a text it is not known what it was
+                let from = e.from.as_deref().and_then(|f| VaultPath::parse(f).ok());
+                if [Some(&path), from.as_ref()].into_iter().flatten().any(comments::comment_name)
+                    && [old.as_deref(), new.as_deref()].into_iter().flatten().all(opensidian_lib::comments::file::is_comment_text)
+                {
+                    continue;
+                }
                 let origin = match e.reason {
                     // a direct agent write names the agent, never "user"
                     _ if e.by.is_some() => e.by.clone(),
@@ -252,6 +284,7 @@ impl Host for AppHost {
 
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
         rel_of(path)?;
+        self.may_be_note(path, text)?;
         self.recovery_on()?;
         let ix = self.index.clone();
         let mut g = ix.lock().unwrap_or_else(|e| e.into_inner());
@@ -274,6 +307,9 @@ impl Host for AppHost {
     fn snapshot(&mut self, path: &VaultPath, _text: &str) -> Result<(), HostError> {
         use crate::history::Outcome;
         let rel = rel_of(path)?;
+        if comments::comment_name(path) {
+            self.read_locked(path)?;
+        }
         let k = crate::filehist::key(&rel).ok_or_else(|| HostError::Refused(not_kept(path, "not a path File recovery keeps")))?;
         let r = crate::FILEHIST.with(&self.root, &crate::hist_locate, |h| h.store.capture_row(&k, crate::history::Reason::PreWrite, now_ms()));
         match r {
@@ -290,6 +326,9 @@ impl Host for AppHost {
 
     fn exists(&self, path: &VaultPath) -> bool {
         let Ok(rel) = rel_of(path) else { return false };
+        if comments::comment_name(path) && self.read_locked(path).is_err() {
+            return false;
+        }
         self.vfs().ok().and_then(|v| v.p_stat(&rel).ok()).is_some()
     }
 
@@ -298,12 +337,20 @@ impl Host for AppHost {
         let v = self.vfs()?;
         let names = v.p_list(&rel).map_err(|e| io_err(dir, e))?;
         let mut out = Vec::new();
+        let kept = Folder::load(&self.root).as_str();
         for (name, kind) in names {
             if name.starts_with('.') {
                 continue;
             }
             let child = if dir.is_root() { name.clone() } else { format!("{}/{name}", dir.as_string()) };
             let Ok(p) = VaultPath::parse(&child) else { continue };
+            // #781: comment files are not listed, nor a folder that only has them
+            if comments::comment_name(&p) && kind != "folder" && self.read_locked(&p).is_err() {
+                continue;
+            }
+            if kind == "folder" && child == kept && self.only_comments(&v, &rel.join(&name)) {
+                continue;
+            }
             if kind == "folder" {
                 out.push(Entry { path: p, kind: EntryKind::Folder, size: 0 });
             } else {
@@ -420,6 +467,31 @@ impl Host for AppHost {
     fn wait(&mut self, max_ms: u64) {
         let g = self.shared.inbox.lock().unwrap_or_else(|e| e.into_inner());
         let _ = self.shared.wake.wait_timeout(g, std::time::Duration::from_millis(max_ms.min(30_000)));
+    }
+
+    // #781: comments. All of them run as `who`, the agent of this connection
+    fn comment_list(&self, note: &VaultPath, sees: Sees<'_>) -> Result<(String, Vec<port::Thread>), HostError> {
+        self.comments_of(note, sees)
+    }
+
+    fn comment_read(&self, id: &str, sees: Sees<'_>) -> Result<port::Thread, HostError> {
+        self.comment_thread(id, sees)
+    }
+
+    fn comment_add(&mut self, note: &VaultPath, base_hash: &str, anchor: Option<&Anchor<'_>>, text: &str, sees: Sees<'_>) -> Result<port::Written, HostError> {
+        self.new_comment(note, base_hash, anchor, text, sees)
+    }
+
+    fn comment_reply(&mut self, id: &str, text: &str, sees: Sees<'_>) -> Result<port::Written, HostError> {
+        self.new_reply(id, text, sees)
+    }
+
+    fn comment_edit(&mut self, id: &str, text: &str, sees: Sees<'_>) -> Result<VaultPath, HostError> {
+        self.new_text(id, text, sees)
+    }
+
+    fn may_be_note(&self, path: &VaultPath, text: &str) -> Result<(), HostError> {
+        comments::may_be_note(&Folder::load(&self.root), path, text)
     }
 }
 

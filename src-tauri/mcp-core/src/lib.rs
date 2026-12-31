@@ -13,6 +13,7 @@ pub mod provenance;
 pub mod proposals;
 pub mod canvas;
 pub mod vault;
+pub mod comments;
 pub mod exec;
 pub mod names;
 #[cfg(test)]

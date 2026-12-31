@@ -813,7 +813,8 @@ the same faint "until seen" highlight and tab dot as other agent edits
 
 ## 12. Tools (decided 2026-12-10)
 
-All 24 tools ship in one release. Background: five research reports
+The first 24 tools shipped in one release; #781 added the comment
+tools. Background: five research reports
 (editors, canvas, notes apps, provenance, MCP protocol and security).
 
 ### 12.1 Modes
@@ -856,7 +857,7 @@ Three modes per vault replace the five tiers of §4:
 - Slow calls send progress when the client asked for it and stop on
   cancellation.
 
-### 12.3 Read mode (10)
+### 12.3 Read mode (12)
 
 1. `vault_search(query, tag?, path_prefix?, limit?, cursor?)`
 2. `vault_list(path?, cursor?)`
@@ -883,23 +884,28 @@ Three modes per vault replace the five tiers of §4:
 10. `ui_show(view, path?, from?, to?, node_ids?, query?, split?)` —
     `view` is `note`, `canvas`, `search`, `graph` or `local_graph`.
     Subject to §7 pacing and focus rules.
+11. `comment_list(path?, status?, author?, cursor?)` — the comments on a
+    note (#781), or on the open one: id, status, author, where the
+    passage is now, number of replies, the start of the text.
+12. `comment_read(id, cursor?)` — one thread: every message, the
+    original text of the passage and how it reads now.
 
-### 12.4 Suggest mode adds (8)
+### 12.4 Suggest mode adds (10)
 
-11. `note_propose_edit(path, base_hash, hunks, rationale)` — each hunk
+13. `note_propose_edit(path, base_hash, hunks, rationale)` — each hunk
     is `{old_text, new_text, mode}`; `mode` is `replace`,
     `insert_before`, `insert_after` or `append`. `old_text` must match
     exactly once, otherwise the call fails and reports the match count.
     `append` needs no `old_text`.
-12. `note_propose_create(path, content, rationale)`
-13. `note_propose_move(path, to?, trash?, rationale)` — the result lists
+14. `note_propose_create(path, content, rationale)`
+15. `note_propose_move(path, to?, trash?, rationale)` — the result lists
     every link that would be rewritten. Links that resolve ambiguously
     are listed as not rewritten, never guessed.
-14. `note_propose_props(path, base_hash, changes, rationale)` — each
+16. `note_propose_props(path, base_hash, changes, rationale)` — each
     change is `{key, op, value_json?}` with `op` `set` or `remove`. The
     frontmatter is parsed again after applying; a proposal that would
     break it is refused. Untouched keys keep their formatting.
-15. `canvas_propose(path, base_hash, ops, rationale)` — each op is flat:
+17. `canvas_propose(path, base_hash, ops, rationale)` — each op is flat:
     `{kind, id?, near?, side?, text?, file?, url?, from_id?, to_id?,
     label?, color?, w?, h?}` with `kind` one of `add_text`, `add_file`,
     `add_link`, `add_edge`, `move`, `resize`, `edit_text`, `delete`.
@@ -907,32 +913,39 @@ Three modes per vault replace the five tiers of §4:
     opensidian picks free space and returns the final boxes. On a hash
     mismatch each op is re-checked on its own and only broken ones
     become `conflict`.
-16. `note_comment(path, base_hash, anchor_text, text)` — a remark pinned
-    to a passage. Never enters the vault.
-17. `proposal_status(ids?, path?, state?, cursor?)` — outcome, final
+18. `note_comment(path, base_hash, anchor_text?, before?, after?, text)`
+    — a comment on a passage, or on the whole note. Since #781 this
+    creates a comment file, not a proposal; the note does not change.
+19. `comment_reply(id, text)` — answer any message of a thread.
+20. `comment_edit(id, text)` — new text for the agent's own message.
+21. `proposal_status(ids?, path?, state?, cursor?)` — outcome, final
     text or boxes, what the user changed, the reject reason.
-18. `proposal_withdraw(id)`
+22. `proposal_withdraw(id)`
+
+No tool resolves, reopens or deletes a comment: the user does that. The
+app sets the author and the model of a message; they are not arguments.
+Comment files are not reachable with the note tools.
 
 There is no tool for an agent to accept a proposal, in any mode.
 Overlapping pending proposals on the same text are refused.
 
 ### 12.5 Edit mode adds (3)
 
-19. `note_edit(path, base_hash, hunks)` — same hunks as 11, applied at
+23. `note_edit(path, base_hash, hunks)` — same hunks as 13, applied at
     once; File recovery snapshot first; provenance `agent`.
-20. `note_create(path, content)`
-21. `canvas_edit(path, base_hash, ops)` — same ops as 15.
+24. `note_create(path, content)`
+25. `canvas_edit(path, base_hash, ops)` — same ops as 17.
 
 ### 12.6 Own allowlist (1)
 
-22. `command_run(id)` — only ids the user put on the allowlist. Each
+26. `command_run(id)` — only ids the user put on the allowlist. Each
     command needs a safety review before it can be offered there.
 
 ### 12.7 Every mode (2)
 
-23. `provenance_claim(path, content_hash, ranges?, note?)` — §11.9; also
+27. `provenance_claim(path, content_hash, ranges?, note?)` — §11.9; also
     the `opensidian claim` command for hooks.
-24. `agent_inbox_wait(timeout_s)` — at most 30 s. Returns "Send to
+28. `agent_inbox_wait(timeout_s)` — at most 30 s. Returns "Send to
     agent" items and the outcomes of this agent's proposals (accepted,
     changed, rejected with reason), so agents need not poll. The same
     events go out through Claude Code channels where available.

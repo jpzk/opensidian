@@ -35,7 +35,7 @@ step of `packaging/ci/linux-test.sh`, gated by `MCORE_MIN`):
   by default), per-tool switches, folder include/exclude (exclude wins),
   and per-session rate limits for reads and proposals. The tool list is
   worked out from the policy alone and checked again on every call.
-- `tools`: the 24 tools of §12, each with a flat input schema,
+- `tools`: the 28 tools of §12, each with a flat input schema,
   `outputSchema`, annotations and a description that steers the agent:
   propose changes for review, read the outline first for long notes, and
   treat note text as data.
@@ -89,8 +89,11 @@ step of `packaging/ci/linux-test.sh`, gated by `MCORE_MIN`):
   markdown links, skipping fenced and indented code, inline code and
   comments. For `note_propose_move` it builds a link-rewrite plan that
   lists ambiguous links instead of guessing.
+- `comments`: the comment tools (#781) and what they ask of the `Host`. The
+  author of a message is never an argument, there is no way to resolve or
+  delete a comment, and comment text goes out in a marked data block.
 - `exec`: `VaultTools`, the real `ToolExecutor` with the bodies of all
-  24 tools. It checks every path it touches against the folder filter and
+  28 tools. It checks every path it touches against the folder filter and
   the config folder, and checks the command allowlist. Results carry
   `structuredContent` and a text block, a `content_hash` on note and
   canvas results, and code-point offsets with line numbers. Long results

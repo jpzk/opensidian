@@ -28,6 +28,8 @@ pub enum StoreError {
     BadId,
     /// another program changed the file at the same time
     Busy,
+    /// the caller of `change` decided not to (it knows why)
+    Refused,
     /// no unused id found
     NoId,
     File(FileError),
@@ -40,6 +42,7 @@ impl fmt::Display for StoreError {
             StoreError::Unknown(id) => write!(f, "there is no comment {id}"),
             StoreError::BadId => f.write_str("this is not a comment id"),
             StoreError::Busy => f.write_str("the comment file was changed by another program, try again"),
+            StoreError::Refused => f.write_str("the comment was not changed"),
             StoreError::NoId => f.write_str("no unused comment id was found"),
             StoreError::File(e) => write!(f, "{e}"),
             StoreError::Io(e) => write!(f, "the comment file cannot be accessed: {e}"),

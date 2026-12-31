@@ -132,6 +132,16 @@ impl NoteText {
         o
     }
 
+    /// `r` in code points of the file, which is what the agent tools count in.
+    pub fn code_points(&self, r: &Range<usize>) -> Range<usize> {
+        let count = |r: Range<usize>| {
+            let crs = self.crlf[self.crlf.partition_point(|&b| b < r.start)..].iter().take_while(|&&b| b < r.end).count();
+            self.text[r].chars().count() + crs
+        };
+        let from = count(0..r.start);
+        from..from + count(r.clone())
+    }
+
     // ---- EDITOR ----
 
     fn editor_at(&self, at: usize) -> usize {

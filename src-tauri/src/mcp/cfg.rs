@@ -1274,7 +1274,7 @@ mod tests {
         assert_eq!(a.mode(V), Mode::Suggest);
         let p = a.policy(V);
         assert!(p.command_allowlist.is_empty() && p.include.is_empty() && p.exclude.is_empty());
-        assert_eq!(p.allowed_tools().len(), 20, "Suggest mode lists 20 tools");
+        assert_eq!(p.allowed_tools().len(), 24, "Suggest mode lists 24 tools");
         // the Settings page reads the mode in force, never an empty stored value
         assert_eq!(report(&a, V)["mode"], "suggest");
         assert_eq!(report(&a, V)["tools"].as_array().map(Vec::len), Some(opensidian_mcp_core::policy::TOOLS.len()));

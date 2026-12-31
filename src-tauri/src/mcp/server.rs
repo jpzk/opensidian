@@ -1694,7 +1694,7 @@ mod tests {
         assert!(init["result"]["protocolVersion"].is_string(), "{init}");
         c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
         let l = c.recv().unwrap();
-        assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 20, "Suggest mode lists 20 tools");
+        assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 24, "Suggest mode lists 24 tools");
         assert_eq!(t.rt.clients().len(), 1);
         // a refused call names its mode, and lands in the activity log
         c.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"note_edit","arguments":{"path":"A.md","base_hash":"x","edits":[]}}}));
