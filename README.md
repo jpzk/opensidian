@@ -228,7 +228,7 @@ Most Obsidian community themes work as they are. Ships with **AnuPpuccin** (defa
 To add one, put its `manifest.json` and `theme.css` in `<vault>/.obsidian/themes/<Name>/` (folder name =
 `"name"` in the manifest) and pick it in **Settings ▸ Appearance ▸ Themes**. CSS snippets go in
 `.obsidian/snippets/`. Both reload live. A broken theme shows greyed out with the reason, and the app
-stays on AnuPpuccin.
+stays on AnuPpuccin. In the command palette, the arrow keys preview the "Use theme" rows; Enter keeps one, Escape goes back.
 
 ## Community plugins
 Off by default. Each vault starts in restricted mode: no community plugin code runs.
@@ -267,6 +267,10 @@ still works.
 Secret Service: gnome-keyring, KWallet or KeePassXC. Secrets are never written to a file. Without
 a running keyring, secret storage reports that it is unsupported and those plugins cannot save
 secrets.
+
+## Agent prompts
+Notes in the vault folder `agent/prompts` are commands in the Agent's prompt box: `/summarize` sends the text of
+`agent/prompts/summarize.md`. Details: [docs/agent-prompts.md](docs/agent-prompts.md).
 
 ## MCP (agent access)
 Off by default, per vault. **Settings ▸ MCP ▸ MCP for this vault** lets a program you run (an AI agent, through the

@@ -690,6 +690,7 @@ cal-credit = Inspired by the Calendar plugin by { $author } ({ $license }).
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = Settings
 snav-security = Security
+snav-licenses = Licenses
 snav-core = Core plugins
 snav-community = Community plugins
 snavh-core-plugins = Core plugins
@@ -766,7 +767,6 @@ menu-delete-stopped = Delete stopped:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Deleted. Folders that still hold files this app does not list were kept:
 menu-move-stopped = Move stopped:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Moved. Folders that still hold files this app does not list were kept:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Not deleted: this app has no delete for these files:
 menu-not-in-this-vault = Not in this vault:
 menu-remove-bookmark = Remove bookmark
 menu-select-one-item-to-rename-it = Select one item to rename it
@@ -1091,6 +1091,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Files to mention
+agc-ac-prompts = Saved prompts
+agc-ac-no-prompts = No saved prompts yet. A note in agent/prompts becomes a / command.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agent
@@ -1168,6 +1171,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Web search
+acs-web-desc = Lets the Agent search the web through a SearXNG server you choose. It asks before every search and sends only the search words. Leave empty to turn it off.
+acs-web-server = SearXNG server
+acs-web-server-desc = https:// address; plain http:// only to this machine. The server must allow the JSON format.
 pdf-export-title = Export to PDF
 pdf-export-desc = Export "{ $name }" to PDF with the following settings.
 pdf-export-include-title = Include file name as title
@@ -1397,3 +1404,10 @@ bases-kanban-move = Move
 bases-kanban-cancel = Cancel
 bases-kanban-derived = These columns come from a computed property; moving a card changes nothing.
 bases-kanban-not-note = Only notes can be moved between columns.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian includes these open-source components. Select one to read its license.
+lic-search = Search by name or license...
+lic-count = Components: { $n }
+lic-none = No component matches your search.
+lic-error = The licenses could not be read: { $error }

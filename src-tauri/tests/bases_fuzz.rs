@@ -147,3 +147,40 @@ filters:\n  and:\n    - 'file.name == \"fx01\"'\nformulas:\n  g00673: '-(if(0 * 
     let r = run_view(&table, &def, 0, Some("Fx/fx01.md"), DateStyle::Locale).expect("table");
     assert!(!r.lines.is_empty());
 }
+
+/// Inputs that nest deeper than the parser's cap, one per way to nest (#785).
+fn too_deep() -> Vec<(&'static str, String)> {
+    let (o, c) = ("[".repeat(200), "]".repeat(200));
+    let mut alias = format!("a0: &a0 {o}x{c}\n");
+    for i in 1..40 { alias.push_str(&format!("a{i}: &a{i} {o}*a{}{c}\n", i - 1)); }
+    vec![
+        ("flow", format!("a: {}{}\n", "[".repeat(5000), "]".repeat(5000))),
+        ("block", (0..600).map(|i| format!("{}k:\n", " ".repeat(i))).collect()),
+        ("tag lines", format!("{}x: 1\n", "!\n".repeat(50_000))),
+        ("tag lines in a value", format!("a: !\n{} x: 1\n", " !\n".repeat(50_000))),
+        ("anchor lines in a flow value", format!("a: [{}x]\n", "&a\n".repeat(50_000))),
+        ("aliases", alias),
+    ]
+}
+
+/// A `.base` file that nests too deeply gives the depth error, on the default test-thread stack.
+#[test]
+fn bases_base_too_deep_is_an_error() {
+    for (name, src) in too_deep() {
+        let e = parse_base(&src).expect_err(name);
+        assert!(e.banner.contains("Maximum nesting depth 256 exceeded at line "), "{name}: {}", e.banner);
+        assert!(inside(&src, e.line, e.col), "{name}: {}:{}", e.line, e.col);
+    }
+}
+
+/// The same YAML as the frontmatter of a note: the note has no properties, the others keep theirs.
+#[test]
+fn bases_frontmatter_too_deep_is_ignored() {
+    let note = |path: &str, fm: &str| VaultFile { path: path.into(), ctime_ms: NOW_MS, mtime_ms: NOW_MS, bytes: format!("---\n{fm}---\nbody\n").into_bytes() };
+    for (name, src) in too_deep() {
+        let files = [note("deep.md", &src), note("good.md", "ok: 1\n")];
+        let table = FileTable::new(&files, jiff::tz::TimeZone::UTC, NOW_MS);
+        assert_eq!(table.len(), 2, "{name}");
+        assert_eq!(table.prop_keys(), ["ok"], "{name}");
+    }
+}

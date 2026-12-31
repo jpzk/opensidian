@@ -688,6 +688,7 @@ cal-credit = Inspiriert vom Calendar-Plugin von { $author } ({ $license }).
 # das Einstellungsfenster selbst, als erster Schritt eines Pfads „Einstellungen › Sicherheit › …“
 settings-name = Einstellungen
 snav-security = Sicherheit
+snav-licenses = Lizenzen
 snav-core = Kern-Plugins
 snav-community = Community-Plugins
 snavh-core-plugins = Kern-Plugins
@@ -764,7 +765,6 @@ menu-delete-stopped = Löschen abgebrochen:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Gelöscht. Ordner mit Dateien, die diese App nicht auflistet, wurden behalten:
 menu-move-stopped = Verschieben abgebrochen:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Verschoben. Ordner mit Dateien, die diese App nicht auflistet, wurden behalten:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Nicht gelöscht: Diese App kann diese Dateien nicht löschen:
 menu-not-in-this-vault = Nicht in diesem Vault:
 menu-remove-bookmark = Lesezeichen entfernen
 menu-select-one-item-to-rename-it = Wähle ein einzelnes Element zum Umbenennen
@@ -1089,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Dateien zum Erwähnen
+agc-ac-prompts = Gespeicherte Prompts
+agc-ac-no-prompts = Noch keine gespeicherten Prompts. Eine Notiz in agent/prompts wird zu einem /-Befehl.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agent
@@ -1166,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Websuche
+acs-web-desc = Lässt den Agent über einen SearXNG-Server Ihrer Wahl im Web suchen. Er fragt vor jeder Suche und sendet nur die Suchwörter. Leer lassen, um sie auszuschalten.
+acs-web-server = SearXNG-Server
+acs-web-server-desc = https://-Adresse; einfaches http:// nur zu diesem Computer. Der Server muss das JSON-Format erlauben.
 pdf-export-title = Als PDF exportieren
 pdf-export-desc = "{ $name }" mit den folgenden Einstellungen als PDF exportieren.
 pdf-export-include-title = Dateinamen als Titel einfügen
@@ -1395,3 +1402,10 @@ bases-kanban-move = Verschieben
 bases-kanban-cancel = Abbrechen
 bases-kanban-derived = Diese Spalten stammen aus einer berechneten Eigenschaft; das Verschieben einer Karte ändert nichts.
 bases-kanban-not-note = Nur Notizen können zwischen Spalten verschoben werden.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian enthält diese Open-Source-Komponenten. Wähle eine aus, um ihre Lizenz zu lesen.
+lic-search = Nach Name oder Lizenz suchen...
+lic-count = Komponenten: { $n }
+lic-none = Keine Komponente passt zu deiner Suche.
+lic-error = Die Lizenzen konnten nicht gelesen werden: { $error }

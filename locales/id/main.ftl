@@ -688,6 +688,7 @@ cal-credit = Terinspirasi dari plugin Calendar oleh { $author } ({ $license }).
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = Pengaturan
 snav-security = Keamanan
+snav-licenses = Lisensi
 snav-core = Plugin inti
 snav-community = Plugin komunitas
 snavh-core-plugins = Plugin inti
@@ -764,7 +765,6 @@ menu-delete-stopped = Penghapusan dihentikan:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Dihapus. Folder yang masih berisi file yang tidak dicantumkan aplikasi ini dipertahankan:
 menu-move-stopped = Pemindahan dihentikan:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Dipindahkan. Folder yang masih berisi file yang tidak dicantumkan aplikasi ini dipertahankan:
-menu-not-deleted-this-app-has-no-delete-for-these-files = Tidak dihapus: aplikasi ini tidak dapat menghapus file berikut:
 menu-not-in-this-vault = Tidak ada di brankas ini:
 menu-remove-bookmark = Hapus penanda
 menu-select-one-item-to-rename-it = Pilih satu item saja untuk mengganti namanya
@@ -1089,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = File untuk disebut
+agc-ac-prompts = Prompt tersimpan
+agc-ac-no-prompts = Belum ada prompt tersimpan. Catatan di agent/prompts menjadi perintah /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agen
@@ -1166,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Pencarian web
+acs-web-desc = Memungkinkan Agent mencari di web melalui server SearXNG pilihan Anda. Agent bertanya sebelum setiap pencarian dan hanya mengirim kata pencarian. Kosongkan untuk mematikannya.
+acs-web-server = Server SearXNG
+acs-web-server-desc = Alamat https://; http:// biasa hanya ke komputer ini. Server harus mengizinkan format JSON.
 pdf-export-title = Ekspor ke PDF
 pdf-export-desc = Ekspor "{ $name }" ke PDF dengan pengaturan berikut.
 pdf-export-include-title = Sertakan nama berkas sebagai judul
@@ -1395,3 +1402,10 @@ bases-kanban-move = Pindahkan
 bases-kanban-cancel = Batal
 bases-kanban-derived = Kolom ini berasal dari properti terhitung; memindahkan kartu tidak mengubah apa pun.
 bases-kanban-not-note = Hanya catatan yang dapat dipindahkan antar kolom.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian menyertakan komponen sumber terbuka ini. Pilih salah satu untuk membaca lisensinya.
+lic-search = Cari berdasarkan nama atau lisensi...
+lic-count = Komponen: { $n }
+lic-none = Tidak ada komponen yang cocok dengan pencarian Anda.
+lic-error = Lisensi tidak dapat dibaca: { $error }

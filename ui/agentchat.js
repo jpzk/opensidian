@@ -61,6 +61,7 @@
     }
     return s;
   }
+  const AC = window.__osAgentComplete;   // #714: the [[ list of the prompt box (agentcomplete.js)
   const visible = () => typeof sidePane !== "undefined" && sidePane === "agent";
   const ACTS = new Map();   // agent-ux: named press+release actions (pressAct, below)
   let downAct = "", actAt = 0;
@@ -260,12 +261,14 @@
     const s = st(cur), path = cur;
     if (s.running) return;
     const m = modelByName(s.model) || defModel();
-    s.items.push({ kind: "user", text });
+    const said = { kind: "user", text };
+    s.items.push(said);
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
     ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; follow = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
+      if (r && r.text) { said.text = r.text; if (cur === path && view === "chat") paint(); }   // #723: "/name" was sent as its saved prompt
     } catch (e) {
       s.running = false;
       s.items.push({ kind: "error", text: errStr(e) });
@@ -416,6 +419,7 @@
     pane.dataset.mode = view === "chat" && cur ? st(cur).mode : "";
     if (view === "chat" && cur) paintChat(pane, renVal, keepTop); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
     if (keepId) { const n = byId(keepId); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+    if (AC) AC.sync();
     census();
   }
   function btn(cls, ic, title, f) {
@@ -507,7 +511,7 @@
     if (s.running) log.appendChild(indicator(s));
     pane.appendChild(log);
     pane.appendChild(inputBox(s));
-    const ta = byId("agc-input"); if (ta) fitInput(ta);   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
+    const ta = byId("agc-input"); if (ta) { fitInput(ta); watchInput(ta); }   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
     logTop = 0; logOwe = keepTop; logPlace(log);
     log.addEventListener("scroll", () => { if (log.isConnected && log.clientHeight) logMoved(log); }, { passive: true });
     log.addEventListener("wheel", ev => logWheel(log, ev), { passive: true });
@@ -564,7 +568,7 @@
   }
   function emptyState() {
     const d = el("div", "agc-es");
-    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("sparkle"); d.appendChild(tile);
+    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("astroid"); d.appendChild(tile);
     d.appendChild(el("div", "agc-es-title", tr("agc-es-title", "What should we work on?")));
     const vname = String(typeof vaultPath !== "undefined" && vaultPath ? vaultPath : "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
     const s = st(cur);
@@ -718,8 +722,9 @@
     ta.placeholder = s.items.length ? tr("agc-input-ph", "Ask the agent…") : tr("agc-input-ph-new", "Ask anything about your notes…");
     ta.value = s.draft || "";
     ta.oninput = () => { s.draft = ta.value; fitInput(ta); };
-    ta.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
+    ta.onkeydown = ev => { if (AC && AC.key(ev)) return; if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
     f.appendChild(ta);
+    if (AC) AC.bind(ta, f, cur);
     if (pop) f.appendChild(popover(pop, s));
     const row = el("div", "agc-frow");
     const ms = models(), curM = modelByName(s.model) || defModel();
@@ -742,7 +747,23 @@
     f.appendChild(row);
     return f;
   }
-  function fitInput(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }   // #648 mock: one line, grows with its text up to max-height (CSS)
+  /* #648 mock: one line, grows with its text up to max-height (CSS). #712: only a text past max-height makes the
+     box scrollable (.agc-over); its 18.85px line height rounds, so 1px of difference is not an overflow. */
+  function fitInput(ta) {
+    const top = ta.scrollTop, foot = ta.parentElement;
+    foot.style.minHeight = foot.offsetHeight + "px";   // held while "auto" collapses the box: a log that got taller for a moment is clamped, which logMoved reads as the user scrolling up
+    ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px";
+    ta.classList.toggle("agc-over", ta.scrollHeight - ta.clientHeight > 1);
+    foot.style.minHeight = "";
+    ta.scrollTop = top;   // "auto" also resets the scroll of a long prompt
+  }
+  // #712: a narrower sidebar wraps the draft into more lines: fit again when the box WIDTH changes (also hidden -> shown)
+  let inputW = -1;
+  const inputRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const ta = byId("agc-input"); if (!ta || ta.clientWidth === inputW) return;
+    inputW = ta.clientWidth; if (inputW) fitInput(ta);
+  }) : null;
+  function watchInput(ta) { if (!inputRO) return; inputRO.disconnect(); inputW = ta.clientWidth; inputRO.observe(ta); }
   function focusInput() { const t = byId("agc-input"); if (t) t.focus({ preventScroll: true }); }
 
   function bubble(who, text, live, it) {
@@ -809,7 +830,9 @@
     const row = el("div", "agc-cbtns");
     const path = cur;
     const b = (cls, id, en, ans) => { const x = el("button", cls, tr(id, en)); x.disabled = !!c.busy; x.onclick = ev => { ev.stopPropagation(); answer(path, c, ans); }; return x; };
-    row.append(b("agc-allow mod-cta", "agc-allow-once", "Allow once", "allow_once"), b("agc-decline", "agc-decline", "Decline", "decline"), b("agc-always", "agc-always-allow", "Always allow", "always_allow"));
+    row.append(b("agc-allow mod-cta", "agc-allow-once", "Allow once", "allow_once"), b("agc-decline", "agc-decline", "Decline", "decline"));
+    // no grants (web_search): it asks every time, Rust refuses an "always" (perm.rs)
+    if (c.grants && c.grants.length) row.append(b("agc-always", "agc-always-allow", "Always allow", "always_allow"));
     d.appendChild(row);
     return d;
   }

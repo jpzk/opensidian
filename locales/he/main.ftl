@@ -688,6 +688,7 @@ cal-credit = בהשראת התוסף Calendar מאת { $author } ({ $license }).
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = הגדרות
 snav-security = אבטחה
+snav-licenses = רישיונות
 snav-core = תוספי ליבה
 snav-community = תוספים קהילתיים
 snavh-core-plugins = תוספי ליבה
@@ -764,7 +765,6 @@ menu-delete-stopped = המחיקה נעצרה:
 menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = נמחק. תיקיות שעדיין מכילות קבצים שהאפליקציה לא מציגה נשמרו:
 menu-move-stopped = ההעברה נעצרה:
 menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = הועבר. תיקיות שעדיין מכילות קבצים שהאפליקציה לא מציגה נשמרו:
-menu-not-deleted-this-app-has-no-delete-for-these-files = לא נמחק: האפליקציה לא יכולה למחוק את הקבצים האלה:
 menu-not-in-this-vault = לא בכספת הזו:
 menu-remove-bookmark = הסרת סימנייה
 menu-select-one-item-to-rename-it = בחרו פריט אחד בלבד כדי לשנות את שמו
@@ -1089,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = קבצים לאזכור
+agc-ac-prompts = הנחיות שמורות
+agc-ac-no-prompts = אין עדיין הנחיות שמורות. פתק ב-agent/prompts הופך לפקודת /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = סוכן
@@ -1166,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = חיפוש באינטרנט
+acs-web-desc = מאפשר ל-Agent לחפש באינטרנט דרך שרת SearXNG שתבחרו. הוא שואל לפני כל חיפוש ושולח רק את מילות החיפוש. השאירו ריק כדי לכבות.
+acs-web-server = שרת SearXNG
+acs-web-server-desc = כתובת https://; ‏http:// רגיל רק למחשב הזה. השרת חייב לאפשר את תבנית JSON.
 pdf-export-title = ייצוא ל-PDF
 pdf-export-desc = ייצוא "{ $name }" ל-PDF עם ההגדרות הבאות.
 pdf-export-include-title = לכלול את שם הקובץ ככותרת
@@ -1395,3 +1402,10 @@ bases-kanban-move = העברה
 bases-kanban-cancel = ביטול
 bases-kanban-derived = עמודות אלה מגיעות ממאפיין מחושב; העברת כרטיס אינה משנה דבר.
 bases-kanban-not-note = ניתן להעביר בין עמודות רק פתקים.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian כולל את רכיבי הקוד הפתוח האלה. בחרו רכיב כדי לקרוא את הרישיון שלו.
+lic-search = חיפוש לפי שם או רישיון...
+lic-count = רכיבים: { $n }
+lic-none = אין רכיב שתואם לחיפוש.
+lic-error = לא ניתן היה לקרוא את הרישיונות: { $error }
