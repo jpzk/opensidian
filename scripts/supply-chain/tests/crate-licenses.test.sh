@@ -3,7 +3,8 @@
 # crate-licenses.sh: a licence file from an upstream repository is used only when its sha256 is recorded.
 # No network: `curl` on PATH is a stand-in that serves $t/www; the crate is made here. GREEN: recorded
 # hash -> text + "from" in the output. RED, output file untouched: other bytes than recorded, no recorded
-# row (the row to add is printed), recorded file gone (404), server error, no table.
+# row (the row to add is printed; also when another file of the directory is recorded), recorded file gone
+# (404), server error, no table.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
@@ -55,6 +56,15 @@ then ok "recorded hash: text used"; else cat "$t/se"; bad "recorded hash: rc=$rc
 printf '# table\n' > "$t/none.tsv"
 red "no recorded row" "$t/none.tsv" "no recorded sha256"
 if [ "$(cat "$t/so")" = "$row" ]; then ok "no recorded row: prints the row to add"; else cat "$t/so"; bad "no recorded row: row not printed"; fi
+
+# LICENSE is recorded, a second licence file beside it is not: it must not be left out without a word
+mit=${lic}-MIT; printf 'The second licence of demo\n' > "$mit"; row2=$(sha "$mit")$'\t'$at/LICENSE-MIT
+red "unrecorded file beside a recorded one" "$t/good.tsv" "no recorded sha256"
+if [ "$(cat "$t/so")" = "$row2" ]; then ok "unrecorded file beside a recorded one: prints only its row"; else cat "$t/so"; bad "unrecorded file beside a recorded one: row not printed"; fi
+printf '%s\n%s\n' "$row" "$row2" > "$t/both.tsv"; run "$t/both.tsv"
+if [ "$rc" = 0 ] && [ "$(jq -r '[.crates[0].texts[].file] | join(" ")' "$t/out.json")" = "LICENSE LICENSE-MIT" ]
+then ok "both recorded: both texts used"; else cat "$t/se"; bad "both recorded: rc=$rc"; fi
+rm "$mit"
 
 printf 'changed\n' >> "$lic"
 red "other bytes than recorded" "$t/good.tsv" "differs from the recorded ${row%%$'\t'*}"

@@ -88,14 +88,14 @@ upstream() {  # upstream <repository url> <archive top dir>: licence files at th
       [ "$got" = "$want" ] || die "$path: sha256 $got differs from the recorded $want"
       add "${path##*/}" "$t/raw"
     done < "$t/rows"
-    # not recorded: look which files exist, print their hashes, use none of them
-    if [ ! -s "$t/rows" ]; then
-      for p in LICENSE LICENSE.md LICENSE.txt LICENSE-MIT LICENSE-MIT.md LICENSE-MIT.txt LICENSE-APACHE LICENSE-APACHE.md \
-               LICENSE-APACHE.txt LICENSE-APACHE-2.0 LICENSE-ZLIB LICENSE-ZLIB.md LICENSE-ZLIB.txt COPYRIGHT COPYING NOTICE; do
-        if get "$at$p"; then printf '%s\t%s\n' "$got" "$at$p" >> "$t/rows"; fi
-      done
-      [ ! -s "$t/rows" ] || { cat "$t/rows" >> "$t/unrec"; return 0; }
-    fi
+    # not recorded: look which other files exist, print their hashes, use none of them
+    : > "$t/more"
+    for p in LICENSE LICENSE.md LICENSE.txt LICENSE-MIT LICENSE-MIT.md LICENSE-MIT.txt LICENSE-APACHE LICENSE-APACHE.md \
+             LICENSE-APACHE.txt LICENSE-APACHE-2.0 LICENSE-ZLIB LICENSE-ZLIB.md LICENSE-ZLIB.txt COPYRIGHT COPYING NOTICE; do
+      cut -f2 "$t/rows" | grep -xF -- "$at$p" >/dev/null && continue
+      if get "$at$p"; then printf '%s\t%s\n' "$got" "$at$p" >> "$t/more"; fi
+    done
+    [ ! -s "$t/more" ] || { cat "$t/more" >> "$t/unrec"; return 0; }
     [ -s "$t/files" ] && { from="https://github.com/$slug/tree/$sha${d:+/$d}"; return 0; }
   done
   return 0
