@@ -18,6 +18,7 @@
 //! - [`thread`]: which messages belong together (missing parents, loops).
 //! - [`resolve`]: where the scope of a comment is in the current text, with
 //!   [`diffmap`] (through the version commented on) and [`budget`] (time limit).
+//! - [`pins`]: the note versions file history has to keep for open threads.
 //! - [`units`]: file bytes, text and editor positions, converted only there.
 //!
 //! Comment files are untrusted input: another program, a sync or a person may
@@ -30,6 +31,7 @@ pub mod diffmap;
 pub mod file;
 pub mod folder;
 pub mod id;
+pub mod pins;
 pub mod resolve;
 pub mod store;
 pub mod thread;

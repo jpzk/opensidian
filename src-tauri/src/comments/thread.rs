@@ -4,6 +4,7 @@
 //! missing (deleted, not synced yet) and messages that answer each other in a
 //! circle stay visible, and the thread says what is wrong with it.
 
+use super::file::CommentFile;
 use std::collections::{BTreeMap, HashMap};
 
 /// What a message answers.
@@ -14,6 +15,16 @@ pub enum Parent {
     Id(String),
     /// `reply-to` is there but is not a link to a comment
     Unreadable,
+}
+
+impl Parent {
+    pub fn of(c: &CommentFile) -> Parent {
+        match c.reply_to() {
+            Some(id) => Parent::Id(id),
+            None if c.is_reply() => Parent::Unreadable,
+            None => Parent::None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

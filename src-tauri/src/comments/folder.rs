@@ -8,9 +8,11 @@
 //! refused by `vaultfs` at every access, which also covers one made later.
 
 use opensidian_mcp_core::paths::{fold_name, PathError, VaultPath};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const DEFAULT: &str = "comments";
+/// The vault config file with the setting: `{"folder": "comments"}`.
+pub const CONFIG_REL: &str = ".obsidian/comments.json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
@@ -24,6 +26,12 @@ impl Default for Folder {
 }
 
 impl Folder {
+    /// The setting of the vault at `root`. A missing, unreadable or not allowed
+    /// value counts as not set, as with the other vault settings.
+    pub fn load(root: &Path) -> Folder {
+        setting(root).and_then(|s| Folder::parse(&s).ok()).unwrap_or_default()
+    }
+
     /// The setting as typed. Surrounding spaces and a trailing `/` are dropped.
     pub fn parse(raw: &str) -> Result<Folder, String> {
         let path = VaultPath::parse(raw.trim()).map_err(|e| match e {
@@ -77,6 +85,12 @@ impl Folder {
         let same = |a: &str, b: &str| fold_name(a).trim_end_matches(['.', ' ']) == fold_name(b).trim_end_matches(['.', ' ']);
         dirs.len() == own.len() && dirs.iter().zip(own).all(|(a, b)| same(a, b)) && super::id::names_comment(name)
     }
+}
+
+fn setting(root: &Path) -> Option<String> {
+    let raw = crate::vaultfs::read_string(root, Path::new(CONFIG_REL), 1 << 20).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    Some(v.get("folder")?.as_str()?.to_string())
 }
 
 #[cfg(test)]
