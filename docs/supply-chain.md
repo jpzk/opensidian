@@ -189,7 +189,7 @@ entry has a reason (`analysis.detail`) and an `opensidian:expires` date.
 - any expiry is in the past, or an entry has no detail.
 
 **Resolved rule:** an entry with `analysis.state = resolved` (fixed in what we ship, e.g. a
-vendored backport; none today, since the glib 0.18.5 backport is gone) must **not** be in either
+vendored backport; today GHSA-2xrw-5p2q-h55j, the js-yaml 4.3.3 fix backported into the mermaid bundle) must **not** be in either
 ignore list. Its detail must name the `scripts/supply-chain/*.sh` that proves the fix.
 
 `vex-osv-config.sh` turns the VEX into an osv-scanner config (`[[IgnoredVulns]]` with id and
@@ -216,7 +216,7 @@ To ignore an advisory: add it to the VEX with reason and expiry, **and** to `den
   with `scope: excluded` and a reason. glib 0.18.5 is explicit with its `.crate` sha256 + pedigree.
   Any non-crates.io source fails closed.
 - `vendor-sbom.sh`: the vendored JS (after `vendor-verify.sh`), including the npm packages inside
-  `mermaid.min.js` (rebuilt from upstream 12.3.0 with es-toolkit 1.53.1: `mermaid/build/package-lock.json`
+  `mermaid.min.js` (rebuilt from upstream 12.3.0 with es-toolkit 1.53.1 and `js-yaml-seq-key.patch`: `mermaid/build/package-lock.json`
   for the esbuild-bundled ones, `vendor-embedded.tsv` for what upstream compiled into its dist) as
   `pkg:npm` components the bundle dependsOn.
 - `flatpak-sbom.sh`: runtime `org.gnome.Platform` 49 and the brotli module, with licenses.
