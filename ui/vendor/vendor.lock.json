@@ -4325,7 +4325,7 @@
         },
         {
           "path": "mermaid/SHA256SUMS",
-          "sha256": "51ca6decbe3c2ad031a3318eef73dcb7f5244d47972002cf225573e3ca435c1d",
+          "sha256": "fb96b96f443ce366848e31f8207ff745ac2abdf29549b846bd553a2bf72dad3c",
           "license": "NOASSERTION",
           "provenance": "generated",
           "origin": "sha256sum of mermaid.min.js, LICENSE, LICENSES-bundled.txt (the mermaid.min.js line equals the SHA256SUMS that build.sh build writes)",
