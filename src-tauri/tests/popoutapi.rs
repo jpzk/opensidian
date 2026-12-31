@@ -350,30 +350,41 @@ fn a_grant_that_ran_out_is_asked_for_again() {
     }
 }
 
-/// WebKit can stand still for ever when a window closes with a player in it that has just started. So every player of the
-/// window goes to the app page first: one on the screen, one of a tab closed before, a plugin's. Those of others stay.
+/// WebKit can stand still for ever when a window closes with a player in it that is still starting. So every player that ever
+/// came into the window goes to the app page first, also one that is out of the page before it loads. Those of others stay.
 #[test]
 fn a_window_goes_without_its_players() {
     let c = javascriptcore::Context::new();
-    ev(&c, r#"var log = [], console = { error: function (a, e) { log.push(a + e); } };
-      function doc(n) { return { n: n, el: [], querySelectorAll: function () { return this.el; }, adoptNode: function (a) { log.push(a.id + ' to ' + n); a.ownerDocument = this; } }; }
-      function player(id, d, kind) { return { id: id, nodeName: kind || 'AUDIO', ownerDocument: d, pause: function () { log.push(id + ' quiet'); } }; }
-      var document = doc('main'), pop = doc('pop'), other = doc('other');
-      var shown = player('shown', pop), closed = player('closed', pop, 'VIDEO'), theirs = player('theirs', other), ours = player('ours', document), img = player('img', pop, 'IMG');
-      pop.el = [shown];"#);
+    ev(&c, r#"var log = [], later = [], console = { error: function (a, e) { log.push(a + e); } }, setTimeout = function (f) { later.push(f); };
+      function tick() { log = []; later.splice(0).forEach(function (f) { f(); }); return log.join(); }
+      function doc(n) { return { n: n, createElement: function (k) { return player('made ' + k, this, k.toUpperCase()); }, adoptNode: function (a) { log.push(a.id + ' to ' + n); a.ownerDocument = this; } }; }
+      function player(id, d, kind) { return { id: id, nodeName: kind || 'AUDIO', ownerDocument: d, paused: true, readyState: 0, pause: function () { log.push(this.id + ' quiet'); },
+        querySelectorAll: function () { return []; }, removeAttribute: function () {}, load: function () { log.push(this.id + ' ended'); } }; }
+      function box(a) { return { nodeName: 'DIV', firstElementChild: a, querySelectorAll: function () { return [a]; } }; }
+      function MutationObserver(f) { this.tell = f; this.left = []; this.observe = function (d) { log.push('watch ' + d.n); }; this.takeRecords = function () { return this.left.splice(0); }; }
+      var document = doc('main'), pop = doc('pop'), other = doc('other'), r = { win: { document: pop } };
+      var shown = player('shown', pop), late = player('late', pop, 'VIDEO'), theirs = player('theirs', other), ours = player('ours', document), img = player('img', pop, 'IMG');"#);
     ev(&c, &include_str!("../../ui/popout.js").replacen("const Popout = ", "var Popout = ", 1));
     for (js, want) in [
-        ("[shown, shown, closed, theirs, ours, img].forEach(function (a) { Popout.heard({ target: a }); }); Popout.media.size", "4"),
-        ("Popout.hush(pop); log.join()", "shown quiet,shown to main,closed quiet,closed to main"),
-        ("[shown, closed, theirs, ours, img].map(function (a) { return a.ownerDocument.n; }).join()", "main,main,other,main,pop"),
-        ("log = []; pop.el = []; Popout.hush(pop); log.join()", ""),
+        ("Popout.listen(r); log.join()", "watch pop"),
+        ("r.eyes.tell([{ addedNodes: [box(shown), shown, theirs, ours, img] }]); pop.createElement('audio').id = 'hidden'; pop.createElement('div'); Popout.media.size", "4"),
+        ("log = []; r.eyes.left = [{ addedNodes: [late] }]; Popout.hush(r); log.join()", "shown quiet,shown to main,hidden quiet,hidden to main,late quiet,late to main"),
+        ("[shown, late, theirs, ours, img].map(function (a) { return a.ownerDocument.n; }).join()", "main,main,other,main,pop"),
+        ("tick()", ""),
+        ("shown.readyState = 1; late.error = {}; tick()", "shown ended,late ended"),
+        ("later.length", "1"),
+        ("later = []; log = []; late.ownerDocument = pop; r.eyes.tell([]); log.join()", ""),
+        ("r.over = true; r.eyes.tell([]); log.join()", "late quiet,late to main"),
+        ("later = []; shown.paused = false; Popout.end(shown, 5); tick() + later.length", "0"),
     ] {
         assert_eq!(ev(&c, js), want, "{js}");
     }
     let src = include_str!("../../ui/popout.js");
-    let drop = &src[src.find("\n  drop(r, quiet) {").expect("drop")..];
-    assert!(drop[..drop.find("\n  },").unwrap()].contains("Popout.hush(r.win.document);"), "the window goes with its players");
-    assert!(src.contains(r#"Cur.on("loadstart", Popout.heard, true)"#), "nobody listens for players");
+    let part = |from: &str| { let s = &src[src.find(from).expect(from)..]; &s[..s.find("\n  },").unwrap()] };
+    assert!(part("\n  drop(r, quiet) {").contains("Popout.hush(r);"), "the window goes with its players");
+    assert!(part("\n  async close(label) {").contains("r.over = true; Popout.hush(r); }, 4000)") && include_str!("../src/popout.rs").contains("GRACE: Duration = Duration::from_secs(5)"), "main.rs closes the window first");
+    let make = part("\n  async make1(");
+    assert!(make.find("Popout.listen(r)").expect("nobody listens for players") < make.find("host.append(").unwrap(), "a player can come before the ear");
 }
 
 /// main.rs has no window in a unit test, so its two rules are read: a page that starts closes the windows of the page

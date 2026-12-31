@@ -362,6 +362,7 @@ const Popout = {
     root = root || { dir: "row", children: [mkGroup()], fractions: [1] };
     for (const g of leaves(root)) g.pop = label;
     const r = { label, win, host, item: item || null, last: leaves(root)[0], root, zoom: 0, norm: Object.assign({}, place), st: { max: false, full: false, tiled: false, comp: wcSt.comp } };
+    Popout.listen(r);                              // before anything is in it
     host.id = "main";                              // style.css lays out #main > .split > .pane
     Popout.dress(r);
     const box = doc.createElement("div"); box.className = "app-container";   // as index.html: style.css and themes lay out .app-container > #main
@@ -426,6 +427,7 @@ const Popout = {
     if (!r) { inv("popout_close", { label }).catch(() => {}); return; }
     if (r.closing) return;
     r.closing = true;
+    r.t3 = setTimeout(() => { r.over = true; Popout.hush(r); }, 4000);   // a slow save: after 5 s main.rs closes the window without us (popout.rs GRACE)
     await Cur.quiet();                             // the last keys before the close may still be on their way
     // live sync: text typed in ANOTHER window sits in this window's editors too, unsaved for a moment. Its pane saves it first.
     const names = new Set(leaves(r.root).flatMap(g => g.tabs.filter(t => !t.kind).map(t => t.name)));
@@ -452,16 +454,34 @@ const Popout = {
     inv("popout_close", { label }).catch(e => console.error("[popout] close:", e));
   },
 
-  /* WebKit takes a page's sound and video players down while it closes the page. For a player that has only just started
-     that can wait for ever, and every window's code stands still with it, notes and all (its stream thread and the main
-     thread hold what the other needs). A closed TAB's player ends later, by itself, and never does that. So a window's
-     players move to the app page before it goes, also those of tabs closed before it and of plugins. */
-  media: new Set(),                                // WeakRef of every player that ever loaded something, in any window
-  heard(e) { const a = e.target; if (a && /^(AUDIO|VIDEO)$/.test(a.nodeName) && ![...Popout.media].some(w => w.deref() === a)) Popout.media.add(new WeakRef(a)); },
-  hush(doc) {
-    const all = new Set(doc.querySelectorAll("audio, video"));
-    for (const w of [...Popout.media]) { const a = w.deref(); if (!a) Popout.media.delete(w); else if (a.ownerDocument === doc) all.add(a); }
-    for (const a of all) { try { a.pause(); document.adoptNode(a); } catch (e) { console.error("[popout] player:", e); } }
+  /* WebKit takes a page's sound and video players down while it closes the page. For a player that is still starting that
+     waits for ever, and every window's code stands still with it, notes and all: the main thread waits for the player's
+     stream thread, which waits for the main thread. So a window's players move to the app page before it goes, and end there
+     once they have started. They are written down when they come into the window: one whose tab closed right after has told
+     nobody yet that it loads. */
+  media: new Set(), known: new WeakSet(),          // a WeakRef of every player that was ever in a pop-out
+  note(a) { if (a && /^(AUDIO|VIDEO)$/i.test(a.nodeName) && !Popout.known.has(a)) { Popout.known.add(a); Popout.media.add(new WeakRef(a)); } },
+  seen(list) { for (const m of list) for (const n of m.addedNodes) { Popout.note(n); if (n.firstElementChild) n.querySelectorAll("audio, video").forEach(Popout.note); } },
+  listen(r) {
+    const doc = r.win.document, make = doc.createElement;
+    doc.createElement = function () { const e = make.apply(doc, arguments); Popout.note(e); return e; };   // a plugin's player that is never shown
+    r.eyes = new MutationObserver(l => { Popout.seen(l); if (r.over) Popout.hush(r); }); r.eyes.observe(doc, { childList: true, subtree: true });
+  },
+  hush(r) {
+    Popout.seen(r.eyes.takeRecords());
+    for (const w of [...Popout.media]) {
+      const a = w.deref();
+      if (!a) { Popout.media.delete(w); continue; }
+      if (a.ownerDocument !== r.win.document) continue;
+      try { a.pause(); document.adoptNode(a); Popout.end(a, 60); } catch (e) { console.error("[popout] player:", e); }
+    }
+  },
+  end(a, n) {                                      // its threads go too; one that somebody uses again stays
+    setTimeout(() => {
+      if (a.isConnected || !a.paused) return;
+      if (!a.readyState && !a.error) { if (n) Popout.end(a, n - 1); return; }
+      a.querySelectorAll("source").forEach(s => s.remove()); a.removeAttribute("src"); a.load();
+    }, 2000);
   },
 
   /* the window leaves the model (its tabs are saved or moved out by now) */
@@ -471,7 +491,7 @@ const Popout = {
     if (!quiet) Popout.gone.set(r.label, Object.assign({}, r.norm));
     Cur.tell("close", r);                          // its panes are still there, as a plugin expects in window-close
     Cur.leave(r.win);
-    clearTimeout(r.t1); clearTimeout(r.t2);
+    clearTimeout(r.t1); clearTimeout(r.t2); clearTimeout(r.t3);
     for (const g of gs) {
       clearTimeout(g.saveT); g.saveT = null;
       if (g.sim) cancelAnimationFrame(g.sim);      // a graph's machinery, as collapseGroup retires it
@@ -480,7 +500,7 @@ const Popout = {
       for (const t of g.tabs) { if (!quiet) tabGone("user-close", t, { dirty: false, flushed: true, via: "popout-close", tabsLeft: 0 }); if (!t.kind && !quiet) ucPush(t.name, null, "user-close", r.label); unlinkTab(g, t, true); if (t.view && t.view.cm) t.view.cm.destroy(); t.view = null; }
       g.tabs = []; g.active = -1; g.pane.remove();
     }
-    Popout.hush(r.win.document);
+    Popout.hush(r); r.eyes.disconnect();
     if (state && gs.includes(state.focused)) { state.focused = null; const m = leaves(state.root); focusGroup(m.includes(Popout.mainLast) ? Popout.mainLast : m[0]); }
     if (!Popout.wins.size && Popout.watch) { Popout.watch.disconnect(); Popout.watch = null; }
     updateTitle();
@@ -508,5 +528,5 @@ const Popout = {
     location.reload();
   },
 
-  init() { Cur.on("loadstart", Popout.heard, true); TAURI.event.listen("popout-close", e => Popout.close(String(e.payload))); },
+  init() { TAURI.event.listen("popout-close", e => Popout.close(String(e.payload))); },
 };
