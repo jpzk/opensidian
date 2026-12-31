@@ -98,6 +98,11 @@ fluent-bundle = "=0.16.0"
 # bases module stays std::fs-free and behaves the same on desktop, web and CI).
 jiff = { version = "=0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
 
+# comments (#781): borders of visible characters, so that a stored range never cuts an
+# emoji or an accented letter. NO NEW CRATE: unicode-segmentation 1.13.3 (2026-06-01,
+# MIT OR Apache-2.0) is ALREADY in Cargo.lock (via tao); `=` pins the locked version.
+unicode-segmentation = "=1.13.3"
+
 # Agent access (MCP), design/mcp-design.md §14 steps 2-4: the pure core (protocol,
 # policy, the 24 tools, provenance, proposals) is our own crate in mcp-core/, a path
 # dependency. Its dependencies are all ALREADY in Cargo.lock at the same `=` versions,

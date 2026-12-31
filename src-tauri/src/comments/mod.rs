@@ -16,17 +16,24 @@
 //! - [`store`]: the files on disk, all through `vaultfs` (no symlink is ever
 //!   followed, every write is atomic).
 //! - [`thread`]: which messages belong together (missing parents, loops).
+//! - [`resolve`]: where the scope of a comment is in the current text, with
+//!   [`diffmap`] (through the version commented on) and [`budget`] (time limit).
+//! - [`units`]: file bytes, text and editor positions, converted only there.
 //!
 //! Comment files are untrusted input: another program, a sync or a person may
 //! have written them. Every reader has a size limit and nothing here panics on
 //! bad content.
 
 pub mod author;
+pub mod budget;
+pub mod diffmap;
 pub mod file;
 pub mod folder;
 pub mod id;
+pub mod resolve;
 pub mod store;
 pub mod thread;
+pub mod units;
 
 /// Format version this build writes. A file with a higher one is read-only.
 pub const VERSION: u64 = 1;
