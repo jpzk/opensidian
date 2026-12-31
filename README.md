@@ -37,6 +37,14 @@ Checksums and signature: [SHA256SUMS](https://github.com/jpzk/opensidian/release
 
 **glibc ≥ 2.43, current distros only:** the AppImages, DEB and RPM are built on Ubuntu 26 and need glibc 2.43 or newer,
 so they do not start on older distros such as Ubuntu 24.04 LTS or Debian 12. On an older distro, use the Flatpak, which brings its own runtime.
+On such a system the AppImage usually stops first on a missing library (`libEGL.so.1` or `libfontconfig.so.1: cannot open shared object file`).
+Installing `libegl1 libfontconfig1` does not help: the next missing library follows, and once all are installed the start fails with
+`` version `GLIBC_2.43' not found ``.
+
+**Portable AppImage host libraries:** the portable AppImage bundles WebKitGTK, GTK and the rest of the stack, but it uses the host's
+graphics, X11/Wayland and font libraries on purpose (the GL driver has to match the host). A desktop install has them already.
+On a minimal or headless system, install them first, for example on Ubuntu 26.04:
+`sudo apt install libegl1 libglx0 libgl1 libegl-mesa0 libglx-mesa0 libgl1-mesa-dri libgbm1 libdrm2 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libx11-xcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6 libxfixes3 libxi6 libxinerama1 libxrandr2 libxrender1 libxcb1 libxcb-render0 libxcb-shm0 libfontconfig1 libfreetype6 libexpat1 zlib1g libgpg-error0 libgssapi-krb5-2 libmount1 libsqlite3-0`.
 
 **RPM on rpm 6 (e.g. Fedora 44):** the RPM itself is not GPG-signed (as in v0.9.2), and rpm 6 rejects unsigned
 packages by default (`does not verify: no signature`). [Verify the file](#verify-your-download) first. Then install the dependencies from your

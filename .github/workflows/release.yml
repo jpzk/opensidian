@@ -312,6 +312,9 @@ jobs:
   # as rpm-build.sh), each /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X
   # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
+  # Slim leg (#725): every row also launches the slim AppImage with its documented host dependency
+  # (WebKitGTK 4.1: pinned F44 set / the deb's Depends on 26.04; smoke-run.sh header), dist/smoke-slim.log.
+  # matrix.slimgate true = a slim FAIL fails that row; unset = recorded only.
   smoke:
     name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
     needs: [appimage, wrap]
@@ -326,10 +329,10 @@ jobs:
           - { target: ubuntu-26.04, arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: fedora-44,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
           - { target: fedora-44,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
-          - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false }
-          - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false }
-          - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false }
-          - { target: debian-12,    arch: aarch64, runner: ubuntu-26.04-arm, gate: false }
+          - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false, hostlibs: noble }
+          - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false, hostlibs: "" }   # noble pins = amd64 closure
+          - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false, hostlibs: bookworm }
+          - { target: debian-12,    arch: aarch64, runner: ubuntu-26.04-arm, gate: false, hostlibs: "" }   # bookworm pins = amd64 closure
     permissions:
       contents: read
     env:
@@ -343,6 +346,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}-portable.AppImage
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}-slim.AppImage
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -424,6 +431,20 @@ jobs:
             libmount1=2.41.3-3ubuntu2               # resolute 2026-03-18
             libsqlite3-0=3.46.1-9                   # resolute 2026-01-29
         run: bash packaging/ci/ubuntu-host-libs.sh install
+      # #725 info rows (ubuntu-24.04 host, debian-12 container via smoke-run.sh): the portable's host
+      # class from packaging/ci/host-libs-<codename>.pins (complete apt closure, exact versions, one
+      # dated snapshot >= 6 weeks old). These rows cannot PASS: glibc 2.39 / 2.36 < the 2.43 floor
+      # (launch-smoke.sh reports it). The libs are there so that the launch fails on the glibc floor,
+      # not on rc 127 for whichever soname is missing first. Fail-soft: an info row must still launch.
+      # The pins are an amd64 closure: aarch64 rows (hostlibs '') skip this and keep the bare rc 127.
+      - name: host libraries for the portable (info row, pinned)
+        if: ${{ matrix.target == 'ubuntu-24.04' && matrix.hostlibs != '' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          HOST_LIBS_FILE: packaging/ci/host-libs-${{ matrix.hostlibs }}.pins
+          HOST_SNAP: 20261110T000000Z   # snapshot.ubuntu.com, = host-libs-noble.pins
+        run: bash packaging/ci/ubuntu-host-libs.sh install
       - name: ldd check of the portable (every needed soname resolves)
         if: ${{ matrix.target == 'ubuntu-26.04' }}
         shell: bash
@@ -433,6 +454,13 @@ jobs:
           bash packaging/ci/ubuntu-host-libs.sh check "$P" | tee dist/smoke-ldd.log
       - name: smoke ${{ matrix.target }} ${{ matrix.arch }}
         shell: bash
+        env:
+          # debian-12 only: smoke-run.sh installs these in the debian:12 container (snapshot.debian.org,
+          # = host-libs-bookworm.pins); empty for every other row
+          HOST_LIBS_FILE: ${{ matrix.target == 'debian-12' && matrix.hostlibs != '' && format('packaging/ci/host-libs-{0}.pins', matrix.hostlibs) || '' }}
+          HOST_SNAP: ${{ matrix.target == 'debian-12' && matrix.hostlibs != '' && '20261005T000000Z' || '' }}
+          SLIM: dist/opensidian-${{ env.V }}-${{ matrix.arch }}-slim.AppImage
+          SLIM_GATE: ${{ matrix.slimgate && '1' || '0' }}
         run: |
           set -euo pipefail
           [ "$(uname -m)" = "$ARCH" ] || { echo "runner is $(uname -m), matrix says $ARCH"; exit 1; }
@@ -444,8 +472,8 @@ jobs:
           rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG || rc=$?
           {
             echo "### launch smoke $TARGET $ARCH (gate ${{ matrix.gate }})"
-            for f in dist/smoke-portable.log dist/smoke-installed.log; do [ -s "$f" ] || continue
-              echo "- ${f#dist/smoke-}: $(grep -m1 PRETTY_NAME "$f" || true) $(grep -m1 'glibc:' "$f" || true) -> $(tail -n1 "$f")"; done
+            for f in dist/smoke-portable.log dist/smoke-slim.log dist/smoke-installed.log; do [ -s "$f" ] || continue
+              echo "- ${f#dist/smoke-}: $(grep -m1 PRETTY_NAME "$f" || true) $(grep -m1 'glibc:' "$f" || true) $(grep -m1 -o 'glibc floor: .*' "$f" || true) -> $(tail -n1 "$f")"; done
           } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
