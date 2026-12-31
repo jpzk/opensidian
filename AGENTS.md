@@ -15,6 +15,8 @@ GPL-3.0-or-later for all of it, since the first commit.
     (a few live in plugin_store, clip, secrets, settings, updates, mdtable),
     the page CSP (`page_csp`, `csp_by_trust`), vault binding (`bind_vault`;
     the vault root is a `OnceLock`, set once per process).
+  - `src/comments/`: comments on notes (#781), one markdown file per message:
+    file format, ids, folder setting, threads, store. Tauri-free (lib.rs).
   - `src/index.rs`: in-memory note index (search, graph, backlinks, tags).
   - `src/watcher.rs`: polling watcher that reconciles external edits.
   - `src/spawn.rs`, `src/spawner.rs`, `src/vaultlock.rs`, `src/cfgstore.rs`:
