@@ -10,14 +10,18 @@
    BOM is skipped; a lone CR is NOT a line break (the file then fails like the
    reference app does).
 
-   Safety: input size cap, nesting depth cap (DEPTH_MAX, error banner instead of
-   stack exhaustion), alias expansion budget (no billion laughs). Every error
+   Safety: input size cap, nesting depth cap (DEPTH_MAX: an error banner), alias
+   expansion budget (no billion laughs). The parser does not recurse: open nodes
+   live on a heap stack (P::node), so its call-stack use does not depend on the
+   input. The cap counts every way to nest: collections, single-pair mappings,
+   property lines and trees put together from aliases. It therefore also bounds
+   what is recursive on the RESULT (clone, drop, Debug, the schema check). Every error
    carries a 1-based line/column inside the input. The parser never panics:
    every index is bounds-checked (tests::bases_yaml_* and the fuzz smoke test). */
 
 use std::collections::HashMap;
 
-/// Maximum nesting of collections (block + flow). Must be >= 256 (BASES-FMT-66).
+/// Maximum nesting depth, and so the maximum height of a parsed tree. Must be >= 256 (BASES-FMT-66).
 pub const DEPTH_MAX: usize = 256;
 /// Maximum input size in bytes.
 pub const SIZE_MAX: usize = 16 * 1024 * 1024;
@@ -105,11 +109,48 @@ pub fn parse(src: &str) -> R<Option<Node>> {
     p.stream()
 }
 
+/// Anchor and tag of a node.
+type Props = (Option<String>, Option<String>);
+
+/// What the parser does next (P::node).
+enum Step {
+    /// a block node at the cursor; indentation column of the enclosing collection
+    Block(i64),
+    /// a block sequence at the cursor, its column
+    SeqAt(i64),
+    /// the value on the line of its key; column of the key
+    AfterKey(i64),
+    /// a scalar / flow / alias value at an index; enclosing indentation
+    Inline(i64, usize),
+    /// a node inside a flow collection
+    Flow,
+    /// a complete node and its height (0 = scalar, else 1 + the tallest child)
+    Done(Node, usize),
+}
+
+/// A node that waits for a child. `height` = height of its tallest child so far.
+enum Frame {
+    Seq { start: usize, col: i64, items: Vec<Node>, height: usize },
+    Map { start: usize, col: i64, entries: Vec<(Node, Node)>, key: Node, height: usize },
+    /// `ek` = start of the item
+    FlowSeq { start: usize, items: Vec<Node>, ek: usize, pair: Option<Pair>, height: usize },
+    /// `kk` = start of the key
+    FlowMap { start: usize, entries: Vec<(Node, Node)>, kk: usize, pair: Option<Pair>, height: usize },
+    /// anchor / tag to apply; `counted` = it took a nesting level (P::open_props)
+    Props { k: usize, anchor: Option<String>, tag: Option<String>, counted: bool },
+    /// a flow collection as a block value: only a comment may follow it on its line
+    Trail { k: usize },
+}
+
+/// The key of a flow `key: value` whose value is being parsed; `vk` = start of the value.
+struct Pair { key: Node, height: usize, vk: usize }
+
 struct P {
     c: Vec<char>,
     i: usize,
     line_starts: Vec<usize>,
-    anchors: HashMap<String, Node>,
+    /// anchored nodes and their heights
+    anchors: HashMap<String, (Node, usize)>,
     nodes: usize,
     depth: usize,
 }
@@ -154,6 +195,11 @@ impl P {
         Ok(())
     }
     fn leave(&mut self) { self.depth = self.depth.saturating_sub(1); }
+    /// Would a finished node of height `h`, placed at the cursor level, exceed the depth cap?
+    fn fits(&self, k: usize, h: usize) -> R<()> {
+        if self.depth + h > DEPTH_MAX { return self.err(k, format!("Maximum nesting depth {} exceeded", DEPTH_MAX)); }
+        Ok(())
+    }
 
     fn line_start(&self, k: usize) -> usize {
         let li = match self.line_starts.binary_search(&k) { Ok(x) => x, Err(x) => x.saturating_sub(1) };
@@ -213,7 +259,7 @@ impl P {
         } else {
             let k = self.i;
             self.check_indent_tabs(k)?;
-            Some(self.block_node(-1, false)?)
+            Some(self.node()?)
         };
         self.skip_space_lines();
         if self.at_doc_marker(self.i, '.') {
@@ -268,42 +314,95 @@ impl P {
         self.at(k) == Some('-') && matches!(self.at(k + 1), None | Some(' ') | Some('\t') | Some('\n'))
     }
 
-    /// Parse a block node whose first content char is at the cursor.
+    /// Parse the node at the cursor. Nesting lives in `open` on the heap, not on the
+    /// call stack: one frame per collection, property set or flow value that waits for
+    /// its child. Stack use is therefore the same at every nesting depth (#785).
+    fn node(&mut self) -> R<Node> {
+        let mut open: Vec<Frame> = Vec::new();
+        let mut step = Step::Block(-1);
+        loop {
+            step = match step {
+                Step::Done(n, h) => match open.pop() {
+                    None => return Ok(n),
+                    Some(f) => self.resume(&mut open, f, n, h)?,
+                },
+                Step::Block(parent) => self.block_node(&mut open, parent)?,
+                Step::SeqAt(col) => self.block_seq(&mut open, col)?,
+                Step::AfterKey(col) => self.block_node_after_key(&mut open, col)?,
+                Step::Inline(parent, k) => self.inline_value(&mut open, parent, k)?,
+                Step::Flow => self.flow_item(&mut open)?,
+            };
+        }
+    }
+
+    /// The child `n` (height `h`) of the frame `f` is complete.
+    fn resume(&mut self, open: &mut Vec<Frame>, f: Frame, n: Node, h: usize) -> R<Step> {
+        match f {
+            Frame::Props { k, anchor, tag, counted } => {
+                if counted { self.leave(); }
+                let n = self.apply_tag(n, tag.as_deref(), k)?;
+                if let Some(a) = anchor { self.anchors.insert(a, (n.clone(), h)); }
+                Ok(Step::Done(n, h))
+            }
+            Frame::Trail { k } => { self.trailing(k, false)?; Ok(Step::Done(n, h)) }
+            Frame::Seq { start, col, mut items, height } => {
+                items.push(n);
+                self.block_seq_next(open, start, col, items, height.max(h))
+            }
+            Frame::Map { start, col, mut entries, key, height } => {
+                entries.push((key, n));
+                self.block_map_next(open, start, col, entries, height.max(h))
+            }
+            Frame::FlowSeq { start, items, ek, pair, height } => self.flow_seq_child(open, start, items, ek, pair, height, n, h),
+            Frame::FlowMap { start, entries, kk, pair, height } => self.flow_map_child(open, start, entries, kk, pair, height, n, h),
+        }
+    }
+
+    fn null(&mut self, k: usize) -> R<Step> { Ok(Step::Done(self.mk(k, Yaml::Null, Style::Plain)?, 0)) }
+
+    /// A collection whose children are complete; `height` = that of its tallest child.
+    fn close(&mut self, start: usize, v: Yaml, style: Style, height: usize) -> R<Step> {
+        self.leave();
+        Ok(Step::Done(self.mk(start, v, style)?, height + 1))
+    }
+
+    /// Open a property set (anchor / tag). One that directly follows another (`!` alone
+    /// on line after line) nests without a collection, so it counts as a level itself.
+    fn open_props(&mut self, open: &mut Vec<Frame>, k: usize, (anchor, tag): Props) -> R<()> {
+        let counted = matches!(open.last(), Some(Frame::Props { .. }));
+        if counted { self.enter(k)?; }
+        open.push(Frame::Props { k, anchor, tag, counted });
+        Ok(())
+    }
+
+    /// A block node whose first content char is at the cursor.
     /// `parent` = indentation column (0-based) of the enclosing collection, -1 at root.
-    /// `inline` = the node starts mid-line (after `- ` of a sequence entry).
-    fn block_node(&mut self, parent: i64, inline: bool) -> R<Node> {
+    fn block_node(&mut self, open: &mut Vec<Frame>, parent: i64) -> R<Step> {
         let k = self.i;
-        let col = self.col0(k) as i64;
         // properties (anchor / tag) before a block collection
         if matches!(self.cur(), Some('&') | Some('!')) {
-            let save = self.i;
-            let (anchor, tag) = self.props()?;
+            let props = self.props()?;
             self.skip_sp();
+            self.open_props(open, k, props)?;
             if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
                 // properties alone on the line: the node follows on the next lines
                 self.skip_space_lines();
-                let n = if self.cur().is_some() && (self.col0(self.i) as i64) > parent {
+                if self.cur().is_some() && (self.col0(self.i) as i64) > parent {
                     self.check_indent_tabs(self.i)?;
-                    self.block_node(parent, false)?
-                } else { self.mk(save, Yaml::Null, Style::Plain)? };
-                let n = self.apply_tag(n, tag.as_deref(), save)?;
-                if let Some(a) = anchor { self.anchors.insert(a, n.clone()); }
-                return Ok(n);
+                    return Ok(Step::Block(parent));
+                }
+                return self.null(k);
             }
             let inner_k = self.i;
-            let n = if self.is_seq_entry(inner_k) || self.find_key_colon(inner_k).is_some() {
-                self.block_node(parent, true)?
-            } else {
-                self.inline_value(parent, inner_k)?
-            };
-            let n = self.apply_tag(n, tag.as_deref(), save)?;
-            if let Some(a) = anchor { self.anchors.insert(a, n.clone()); }
-            return Ok(n);
+            return Ok(if self.is_seq_entry(inner_k) || self.find_key_colon(inner_k).is_some() { Step::Block(parent) } else { Step::Inline(parent, inner_k) });
         }
-        if self.is_seq_entry(k) { return self.block_seq(col); }
-        if self.find_key_colon(k).is_some() { return self.block_map(col); }
-        let _ = inline;
-        self.inline_value(parent, k)
+        let col = self.col0(k) as i64;
+        if self.is_seq_entry(k) { return Ok(Step::SeqAt(col)); }
+        if self.find_key_colon(k).is_some() {
+            self.enter(k)?;
+            return self.block_map_entry(open, k, col, Vec::new(), 0);
+        }
+        Ok(Step::Inline(parent, k))
     }
 
     fn props(&mut self) -> R<(Option<String>, Option<String>)> {
@@ -362,177 +461,173 @@ impl P {
         Ok(n)
     }
 
-    fn block_seq(&mut self, col: i64) -> R<Node> {
+    fn block_seq(&mut self, open: &mut Vec<Frame>, col: i64) -> R<Step> {
         let start = self.i;
         self.enter(start)?;
-        let mut items = Vec::new();
-        loop {
-            // at '-'
-            let dash = self.i;
-            self.i += 1;
-            self.skip_sp();
-            let item = if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
-                self.skip_space_lines();
-                if self.cur().is_some() && (self.col0(self.i) as i64) > col && !self.at_doc_marker(self.i, '-') && !self.at_doc_marker(self.i, '.') {
-                    self.check_indent_tabs(self.i)?;
-                    self.block_node(col, false)?
-                } else { self.mk(dash, Yaml::Null, Style::Plain)? }
-            } else {
-                self.block_node(col, true)?
-            };
-            items.push(item);
-            self.skip_space_lines();
-            let Some(_) = self.cur() else { break };
-            if self.at_doc_marker(self.i, '-') || self.at_doc_marker(self.i, '.') { break; }
-            let c2 = self.col0(self.i) as i64;
-            if c2 < col { break; }
-            self.check_indent_tabs(self.i)?;
-            if c2 > col { self.leave(); return self.err(self.i, "All collection items must start at the same column"); }
-            if !self.is_seq_entry(self.i) { break; }
-        }
-        self.leave();
-        self.mk(start, Yaml::Seq(items), Style::Block)
+        self.block_seq_entry(open, start, col, Vec::new(), 0)
     }
 
-    fn block_map(&mut self, col: i64) -> R<Node> {
-        let start = self.i;
-        self.enter(start)?;
-        let mut entries: Vec<(Node, Node)> = Vec::new();
-        loop {
-            let kpos = self.i;
-            let Some(colon) = self.find_key_colon(kpos) else {
-                // a key without ':' on its line: multi-line implicit key or junk
-                let mut j = self.line_end(kpos);
-                let mut saw_colon = false;
-                while j < self.c.len() {
-                    j += 1;
-                    let e = self.line_end(j);
-                    let line: String = self.c[j.min(e)..e].iter().collect();
-                    let t = line.trim_start();
-                    if t.is_empty() || t.starts_with('#') { j = e; continue; }
-                    if (line.len() - t.len()) as i64 <= col { break; }
-                    if line.contains(": ") || line.trim_end().ends_with(':') { saw_colon = true; }
-                    break;
-                }
-                self.leave();
-                if saw_colon { return self.err(kpos, "Implicit keys need to be on a single line"); }
-                return self.err(kpos, "Implicit map keys need to be followed by map values");
-            };
-            let key = self.key_scalar(kpos, colon)?;
-            let kt = key.key_text();
-            if entries.iter().any(|(k, _)| k.key_text() == kt && !matches!(k.v, Yaml::Seq(_) | Yaml::Map(_))) {
-                self.leave();
-                return self.err(kpos, "Map keys must be unique");
-            }
-            self.i = colon + 1;
-            self.skip_sp();
-            let val = if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
-                let vpos = self.i;
-                self.skip_space_lines();
-                if self.cur().is_some() && !self.at_doc_marker(self.i, '-') && !self.at_doc_marker(self.i, '.')
-                    && ((self.col0(self.i) as i64) > col || ((self.col0(self.i) as i64) == col && self.is_seq_entry(self.i)))
-                {
-                    self.check_indent_tabs(self.i)?;
-                    let c2 = self.col0(self.i) as i64;
-                    if c2 == col { self.block_seq(col)? } else { self.block_node(col, false)? }
-                } else { self.mk(vpos, Yaml::Null, Style::Plain)? }
-            } else {
-                self.block_node_after_key(col)?
-            };
-            entries.push((key, val));
+    /// One entry of a block sequence, the cursor is at its '-'.
+    fn block_seq_entry(&mut self, open: &mut Vec<Frame>, start: usize, col: i64, items: Vec<Node>, height: usize) -> R<Step> {
+        let dash = self.i;
+        open.push(Frame::Seq { start, col, items, height });
+        self.i += 1;
+        self.skip_sp();
+        if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
             self.skip_space_lines();
-            let Some(_) = self.cur() else { break };
-            if self.at_doc_marker(self.i, '-') || self.at_doc_marker(self.i, '.') { break; }
-            let c2 = self.col0(self.i) as i64;
-            if c2 < col { break; }
-            self.check_indent_tabs(self.i)?;
-            if c2 > col { self.leave(); return self.err(self.i, "All mapping items must start at the same column"); }
-            if self.is_seq_entry(self.i) { break; }
+            if self.cur().is_some() && (self.col0(self.i) as i64) > col && !self.at_doc_marker(self.i, '-') && !self.at_doc_marker(self.i, '.') {
+                self.check_indent_tabs(self.i)?;
+                return Ok(Step::Block(col));
+            }
+            return self.null(dash);
         }
-        self.leave();
-        self.mk(start, Yaml::Map(entries), Style::Block)
+        Ok(Step::Block(col))
+    }
+
+    /// After an entry of a block sequence: the next entry or the end.
+    fn block_seq_next(&mut self, open: &mut Vec<Frame>, start: usize, col: i64, items: Vec<Node>, height: usize) -> R<Step> {
+        self.skip_space_lines();
+        if self.cur().is_some() && !self.at_doc_marker(self.i, '-') && !self.at_doc_marker(self.i, '.') {
+            let c2 = self.col0(self.i) as i64;
+            if c2 >= col {
+                self.check_indent_tabs(self.i)?;
+                if c2 > col { return self.err(self.i, "All collection items must start at the same column"); }
+                if self.is_seq_entry(self.i) { return self.block_seq_entry(open, start, col, items, height); }
+            }
+        }
+        self.close(start, Yaml::Seq(items), Style::Block, height)
+    }
+
+    /// One `key: value` of a block mapping, the cursor is at the key.
+    fn block_map_entry(&mut self, open: &mut Vec<Frame>, start: usize, col: i64, entries: Vec<(Node, Node)>, height: usize) -> R<Step> {
+        let kpos = self.i;
+        let Some(colon) = self.find_key_colon(kpos) else {
+            // a key without ':' on its line: multi-line implicit key or junk
+            let mut j = self.line_end(kpos);
+            let mut saw_colon = false;
+            while j < self.c.len() {
+                j += 1;
+                let e = self.line_end(j);
+                let line: String = self.c[j.min(e)..e].iter().collect();
+                let t = line.trim_start();
+                if t.is_empty() || t.starts_with('#') { j = e; continue; }
+                if (line.len() - t.len()) as i64 <= col { break; }
+                if line.contains(": ") || line.trim_end().ends_with(':') { saw_colon = true; }
+                break;
+            }
+            if saw_colon { return self.err(kpos, "Implicit keys need to be on a single line"); }
+            return self.err(kpos, "Implicit map keys need to be followed by map values");
+        };
+        let (key, kh) = self.key_scalar(kpos, colon)?;
+        let kt = key.key_text();
+        if entries.iter().any(|(k, _)| k.key_text() == kt && !matches!(k.v, Yaml::Seq(_) | Yaml::Map(_))) {
+            return self.err(kpos, "Map keys must be unique");
+        }
+        open.push(Frame::Map { start, col, entries, key, height: height.max(kh) });
+        self.i = colon + 1;
+        self.skip_sp();
+        if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
+            let vpos = self.i;
+            self.skip_space_lines();
+            if self.cur().is_some() && !self.at_doc_marker(self.i, '-') && !self.at_doc_marker(self.i, '.') {
+                if let Some(s) = self.nested_below(col)? { return Ok(s); }
+            }
+            return self.null(vpos);
+        }
+        Ok(Step::AfterKey(col))
+    }
+
+    /// The value of a key at `col` on a later line: an indented block node, or a block
+    /// sequence at the column of the key. None = the key has no value.
+    fn nested_below(&self, col: i64) -> R<Option<Step>> {
+        let c2 = self.col0(self.i) as i64;
+        if c2 > col || (c2 == col && self.is_seq_entry(self.i)) {
+            self.check_indent_tabs(self.i)?;
+            return Ok(Some(if c2 == col { Step::SeqAt(col) } else { Step::Block(col) }));
+        }
+        Ok(None)
+    }
+
+    /// After an entry of a block mapping: the next entry or the end.
+    fn block_map_next(&mut self, open: &mut Vec<Frame>, start: usize, col: i64, entries: Vec<(Node, Node)>, height: usize) -> R<Step> {
+        self.skip_space_lines();
+        if self.cur().is_some() && !self.at_doc_marker(self.i, '-') && !self.at_doc_marker(self.i, '.') {
+            let c2 = self.col0(self.i) as i64;
+            if c2 >= col {
+                self.check_indent_tabs(self.i)?;
+                if c2 > col { return self.err(self.i, "All mapping items must start at the same column"); }
+                if !self.is_seq_entry(self.i) { return self.block_map_entry(open, start, col, entries, height); }
+            }
+        }
+        self.close(start, Yaml::Map(entries), Style::Block, height)
     }
 
     /// Value on the same line as its key.
-    fn block_node_after_key(&mut self, col: i64) -> R<Node> {
+    fn block_node_after_key(&mut self, open: &mut Vec<Frame>, col: i64) -> R<Step> {
         let k = self.i;
         if matches!(self.cur(), Some('&') | Some('!')) {
-            let (anchor, tag) = self.props()?;
+            let props = self.props()?;
             self.skip_sp();
-            let n = if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
+            self.open_props(open, k, props)?;
+            if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() {
                 self.skip_space_lines();
-                if self.cur().is_some() && ((self.col0(self.i) as i64) > col || ((self.col0(self.i) as i64) == col && self.is_seq_entry(self.i))) {
-                    self.check_indent_tabs(self.i)?;
-                    if (self.col0(self.i) as i64) == col { self.block_seq(col)? } else { self.block_node(col, false)? }
-                } else { self.mk(k, Yaml::Null, Style::Plain)? }
-            } else {
-                let vk = self.i;
-                self.inline_value(col, vk)?
-            };
-            let n = self.apply_tag(n, tag.as_deref(), k)?;
-            if let Some(a) = anchor { self.anchors.insert(a, n.clone()); }
-            return Ok(n);
+                if self.cur().is_some() {
+                    if let Some(s) = self.nested_below(col)? { return Ok(s); }
+                }
+                return self.null(k);
+            }
         }
-        self.inline_value(col, k)
+        Ok(Step::Inline(col, self.i))
     }
 
-    fn key_scalar(&mut self, kpos: usize, colon: usize) -> R<Node> {
+    /// A mapping key and its height (an alias key can be a collection).
+    fn key_scalar(&mut self, kpos: usize, colon: usize) -> R<(Node, usize)> {
         match self.at(kpos) {
             Some('"') | Some('\'') => {
                 self.i = kpos;
                 let n = self.quoted(-1)?;
-                Ok(n)
+                Ok((n, 0))
             }
             Some('@') | Some('`') => self.err(kpos, format!("Plain value cannot start with reserved character {}", self.c[kpos])),
             _ => {
                 let mut e = colon;
                 while e > kpos && is_ws(self.c[e - 1]) { e -= 1; }
                 let s: String = self.c[kpos..e].iter().collect();
-                if s.starts_with('*') {
-                    let name = &s[1..];
-                    return match self.anchors.get(name) { Some(n) => Ok(n.clone()), None => self.err_nopos(kpos, format!("Unresolved alias (the anchor must be set before the alias): {name}")) };
-                }
+                if let Some(name) = s.strip_prefix('*') { return self.expand(kpos, name); }
                 let v = resolve_plain(&s);
-                self.mk(kpos, v, Style::Plain)
+                Ok((self.mk(kpos, v, Style::Plain)?, 0))
             }
         }
     }
 
     /// A scalar / flow / alias value starting mid-line at `k` (or at a line start
     /// for scalars on their own line). `parent` = enclosing block indentation.
-    fn inline_value(&mut self, parent: i64, k: usize) -> R<Node> {
+    fn inline_value(&mut self, open: &mut Vec<Frame>, parent: i64, k: usize) -> R<Step> {
         self.i = k;
-        let n = match self.cur() {
-            None => return self.mk(k, Yaml::Null, Style::Plain),
-            Some('[') | Some('{') => {
-                let n = self.flow_node(parent)?;
-                self.trailing(k, false)?;
-                n
-            }
+        match self.cur() {
+            None => self.null(k),
+            Some('[') | Some('{') => { open.push(Frame::Trail { k }); Ok(Step::Flow) }
             Some('"') | Some('\'') => {
                 let n = self.quoted(parent)?;
                 self.trailing(k, true)?;
-                n
+                Ok(Step::Done(n, 0))
             }
-            Some('|') | Some('>') => self.block_scalar(parent)?,
+            Some('|') | Some('>') => Ok(Step::Done(self.block_scalar(parent)?, 0)),
             Some('*') => {
-                let n = self.alias()?;
+                let (n, h) = self.alias()?;
                 self.trailing(k, false)?;
-                n
+                Ok(Step::Done(n, h))
             }
-            Some(c @ ('@' | '`')) => return self.err(k, format!("Plain value cannot start with reserved character {c}")),
+            Some(c @ ('@' | '`')) => self.err(k, format!("Plain value cannot start with reserved character {c}")),
             Some('&') | Some('!') => {
-                let (anchor, tag) = self.props()?;
+                let props = self.props()?;
                 self.skip_sp();
+                self.open_props(open, k, props)?;
                 let vk = self.i;
-                let n = if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() { self.mk(vk, Yaml::Null, Style::Plain)? } else { self.inline_value(parent, vk)? };
-                let n = self.apply_tag(n, tag.as_deref(), k)?;
-                if let Some(a) = anchor { self.anchors.insert(a, n.clone()); }
-                n
+                if self.at_comment() || self.cur() == Some('\n') || self.cur().is_none() { self.null(vk) } else { Ok(Step::Inline(parent, vk)) }
             }
-            Some(_) => self.plain_block(parent, k)?,
-        };
-        Ok(n)
+            Some(_) => Ok(Step::Done(self.plain_block(parent, k)?, 0)),
+        }
     }
 
     /// After a complete flow/quoted/alias node on a line, only a comment may follow.
@@ -551,26 +646,32 @@ impl P {
         self.err(t, "Unexpected scalar at node end")
     }
 
-    fn alias(&mut self) -> R<Node> {
+    /// `*name` at the cursor: the anchored node and its height.
+    fn alias(&mut self) -> R<(Node, usize)> {
         let k = self.i;
         let s = k + 1;
         let mut j = s;
         while let Some(c) = self.at(j) { if c.is_whitespace() || is_flow_ind(c) { break; } j += 1; }
         let name: String = self.c[s..j].iter().collect();
         self.i = j;
-        match self.anchors.get(&name) {
-            Some(n) => {
-                let cnt = count_nodes(n);
-                self.nodes += cnt;
-                if self.nodes > NODES_MAX { return self.err(k, "Document too large (alias expansion limit)"); }
-                let mut n = n.clone();
-                let (l, c) = self.pos(k);
-                n.line = l;
-                n.col = c;
-                Ok(n)
-            }
-            None => self.err_nopos(k, format!("Unresolved alias (the anchor must be set before the alias): {name}")),
-        }
+        let (mut n, h) = self.expand(k, &name)?;
+        let (l, c) = self.pos(k);
+        n.line = l;
+        n.col = c;
+        Ok((n, h))
+    }
+
+    /// Copy of the node anchored as `name`, used at `k`. Its nodes count against
+    /// NODES_MAX and its height against DEPTH_MAX, as if it were written out here: a
+    /// chain of anchors cannot build a deeper tree than the input itself could.
+    fn expand(&mut self, k: usize, name: &str) -> R<(Node, usize)> {
+        let Some((n, h)) = self.anchors.get(name) else {
+            return self.err_nopos(k, format!("Unresolved alias (the anchor must be set before the alias): {name}"));
+        };
+        self.nodes += count_nodes(n);
+        if self.nodes > NODES_MAX { return self.err(k, "Document too large (alias expansion limit)"); }
+        self.fits(k, *h)?;
+        Ok((n.clone(), *h))
     }
 
     /// Plain scalar in block context; may continue on more-indented lines.
@@ -767,145 +868,157 @@ impl P {
         }
     }
 
-    fn flow_node(&mut self, parent: i64) -> R<Node> {
-        let k = self.i;
-        match self.cur() {
-            Some('[') => {
-                self.enter(k)?;
-                self.i += 1;
-                let mut items = Vec::new();
-                loop {
-                    self.flow_skip()?;
-                    match self.cur() {
-                        None => { self.leave(); return self.err(self.c.len(), "Missing closing ]"); }
-                        Some(']') => { self.i += 1; break; }
-                        Some(',') => { self.leave(); return self.err(self.i, "Unexpected , in flow sequence"); }
-                        _ => {}
-                    }
-                    let ek = self.i;
-                    let item = self.flow_item(parent)?;
-                    self.flow_skip()?;
-                    // single-pair mapping inside a sequence
-                    let item = if self.cur() == Some(':') && matches!(self.at(self.i + 1), None | Some(' ') | Some('\t') | Some('\n') | Some(',') | Some(']') | Some('}')) {
-                        self.i += 1;
-                        self.flow_skip()?;
-                        let v = if matches!(self.cur(), Some(',') | Some(']')) { self.mk(self.i, Yaml::Null, Style::Plain)? } else { self.flow_value_after_colon(parent)? };
-                        self.mk(ek, Yaml::Map(vec![(item, v)]), Style::Flow)?
-                    } else { item };
-                    items.push(item);
-                    self.flow_skip()?;
-                    match self.cur() {
-                        Some(',') => { self.i += 1; }
-                        Some(']') => { self.i += 1; break; }
-                        None => { self.leave(); return self.err(self.c.len(), "Missing closing ]"); }
-                        _ => { self.leave(); return self.err(self.i, "Missing , between flow sequence items"); }
-                    }
-                }
-                self.leave();
-                self.mk(k, Yaml::Seq(items), Style::Flow)
-            }
-            Some('{') => {
-                self.enter(k)?;
-                self.i += 1;
-                let mut entries: Vec<(Node, Node)> = Vec::new();
-                loop {
-                    self.flow_skip()?;
-                    match self.cur() {
-                        None => { self.leave(); return self.err(self.c.len(), "Missing closing }"); }
-                        Some('}') => { self.i += 1; break; }
-                        Some(',') => { self.leave(); return self.err(self.i, "Unexpected , in flow mapping"); }
-                        _ => {}
-                    }
-                    let kk = self.i;
-                    let key = self.flow_item(parent)?;
-                    self.flow_skip()?;
-                    let val = if self.cur() == Some(':') {
-                        self.i += 1;
-                        self.flow_skip()?;
-                        if matches!(self.cur(), Some(',') | Some('}')) { self.mk(self.i, Yaml::Null, Style::Plain)? } else { self.flow_value_after_colon(parent)? }
-                    } else { self.mk(self.i, Yaml::Null, Style::Plain)? };
-                    let kt = key.key_text();
-                    if entries.iter().any(|(k2, _)| k2.key_text() == kt) { self.leave(); return self.err(kk, "Map keys must be unique"); }
-                    entries.push((key, val));
-                    self.flow_skip()?;
-                    match self.cur() {
-                        Some(',') => { self.i += 1; }
-                        Some('}') => { self.i += 1; break; }
-                        None => { self.leave(); return self.err(self.c.len(), "Missing closing }"); }
-                        _ => { self.leave(); return self.err(self.i, "Missing , between flow map items"); }
-                    }
-                }
-                self.leave();
-                self.mk(k, Yaml::Map(entries), Style::Flow)
-            }
-            _ => self.flow_item(parent),
+    fn at_colon(&self, flow_end: bool) -> bool {
+        self.cur() == Some(':') && match self.at(self.i + 1) {
+            None | Some(' ') | Some('\t') | Some('\n') => true,
+            Some(',') | Some(']') | Some('}') => flow_end,
+            _ => false,
         }
     }
 
-    fn flow_value_after_colon(&mut self, parent: i64) -> R<Node> {
-        let vk = self.i;
-        let v = self.flow_item(parent)?;
+    /// The next item of a flow sequence, or its end.
+    fn flow_seq_item(&mut self, open: &mut Vec<Frame>, start: usize, items: Vec<Node>, height: usize) -> R<Step> {
         self.flow_skip()?;
-        if self.cur() == Some(':') && matches!(self.at(self.i + 1), None | Some(' ') | Some('\t') | Some('\n')) {
-            return self.err(vk, "Nested mappings are not allowed in compact mappings");
+        match self.cur() {
+            None => self.err(self.c.len(), "Missing closing ]"),
+            Some(']') => { self.i += 1; self.close(start, Yaml::Seq(items), Style::Flow, height) }
+            Some(',') => self.err(self.i, "Unexpected , in flow sequence"),
+            _ => { open.push(Frame::FlowSeq { start, items, ek: self.i, pair: None, height }); Ok(Step::Flow) }
         }
-        Ok(v)
     }
 
-    fn flow_item(&mut self, parent: i64) -> R<Node> {
+    /// A child of a flow sequence is complete: an item, the key of a single-pair
+    /// mapping (`[a: 1]`), or (`pair` set) the value of one.
+    #[allow(clippy::too_many_arguments)]
+    fn flow_seq_child(&mut self, open: &mut Vec<Frame>, start: usize, mut items: Vec<Node>, ek: usize, pair: Option<Pair>, height: usize, n: Node, h: usize) -> R<Step> {
+        self.flow_skip()?;
+        let (item, h) = if let Some(p) = pair {
+            if self.at_colon(false) { return self.err(p.vk, "Nested mappings are not allowed in compact mappings"); }
+            self.leave();
+            (self.mk(ek, Yaml::Map(vec![(p.key, n)]), Style::Flow)?, p.height.max(h) + 1)
+        } else if self.at_colon(true) {
+            // single-pair mapping inside a sequence: a level of its own
+            self.enter(ek)?;
+            self.fits(ek, h)?;
+            self.i += 1;
+            self.flow_skip()?;
+            if !matches!(self.cur(), Some(',') | Some(']')) {
+                open.push(Frame::FlowSeq { start, items, ek, pair: Some(Pair { key: n, height: h, vk: self.i }), height });
+                return Ok(Step::Flow);
+            }
+            let v = self.mk(self.i, Yaml::Null, Style::Plain)?;
+            self.leave();
+            (self.mk(ek, Yaml::Map(vec![(n, v)]), Style::Flow)?, h + 1)
+        } else { (n, h) };
+        items.push(item);
+        let height = height.max(h);
+        self.flow_skip()?;
+        match self.cur() {
+            Some(',') => { self.i += 1; self.flow_seq_item(open, start, items, height) }
+            Some(']') => { self.i += 1; self.close(start, Yaml::Seq(items), Style::Flow, height) }
+            None => self.err(self.c.len(), "Missing closing ]"),
+            _ => self.err(self.i, "Missing , between flow sequence items"),
+        }
+    }
+
+    /// The next entry of a flow mapping, or its end.
+    fn flow_map_entry(&mut self, open: &mut Vec<Frame>, start: usize, entries: Vec<(Node, Node)>, height: usize) -> R<Step> {
+        self.flow_skip()?;
+        match self.cur() {
+            None => self.err(self.c.len(), "Missing closing }"),
+            Some('}') => { self.i += 1; self.close(start, Yaml::Map(entries), Style::Flow, height) }
+            Some(',') => self.err(self.i, "Unexpected , in flow mapping"),
+            _ => { open.push(Frame::FlowMap { start, entries, kk: self.i, pair: None, height }); Ok(Step::Flow) }
+        }
+    }
+
+    /// A child of a flow mapping is complete: a key, or (`pair` set) its value.
+    #[allow(clippy::too_many_arguments)]
+    fn flow_map_child(&mut self, open: &mut Vec<Frame>, start: usize, mut entries: Vec<(Node, Node)>, kk: usize, pair: Option<Pair>, height: usize, n: Node, h: usize) -> R<Step> {
+        self.flow_skip()?;
+        let height = height.max(h);
+        let (key, val) = if let Some(p) = pair {
+            if self.at_colon(false) { return self.err(p.vk, "Nested mappings are not allowed in compact mappings"); }
+            (p.key, n)
+        } else {
+            if self.cur() == Some(':') {
+                self.i += 1;
+                self.flow_skip()?;
+                if !matches!(self.cur(), Some(',') | Some('}')) {
+                    open.push(Frame::FlowMap { start, entries, kk, pair: Some(Pair { key: n, height: h, vk: self.i }), height });
+                    return Ok(Step::Flow);
+                }
+            }
+            (n, self.mk(self.i, Yaml::Null, Style::Plain)?)
+        };
+        let kt = key.key_text();
+        if entries.iter().any(|(k2, _)| k2.key_text() == kt) { return self.err(kk, "Map keys must be unique"); }
+        entries.push((key, val));
+        self.flow_skip()?;
+        match self.cur() {
+            Some(',') => { self.i += 1; self.flow_map_entry(open, start, entries, height) }
+            Some('}') => { self.i += 1; self.close(start, Yaml::Map(entries), Style::Flow, height) }
+            None => self.err(self.c.len(), "Missing closing }"),
+            _ => self.err(self.i, "Missing , between flow map items"),
+        }
+    }
+
+    /// A node inside a flow collection (or the flow collection of a block value).
+    fn flow_item(&mut self, open: &mut Vec<Frame>) -> R<Step> {
         let k = self.i;
         match self.cur() {
-            Some('[') | Some('{') => self.flow_node(parent),
-            Some('"') | Some('\'') => self.quoted(parent),
-            Some('*') => self.alias(),
+            Some('[') => { self.enter(k)?; self.i += 1; self.flow_seq_item(open, k, Vec::new(), 0) }
+            Some('{') => { self.enter(k)?; self.i += 1; self.flow_map_entry(open, k, Vec::new(), 0) }
+            Some('"') | Some('\'') => Ok(Step::Done(self.quoted(-1)?, 0)),
+            Some('*') => { let (n, h) = self.alias()?; Ok(Step::Done(n, h)) }
             Some('&') | Some('!') => {
-                let (anchor, tag) = self.props()?;
+                let props = self.props()?;
                 self.flow_skip()?;
-                let n = if matches!(self.cur(), Some(',') | Some(']') | Some('}') | Some(':')) { self.mk(k, Yaml::Null, Style::Plain)? } else { self.flow_item(parent)? };
-                let n = self.apply_tag(n, tag.as_deref(), k)?;
-                if let Some(a) = anchor { self.anchors.insert(a, n.clone()); }
-                Ok(n)
+                self.open_props(open, k, props)?;
+                if matches!(self.cur(), Some(',') | Some(']') | Some('}') | Some(':')) { self.null(k) } else { Ok(Step::Flow) }
             }
             Some(c @ ('@' | '`')) => self.err(k, format!("Plain value cannot start with reserved character {c}")),
-            Some(_) => {
-                // plain scalar in flow context (may span lines)
-                let mut out = String::new();
-                let mut j = k;
-                let mut pending_ws = String::new();
-                while let Some(c) = self.at(j) {
-                    if is_flow_ind(c) { break; }
-                    if c == ':' && matches!(self.at(j + 1), None | Some(' ') | Some('\t') | Some('\n') | Some(',') | Some('[') | Some(']') | Some('{') | Some('}')) { break; }
-                    if c == '#' && j > k && matches!(self.at(j - 1), Some(p) if p.is_whitespace()) { break; }
-                    if c == ' ' || c == '\t' { pending_ws.push(c); j += 1; continue; }
-                    if c == '\n' {
-                        // fold
-                        pending_ws.clear();
-                        let mut breaks = 0;
-                        while let Some(c2) = self.at(j) {
-                            if c2 == '\n' { breaks += 1; j += 1; } else if is_ws(c2) { j += 1; } else { break; }
-                        }
-                        if matches!(self.at(j), None) { break; }
-                        let nc = self.c[j];
-                        if is_flow_ind(nc) || nc == '#' || (nc == ':' && matches!(self.at(j + 1), None | Some(' ') | Some('\t') | Some('\n') | Some(',') | Some(']') | Some('}'))) { break; }
-                        if breaks <= 1 { pending_ws.push(' '); } else { for _ in 1..breaks { pending_ws.push('\n'); } }
-                        continue;
-                    }
-                    if !pending_ws.is_empty() { out.push_str(&pending_ws); pending_ws.clear(); }
-                    out.push(c);
-                    j += 1;
-                }
-                // do not consume trailing whitespace/newlines beyond the scalar
-                let mut end = j;
-                while end > k && matches!(self.at(end - 1), Some(c) if c.is_whitespace()) { end -= 1; }
-                self.i = end.max(k);
-                if out.is_empty() && self.i == k {
-                    return self.err(k, "Unexpected character in flow collection");
-                }
-                let v = resolve_plain(&out);
-                self.mk(k, v, Style::Plain)
-            }
+            Some(_) => Ok(Step::Done(self.flow_plain(k)?, 0)),
             None => self.err(k, "Unexpected end of input in flow collection"),
         }
+    }
+
+    /// Plain scalar in flow context (may span lines).
+    fn flow_plain(&mut self, k: usize) -> R<Node> {
+        let mut out = String::new();
+        let mut j = k;
+        let mut pending_ws = String::new();
+        while let Some(c) = self.at(j) {
+            if is_flow_ind(c) { break; }
+            if c == ':' && matches!(self.at(j + 1), None | Some(' ') | Some('\t') | Some('\n') | Some(',') | Some('[') | Some(']') | Some('{') | Some('}')) { break; }
+            if c == '#' && j > k && matches!(self.at(j - 1), Some(p) if p.is_whitespace()) { break; }
+            if c == ' ' || c == '\t' { pending_ws.push(c); j += 1; continue; }
+            if c == '\n' {
+                // fold
+                pending_ws.clear();
+                let mut breaks = 0;
+                while let Some(c2) = self.at(j) {
+                    if c2 == '\n' { breaks += 1; j += 1; } else if is_ws(c2) { j += 1; } else { break; }
+                }
+                if matches!(self.at(j), None) { break; }
+                let nc = self.c[j];
+                if is_flow_ind(nc) || nc == '#' || (nc == ':' && matches!(self.at(j + 1), None | Some(' ') | Some('\t') | Some('\n') | Some(',') | Some(']') | Some('}'))) { break; }
+                if breaks <= 1 { pending_ws.push(' '); } else { for _ in 1..breaks { pending_ws.push('\n'); } }
+                continue;
+            }
+            if !pending_ws.is_empty() { out.push_str(&pending_ws); pending_ws.clear(); }
+            out.push(c);
+            j += 1;
+        }
+        // do not consume trailing whitespace/newlines beyond the scalar
+        let mut end = j;
+        while end > k && matches!(self.at(end - 1), Some(c) if c.is_whitespace()) { end -= 1; }
+        self.i = end.max(k);
+        if out.is_empty() && self.i == k {
+            return self.err(k, "Unexpected character in flow collection");
+        }
+        let v = resolve_plain(&out);
+        self.mk(k, v, Style::Plain)
     }
 }
 
@@ -1105,6 +1218,98 @@ mod tests {
         let mut s = String::new();
         for d in 0..300 { s.push_str(&" ".repeat(d * 2)); s.push_str("k:\n"); }
         assert!(parse(&s).is_err());
+    }
+
+    /// Nesting made of anchors / tags alone, in every position they can stand in. Each line
+    /// nests the next one without a collection; uncounted, this recursed until the stack ended (#785).
+    #[test]
+    fn bases_yaml_depth_props_block() {
+        for prop in ["!", "&a", "!!map &b"] {
+            let x = e(&format!("{}x: 1\n", format!("{prop}\n").repeat(50_000)));
+            assert!(x.msg.contains("nesting depth"), "{prop}: {x}");
+            assert_eq!((x.line, x.col), (DEPTH_MAX as u32 + 2, 1), "{prop}");
+        }
+        let ok = p(&format!("{}x: 1\n", "!\n".repeat(200)));
+        assert_eq!(ok.get("x").unwrap().v, Yaml::Num(1.0));
+    }
+
+    #[test]
+    fn bases_yaml_depth_props_value() {
+        for head in ["a:\n", "a: !\n", "- !\n", "a: &x\n"] {
+            let x = e(&format!("{head}{} x: 1\n", " !\n".repeat(50_000)));
+            assert!(x.msg.contains("nesting depth"), "{head:?}: {x}");
+        }
+        assert!(parse(&format!("a: !\n{} x: 1\n", " &b\n".repeat(200))).is_ok());
+    }
+
+    #[test]
+    fn bases_yaml_depth_props_flow() {
+        for (o, c) in [("[", "]"), ("{k: ", "}"), ("{", ": 1}")] {
+            let x = e(&format!("a: {o}{}x{c}\n", "!\n".repeat(50_000)));
+            assert!(x.msg.contains("nesting depth"), "{o}: {x}");
+            assert!(parse(&format!("a: {o}{}x{c}\n", "!\n".repeat(200))).is_ok(), "{o}");
+        }
+    }
+
+    /// Every line stays below the cap, the tree put together from the aliases does not.
+    #[test]
+    fn bases_yaml_depth_alias_nesting() {
+        for (o, c) in [("[", "]"), ("{k: ", "}")] {
+            let (o, c) = (o.repeat(200), c.repeat(200));
+            let mut s = format!("a0: &a0 {o}x{c}\n");
+            for i in 1..40 { s.push_str(&format!("a{i}: &a{i} {o}*a{}{c}\n", i - 1)); }
+            let x = e(&s);
+            assert!(x.msg.contains("nesting depth"), "{x}");
+            assert_eq!(x.line, 2);
+        }
+        // exact: root map + n levels + the anchored 100 levels
+        let t = |n: usize| parse(&format!("a: &a {}x{}\nb: {}*a{}\n", "[".repeat(100), "]".repeat(100), "[".repeat(n), "]".repeat(n)));
+        assert!(t(DEPTH_MAX - 101).is_ok());
+        assert!(t(DEPTH_MAX - 100).is_err());
+    }
+
+    /// The same through an alias used as a mapping key, which also has to count its nodes.
+    #[test]
+    fn bases_yaml_depth_alias_key() {
+        let a = format!("a: &a {}x{}\n", "[".repeat(254), "]".repeat(254));
+        assert!(parse(&format!("{a}b:\n  *a: 1\n")).is_ok());
+        for s in ["b:\n  c:\n    *a: 1\n", "b: {c: {*a : 1}}\n", "b: [[*a : 1]]\n"] {
+            let x = e(&format!("{a}{s}"));
+            assert!(x.msg.contains("nesting depth"), "{s:?}: {x}");
+        }
+        let mut q = P::new("a: &a [1, 2, 3, 4, 5, 6, 7, 8, 9]\nb:\n  *a: 1\n".chars().collect());
+        assert!(q.stream().is_ok());
+        assert!(q.nodes >= 20, "nodes of an alias key are counted ({})", q.nodes);
+    }
+
+    /// `[a: [a: ...` puts two levels into the tree per bracket.
+    #[test]
+    fn bases_yaml_depth_single_pairs() {
+        let t = |n: usize| parse(&format!("{}x{}\n", "[a: ".repeat(n), "]".repeat(n)));
+        assert!(t(DEPTH_MAX / 2).is_ok());
+        assert!(t(DEPTH_MAX / 2 + 1).is_err());
+    }
+
+    /// At the cap, parse + compare + copy + format + drop fit into HALF the default 2 MiB
+    /// test-thread stack. Debug frames on aarch64 are the largest (#785: 2 MiB was not enough
+    /// for the recursive parser); this makes a regression visible on every architecture.
+    #[test]
+    fn bases_yaml_depth_cap_small_stack() {
+        let n = DEPTH_MAX - 1;
+        let mut docs = vec![
+            format!("a: {}{}\n", "[".repeat(n), "]".repeat(n)),
+            format!("a: {}x{}\n", "{k: ".repeat(n), "}".repeat(n)),
+            format!("a:\n  {}x\n", "- ".repeat(n)),
+            (0..DEPTH_MAX).map(|i| format!("{}k:\n", " ".repeat(i))).collect(),
+        ];
+        docs.push(format!("{{{}{}: 1}}\n", "[".repeat(n), "]".repeat(n)));
+        std::thread::Builder::new().stack_size(1024 * 1024).spawn(move || {
+            for d in &docs {
+                let t = p(d);
+                assert!(t.clone() == t);
+                assert!(!format!("{t:?}").is_empty());
+            }
+        }).unwrap().join().unwrap();
     }
 
     #[test]

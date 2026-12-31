@@ -15,6 +15,8 @@
 #                   cargo build --locked --profile devfast
 #                 The host step runs scripts/supply-chain/rust-toolchain.sh --manifest-only first (the pin
 #                 the container's tarball check derives from). Logs are uploaded as an artifact.
+#   bases-aarch64 ubuntu-26.04-arm. linux-test.sh with ONLY=bases: the Bases YAML tests in debug on native
+#                 aarch64 with the default test-thread stack (#785).
 #   supply-chain  .github/workflows/supply-chain.yml via workflow_call, on workflow_dispatch only (a PR
 #                 head tested with pr=<n>): pin-check, cargo audit / deny / vet, vendored JS CVE, glib
 #                 vendor check, VEX check, gate self-tests. On push supply-chain.yml runs by itself.
@@ -142,6 +144,55 @@ jobs:
             ${{ runner.temp }}/linux-test/cargo-build.log
             ${{ runner.temp }}/linux-test/rpm.log
             ${{ runner.temp }}/linux-test/pkgset.tsv
+          if-no-files-found: warn
+          retention-days: 14
+
+  bases-aarch64:
+    # #785: debug stack frames are largest on aarch64; a parser that recursed per nesting level ran out
+    # of the default 2 MiB test-thread stack there while x86_64 stayed green. Same script and pinned
+    # container as job test, reduced to the lib, bases_corpus and bases_fuzz targets.
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: Bases YAML tests (aarch64, debug, default stack)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: free disk
+        run: |
+          echo "head $(git rev-parse HEAD) $(uname -m) RUST_MIN_STACK=${RUST_MIN_STACK-unset}"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} dist manifest pin (scripts/supply-chain/rust-toolchain.sh)
+        run: bash scripts/supply-chain/rust-toolchain.sh --manifest-only
+      - name: packaging/ci/linux-test.sh (ONLY=bases)
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/linux-test
+          ONLY: bases
+        run: |
+          rc=0
+          bash packaging/ci/linux-test.sh "$GITHUB_WORKSPACE" || rc=$?
+          { echo '```'; cat "$OUT/summary.txt" 2>/dev/null || echo "no summary (stage failed before the tests)"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-test-bases-aarch64
+          path: |
+            ${{ runner.temp }}/linux-test/summary.txt
+            ${{ runner.temp }}/linux-test/cargo-test.log
           if-no-files-found: warn
           retention-days: 14
 
