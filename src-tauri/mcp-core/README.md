@@ -178,7 +178,7 @@ each POST body as one line. Details in `design/mcp-design.md` §2, §3, §9.
 `packaging/ci/mcp-smoke.sh` runs the built app under Xvfb with a temp HOME
 and a sample vault, agent access switched on in `~/.opensidian.json`, and
 drives `opensidian --mcp` with JSON-RPC. It presses Allow on the native
-first-connect dialog with xdotool, then checks tools/list (20 tools in
+first-connect dialog with xdotool, then checks tools/list (24 tools in
 Suggest mode), note_read, note_propose_edit (the note's sha256 on disk is
 unchanged) and a note_edit refusal that names Edit mode. From the repo root:
 
