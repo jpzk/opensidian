@@ -342,7 +342,9 @@ The draft has 15 CI assets: the ten packages, SHA256SUMS, and `opensidian-<ver>-
 
 1. Change `Cargo.toml` and commit the updated `Cargo.lock`.
    Then run `scripts/supply-chain/crate-licenses.sh` (needs the network; fetches only the changed crates and
-   checks each `.crate` against the lock file) and commit `src-tauri/data/licenses/crates.json`. It feeds
+   checks each `.crate` against the lock file) and commit `src-tauri/data/licenses/crates.json`. A licence file
+   it has to take from the upstream repository must have its sha256 in `scripts/supply-chain/crate-licenses-upstream.tsv`;
+   for an unknown one the script stops and prints the row: read the file, add the row, run it again. The JSON feeds
    Settings › Licenses; `build.rs` stops the build while a locked crate has no licence text there (#727).
 2. Run the checks locally with the latest tools, like CI does, **before** merging (CI only checks
    after landing):
