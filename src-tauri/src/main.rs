@@ -2841,6 +2841,7 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     let (okey, nkey) = (vaultfs::rel_slash(&orel), vaultfs::rel_slash(&nrel));
     // counted BEFORE the move, off the freshly-resynced index
     let radius = ix.rename_blast(&okey, &nkey);
+    let comments = ix.comments_on(&okey);
     // audit #6: claim (O_EXCL|O_NOFOLLOW) + renameat, both relative to parent
     // dir fds walked no-follow from the vault root; a refused rename unlinks
     // its own claim. No path is re-resolved between the check and the move.
@@ -2861,6 +2862,7 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     // moved file rather than dropping the note
     let fallback = if ix.content(&okey).is_none() { read_capped_in(root, &nfr) } else { None };
     ix.move_key(&okey, &nkey, fallback);
+    move_comments_in(root, ix, &comments, &nkey);
     // R9.8: the note's name changed, so its BOOKMARK follows it — here, after
     // the rename is a fact on disk, and never before: everything above this
     // line can still return Err, and a refused rename must leave
@@ -2871,6 +2873,28 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     // bookmark for free.
     rename_bookmark_in(root, &okey, &nkey);
     Ok(radius)
+}
+
+/* #781: a note was renamed or moved in the app, so `note` in its comment files follows.
+   Not a part of the link rewrite the user is asked about: it is the app's own data, and
+   without it the comments would lose their note. Best effort, after the move is a fact: a
+   file that cannot be changed (written by a newer version, unreadable) keeps the old name
+   and is logged. The index lock is held, so the watcher sees our bytes as ours. */
+fn move_comments_in(root: &Path, ix: &mut Index, comments: &[String], note: &str) {
+    if comments.is_empty() {
+        return;
+    }
+    let store = opensidian_lib::comments::store::Store::new(root, opensidian_lib::comments::folder::Folder::load(root));
+    let path = format!("{note}.md");
+    for name in comments {
+        // only files in the comment folder are the app's to change
+        let file = format!("{name}.md");
+        let Some(id) = store.folder().id_of(&file) else { continue };
+        match store.change(id, |c| c.set_note(&path).map_err(Into::into)).and_then(|_| store.text(id)) {
+            Ok(text) => ix.upsert(name, &text),
+            Err(e) => eprintln!("[comments] {id} keeps the old note name: {e}"),
+        }
+    }
 }
 
 /* R34.3: the CONSENTED half — rewrite every inbound [[old]] to [[new]],
@@ -10959,6 +10983,12 @@ fn spawn_watcher(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
             let change = watch_tick(&app.state::<Vault>(), &mut prev);
+            // #781: once per tick, however many files changed; our own writes are not in it
+            if !change.comments.is_empty() {
+                if let Err(e) = app.emit("comments-changed", &change.comments) {
+                    eprintln!("[watch] comments-changed emit failed: {e:?}");
+                }
+            }
             if !change.is_empty() {
                 if census::on() {
                     // harness probe (baseslive): what each tick told the UI, one line per emit
@@ -11044,10 +11074,15 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
             };
             // GHOSTS (media CVR-B-063): our own create that an outside delete
             // removed before any walk listed it is in no Diff; ask the Index.
-            let ghosts = {
+            let (ghosts, gone_comments) = {
                 let mut ix = v.index.lock().unwrap();
-                watcher::sweep_ghosts(&root, &cur, &mut ix)
+                (watcher::sweep_ghosts(&root, &cur, &mut ix), watcher::sweep_comment_ghosts(&root, &cur, &mut ix))
             };
+            if !gone_comments.is_empty() {
+                c.comments.extend(gone_comments);
+                c.comments.sort();
+                c.comments.dedup();
+            }
             if !ghosts.is_empty() {
                 eprintln!("[watch] GHOSTS removed={ghosts:?} (created here, deleted outside before a walk)");
                 c.removed.extend(ghosts);
@@ -21910,3 +21945,7 @@ mod agent_recovery_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+#[cfg(test)]
+#[path = "comments_app_tests.rs"]
+mod comments_app_tests; // #781: comment files in the real save, rename and watcher paths

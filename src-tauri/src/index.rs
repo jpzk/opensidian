@@ -4,6 +4,7 @@
 //! the only writer — this process (write_note / rename_note). search, graph,
 //! backlinks, resolve and render_blocks serve from here: zero disk reads.
 //! LATER: file watcher for external edits (docs/perf.md).
+use crate::comments::index::{is_comment_file, CommentIndex};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -58,6 +59,9 @@ pub struct Index {
     /// kept until the edge set changes (link edit, new/removed/renamed note).
     /// graph / graph_local serve from here: no per-call rebuild, no disk.
     pub graph: Option<GraphCache>,
+    /// #781: comment files. They are never in `notes`, so nothing that reads the
+    /// notes (search, graph, backlinks, tags, link rewriting) sees them
+    comments: CommentIndex,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -585,7 +589,11 @@ impl Index {
         notes.sort();
         imgs.sort();
         ix.images = imgs;
-        ix.notes = read_parse_all(root, notes).into_iter().collect();
+        let (cs, ns): (Vec<_>, Vec<_>) = read_parse_all(root, notes).into_iter().partition(|(n, m)| is_comment_file(n, &m.content));
+        ix.notes = ns.into_iter().collect();
+        for (n, m) in cs {
+            ix.comments.put(&n, m.content);
+        }
         ix.root = Some(root.to_path_buf());
         ix.refresh_names();
         ix.rebuild_backlinks();
@@ -649,6 +657,34 @@ impl Index {
 
     pub fn links(&self, name: &str) -> &[String] {
         self.notes.get(name).map(|m| m.links.as_slice()).unwrap_or(&[])
+    }
+
+    /// #781: the comment files
+    pub fn comments(&self) -> &CommentIndex {
+        &self.comments
+    }
+
+    /// the text of a note or of a comment file: what the watcher compares the disk with
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.content(name).or_else(|| self.comments.text(name).map(|t| &**t))
+    }
+
+    /// #781: the note a comment file is on. Only a note that is there under exactly the
+    /// name the file gives. A note of the same name in another folder is not tried: it is
+    /// another note, and it may be shared with agents while the first one is not.
+    pub fn comment_note(&self, comment: &str) -> Option<&str> {
+        self.comments.notes_named_by(comment).iter().map(String::as_str).find(|n| self.notes.contains_key(*n))
+    }
+
+    /// #781: the comment files on `note` (names as in the index), sorted. No disk access.
+    pub fn comments_on(&self, note: &str) -> Vec<String> {
+        self.comments.naming(note).filter(|c| self.comment_note(c) == Some(note)).map(str::to_string).collect()
+    }
+
+    /// #781: is `id` the file name of anything in the vault, in any folder?
+    pub fn id_taken(&self, id: &str) -> bool {
+        let is = |n: &str| n.rsplit('/').next().is_some_and(|l| l.eq_ignore_ascii_case(id));
+        self.names.iter().any(|n| is(n)) || self.comments.names().any(is)
     }
 
     /// tags of one note, sorted + unique (no leading '#')
@@ -759,6 +795,15 @@ impl Index {
     /// unresolved (or basename-ambiguous) links anywhere may now resolve here:
     /// full edge rebuild from memory (rare path, no disk).
     pub fn upsert(&mut self, name: &str, content: &str) {
+        if is_comment_file(name, content) {
+            if self.notes.remove(name).is_some() {
+                self.refresh_names();
+                self.rebuild_backlinks();
+            }
+            self.comments.put(name, content.into());
+            return;
+        }
+        self.comments.remove(name);
         let links = links_in(content);
         match self.notes.get_mut(name) {
             Some(m) => {
@@ -788,6 +833,7 @@ impl Index {
 
     /// watcher: an external delete dropped this note — key + its edges go
     pub fn remove(&mut self, name: &str) {
+        self.comments.remove(name);
         if self.notes.remove(name).is_some() {
             self.refresh_names();
             self.rebuild_backlinks();
@@ -814,12 +860,20 @@ impl Index {
     /// move the key (and its metadata) to `new`, touching NO other note's
     /// text. `fallback` seeds the metadata when the key is missing.
     pub fn move_key(&mut self, old: &str, new: &str, fallback: Option<String>) {
+        if let Some(t) = self.comments.remove(old) {
+            return self.upsert(new, &t);
+        }
         let meta = self
             .notes
             .remove(old)
             .or_else(|| fallback.map(parse))
             .unwrap_or_default();
-        self.notes.insert(new.to_string(), meta);
+        if is_comment_file(new, &meta.content) {
+            self.comments.put(new, meta.content);
+        } else {
+            self.comments.remove(new);
+            self.notes.insert(new.to_string(), meta);
+        }
         self.refresh_names();
         self.rebuild_backlinks();
     }

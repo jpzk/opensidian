@@ -430,6 +430,18 @@ impl CommentFile {
     }
 }
 
+/// Does this file say that it is a comment? True also when its properties are
+/// broken otherwise or it is too large: a damaged comment is still not a note.
+pub fn is_comment_text(s: &str) -> bool {
+    CommentFile::parse(s.as_bytes()).is_ok() || {
+        let mut lines = s.strip_prefix('\u{feff}').unwrap_or(s).lines();
+        lines.next().is_some_and(is_fence)
+            && lines.take_while(|l| !is_fence(l)).any(|l| {
+                l.split_once(':').is_some_and(|(k, v)| k.trim_end() == "type" && v.trim().trim_matches(|c: char| c == '"' || c == '\'') == "comment")
+            })
+    }
+}
+
 fn is_fence(line: &str) -> bool {
     line.trim_end() == "---"
 }

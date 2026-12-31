@@ -110,6 +110,11 @@ impl Store {
         Ok(CommentFile::parse(&self.bytes(&Vault::open(&self.root)?, id)?)?)
     }
 
+    /// The whole file as text, for the index.
+    pub fn text(&self, id: &str) -> R<String> {
+        String::from_utf8(self.bytes(&Vault::open(&self.root)?, id)?).map_err(|_| FileError::NotUtf8.into())
+    }
+
     /// Write a new message under an unused id and return the id. `taken` says
     /// whether an id is used anywhere in the vault (the index knows); the name
     /// itself is claimed with "fail if it exists", so a file that appeared a

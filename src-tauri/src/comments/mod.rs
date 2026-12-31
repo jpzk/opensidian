@@ -19,6 +19,8 @@
 //! - [`resolve`]: where the scope of a comment is in the current text, with
 //!   [`diffmap`] (through the version commented on) and [`budget`] (time limit).
 //! - [`pins`]: the note versions file history has to keep for open threads.
+//! - [`index`]: note -> comments in memory, a part of the vault index.
+//! - [`refresh`]: the background pass over the comments of one note.
 //! - [`units`]: file bytes, text and editor positions, converted only there.
 //!
 //! Comment files are untrusted input: another program, a sync or a person may
@@ -31,7 +33,9 @@ pub mod diffmap;
 pub mod file;
 pub mod folder;
 pub mod id;
+pub mod index;
 pub mod pins;
+pub mod refresh;
 pub mod resolve;
 pub mod store;
 pub mod thread;

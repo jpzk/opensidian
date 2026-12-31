@@ -112,9 +112,20 @@ pub fn describe(note: &NoteText, range: &Range<usize>) -> Option<(Scope, String)
     Some((s, t[r].to_string()))
 }
 
+thread_local! {
+    static RUNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Searches done on this thread so far. Lets a test show that saving a note
+/// starts none.
+pub fn runs_on_this_thread() -> u64 {
+    RUNS.with(std::cell::Cell::get)
+}
+
 /// `scope: None` is a comment on the whole note. `base` must be the version
 /// that the comment names, compared with `now`.
 pub fn resolve(now: &NoteText, base: Option<&Base>, scope: Option<&Scope>, quote: Option<&str>, budget: &mut Budget) -> Located {
+    RUNS.with(|n| n.set(n.get() + 1));
     let Some(scope) = scope else {
         return Located { state: State::Attached, range: Some(now.all()) };
     };
