@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# .PKGINFO of the WRAP package (packaging/ci/arch-build.sh <tree> <ver> <slim-AppImage>): the
+# release binary the AppImages were built from, installed byte-identical. No makepkg, no
+# recompile, no strip — the same rule as packaging/rpm/opensidian.spec (%global __brp_strip)
+# and packaging/ci/deb-build.sh (no dh_strip). The stage proves it: sha256 of
+# usr/bin/opensidian out of this package == sha256 of usr/bin/opensidian in the slim AppImage.
+# @VERSION@ (pkgver-pkgrel), @BUILDDATE@ (the packaged commit's date, SOURCE_DATE_EPOCH),
+# @SIZE@ (installed bytes) and @ARCH@ (pacman's arch name; the stage builds x86_64 only) are
+# filled by the stage.
+# Everything else is package metadata and belongs in this file, reviewed like any PKGBUILD.
+#
+# depend = the direct library links namcap reports on the built binary (the same set as the
+# AUR PKGBUILD, `opensidian`), plus ONE hand-written entry: gst-plugins-good. webkit2gtk-4.1
+# only *optdepends* it, and without it there is no matroskademux (webm recordings) and no
+# autoaudiosink, so audio does not play — the same gap the rpm's Requires and the deb's
+# Depends close. arch-build.sh dies if the package is missing either this entry or
+# webkit2gtk-4.1.
+#
+# NOT SIGNED: integrity comes from the release's signed SHA256SUMS and the package's own
+# GitHub build-provenance attestation (pacman checks no package signature here).
+pkgname = opensidian
+pkgbase = opensidian
+pkgver = @VERSION@
+pkgdesc = Local-first markdown vault editor
+url = https://github.com/jpzk/opensidian
+builddate = @BUILDDATE@
+packager = jpzk <jendrik@madewithtea.com>
+size = @SIZE@
+arch = @ARCH@
+license = GPL-3.0-or-later
+depend = cairo
+depend = dbus
+depend = gdk-pixbuf2
+depend = glib2
+depend = glibc
+depend = gst-plugins-good
+depend = gtk3
+depend = hicolor-icon-theme
+depend = libgcc
+depend = libsoup3
+depend = webkit2gtk-4.1

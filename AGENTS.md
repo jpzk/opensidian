@@ -74,7 +74,7 @@ GPL-3.0-or-later for all of it, since the first commit.
       mode switch) and the plugin browser UI.
 - `packaging/flatpak/` — manifest, desktop file, metainfo.
 - `packaging/ci/` — release build env (pinned Fedora 44 container + rpm lock
-  `fedora-pkgset.lock.tsv`), AppImage/rpm/deb wraps, launch smoke; see its README.
+  `fedora-pkgset.lock.tsv`), AppImage/rpm/deb/pacman wraps, launch smoke; see its README.
 - `vault/` — a small sample vault.
 - `scripts/ docs/ notes/ bin/` are gitignored. The maintainer's test harness
   and design notes live in a separate private repo and appear here as
