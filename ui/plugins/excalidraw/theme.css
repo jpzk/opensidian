@@ -113,10 +113,10 @@ body .excalidraw-tooltip {
   --color-danger-icon-background: var(--background-modifier-error, var(--text-error));
   --color-danger-color: var(--text-on-accent);
   --color-danger-icon-color: var(--text-on-accent);
-  --color-success: var(--background-modifier-success, color-mix(in srgb, var(--accent-green) 20%, transparent));
-  --color-success-darker: var(--background-modifier-success, color-mix(in srgb, var(--accent-green) 20%, transparent));
-  --color-success-darkest: var(--background-modifier-success, color-mix(in srgb, var(--accent-green) 20%, transparent));
-  --color-success-text: var(--text-success, var(--accent-green));
+  --color-success: color-mix(in srgb, var(--background-modifier-success, var(--accent-green)) 20%, transparent);
+  --color-success-darker: color-mix(in srgb, var(--background-modifier-success, var(--accent-green)) 20%, transparent);
+  --color-success-darkest: color-mix(in srgb, var(--background-modifier-success, var(--accent-green)) 20%, transparent);
+  --color-success-text: var(--text-normal);
   --color-success-contrast: var(--text-success, var(--accent-green));
   --color-success-contrast-hover: var(--text-success, var(--accent-green));
   --color-success-contrast-active: var(--text-success, var(--accent-green));
