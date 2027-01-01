@@ -9599,7 +9599,7 @@ function pvLand(g, P, at) {
   if (!el || !el.isConnected) return;
   const seq = P._pvHold = (pvLand.n = (pvLand.n || 0) + 1), t0 = performance.now();
   const Y = () => P.getBoundingClientRect().top, R = e => e.getBoundingClientRect();
-  let low = at.hs.map((h, j) => [els[j], h]).filter(([e, h]) => { const n = e && e.isConnected ? R(e).height : 0; return n && n < h - 1; });
+  let low = at.hs.map((h, j) => [els[j], h]).filter(([e, h]) => e && e.getClientRects().length && R(e).height < h - 1);   // no rect = folded away. An embed not filled yet is 0 px high
   // box-sizing: the height noted is that of the whole box
   pvQuiet(P, () => { for (const [e, h] of low) { e.style.boxSizing = "border-box"; e.style.minHeight = h + "px"; } });
   const free = () => { const l = low; low = []; if (l.length) pvQuiet(P, () => { for (const [e] of l) e.style.minHeight = e.style.boxSizing = ""; }); };

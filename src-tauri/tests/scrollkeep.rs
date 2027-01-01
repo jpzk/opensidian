@@ -280,7 +280,7 @@ const READING_CHECKS: &str = r#"(function () {
     get scrollHeight() { return this.children.reduce((a, b) => a + H(b), 0); },
     get scrollTop() { return this._t = Math.max(0, Math.min(this._t, this.scrollHeight - 300)); }, set scrollTop(v) { this._t = v; void this.scrollTop; } };
   const H = b => Math.max(b.h, parseFloat(b.style.minHeight) || 0);
-  const draw = hs => { P.children = hs.map(h => ({ h, style: {}, get i() { return P.children.indexOf(this); }, get isConnected() { return this.i >= 0; }, contains() { return false; },
+  const draw = hs => { P.children = hs.map(h => ({ h, style: {}, get i() { return P.children.indexOf(this); }, get isConnected() { return this.i >= 0; }, contains() { return false; }, getClientRects() { return this.isConnected ? [0] : []; },
     get previousElementSibling() { return P.children[this.i - 1] || null; }, get nextElementSibling() { return P.children[this.i + 1] || null; },
     getBoundingClientRect() { let y = 50 - P.scrollTop; for (const b of P.children) { if (b === this) break; y += H(b); } return { top: y, bottom: y + H(this), height: H(this) }; } })); };
   const frame = () => { const f = frames.splice(0); for (const x of f) x(); };
@@ -290,7 +290,7 @@ const READING_CHECKS: &str = r#"(function () {
   const top = () => { const b = P.children.find(b => b.getBoundingClientRect().bottom > 51); return b.i + ":" + (50 - b.getBoundingClientRect().top); };
   const open = () => { draw(Array(20).fill(100)); P._pvOf = { name: "N", html: html(20), els: P.children.slice() }; P.scrollTop = 1230; };
   // the write: two new blocks in front, every block 20 px until it is filled
-  const write = (h, lead) => { const at = pvPlace(g, P, h), n = h.split(NL).length + (lead || 0); P.scrollTop = 0; draw(Array(n).fill(20)); P._pvOf = { name: "N", html: h, els: P.children.slice(lead || 0) }; if (at) pvLand(g, P, at); };
+  const write = (h, lead) => { const at = pvPlace(g, P, h), n = h.split(NL).length + (lead || 0); P.scrollTop = 0; draw(Array(n).fill(20)); P.children[n - 2].h = 0; P._pvOf = { name: "N", html: h, els: P.children.slice(lead || 0) }; if (at) pvLand(g, P, at); };
   open(); eq("before", top(), "12:30");
   write("new a/new b/" + html(20)); eq("the same block at the same px at once, nothing is filled yet", top(), "14:30"); eq("the note is as high as it was", P.scrollHeight, 2040);
   for (const k of [3, 9, 14, 20, 0, 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21]) { P.children[k].h = 100; frame(); }
