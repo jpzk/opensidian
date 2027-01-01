@@ -268,3 +268,55 @@ fn undrawn_tables_and_callouts_count_with_their_height() {
     if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
     assert_eq!(r, "OK", "estimated block heights");
 }
+
+/// #672 in reading view: another process wrote the note, preview() writes the whole DOM anew, and the embeds, diagrams and
+/// pictures in it are short until they are filled. The block that was on top must stay there, in px, whatever grows above it
+/// later; a scroll by the user in the meantime wins.
+const READING_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  const P = { _t: 0, clientHeight: 300, children: [], getBoundingClientRect: () => ({ top: 50, bottom: 350, height: 300 }),
+    get scrollHeight() { return this.children.reduce((a, b) => a + b.h, 0); },
+    get scrollTop() { return this._t = Math.max(0, Math.min(this._t, this.scrollHeight - 300)); }, set scrollTop(v) { this._t = v; void this.scrollTop; } };
+  const draw = hs => { P.children = hs.map(h => ({ h, get i() { return P.children.indexOf(this); }, get isConnected() { return this.i >= 0; },
+    get previousElementSibling() { return P.children[this.i - 1] || null; }, get nextElementSibling() { return P.children[this.i + 1] || null; },
+    getBoundingClientRect() { let y = 50 - P.scrollTop; for (const b of P.children) { if (b === this) break; y += b.h; } return { top: y, bottom: y + this.h, height: this.h }; } })); };
+  const frame = () => { const f = frames.splice(0); for (const x of f) x(); };
+  const text = n => Array.from({ length: n }, (_, i) => "line " + i).join("\n\n"), lines = n => Array.from({ length: n }, (_, i) => 2 * i + 1);
+  const g = { preview: P, pvLines: lines(20) };
+  const top = () => { const b = P.children.find(b => b.getBoundingClientRect().bottom > 51); return b.i + ":" + (50 - b.getBoundingClientRect().top); };
+  const open = () => { draw(Array(20).fill(100)); g.pvLines = lines(20); P._pvOf = { name: "N", src: text(20) }; P.scrollTop = 1230; };
+  // the write: two new blocks in front, every block 20 px until it is filled
+  const write = src => { const at = pvPlace(g, P, src); P.scrollTop = 0; draw(Array(22).fill(20)); g.pvLines = lines(22); if (at) pvLand(g, P, at); };
+  open(); eq("before", top(), "12:30");
+  write("new a\n\nnew b\n\n" + text(20)); eq("all short: as far down as it goes", P.scrollTop, 140);
+  for (const k of [3, 9, 14, 20, 0, 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21]) { P.children[k].h = 100; frame(); }
+  eq("the same block at the same px", top(), "14:30");
+  P.scrollTop = 700; frame(); P.children[0].h = 400; frame(); eq("the user scrolled: his place is the one that is held", top(), "7:0");
+  clock = 6000; frame(); eq("the hold ends", frames.length, 0);
+  clock = 0; open(); P.scrollTop = 0; write("x\n\n" + text(20)); eq("at the top: nothing to hold", frames.length, 0);
+  open(); P._pvOf.name = "other"; eq("another note: no place", pvPlace(g, P, "x"), null);
+  open(); g.pvLines = [1]; eq("a line map out of step: no place", pvPlace(g, P, "x"), null);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn a_reading_view_written_anew_keeps_its_place() {
+    let main = ui("main.js");
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var frames = [], clock = 0, curOf = () => 'N', isReading = () => true; var performance = { now: () => clock }; var requestAnimationFrame = f => { frames.push(f); };");
+    ctx.evaluate(&ui("editsync.js"));
+    for f in ["function ssTopOf(", "function pvPlace(", "function pvLand("] {
+        let from = main.find(f).unwrap_or_else(|| panic!("{f} in ui/main.js"));
+        let len = main[from..].find("\n}\n").expect("end of the function") + 3;
+        ctx.evaluate(&main[from..from + len]);
+    }
+    if let Some(e) = ctx.exception() { panic!("setup did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(READING_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "pvPlace and pvLand");
+    let p = &main[main.find("async function preview(g, sw)").unwrap()..];
+    let (a, b, c) = (p.find("pvPlace(g, P, src)").unwrap(), p.find("g.preview.innerHTML = pvHtml").unwrap(), p.find("pvLand(g, P, place)").unwrap());
+    assert!(a < b && b < c, "preview() notes the place before it writes the DOM and gives it back after");
+}
