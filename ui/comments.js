@@ -152,7 +152,7 @@ const CMT = (() => {
         paintView(g, n, same);
       }
     }
-    tab(); paint();
+    tab(); paint(); census();     // the marks are there also while the view is closed
   }
   // saves and changes of other programs come in bursts
   function soon(n) { clearTimeout(later.get(n)); later.set(n, setTimeout(() => refresh(n), 120)); }
@@ -417,7 +417,7 @@ const CMT = (() => {
     let t = boxes.get(k);
     if (!t) {
       t = el("textarea", "cmt-input"); t.value = was; t.dataset.was = was; t.dataset.k = k; t.rows = 2; t.dir = "auto";
-      t.oninput = () => { fit(t); const b = t._ok; if (b) b.disabled = busy || !t.value.trim(); census(); };
+      t.oninput = () => { fit(t); const b = t._ok; if (b) b.disabled = busy || !t.value.trim(); clearTimeout(inT); inT = setTimeout(census, 150); };
       t.addEventListener("compositionstart", () => { composing = true; });
       t.addEventListener("compositionend", () => { composing = false; setTimeout(paint, 0); });
       boxes.set(k, t);
@@ -546,6 +546,7 @@ const CMT = (() => {
     placeMenu(B.el, Math.round(I18.dir() === "rtl" ? b.left : b.right - B.el.offsetWidth), Math.round(b.bottom + 2));
   }
 
+  let inT = 0;                // the text field tells the census of its size once typing stops
   let sig = "", composing = false;       // a repaint moves the text field: not in the middle of an input method's word
   function paint() {
     const P = pane();
