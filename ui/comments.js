@@ -38,9 +38,11 @@ const CMT = (() => {
   const later = new Map();    // note -> timer of the next question
   let shown = false;          // the view was opened in this session: its tab stays
   let act = null;             // the active thread
-  let showRes = false;        // resolved threads are listed
+  let showRes = false;        // the tab: resolved threads, else open ones
+  let flt = "all";            // whose threads are listed: "all" | "you" | "agent"
+  const AGENT = new Set();    // threads an agent began: their marks have its colour
   let draft = null;           // { note, whole, from, to, quote }: a new comment that is not written yet
-  let open = null;            // { kind: "reply" | "edit" | "delete" | "attach", id, th }: what is open in the list
+  let open = null;            // { kind: "edit" | "delete" | "attach" | "reply", id, th }: what is open in the list ("reply" only where the active thread has no field)
   let busy = false, fail = null;   // fail: { key, text }
   const boxes = new Map();    // key -> its textarea, kept over repaints with text, caret and undo
 
@@ -89,9 +91,10 @@ const CMT = (() => {
   function blockMark(e, ids) {
     e.classList.toggle("cmt-block", ids.length > 0);
     e.classList.toggle("is-active", ids.includes(act) || ids.includes(DRAFT));
+    e.classList.toggle("is-agent", ids.length > 0 && ids.every(i => AGENT.has(i)));
     if (ids.length) e.dataset.cmt = ids.join(" "); else delete e.dataset.cmt;
   }
-  const mark = id => CMv.Decoration.mark({ class: "cmt-mark" + (id === act || id === DRAFT ? " is-active" : ""), attributes: { "data-cmt": id }, cmt: id });
+  const mark = id => CMv.Decoration.mark({ class: "cmt-mark" + (id === act || id === DRAFT ? " is-active" : "") + (AGENT.has(id) ? " is-agent" : ""), attributes: { "data-cmt": id }, cmt: id });
   function ranges(cm) {       // id -> [from, to] as the editor has them now
     const m = new Map(), d = cm && F && cm.state.field(F, false);
     if (d) d.between(0, cm.state.doc.length, (a, b, v) => { m.set(v.spec.cmt, [a, b]); });
@@ -149,6 +152,7 @@ const CMT = (() => {
     if (err) bad.set(n, why(err));
     else {
       bad.delete(n); V.set(n, r);
+      for (const t of r.threads) if (kindOf(t.messages[0]) === "agent") AGENT.add(t.id);
       if (r.threads.length) notes.add(n); else notes.delete(n);
       if (notes.size) listen();
       for (const [g, v, doc, dirty] of at) {
@@ -197,7 +201,7 @@ const CMT = (() => {
     refresh(n);
   }
   function saved(n) { if (notes.has(n)) soon(n); }
-  function preview(g) { if (V.has(curOf(g)) || (!on && listening)) reading(g); }
+  function preview(g) { if (V.has(curOf(g)) || (!on && listening)) reading(g); arrange(); }
   // a note was renamed or deleted in the app
   function moved(from, to) {
     if (!notes.has(from) && !V.has(from)) return;
@@ -236,9 +240,11 @@ const CMT = (() => {
   async function activate(id, from) {
     const n = rNote();
     if (act !== id) { act = id; if (open && open.th !== id && !typed()) open = null; }
+    const th = n && thread(n, id); if (th) { showRes = !!th.resolved; if (!fits(th)) flt = "all"; }
     if (n) repaintMarks(n);
-    if (from === "note") { await showPane(); scrollTo(id); }
-    else { paint(); reveal(n, id); }
+    if (from === "note") { await showPane(); sync(); }
+    else { paint(); sync(); reveal(n, id); }
+    scrollTo(id);
     census();
   }
   function scrollTo(id) { const c = cardOf(id); if (c) c.scrollIntoView({ block: "nearest" }); }
@@ -311,15 +317,24 @@ const CMT = (() => {
     }
     const all = part.trim(); return all ? at(part.indexOf(all), all) : null;
   }
+  // the word under a right click in the editor, for a comment without a selection
+  function word(cm, p, e) {
+    if (!on) return null;
+    const r = cm.state.wordAt(p); if (!r || r.empty) return null;
+    const a = cm.coordsAtPos(r.from, 1), b = cm.coordsAtPos(r.to, -1); if (!a || !b) return null;
+    if (Math.abs(a.top - b.top) < 2 && (e.clientX < Math.min(a.left, b.left) - 2 || e.clientX > Math.max(a.right, b.right) + 2)) return null;   // beside the line
+    return { cm, from: r.from, to: r.to, quote: cm.state.sliceDoc(r.from, r.to) };
+  }
   async function start(n, whole, read) {
     if (!on) return;
     const s = whole ? null : read || selection(n);
     if (!whole && !s) { say(tr("cmt-err-select", "Select the passage in the note first."), "comments"); return; }
     draft = whole ? { note: n, whole: true } : { note: n, whole: false, cm: s.cm, from: s.from, to: s.to, quote: s.quote };
-    open = null; fail = null; act = null;
+    open = null; fail = null; act = null; showRes = false;
     repaintMarks(n); listen();
     await showPane();
-    const t = boxes.get("new"); if (t) { t.focus(); t.scrollIntoView({ block: "nearest" }); }
+    sync();
+    const t = boxes.get("new"); if (t) { t.focus({ preventScroll: true }); t.closest(".cmt-card").scrollIntoView({ block: "nearest" }); }
   }
   async function add() {
     const d = draft, t = boxes.get("new"); if (!d || !t || !t.value.trim()) return;
@@ -337,7 +352,7 @@ const CMT = (() => {
         sel = { from: r[0], to: r[1], text: d.cm.state.sliceDoc(r[0], r[1]) };
       }
       id = (await inv("comments_add", { note: d.note, selection: sel, text: t.value })).id;
-      drop("new"); draft = null; act = id;
+      drop("new"); draft = null; act = id; if (flt === "agent") flt = "all";
     });
     if (ok) { focusCard(id); repaintMarks(d.note); }
   }
@@ -350,11 +365,14 @@ const CMT = (() => {
     if (await write(k, n, async () => { if (t.value !== m.text) await inv("comments_edit", { id: m.id, text: t.value }); drop(k); open = null; })) focusCard(th.id);
   }
   async function resolve(n, th) {
+    const i = cards().findIndex(c => c.dataset.id === th.id);
     if (await write(th.id, n, () => inv("comments_resolve", { id: th.id, resolved: !th.resolved }))) {
-      if (!th.resolved && act === th.id) act = null;
-      repaintMarks(n); paint(); focusCard(th.id);
+      if (act === th.id) act = null;      // it went to the other tab
+      repaintMarks(n); paint(); near(i);
     }
   }
+  // the thread that took the place of one that left the list
+  function near(i) { const c = cards(), to = c[Math.min(Math.max(i, 0), c.length - 1)] || $("cmt-tab-open"); if (to && !typingElsewhere(fg())) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); } }
   async function remove(n, th, m) {
     const top = m.id === th.id;
     const i = cards().findIndex(c => c.dataset.id === th.id);
@@ -362,7 +380,7 @@ const CMT = (() => {
       open = null; if (top && act === th.id) act = null;
       for (const x of top ? th.messages : [m]) { drop("edit/" + x.id); drop("reply/" + x.id); }
       paint();
-      const c = cards(); (c[Math.min(i, c.length - 1)] || $("cmt-add")).focus();
+      near(i);
     }
   }
   async function attach(n, th) {
@@ -400,12 +418,17 @@ const CMT = (() => {
   const typed = () => { const t = open && boxes.get(open.kind + "/" + open.id); return !!t && t.value.trim() !== "" && t.value !== t.dataset.was; };
   function drop(k) { const t = boxes.get(k); boxes.delete(k); if (t) t.remove(); }
 
+  // today: the time; yesterday and the last days: day and time; older: the date. [shown, in full]
   function when(s) {
     const ms = Date.parse(s || ""); if (!(ms > 0)) return null;
-    const d = (ms - Date.now()) / 1000, a = Math.abs(d), lang = I18.lang();
-    const [v, u] = a < 45 ? [0, "second"] : a < 3600 ? [d / 60, "minute"] : a < 86400 ? [d / 3600, "hour"] : a < 2592000 ? [d / 86400, "day"] : a < 31536000 ? [d / 2592000, "month"] : [d / 31536000, "year"];
-    try { return [new Intl.RelativeTimeFormat(lang, { numeric: "auto", style: "short" }).format(Math.round(v), u), new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms))]; }
-    catch (_) { return [s, s]; }
+    const lang = I18.lang(), d = new Date(ms), now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const ago = Math.round((day(now) - day(d)) / 864e5), F = o => new Intl.DateTimeFormat(lang, o).format(d), R = (v, u) => { const t = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(v, u), c = [...t]; return c[0].toLocaleUpperCase(lang) + c.slice(1).join(""); };
+    const hm = { hour: "2-digit", minute: "2-digit" };
+    try {
+      const t = Math.abs(now - d) < 45000 ? R(0, "second") : ago === 0 ? F(hm) : ago === 1 ? R(-1, "day") + " " + F(hm) : ago > 1 && ago < 7 ? F({ weekday: "short" }) + " " + F(hm)
+        : d.getFullYear() === now.getFullYear() ? F({ day: "numeric", month: "short" }) : F({ day: "numeric", month: "short", year: "numeric" });
+      return [t, F({ dateStyle: "full", timeStyle: "short" })];
+    } catch (_) { return [s, s]; }
   }
   const clip = (s, n) => { const c = [...String(s)]; return c.length > n ? c.slice(0, n).join("") + "…" : c.join(""); };
   function who(m) {
@@ -450,12 +473,12 @@ const CMT = (() => {
   const iconButton = (what, ic, label, fn) => { const b = button(what, "", fn, "cmt-ib"); b.appendChild(icon(ic)); b.title = label; b.setAttribute("aria-label", label); return b; };
 
   /* One text field with its buttons. Ctrl+Enter writes, Escape closes; an app shortcut that edits the note is not meant here. */
-  function field(k, was, ph, ok, done, cancel) {
+  function field(k, was, ph, ok, done, cancel, left) {      // left: what stands in the place of Cancel
     const w = el("div", "cmt-write");
     let t = boxes.get(k);
     if (!t) {
-      t = el("textarea", "cmt-input"); t.value = was; t.dataset.was = was; t.dataset.k = k; t.rows = 2; t.dir = "auto";
-      t.oninput = () => { fit(t); const b = t._ok; if (b) b.disabled = busy || !t.value.trim(); clearTimeout(inT); inT = setTimeout(census, 150); };
+      t = el("textarea", "cmt-input"); t.value = was; t.dataset.was = was; t.dataset.k = k; t.rows = 2; t.dir = "auto"; t.onblur = unsuggest;
+      t.oninput = () => { fit(t); const b = t._ok; if (b) b.disabled = busy || !t.value.trim(); clearTimeout(inT); inT = setTimeout(census, 150); if (!composing) suggest(t); };
       t.addEventListener("compositionstart", () => { composing = true; });
       t.addEventListener("compositionend", () => { composing = false; setTimeout(paint, 0); });
       boxes.set(k, t);
@@ -463,45 +486,48 @@ const CMT = (() => {
     t.placeholder = ph; t.setAttribute("aria-label", ph); t.readOnly = busy;
     t.onkeydown = e => {
       if (e.isComposing) return;
+      if (sug && sug.t === t && sugKey(e)) return;
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); done(); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); return; }
       const c = typeof keymap === "object" && keymap[chordOf(e)];
       if (c && /^editor:/.test(c.id)) e.stopPropagation();
     };
     const r = el("div", "cmt-row");
-    const b = button("ok", ok, done, "mod-cta"); b.disabled = busy || !t.value.trim(); b.title = chordLabel("ctrl+enter"); t._ok = b;
-    r.append(button("cancel", tr("cmt-cancel", "Cancel"), cancel), b);
+    const b = button("ok", ok, done, "mod-cta"); if (left) left.classList.add("cmt-left"); b.disabled = busy || !t.value.trim(); b.title = chordLabel("ctrl+enter"); t._ok = b;
+    r.append(left || button("cancel", tr("cmt-cancel", "Cancel"), cancel), b);
     w.append(t, r);
     return w;
   }
-  const fit = t => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 320) + "px"; };
+  const fit = t => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 320) + "px"; };
   const error = k => { if (!fail || fail.key !== k) return null; const d = el("div", "cmt-err", fail.text); d.setAttribute("role", "alert"); return d; };
   const put = (p, ...c) => { for (const x of c) if (x) p.appendChild(x); return p; };
-  function quote(text, orig) {
-    const q = el("div", "cmt-quote"); q.dir = "auto";
-    if (orig) q.appendChild(el("span", "cmt-qlabel", tr("cmt-original", "Original text")));
-    q.appendChild(el("span", "cmt-qtext", clip(text, 400)));
-    return q;
+  /* The passage a thread is on, shown only when the note does not show it: its text was changed, or the thread is resolved. */
+  function passage(label, tip, text, gone) {
+    const d = el("div", "cmt-was"), l = el("div", "cmt-label", label); if (tip) l.title = tip;
+    d.appendChild(l);
+    if (text) { const q = el(gone ? "s" : "div", "cmt-qtext", clip(text, 400)); q.dir = "auto"; d.appendChild(q); }
+    return d;
   }
+  const kindOf = m => { const id = m.author_id || ""; return id === "user:local" ? "you" : id.startsWith("agent:") ? "agent" : "other"; };
+  function avatar(kind, name) { const a = el("span", "cmt-av is-" + kind, ([...name.trim()][0] || "?").toLocaleUpperCase()); a.setAttribute("aria-hidden", "true"); return a; }
 
   function newCard() {
     const c = el("div", "cmt-card is-active is-new");
     const stop = () => { const n = draft && draft.note; draft = null; drop("new"); fail = null; if (n) repaintMarks(n); paint(); const g = n && viewOfNote(n); if (g && !isReading(g)) Ed.focus(g); };
-    put(c, draft.whole ? el("div", "cmt-whole", tr("cmt-whole-note", "Whole note")) : quote(draft.quote),
+    put(c, el("div", "cmt-who", tr("cmt-you", "You")), draft.whole ? el("div", "cmt-label", tr("cmt-whole-note", "Whole note")) : null,
       field("new", "", tr("cmt-write-comment", "Write a comment…"), tr("cmt-comment", "Comment"), add, stop), error("new"));
+    c._at = draft.whole ? { top: true } : { draft: true };
     return c;
   }
   function message(n, th, m, first) {
     const d = el("div", "cmt-msg"), hd = el("div", "cmt-head"), h = el("div", "cmt-by"), [name, more, all] = who(m), t = when(m.created);
     d.dataset.mid = m.id;
-    const md = more && el("span", "cmt-model", more); if (md) md.title = all;
-    put(h, el("span", "cmt-who", name), md);
-    if (!m.verified) { const u = el("span", "cmt-tag", tr("cmt-unverified", "unverified")); u.title = tr("cmt-unverified-tip", "This comment was not written by this app, or its author was changed."); h.appendChild(u); }
+    h.appendChild(el("span", "cmt-who", name));
     if (t) { const s = el("span", "cmt-time", t[0]); s.title = t[1]; h.appendChild(s); }
-    const b = el("span", "cmt-acts");
-    if (first && th.kind === "top" && !m.read_only) b.appendChild(iconButton("resolve", th.resolved ? "rotate-ccw" : "check", th.resolved ? tr("cmt-reopen", "Reopen") : tr("cmt-resolve", "Resolve"), () => resolve(n, th)));
-    b.appendChild(iconButton("more", "ellipsis-vertical", tr("cmt-more", "More options"), e => menu(e, n, th, m)));
-    hd.append(h, b); d.appendChild(hd);
+    if (more) { const s = el("span", "cmt-model", more); s.title = all; h.appendChild(s); }
+    if (!m.verified) { const u = el("span", "cmt-tag", tr("cmt-unverified", "unverified")); u.title = tr("cmt-unverified-tip", "This comment was not written by this app, or its author was changed."); h.appendChild(u); }
+    hd.append(avatar(kindOf(m), name), h, iconButton("more", "ellipsis-vertical", tr("cmt-more", "More options"), e => menu(e, n, th, m)));
+    d.appendChild(hd);
     if (open && open.kind === "edit" && open.id === m.id)
       put(d, field("edit/" + m.id, m.text, tr("cmt-edit-comment", "Edit comment"), tr("cmt-save", "Save"), () => edit(n, th, m), () => { drop("edit/" + m.id); open = null; fail = null; paint(); focusCard(th.id); }), error("edit/" + m.id));
     else d.appendChild(body(m));
@@ -520,36 +546,45 @@ const CMT = (() => {
     const say1 = (ic, t, ...more) => { const d = el("div", "cmt-state"); put(d, icon(ic), el("span", null, t), ...more); return d; };
     if (th.kind === "missing-parent") return say1("alert-circle", tr("cmt-missing-parent", "The comment this replies to is not here. It was deleted or is not synced yet."));
     if (th.kind === "loop") return say1("alert-circle", tr("cmt-loop", "These comments reply to each other."));
-    if (th.state === "orphaned") return say1("alert-circle", tr("cmt-orphaned", "The passage is not in the note any more."));
     if (th.state === "not located yet") return say1("clock", tr("cmt-not-located", "The passage was not found in time."), button("retry", tr("cmt-retry", "Try again"), () => refresh(n)));
-    if (th.state === "changed") return say1("pencil-line", tr("cmt-changed", "The passage was changed after this comment."));
     return null;
   }
   const canAttach = th => th.kind === "top" && !th.whole_note && !th.messages[0].read_only;
+  const canResolve = th => th.kind === "top" && !th.messages[0].read_only;
+  // what the active thread offers below its messages
+  function actions(n, th, c) {
+    const it = open && open.th === th.id ? open.kind : null;
+    if (it === "edit" || it === "delete") return;
+    const attachB = () => button("attach", tr("cmt-attach-here", "Attach to selected text"), () => attach(n, th), "mod-cta cmt-wide");
+    if (it === "attach") {
+      const d = el("div", "cmt-ask"), r = el("div", "cmt-row"); r.appendChild(button("cancel", tr("cmt-cancel", "Cancel"), () => { open = null; fail = null; paint(); focusCard(th.id); }));
+      d.append(el("div", null, tr("cmt-attach-hint", "Select the passage in the note, then attach the comment to it.")), attachB(), r); c.appendChild(d);
+      return;
+    }
+    if (th.resolved) { if (canResolve(th)) { const r = el("div", "cmt-row cmt-start"); r.appendChild(button("resolve", tr("cmt-reopen", "Reopen"), () => resolve(n, th))); c.appendChild(r); } return; }
+    if (th.state === "orphaned" && canAttach(th)) { const b = attachB(); b.title = tr("cmt-attach-hint", "Select the passage in the note, then attach the comment to it."); c.appendChild(b); if (it !== "reply") return; }
+    const k = "reply/" + th.id; let res = null;
+    if (canResolve(th)) { res = button("resolve", "", () => resolve(n, th), "cmt-flat"); res.append(icon("check"), el("span", null, tr("cmt-resolve", "Resolve"))); }
+    put(c, field(k, "", tr("cmt-reply", "Reply"), tr("cmt-reply", "Reply"), () => reply(n, th), () => { if (it === "reply") open = null; fail = null; paint(); focusCard(th.id); }, res || el("span")), error(k));
+  }
   function card(n, th) {
     const c = el("div", "cmt-card"), on = th.id === act;
-    c.dataset.id = th.id; c.tabIndex = 0; c.setAttribute("role", "listitem");
+    c.dataset.id = th.id; c.tabIndex = 0; c.setAttribute("role", "listitem"); c._at = th.whole_note ? { top: true } : { id: th.id, at: th.at };
     c.classList.toggle("is-active", on); c.classList.toggle("is-resolved", th.resolved);
     if (th.state) c.dataset.state = th.state;
-    if (th.whole_note) c.appendChild(el("div", "cmt-whole", tr("cmt-whole-note", "Whole note")));
-    else if (th.quote) c.appendChild(quote(th.quote, th.state === "changed" || th.state === "orphaned"));
+    if (th.whole_note) c.appendChild(el("div", "cmt-label", tr("cmt-whole-note", "Whole note")));
+    if (th.resolved) c.appendChild(passage(tr("cmt-resolved", "Resolved"), "", th.quote, false));
+    else if (th.quote && (th.state === "changed" || th.state === "orphaned"))
+      c.appendChild(passage(tr("cmt-text-changed", "Original text was changed"), th.state === "changed" ? tr("cmt-changed", "The passage was changed after this comment.") : tr("cmt-orphaned", "The passage is not in the note any more."), th.quote, true));
     put(c, stateRow(n, th));
-    if (open && open.kind === "attach" && open.id === th.id) {
-      const r = el("div", "cmt-row");
-      r.append(button("cancel", tr("cmt-cancel", "Cancel"), () => { open = null; fail = null; paint(); focusCard(th.id); }), button("attach", tr("cmt-attach-here", "Attach to selection"), () => attach(n, th), "mod-cta"));
-      const d = el("div", "cmt-ask"); d.append(el("div", null, tr("cmt-attach-hint", "Select the passage in the note, then attach the comment to it.")), r);
-      c.appendChild(d);
-    } else if (th.state === "orphaned" && canAttach(th)) {
-      const r = el("div", "cmt-row"); r.appendChild(button("reattach", tr("cmt-attach", "Attach again…"), () => { open = { kind: "attach", id: th.id, th: th.id }; fail = null; paint(); }));
-      c.appendChild(r);
-    }
     th.messages.forEach((m, i) => c.appendChild(message(n, th, m, i === 0)));
     put(c, error(th.id));
-    const k = "reply/" + th.id;
-    if (open && open.kind === "reply" && open.id === th.id)
-      put(c, field(k, "", tr("cmt-write-reply", "Write a reply…"), tr("cmt-reply", "Reply"), () => reply(n, th), () => { drop(k); open = null; fail = null; paint(); focusCard(th.id); }), error(k));
-    else if (!th.resolved) { const r = el("div", "cmt-row cmt-foot"); r.appendChild(button("reply", tr("cmt-reply", "Reply"), () => startReply(th))); c.appendChild(r); }
-    c.onclick = e => { const s = getSelection(); if (e.target.closest("a, button, textarea") || (!s.isCollapsed && c.contains(s.anchorNode))) return; if (act !== th.id) activate(th.id, "list"); else reveal(n, th.id); };
+    if (on) actions(n, th, c);
+    c.onclick = e => {
+      const a = e.target.closest("a"); if (a) { link(a, e); return; }
+      const s = getSelection(); if (e.target.closest("button, textarea") || (!s.isCollapsed && c.contains(s.anchorNode))) return;
+      activate(th.id, "list");
+    };
     c.onkeydown = e => {
       if (e.target !== c) return;
       const all = cards(), i = all.indexOf(c), go = x => { e.preventDefault(); e.stopPropagation(); if (x) x.focus(); };
@@ -565,61 +600,186 @@ const CMT = (() => {
   function startReply(th) {
     if (th.resolved) return;
     if (act !== th.id) { act = th.id; const n = rNote(); if (n) repaintMarks(n); }
-    open = { kind: "reply", id: th.id, th: th.id }; fail = null; paint();
-    const t = boxes.get("reply/" + th.id); if (t) t.focus();
+    open = th.state === "orphaned" ? { kind: "reply", id: th.id, th: th.id } : null; fail = null; paint();
+    const t = boxes.get("reply/" + th.id); if (t) { t.focus({ preventScroll: true }); scrollTo(th.id); }
   }
   function ask(th, m) {
     open = { kind: "delete", id: m.id, th: th.id }; fail = null; paint();
-    const b = pane().querySelector(".cmt-ask button"); if (b) b.focus();      // Cancel
+    const b = pane().querySelector(".cmt-ask button"); if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: "nearest" }); }      // Cancel
   }
   function menu(e, n, th, m) {
     const at = e.currentTarget || e.target, b = at.getBoundingClientRect(), B = OMenu.shell(), first = m.id === th.id;
     const row = (title, ic, fn, section) => B.item({ title, icon: ic, section, fn: () => { closeMenu(); fn(); } });
     B.el.dataset.mt = "comment:" + m.id;
     if (!th.resolved) row(tr("cmt-reply", "Reply"), "followConnection", () => startReply(th), "action");
-    if (m.mine && !m.read_only) row(tr("cmt-edit", "Edit"), "rename", () => { open = { kind: "edit", id: m.id, th: th.id }; fail = null; paint(); const t = boxes.get("edit/" + m.id); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, "action");
-    if (first && canAttach(th)) row(tr("cmt-attach-other", "Attach to another passage…"), "addLink", () => { open = { kind: "attach", id: th.id, th: th.id }; fail = null; act = th.id; repaintMarks(n); paint(); }, "action");
+    if (m.mine && !m.read_only) row(tr("cmt-edit", "Edit"), "rename", () => { open = { kind: "edit", id: m.id, th: th.id }; fail = null; paint(); const t = boxes.get("edit/" + m.id); if (t) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: "nearest" }); t.setSelectionRange(t.value.length, t.value.length); } }, "action");
+    if (first && canResolve(th)) row(th.resolved ? tr("cmt-reopen", "Reopen") : tr("cmt-resolve", "Resolve"), "taskList", () => resolve(n, th), "action");
+    if (first && canAttach(th)) row(tr("cmt-attach-other", "Attach to another passage…"), "addLink", () => { open = { kind: "attach", id: th.id, th: th.id }; fail = null; act = th.id; repaintMarks(n); paint(); scrollTo(th.id); }, "action");
     if (frOn()) { B.sep(); row(tr("cmt-view-version", "View version"), "fileVersionHistory", () => version(n, m, false), "view"); row(tr("cmt-compare", "Compare with now"), "find", () => version(n, m, true), "view"); }
     B.sep(); row(tr("cmt-delete", "Delete"), "delete", () => ask(th, m), "danger");
     placeMenu(B.el, Math.round(I18.dir() === "rtl" ? b.left : b.right - B.el.offsetWidth), Math.round(b.bottom + 2));
   }
 
+  /* ---------- links in a message ---------- */
+  // a comment file is not trusted: a link never navigates the window, and a click on an unresolved one makes no note
+  function link(a, e) {
+    e.preventDefault(); e.stopPropagation(); unpeek();
+    if (a.classList.contains("wiki")) { if (!a.classList.contains("wiki-unresolved")) pvWikiClick(a, e); return; }
+    const u = a.getAttribute("href") || ""; if (/^https?:\/\//i.test(u)) inv("open_external", { url: u }).catch(err => console.warn("open_external:", err));
+  }
+  // the pointer on a link: name, folder and first lines of that note, as text
+  let pk = null, pkA = null, pkT = 0;
+  function unpeek() { clearTimeout(pkT); pkA = null; if (pk) { pk.remove(); pk = null; census(); } }
+  function hover(e) {
+    const a = e.target instanceof Element ? e.target.closest("a.wiki:not(.wiki-unresolved)") : null;
+    if (a === pkA) return;
+    unpeek(); if (!a) return;
+    pkA = a; pkT = setTimeout(async () => {
+      const n = wikiTarget(a); let s = "";
+      if (!n) return;
+      if (!/\.(?:excalidraw|canvas|base)$/i.test(n)) try { s = await inv("read_note", { name: n }); } catch (_) { return; }
+      if (pkA !== a || !a.isConnected) return;
+      s = s.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, "").replace(/%%[\s\S]*?%%/g, "").replace(/^[ \t]*(?:#{1,6}|>|[-*+])[ \t]+/gm, "").replace(/\*\*|__|==|~~|`|\[\[|\]\]/g, "").trim();
+      const i = n.lastIndexOf("/"), d = el("div", "cmt-peek"), r = a.getBoundingClientRect();
+      put(d, el("div", "cmt-who", n.slice(i + 1)), i > 0 ? el("div", "cmt-label", n.slice(0, i)) : null, s ? el("div", "cmt-peektext", clip(s, 400)) : null); d.dir = "auto";
+      document.body.appendChild(d); pk = d;
+      const b = d.getBoundingClientRect(), y = r.bottom + 6 + b.height > innerHeight - 8 ? r.top - 6 - b.height : r.bottom + 6;
+      d.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + "px"; d.style.top = Math.max(8, y) + "px"; census();
+    }, 300);
+  }
+
+  /* ---------- [[ in a text field offers the notes the editor offers ---------- */
+  let sug = null;             // { t, box, from, items, i }
+  function unsuggest() { if (sug) { sug.box.remove(); sug = null; census(); } }
+  function suggest(t) {
+    const end = t.selectionStart, up = t.value.slice(0, end), a = up.lastIndexOf("[["), q = up.slice(a + 2);
+    if (a < 0 || end !== t.selectionEnd || /\]\]|[\n#|]/.test(q)) { unsuggest(); return; }
+    const items = notesCache.map(n => [fuzzy(q, n), n]).filter(x => x[0] >= 0).sort((x, y) => x[0] - y[0] || x[1].localeCompare(y[1])).slice(0, 8).map(x => x[1]);
+    unsuggest(); if (!items.length) return;
+    const box = el("div", "ac cmt-ac"), r = t.getBoundingClientRect();
+    sug = { t, box, from: a + 2, items, i: 0 };
+    items.forEach((n, i) => { const d = el("div", i ? "" : "sel", n); d.onmousedown = e => { e.preventDefault(); accept(i); }; box.appendChild(d); });
+    document.body.appendChild(box); box.style.width = r.width + "px"; box.style.left = r.left + "px";
+    const h = box.offsetHeight; box.style.top = (r.bottom + 4 + h > innerHeight - 4 ? Math.max(4, r.top - 4 - h) : r.bottom + 4) + "px"; census();
+  }
+  function accept(i) {
+    const { t, from, items } = sug, end = t.selectionStart, ins = items[i] + "]]";
+    unsuggest(); t.focus({ preventScroll: true }); t.setSelectionRange(from, t.value.startsWith("]]", end) ? end + 2 : end);
+    if (!document.execCommand("insertText", false, ins)) { t.setRangeText(ins, t.selectionStart, t.selectionEnd, "end"); t.dispatchEvent(new Event("input")); }   // the command keeps undo
+  }
+  function sugKey(e) {
+    const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (d) { const L = sug.items.length; sug.i = (sug.i + d + L) % L; [...sug.box.children].forEach((x, i) => { x.className = i === sug.i ? "sel" : ""; if (i === sug.i) x.scrollIntoView({ block: "nearest" }); }); }
+    else if ((e.key === "Enter" && !e.ctrlKey && !e.metaKey) || e.key === "Tab") accept(sug.i);
+    else if (e.key === "Escape") unsuggest();
+    else return false;
+    e.preventDefault(); e.stopPropagation(); return true;
+  }
+
+  /* ---------- each thread at the height of its passage ----------
+     The threads stay in the flow of the list; layout() gives each the margin that brings it to its passage. The list has
+     the scroll range of the note and is scrolled with it, so one pixel is the same in both. Where threads crowd they
+     stand below each other, and the active one keeps its place: those above it move up. */
+  const GAP = 6;
+  let sc0 = null, ro = null, layF = 0;
+  const visible = () => on && rightOpen && !pane().hidden;
+  const list = () => pane().querySelector(".cmt-list");
+  function follow() { if (!visible()) return; const b = list(); if (b && sc0) b.scrollTop = sc0.scrollTop; unpeek(); unsuggest(); arrange(); }
+  function arrange() { if (!layF && visible()) layF = requestAnimationFrame(() => { layF = 0; layout(); }); }
+  function watch(sc, box) {
+    if (sc0 !== sc) { if (sc0) sc0.removeEventListener("scroll", follow); sc0 = sc; if (sc) sc.addEventListener("scroll", follow, { passive: true }); }
+    if (ro) ro.disconnect(); else ro = new ResizeObserver(arrange);
+    if (!box) return;
+    ro.observe(box); for (const c of box.querySelectorAll(".cmt-card")) ro.observe(c);
+    if (sc) { ro.observe(sc); const t = sc.querySelector(".cm-content"); if (t) ro.observe(t); }
+  }
+  // where the passage is, in pixels of the list, or null
+  function passageTop(g, w, sc, top) {
+    if (w.top) return 0;
+    const y = v => v - top + sc.scrollTop - 8;
+    try {
+      if (isReading(g)) {
+        const bl = g.pvLines, ch = g.preview.children, l = w.draft ? g.editor.value.slice(0, draft.from).split("\n").length : w.at && w.at.first_line;
+        if (!l || !bl || bl.length !== ch.length) return null;
+        let k = 0; while (k + 1 < bl.length && bl[k + 1] <= l) k++;
+        return y(ch[k].getBoundingClientRect().top);
+      }
+      const cm = Ed.cm(g), r = ranges(cm).get(w.draft ? DRAFT : w.id), p = r ? r[0] : w.draft ? draft.from : w.at ? w.at.from : -1;
+      if (p < 0 || p > cm.state.doc.length) return null;
+      const c = p >= cm.viewport.from && p <= cm.viewport.to ? cm.coordsAtPos(p, 1) : null;
+      return y(c ? c.top : cm.documentTop + cm.lineBlockAt(p).top);
+    } catch (_) { return null; }
+  }
+  function layout() {
+    const box = visible() && list(); if (!box) return;
+    const n = rNote(), g = n && viewOfNote(n), sc = g ? (isReading(g) ? g.preview : Ed.sc(g)) : null;
+    if (sc !== sc0) { watch(sc, box); if (sc) box.scrollTop = sc.scrollTop; }
+    const cs = [...box.querySelectorAll(".cmt-card")], end = box.querySelector(".cmt-end"), top = box.getBoundingClientRect().top;
+    const H = cs.map(c => c.offsetHeight), W = cs.map(c => sc ? passageTop(g, c._at, sc, top) : null), at = [];
+    const down = f => { let y = 0; for (let i = 0; i < cs.length; i++) { const w = f(i); at[i] = Math.round(w == null ? y : Math.max(y, w)); y = at[i] + H[i] + GAP; } };
+    down(i => W[i]);
+    const a = cs.findIndex(c => c.classList.contains("is-active"));
+    if (a > 0 && W[a] != null && at[a] > W[a]) {
+      at[a] = Math.max(0, W[a]);
+      for (let i = a - 1; i >= 0; i--) at[i] = Math.min(at[i], at[i + 1] - GAP - H[i]);
+      const up = at.slice(0, a + 1); down(i => i <= a ? up[i] : W[i]);
+    }
+    let y = 0, moved = false;
+    cs.forEach((c, i) => { const m = at[i] - y + "px"; if (c.style.marginTop !== m) { c.style.marginTop = m; moved = true; } y = at[i] + H[i]; });
+    const h = Math.max(cs.length ? 12 : 0, sc && cs.length ? sc.scrollHeight - sc.clientHeight + box.clientHeight - y : 0) + "px";
+    if (end.style.height !== h) { end.style.height = h; moved = true; }
+    if (moved) { clearTimeout(inT); inT = setTimeout(census, 150); }
+  }
+  function sync() { layout(); const b = list(); if (b && sc0) b.scrollTop = sc0.scrollTop; }
+
   let inT = 0;                // the text field tells the census of its size once typing stops
   let sig = "", composing = false;       // a repaint moves the text field: not in the middle of an input method's word
+  const fits = t => flt === "all" || t.messages.some(m => kindOf(m) === flt);
+  const FLT = () => [["all", tr("cmt-everyone", "Everyone")], ["you", tr("cmt-you", "You")], ["agent", tr("cmt-agent", "Agent")]];
+  function bar(all) {
+    const head = el("div", "cmt-bar"), res = all.filter(t => t.resolved).length;
+    const tb = (what, r, label) => { const b = button(what, label, () => { showRes = r; act = null; open = null; const n = rNote(); if (n) repaintMarks(n); paint(); sync(); }, "cmt-tab"); b.disabled = false; b.classList.toggle("is-on", showRes === r); b.setAttribute("aria-pressed", String(showRes === r)); return b; };
+    const o = tb("open", false, tr("cmt-tab-open", "Open { $n }", { n: String(all.length - res) })); o.id = "cmt-tab-open";
+    const f = button("filter", FLT().find(x => x[0] === flt)[1], e => {
+      const b = e.currentTarget.getBoundingClientRect(), B = OMenu.shell(); B.el.dataset.mt = "comment:filter";
+      for (const [k, title] of FLT()) B.item({ title, chk: k === flt, fn: () => { closeMenu(); flt = k; paint(); sync(); } });
+      placeMenu(B.el, Math.round(I18.dir() === "rtl" ? b.left : b.right - B.el.offsetWidth), Math.round(b.bottom + 2));
+    }, "cmt-tab cmt-filter"); f.disabled = false; f.title = tr("cmt-filter", "Filter by author"); f.setAttribute("aria-haspopup", "menu"); f.classList.toggle("is-on", flt !== "all"); f.appendChild(icon("chevron-down"));
+    head.append(o, tb("resolved", true, tr("cmt-tab-resolved", "Resolved { $n }", { n: String(res) })), f);
+    return head;
+  }
   function paint() {
     const P = pane();
     if (!on || !P || P.hidden || !rightOpen || composing) return;
     const n = rNote(), v = n ? V.get(n) : null, mine = draft && draft.note === n;
-    const s = JSON.stringify([n, v && v.threads, n && bad.get(n), act, showRes, mine && [draft.whole, draft.quote], open, fail, busy, I18.lang(), frOn()]);
-    if (s === sig && P.firstChild) return;
-    sig = s;
+    const s = JSON.stringify([n, v && v.threads, n && bad.get(n), act, showRes, flt, mine && [draft.whole, draft.quote], open, fail, busy, I18.lang(), frOn()]);
+    if (s === sig && P.firstChild) { arrange(); return; }
+    sig = s; unpeek(); unsuggest();
     const a = document.activeElement, inP = a && P.contains(a);
     const keep = inP ? { k: a.dataset.k, id: a.closest("[data-id]") && a.closest("[data-id]").dataset.id, mid: a.closest("[data-mid]") && a.closest("[data-mid]").dataset.mid, what: a.dataset.do } : null;
-    const old = P.querySelector(".cmt-list"), top = old && old.dataset.note === String(n) ? old.scrollTop : 0;
-    const all = v ? v.threads : [], res = all.filter(t => t.resolved).length, list = all.filter(t => !t.resolved || showRes || t.id === act);
+    const old = list(), same = old && old.dataset.note === String(n), top = same ? old.scrollTop : 0;
+    const all = (v ? v.threads : []).filter(fits), L = all.filter(t => !!t.resolved === showRes), isBad = n && bad.has(n);
 
-    const head = el("div", "rhead cmt-bar");
-    const ttl = el("span", "cmt-title", tr("ui-comments", "Comments")); if (all.length - res) ttl.appendChild(el("span", "scount", " " + (all.length - res)));
-    head.appendChild(ttl);
-    if (res) { const b = iconButton("resolved", "check-circle-2", showRes ? tr("cmt-hide-resolved", "Hide resolved comments") : tr("cmt-show-resolved", "Show resolved comments"), () => { showRes = !showRes; paint(); }); b.classList.toggle("is-on", showRes); b.setAttribute("aria-pressed", showRes ? "true" : "false"); head.appendChild(b); }
-    if (n) { const b = iconButton("add", "message-square-plus", tr("cmt-add-note", "Comment on the whole note"), () => start(n, true)); b.id = "cmt-add"; head.appendChild(b); }
-
-    const box = el("div", "rlist cmt-list"); box.dataset.note = String(n); box.setAttribute("role", "list");
-    if (mine) box.appendChild(newCard());
-    if (n && bad.has(n)) { const d = el("div", "cmt-err", tr("cmt-list-error", "The comments of this note could not be read.") + " " + bad.get(n)); d.setAttribute("role", "alert"); const r = el("div", "cmt-row"); r.appendChild(button("retry", tr("cmt-retry", "Try again"), () => refresh(n))); box.append(d, r); }
-    for (const t of list) box.appendChild(card(n, t));
-    if (!list.length && !mine && !(n && bad.has(n))) {
+    const box = el("div", "cmt-list"); box.dataset.note = String(n); box.setAttribute("role", "list"); box.onmouseover = hover; box.onmouseleave = unpeek;
+    const cs = L.map(t => card(n, t));
+    if (mine) { const i = draft.whole ? 0 : L.findIndex(t => !t.whole_note && (!t.at || t.at.from > draft.from)); cs.splice(i < 0 ? cs.length : i, 0, newCard()); }
+    box.append(...cs);
+    if (!cs.length && !isBad) {
       const e = el("div", "cmt-empty");
       if (!n) e.appendChild(el("p", null, tr("cmt-no-note", "No note is open.")));
       else {
-        e.appendChild(el("p", null, res ? tr("cmt-none-open", "No open comments.") : tr("cmt-none", "No comments on this note.")));
-        e.appendChild(el("p", "cmt-note", tr("cmt-none-hint", "Select text in the note and choose “Add comment” in its context menu.")));
+        e.appendChild(el("p", null, showRes ? tr("cmt-none-resolved", "No resolved comments.") : v && v.threads.length ? tr("cmt-none-open", "No open comments.") : tr("cmt-none", "No comments on this note.")));
+        if (!showRes) e.appendChild(el("p", "cmt-note", tr("cmt-none-hint", "Select text in the note and choose “Add comment” in its context menu.")));
       }
       box.appendChild(e);
     }
-    P.replaceChildren(head, box);
+    box.appendChild(el("div", "cmt-end"));
+    let err = null;
+    if (isBad) { err = el("div", "cmt-err cmt-top", tr("cmt-list-error", "The comments of this note could not be read.") + " " + bad.get(n)); err.setAttribute("role", "alert"); const r = el("div", "cmt-row"); r.appendChild(button("retry", tr("cmt-retry", "Try again"), () => refresh(n))); err.appendChild(r); }
+    P.replaceChildren(...[bar(all), err, box].filter(Boolean));
     for (const t of box.querySelectorAll("textarea")) fit(t);
-    box.scrollTop = top;
+    const g = n && viewOfNote(n); watch(g ? (isReading(g) ? g.preview : Ed.sc(g)) : null, box);
+    layout(); box.scrollTop = same ? top : sc0 ? sc0.scrollTop : 0;
     if (keep) {
       const q = x => CSS.escape(x), c = keep.id ? cardOf(keep.id) : null, sc = keep.mid && c ? c.querySelector('[data-mid="' + q(keep.mid) + '"]') || c : c || P;
       const f = keep.k ? boxes.get(keep.k) : keep.what ? sc.querySelector('[data-do="' + q(keep.what) + '"]') : c;
@@ -658,7 +818,7 @@ const CMT = (() => {
       for (const [n, q] of asked) asked.set(n, q + 1);      // an answer on its way is not shown
       if (menuEl && /^comment:/.test(menuEl.dataset.mt || "")) closeMenu();
       // a text that is not sent yet stays in its field (boxes)
-      notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; sig = "";
+      notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; showRes = false; flt = "all"; sig = ""; unpeek(); unsuggest(); watch(null, null);
       for (const g of groups()) if (g.view && curOf(g)) paintView(g, curOf(g), false);
       pane().replaceChildren();
       if (rTab === "cmt") setRTab("bl", false);
@@ -677,32 +837,35 @@ const CMT = (() => {
     const n = rNote(), g = n && viewOfNote(n), cm = g && !isReading(g) && Ed.cm(g);
     let id = null;
     if (cm) { const p = cm.state.selection.main.head; for (const [k, [a, b]] of ranges(cm)) if (k !== DRAFT && p >= a && p <= b) id = k; }
-    if (id) act = id;
+    if (id) { act = id; const t = thread(n, id); showRes = !!(t && t.resolved); if (t && !fits(t)) flt = "all"; }
     await showPane();
     if (n) repaintMarks(n);
-    const c = (id && cardOf(id)) || cards()[0] || $("cmt-add"); if (c) c.focus();
+    sync();
+    const c = (id && cardOf(id)) || cards()[0] || $("cmt-tab-open"); if (c) { c.focus({ preventScroll: true }); c.scrollIntoView({ block: "nearest" }); }
   }
   const any = () => notes.size > 0;
 
-  /* How well the threads are told apart, from the painted colours: [cmtct:<card|sidebar>,<line between two messages|card>,<px between cards>,<px a reply is moved in>]
-     (contrast as in WCAG, the weakest of all cards; 0 = there is no such pair). */
+  /* How the flat blocks are painted: [cmtfl:<fill of a block|sidebar>,<active block|other blocks>,<lines drawn in the list>,<px between blocks>]
+     (contrast as in WCAG, the weakest of all blocks; 0 = there is no such pair). A line = a border, outline or shadow of anything but the
+     focused element and the Markdown of a message. */
   /*#census-fn*/
   function tokCards(P) {
     const col = s => { const m = (s || "").match(/^(rgba?|color)\((?:srgb )?([^)]*)\)/); if (!m) return [0, 0, 0, 0]; const v = m[2].split(/[\s,/]+/).filter(Boolean).map(Number), k = m[1] === "color" ? 255 : 1; return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1]; };
     const over = (c, b) => [0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3])), lum = c => { const f = c.map(x => (x /= 255) <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4)); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
     const ct = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
-    const up = []; for (let e = P.querySelector(".cmt-list"); e; e = e.parentElement) up.unshift(col(getComputedStyle(e).backgroundColor));
-    const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), cs = cards().filter(c => !c.classList.contains("is-active"));
-    let edge = 99, line = 99, gap = 999, move = 999;
-    for (const c of cs) {
-      const s = getComputedStyle(c), fill = over(col(s.backgroundColor), side);
-      edge = Math.min(edge, Math.max(ct(fill, side), parseFloat(s.borderTopWidth) > 0 ? ct(over(col(s.borderTopColor), fill), side) : 1));
-      const ms = c.querySelectorAll(".cmt-msg");
-      for (let i = 1; i < ms.length; i++) { const t = getComputedStyle(ms[i]); line = Math.min(line, parseFloat(t.borderTopWidth) > 0 ? ct(over(col(t.borderTopColor), fill), fill) : 1); move = Math.min(move, Math.abs(ms[i].getBoundingClientRect().width - ms[0].getBoundingClientRect().width)); }
-      const n = c.nextElementSibling; if (n && n.matches(".cmt-card")) gap = Math.min(gap, n.getBoundingClientRect().top - c.getBoundingClientRect().bottom);
+    const L = P.querySelector(".cmt-list"), up = []; for (let e = L; e; e = e.parentElement) up.unshift(col(getComputedStyle(e).backgroundColor));
+    const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), all = [...P.querySelectorAll(".cmt-card")], fill = c => over(col(getComputedStyle(c).backgroundColor), side);
+    const act1 = all.find(c => c.classList.contains("is-active")), rest = all.filter(c => c !== act1);
+    let f1 = 99, f2 = 99, gap = 999, lines = 0;
+    for (const c of rest) { f1 = Math.min(f1, ct(fill(c), side)); if (act1) f2 = Math.min(f2, ct(fill(act1), fill(c))); }
+    for (let i = 1; i < all.length; i++) gap = Math.min(gap, all[i].getBoundingClientRect().top - all[i - 1].getBoundingClientRect().bottom);
+    for (const e of L ? [L, ...L.querySelectorAll("*")] : []) {
+      if (e === document.activeElement || e.closest(".cmt-text")) continue;
+      const s = getComputedStyle(e);
+      if (["Top", "Right", "Bottom", "Left"].some(k => parseFloat(s["border" + k + "Width"]) > 0 && s["border" + k + "Style"] !== "none" && col(s["border" + k + "Color"])[3] > 0) || (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none")) lines++;
     }
     const f = (x, no) => x === no ? 0 : Math.round(x * 100) / 100;
-    return " [cmtct:" + [f(edge, 99), f(line, 99), f(gap, 999), f(move, 999)].join(",") + "]";
+    return " [cmtfl:" + [f(f1, 99), f(f2, 99), lines, f(gap, 999)].join(",") + "]";
   }
   /*#census-fn*/
   function tok() {
@@ -712,15 +875,19 @@ const CMT = (() => {
     const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 120), xy = e => { const b = e.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
     const P = pane(), seen = rightOpen && !P.hidden, g = fg(), cm = g && !isReading(g) && Ed.cm(g), n = rNote();
     const hl = cm ? [...ranges(cm)].map(([k, [a, b]]) => k + "=" + a + "-" + b) : g && g.preview ? [...g.preview.children].map((e, i) => e.dataset.cmt ? i + "=" + e.dataset.cmt : "").filter(Boolean) : [];
-    let t = " [cmt:notes=" + notes.size + "|open=" + (seen ? 1 : 0) + "|n=" + (n && V.get(n) ? V.get(n).threads.length : "-") + "|act=" + (act || "-") + "|draft=" + (draft ? (draft.whole ? "note" : "sel") : "-") + "|busy=" + (busy ? 1 : 0) + "|err=" + q(fail && fail.text) + "|hl=" + hl.join(";") + "]";
+    let t = " [cmt:notes=" + notes.size + "|open=" + (seen ? 1 : 0) + "|n=" + (n && V.get(n) ? V.get(n).threads.length : "-") + "|act=" + (act || "-") + "|draft=" + (draft ? (draft.whole ? "note" : "sel") : "-") + "|busy=" + (busy ? 1 : 0) + "|tab=" + (showRes ? "resolved" : "open") + "|flt=" + flt + "|err=" + q(fail && fail.text) + "|hl=" + hl.join(";") + "]";
     const mk = cm ? cm.contentDOM.querySelector(".cmt-mark, .cmt-block") : g && g.preview && g.preview.querySelector(".cmt-block"); if (mk) t += " [cmthl:" + xy(mk) + "," + q(mk.dataset.cmt) + "]";
     if (!seen) return t;
-    cards().slice(0, 20).forEach((c, i) => { const th = thread(n, c.dataset.id); if (th) t += " [cmtth=" + i + ":" + xy(c) + "," + th.id + "," + (th.state || th.kind) + "," + (th.resolved ? 1 : 0) + "," + th.messages.length + "]"; });
-    t += tokCards(P);
+    cards().slice(0, 20).forEach((c, i) => { const th = thread(n, c.dataset.id); if (th) t += " [cmtth=" + i + ":" + (b => Math.round(b.left + b.width / 2) + "," + Math.round(b.top + 4))(c.getBoundingClientRect()) + "," + th.id + "," + (th.state || th.kind) + "," + (th.resolved ? 1 : 0) + "," + th.messages.length + "]"; });
+    t += tokCards(P); const L0 = list();
+    if (L0 && sc0) t += " [cmtal:" + [...L0.querySelectorAll(".cmt-card[data-id]")].map(c => { const w = c._at.id ? passageTop(g, c._at, sc0, L0.getBoundingClientRect().top) : null; return w == null ? "" : c.dataset.id + "=" + Math.round(c.getBoundingClientRect().top - L0.getBoundingClientRect().top + sc0.scrollTop - w); }).filter(Boolean).join(";") + "]";
+    if (sug) t += " [cmtsg:" + sug.items.length + "," + q(sug.items[sug.i]) + "]";
+    if (pk) t += " [cmtpk:" + q(pk.firstChild.textContent) + "]";
+    const lk = P.querySelector("a.wiki"); if (lk) t += " [cmtlk:" + xy(lk) + "]";
     for (const b of [...P.querySelectorAll("[data-do], textarea")].slice(0, 60)) { const m = b.closest("[data-mid]"), c = b.closest("[data-id]"); t += " [cmtb=" + (m ? m.dataset.mid : c ? c.dataset.id : "-") + "/" + (b.dataset.do || "text") + ":" + xy(b) + "]"; }
     return t;
   }
   /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
-  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, show, can, canSel, any, on: () => on });
+  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, word, show, can, canSel, any, on: () => on });
 })();
