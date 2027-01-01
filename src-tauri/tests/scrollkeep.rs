@@ -326,7 +326,7 @@ fn a_reading_view_written_anew_keeps_its_place() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate("var frames = [], clock = 0, curOf = () => 'N', isReading = () => true; var document = {}; var performance = { now: () => clock }; var requestAnimationFrame = f => { frames.push(f); }, pvQuiet = (P, f) => f();");
     ctx.evaluate(&ui("editsync.js"));
-    for f in ["function ssTopOf(", "function pvPlace(", "function pvBlocks(", "function pvSame(", "function pvLand("] {
+    for f in ["function ssTopOf(", "function pvRoom(", "function pvPlace(", "function pvBlocks(", "function pvSame(", "function pvLand("] {
         let from = main.find(f).unwrap_or_else(|| panic!("{f} in ui/main.js"));
         let len = main[from..].find("\n}\n").expect("end of the function") + 3;
         ctx.evaluate(&main[from..from + len]);
@@ -338,6 +338,11 @@ fn a_reading_view_written_anew_keeps_its_place() {
     let p = &main[main.find("async function preview(g, sw)").unwrap()..];
     let (a, b, c) = (p.find("pvPlace(g, P, pvHtml)").unwrap(), p.find("g.preview.innerHTML = pvHtml").unwrap(), p.find("pvLand(g, P, place)").unwrap());
     assert!(a < b && b < c, "preview() notes the place before it writes the DOM and gives it back after");
+    // a held scroll bar thumb: the pane stays as high as it was until the new DOM is in, then the padding is as before
+    assert!(p[a..b].contains("if (place) pvRoom(P);"), "preview() keeps the room before it writes the DOM");
+    assert!(!p[b..c].contains("await "), "nothing waits between the write and the place");
+    let r = ctx.evaluate("var later = [], queueMicrotask = f => later.push(f), P = { scrollHeight: 18060, style: { paddingBottom: \"7px\" } }; pvRoom(P); var held = P.style.paddingBottom; later.forEach(f => f()); held + \" \" + P.style.paddingBottom").map(|v| v.to_str().to_string()).unwrap_or_default();
+    assert_eq!(r, "18060px 7px");
 }
 
 /// #672, the text under the wheel or the thumb moves by itself: CM6 corrects scrollTop from its height map, which can be a

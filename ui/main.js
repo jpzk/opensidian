@@ -9582,6 +9582,13 @@ function pvPlace(g, P, html) {
   was.forEach((s, n) => { const j = to(n); if (now[j] === s && els[n] && els[n].isConnected) hs[j] = els[n].getBoundingClientRect().height; });
   return { at: i < 0 ? -1 : to(i), hs, off: P.getBoundingClientRect().top - (i < 0 ? t : els[i]).getBoundingClientRect().top };   // -1: the Properties above the text
 }
+/* #672: the DOM that goes in starts almost empty (embeds, math), and what runs over it asks for a layout in between: for that moment the note was shorter than
+   the pane, its scroll bar went away, and a thumb held down was dead from then on. So the room stays until the new DOM is in. */
+function pvRoom(P) {
+  const was = P.style.paddingBottom;
+  P.style.paddingBottom = P.scrollHeight + "px";
+  queueMicrotask(() => pvQuiet(P, () => { P.style.paddingBottom = was; }));   // preview() writes without an await: this runs right after it, before any paint
+}
 // the top-level blocks of rendered html as strings; a template is inert: nothing in it loads or runs
 function pvBlocks(html) {
   const t = document.createElement("template"); t.innerHTML = html;
@@ -9696,6 +9703,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   let [pvHtml, pvL] = await inv("render_view", { content: src });
   mswpMark("render");
   const place = sw ? null : pvPlace(g, P, pvHtml);   // #672: an in-place render keeps the text where it is
+  if (place) pvRoom(P);
   g.preview.innerHTML = pvHtml;
   P._pvOf = { name: curOf(g), html: pvHtml, els: Array.from(g.preview.children) };
   if (hide && g.preview === P && isReading(g)) P.style.display = "";
