@@ -613,6 +613,26 @@ const CMT = (() => {
   }
   const any = () => notes.size > 0;
 
+  /* How well the threads are told apart, from the painted colours: [cmtct:<card|sidebar>,<line between two messages|card>,<px between cards>,<px a reply is moved in>]
+     (contrast as in WCAG, the weakest of all cards; 0 = there is no such pair). */
+  /*#census-fn*/
+  function tokCards(P) {
+    const col = s => { const m = (s || "").match(/^(rgba?|color)\((?:srgb )?([^)]*)\)/); if (!m) return [0, 0, 0, 0]; const v = m[2].split(/[\s,/]+/).filter(Boolean).map(Number), k = m[1] === "color" ? 255 : 1; return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1]; };
+    const over = (c, b) => [0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3])), lum = c => { const f = c.map(x => (x /= 255) <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4)); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+    const ct = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+    const up = []; for (let e = P.querySelector(".cmt-list"); e; e = e.parentElement) up.unshift(col(getComputedStyle(e).backgroundColor));
+    const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), cs = cards().filter(c => !c.classList.contains("is-active"));
+    let edge = 99, line = 99, gap = 999, move = 999;
+    for (const c of cs) {
+      const s = getComputedStyle(c), fill = over(col(s.backgroundColor), side);
+      edge = Math.min(edge, Math.max(ct(fill, side), parseFloat(s.borderTopWidth) > 0 ? ct(over(col(s.borderTopColor), fill), side) : 1));
+      const ms = c.querySelectorAll(".cmt-msg");
+      for (let i = 1; i < ms.length; i++) { const t = getComputedStyle(ms[i]); line = Math.min(line, parseFloat(t.borderTopWidth) > 0 ? ct(over(col(t.borderTopColor), fill), fill) : 1); move = Math.min(move, Math.abs(ms[i].getBoundingClientRect().width - ms[0].getBoundingClientRect().width)); }
+      const n = c.nextElementSibling; if (n && n.matches(".cmt-card")) gap = Math.min(gap, n.getBoundingClientRect().top - c.getBoundingClientRect().bottom);
+    }
+    const f = (x, no) => x === no ? 0 : Math.round(x * 100) / 100;
+    return " [cmtct:" + [f(edge, 99), f(line, 99), f(gap, 999), f(move, 999)].join(",") + "]";
+  }
   /*#census-fn*/
   function tok() {
     if (!shown && !notes.size) return "";
@@ -623,6 +643,7 @@ const CMT = (() => {
     const mk = cm ? cm.contentDOM.querySelector(".cmt-mark, .cmt-block") : g && g.preview && g.preview.querySelector(".cmt-block"); if (mk) t += " [cmthl:" + xy(mk) + "," + q(mk.dataset.cmt) + "]";
     if (!on) return t;
     cards().slice(0, 20).forEach((c, i) => { const th = thread(n, c.dataset.id); if (th) t += " [cmtth=" + i + ":" + xy(c) + "," + th.id + "," + (th.state || th.kind) + "," + (th.resolved ? 1 : 0) + "," + th.messages.length + "]"; });
+    t += tokCards(P);
     for (const b of [...P.querySelectorAll("[data-do], textarea")].slice(0, 60)) { const m = b.closest("[data-mid]"), c = b.closest("[data-id]"); t += " [cmtb=" + (m ? m.dataset.mid : c ? c.dataset.id : "-") + "/" + (b.dataset.do || "text") + ":" + xy(b) + "]"; }
     return t;
   }
