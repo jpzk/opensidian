@@ -4859,6 +4859,7 @@ fn raise_watch(app: tauri::AppHandle) {
             let h = app.clone();
             let _ = app.run_on_main_thread(move || {
                 if let Some(w) = h.webview_windows().values().next() {
+                    #[cfg(not(target_os = "android"))] // no minimized window on mobile
                     let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();

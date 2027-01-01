@@ -67,6 +67,7 @@ fn ctx() -> javascriptcore::Context {
          function wsId() { return 'newid'; }\
          function wsClone(o) { return JSON.parse(JSON.stringify(o)); }\
          function wsGraphIn() { return null; }\
+         function wsPhone() { return false; }\
          var wsRestored = 0, wsDropped = 0;\
          var state = {}, FG = null; function fg() { return FG; }",
     );
