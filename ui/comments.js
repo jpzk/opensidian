@@ -852,6 +852,7 @@ const CMT = (() => {
       // a text that is not sent yet stays in its field (boxes)
       notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; showRes = false; flt = "all"; sig = ""; unpeek(); unsuggest(); watch(null, null);
       for (const g of groups()) if (g.view && curOf(g)) paintView(g, curOf(g), false);
+      for (const g of groups()) if (g.preview) pvQuiet(g.preview, () => { for (const e of g.preview.querySelectorAll(":scope > .cmt-block")) blockMark(e, []); });   // also the page kept while the editor is shown
       pane().replaceChildren();
       if (toneObs) { toneObs.disconnect(); toneObs = null; }
       if (rTab === "cmt") setRTab("bl", false);
