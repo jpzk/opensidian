@@ -4076,6 +4076,21 @@ Ed.scrollKeep = function (cm) {
     const dv = cm.docView;
     if (!dv || dv._osKeep || typeof dv.update !== "function") return;
     const up = dv.update; dv._osKeep = 1;
+    /* #672: CM6 takes its BASE line height from the first short line it has drawn: here a text line, there a heading,
+       a code or a list line. Each time that value changes by more than 0.3 px it throws the whole height map away,
+       measured lines too (viewState.measure: heightOracle.refresh -> an empty map), so in a note with uneven lines the
+       height of the note swung by thousands of px while it was scrolled and the scroller was clamped far up. One plain
+       line of our own gives the same answer wherever the view is. */
+    dv.measureTextSize = function () {
+      const d = document.createElement("div"); let h = 0, w = 0, t = 0;
+      d.className = "cm-line"; d.style.cssText = "position:absolute;width:99999px;visibility:hidden"; d.textContent = "abc def ghi jkl mno pqr stu";
+      cm.observer.ignore(() => {
+        cm.contentDOM.appendChild(d);
+        const r = document.createRange(); r.selectNodeContents(d); const b = r.getBoundingClientRect();
+        h = d.getBoundingClientRect().height; w = b.width / 27; t = b.height; d.remove();
+      });
+      return { lineHeight: h, charWidth: w || 7, textHeight: t || h };
+    };
     dv.update = function () {
       if (!inM) return up.apply(this, arguments);
       const st = sc.scrollTop;
