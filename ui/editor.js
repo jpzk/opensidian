@@ -4094,6 +4094,11 @@ Ed.scrollKeep = function (cm) {
         const r = document.createRange(); r.selectNodeContents(d); const b = r.getBoundingClientRect();
         h = d.getBoundingClientRect().height; w = b.width / 27; t = b.height; o.remove();
       });
+      /* The pane got another width (window, sidebar, split): CM6 notes the new line length but throws the old heights away only
+         when the base line height is another one too (HeightOracle.refresh). That flip is gone, so the heights of the old width
+         stayed, the note grew to three times its height while it was scrolled and the thumb ran back. Base 0 = measure anew. */
+      const or = cm.viewState && cm.viewState.heightOracle;
+      if (h && or && or.lineWrapping && Math.abs(Math.max(5, cm.contentDOM.getBoundingClientRect().width / (w || 7)) - or.lineLength) > 1) or.lineHeight = 0;
       return { lineHeight: h, charWidth: w || 7, textHeight: t || h };
     };
     dv.update = function () {

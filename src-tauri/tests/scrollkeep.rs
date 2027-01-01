@@ -152,3 +152,37 @@ fn base_line_height_does_not_depend_on_the_drawn_lines() {
     if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
     assert_eq!(r, "OK", "Ed.scrollKeep base line height");
 }
+
+/// #672, the thumb that runs back: in a pane that got narrower the lines not drawn yet need new estimated heights. The
+/// oracle below is CM6's own rule (HeightOracle.refresh): a new line length alone does not throw the old heights away.
+const WIDTH_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  document.createElement = () => ({ style: {}, appendChild() {}, getBoundingClientRect: () => ({ height: 24 }), remove() {} });
+  document.createRange = () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 189, height: 17 }) });
+  let width = 700, anew = 0;
+  const or = { lineWrapping: true, lineHeight: 14, lineLength: 30 };
+  class DV { update() {} measureTextSize() { return { lineHeight: 24, charWidth: 7, textHeight: 17 }; } }
+  class V { measure() { const r = this.docView.measureTextSize(); if (Math.abs(r.lineHeight - or.lineHeight) > .3) anew++; or.lineHeight = r.lineHeight; or.lineLength = Math.max(5, width / r.charWidth); } }
+  const cm = new V(); cm.scrollDOM = { scrollTop: 0 }; cm.docView = new DV(); cm.viewState = { heightOracle: or };
+  cm.observer = { ignore(f) { f(); } }; cm.contentDOM = { appendChild() {}, getBoundingClientRect: () => ({ width }) };
+  Ed.scrollKeep(cm);
+  const at = (tag, w, want) => { width = w; const n = anew; cm.measure(); eq(tag, anew - n, want); eq(tag + ": base", or.lineHeight, 24); };
+  at("first measure", 700, 1); at("same width", 700, 0); at("less than a letter", 704, 0);
+  at("narrower", 252, 1); at("narrower, measured again", 252, 0); at("wider", 700, 1);
+  at("hardly any room", 20, 1); at("hardly any room, measured again", 20, 0);
+  or.lineWrapping = false; at("no wrapping, the width does not matter", 700, 0);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn a_new_pane_width_measures_the_note_anew() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("editor.js"));
+    if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(WIDTH_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "Ed.scrollKeep pane width");
+}
