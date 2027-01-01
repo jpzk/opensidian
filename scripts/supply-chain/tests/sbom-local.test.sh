@@ -95,5 +95,10 @@ expect_fail "--release without --arch" 1 "needs --arch" env CARGO="$t/cargo" bas
 expect_fail "--release without cargo" 1 "needs cargo" bash "$L" -o "$t/out" --release "${RA[@]}"
 expect_fail "--release on a dirty tree" 1 "tree is dirty" env CARGO="$t/cargo" SBOM_COMMIT=0123456789abcdef0123456789abcdef01234567 SBOM_DIRTY=true SOURCE_DATE_EPOCH=1 bash "$L" -o "$t/out" --release "${RA[@]}"
 expect_fail "--pkgset missing file" 1 "is not a file" bash "$L" -o "$t/out" --skip webkit --pkgset "$t/nope.tsv"
+# ---- #668: the binary is compiled in another image than the one the AppImages are made in ----
+echo elf >"$t/bin"; rm -rf "$t/out"; run env SBOM_BINARY_BASE="docker.io/library/debian@sha256:0 snapshot S" bash "$L" -o "$t/out" --skip webkit --bin "$t/bin"
+check "SBOM_BINARY_BASE recorded with the sha256 of --bin" "$t/out/opensidian-9.8.7.cdx.json" \
+  "(.metadata.properties | from_entries) as \$p | \$p[\"opensidian:binary:build-base\"] == \"docker.io/library/debian@sha256:0 snapshot S\" and \$p[\"opensidian:binary:sha256\"] == \"$(sha256sum "$t/bin" | cut -d" " -f1)\""
+expect_fail "SBOM_BINARY_BASE without --bin" 1 "needs --bin" env SBOM_BINARY_BASE=x bash "$L" -o "$t/out" --skip webkit
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }
