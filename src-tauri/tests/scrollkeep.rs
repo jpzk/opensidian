@@ -445,3 +445,48 @@ fn a_reading_view_with_another_width_keeps_its_place() {
     let p = &main[main.find("async function preview(g, sw)").unwrap()..];
     assert!(p[..p.find("\n}\n").unwrap()].contains("pvWide(P);"), "preview() sets it up");
 }
+
+/// #672: a held arrow key next to a block that is no text line: the webview finds no place for the caret there and
+/// scrolls the page away from it. `web` = where the webview's own move ends, `next` = CM6's step over the line end.
+const EDGE_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  CMs = { EditorSelection: { cursor: head => ({ head }), range: (anchor, head) => ({ anchor, head }) } };
+  // one line of 100 letters (200 to 300), caret at `head`; `up` / `down` = the classes of the elements around it
+  const run = o => {
+    const el = c => c && { classList: { contains: x => c.split(" ").includes(x) } }, sel = { anchor: o.anchor || o.head, head: o.head }, did = [];
+    const row = { previousElementSibling: el(o.up), nextElementSibling: el(o.down) };
+    row.closest = () => row; row.nodeType = 1; const C = { childNodes: [null, row] };
+    const S = { focusNode: {}, focusOffset: 0, modify(a, d, g) { did.push(a + "-" + d + "-" + g); this.at = o.web; } };
+    const cm = { state: { selection: { main: sel, ranges: Array(o.n || 1).fill(sel) }, doc: { lineAt: () => ({ number: 5, from: 200, to: 300 }) } }, root: { getSelection: () => S }, contentDOM: C, domAtPos: () => o.start ? { node: C, offset: 1 } : { node: { nodeType: 3, parentElement: row }, offset: 4 },
+      posAtDOM: () => S.at, moveByChar: (s, fwd) => ({ head: s.head + (fwd ? o.skip || 1 : -(o.skip || 1)) }), dispatch: t => did.push((t.selection.anchor === undefined ? "" : t.selection.anchor + "-") + t.selection.head + (t.scrollIntoView ? " shown" : "")) };
+    return Ed.edgeMove(cm, !o.back, !!o.shift) + " " + did.join(" ");
+  };
+  eq("text below: the key as it is", run({ head: 290, down: "cm-line", web: 320 }), "false ");
+  eq("nothing below", run({ head: 290, web: 290 }), "false ");
+  eq("a block below, the caret can go there", run({ head: 290, down: "cm-embed-block", web: 320 }), "true move-forward-line");
+  eq("a block below, more rows of the line first", run({ head: 210, down: "cm-embed-block", web: 250 }), "true move-forward-line");
+  eq("a block below, the caret stays: over the line end", run({ head: 290, down: "cm-embed-block", web: 290 }), "true move-forward-line 301 shown");
+  eq("the same from a line start", run({ head: 200, down: "cm-embed-block", web: 200, start: true }), "true move-forward-line 301 shown");
+  eq("a block no caret may enter is skipped", run({ head: 300, down: "cm-embed-block", web: 300, skip: 40 }), "true move-forward-line 340 shown");
+  eq("the end of the note", run({ head: 300, down: "cm-embed-block", web: 300, skip: 0.1 }).split(" ")[0], "true");
+  eq("a block above, the caret stays", run({ head: 210, up: "cm-embed-block", web: 210, back: true }), "true move-backward-line 199 shown");
+  eq("text above, a block below, Up", run({ head: 210, up: "cm-line", down: "cm-embed-block", web: 150, back: true }), "false ");
+  eq("Shift keeps the other end", run({ head: 290, anchor: 250, down: "cm-embed-block", web: 290, shift: true }), "true extend-forward-line 250-301 shown");
+  eq("more than one caret: not ours", run({ head: 290, down: "cm-embed-block", web: 290, n: 2 }), "false ");
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn an_arrow_key_next_to_a_block_moves_the_caret() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("editor.js").replacen("const CMs = ", "var CMs = ", 1));   // no bundle here: the checks bring their own
+    if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(EDGE_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "Ed.edgeMove");
+    let ed = ui("editor.js");
+    assert!(ed.contains("if (cm && Ed.edgeMove(cm, down, e.shiftKey)) { e.preventDefault(); return; }"), "Ed.onKey uses it");
+}

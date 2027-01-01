@@ -2831,6 +2831,27 @@ Ed.flexMove = function (cm, down, extend) {
   Ed._flexGoal = { cm, head: cm.state.selection.main.head, x };
   return true;
 };
+/* #672: Up / Down where the row above / below is no text line but a block of its own (a folded callout, a
+   diagram, a table): the webview's own caret move finds no place there, leaves the caret and scrolls the page
+   instead. The view ran away from a held arrow key and jumped back to the caret later. The same move is asked
+   for here first; a caret that stays goes to the next place on the other side of the line end, by CM6's own
+   step (which also skips blocks no caret may enter). -> true when the key is done. */
+Ed.edgeMove = function (cm, down, extend) {
+  const st = cm.state, sel = st.selection.main; if (st.selection.ranges.length > 1) return false;
+  const ln = st.doc.lineAt(sel.head), d = cm.domAtPos(sel.head);
+  let row = d.node === cm.contentDOM ? d.node.childNodes[d.offset] : d.node;   // a caret at a line start: CM6 answers with the place between two rows
+  if (row && row.nodeType !== 1) row = row.parentElement;
+  row = row && row.closest(".cm-line"); const by = row && (down ? row.nextElementSibling : row.previousElementSibling);
+  if (!by || by.classList.contains("cm-line")) return false;
+  const S = cm.root.getSelection(); if (!S || !S.modify || !S.focusNode) return false;
+  S.modify(extend ? "extend" : "move", down ? "forward" : "backward", "line");
+  let at = sel.head; try { at = cm.posAtDOM(S.focusNode, S.focusOffset); } catch (_) {}
+  if (at !== sel.head) return true;                    // moved: CM6 reads the selection of the page, as after the key itself
+  const to = cm.moveByChar(CMs.EditorSelection.cursor(down ? ln.to : ln.from), down).head;
+  if (down ? to > sel.head : to < sel.head)
+    cm.dispatch({ selection: extend ? CMs.EditorSelection.range(sel.anchor, to) : CMs.EditorSelection.cursor(to), scrollIntoView: true, userEvent: "select" });
+  return true;
+};
 /* The FIRST client rect of selectNodeContents(row).getClientRects(), without
    asking for all the others. A range's rects come in document order — a
    top-level child element's border boxes, then the text rects inside it — so
@@ -3719,6 +3740,7 @@ Object.assign(Ed, {
         Ed.cmStart();
         if (Ed.flexMove(cm, down, e.shiftKey)) { e.preventDefault(); return Ed.cmEnd(g); }
       }
+      if (cm && Ed.edgeMove(cm, down, e.shiftKey)) { e.preventDefault(); return; }
     }
     if (e.key === "Home" || e.key === "End" || e.key === "ArrowLeft" || e.key === "ArrowRight") Ed.cmStart();
     if (e.key === "Home" || e.key === "End") {
