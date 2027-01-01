@@ -35,8 +35,10 @@ shipped; a vault they were already seeded into keeps them — seeding never
 deletes (see migrate.rs for the legacy rule).
 
 SIXTEEN MORE ARE MADE FOR OPENSIDIAN (issue #800). They have no upstream repository:
-each file is byte for byte the one in the archive attached to the issue, and `PINNED_800`
-holds its sha256. The same rule applies: they are never edited here. A vault that
+each theme.css is byte for byte the one in the archive attached to the issue, and each
+manifest.json differs from it only in the author, which the archive leaves empty
+(`PINNED_800`). Zenburn takes its dark palette from the Vim colour scheme and names its
+author (THIRD-PARTY.md). The same rule applies: they are never edited here. A vault that
 already has the first four gets the missing ones the next time it is opened.
 */
 
@@ -418,88 +420,105 @@ mod tests {
         ),
     ];
 
-    /// The 16 themes of issue #800 are made for Opensidian: there is no upstream
-    /// repository or commit to name. Their origin is the archive attached to the issue,
-    /// `ISSUE_800_ZIP`; the two hashes are those of the files inside it.
-    /// (directory/manifest name, sha256(manifest.json), sha256(theme.css))
-    const PINNED_800: &[(&str, &str, &str)] = &[
+    /// The 16 themes of issue #800 come from the archive attached to the issue, `ISSUE_800_ZIP`:
+    /// no upstream repository or commit to name. theme.css is the file in the archive. The
+    /// archive's manifests have an empty author; we fill it in and change nothing else, so each
+    /// manifest with the author emptied again must hash to the archive's file.
+    /// (directory/manifest name, author, sha256(manifest.json in the zip), sha256(theme.css))
+    const PINNED_800: &[(&str, &str, &str, &str)] = &[
         (
             "Azulejo",
+            "Opensidian",
             "afd3ccae1fa0030340175c80eba5bfcccc9611438e7ad5ae3086be48a8c4d281",
             "f40e3685a081663145cc86e5981de80a25e95cadfc933dbadc71b084dc721f80",
         ),
         (
             "Breathe",
+            "Opensidian",
             "a949325432bfb6988bf0dfc08a9e1db1d4a8f0d604dfbab3d960b1958cc945c2",
             "7243d3a67efe0d387a970cc88b408789402a17cdc602e3c81137eee8ab56375b",
         ),
         (
             "Colors",
+            "Opensidian",
             "887b38a7535aae0b9a95a154ad2bf20b6405a7349c201d35f2c10b2e1b28d386",
             "aa6b5da66810329e657337b43e9f00bba78fe7cdda81afdc82df9b0543fbc86b",
         ),
         (
             "De Stijl",
+            "Opensidian",
             "534d32e89fa5a12bc1f0e3468d1daba69aa803529a0c9d7ef698fc5a41c674f0",
             "f9480620dba1cc134d0038b1438f2f38af50e7f729d7e104f873926fc23e47f9",
         ),
         (
             "Inference",
+            "Opensidian",
             "fdb389b890c298e3dcfeed1d026c3f83fa0ca824e1bd3b3cab15d4a64b9e4f67",
             "023d44a570d25547dc28f3017ef95a76f2f86a22feb330af6a5c3354618ce320",
         ),
         (
             "Kundalini",
+            "Opensidian",
             "fda28e27ccf3f5577689747b782df5a26614bbe122b6aaeb0eb711345fc4bb6d",
             "acbf706c8d63f87f7b6ddc9848df15e8e62cdc7050afe0d753ea3233b829dd11",
         ),
         (
             "Lily Pond",
+            "Opensidian",
             "8825024d7aabc2ffbc89c61463bd670f8acb07e37903118f16e66d16fa1f091a",
             "1e38bc14b05c595d85a6e96597e943eb89b7a9ef758b8e1e8bfa8a8af6618ea9",
         ),
         (
             "Pragmatic Curve",
+            "Opensidian",
             "3c943f138694ea9900aac48a7f4a389c7bc47075223e5fa529f4bb170c760a24",
             "6306d09f0de1489458f80eff6397b85fc81dc86fefa456703b95845b8e58d821",
         ),
         (
             "Pragmatic Edge",
+            "Opensidian",
             "9ce8064a84457e531f70ea2abeddf7709a4323a02c242997c4f40c0f5614e464",
             "2bcf90f591e87f50d5bb77cdbe246b6543944b11480357e89891137c7ffd1048",
         ),
         (
             "Sage",
+            "Opensidian",
             "dde5d9d76c6e00acb1938ef75caceb356160612b842c9de0047d89d5abc13225",
             "3e1be65c6b7c999bd1f0ffebae9ebdeecfe05f8021d3ff925df00ab310e8a210",
         ),
         (
             "Seigaiha",
+            "Opensidian",
             "99e3c12ccfbccd0339d8037b6b25e422b62d0ccdcc3cd79c832d5e6cb0b9fe66",
             "c0d85f7b938b3abb30a1e706d45a694f1719acc03530abf495946834fed1a0d1",
         ),
         (
             "Swell",
+            "Opensidian",
             "edd156c320b5f0fbc287bba2121279f394b74a2a6e7b4f538be067243ea27de3",
             "d87784393595638bc1c0c9330f6aa8246f5a3269c0f88cf70c11d640d97f17af",
         ),
         (
             "Tide & Clay",
+            "Opensidian",
             "7aa33ba96dd1ad34a63a893d8dc6ebede50f9b2cf69a86caa860886c2488d692",
             "02f09339dff8ae74ad97449c8cb609b787047bfff018b5b10d6200e02adb9558",
         ),
         (
             "Zen",
+            "Opensidian",
             "abbca62a543762390138e5edfaf76a089a00f438667f7b1452837ad68c2e8112",
             "b3a8d2e7e0aa5d8928bc7273eecae496e557b7fc37282e3452b6b5ed85f620a0",
         ),
         (
             "Zenburn",
+            ZENBURN_AUTHOR,
             "4e402557e9baabf169c039546ba3ba9a8fb86caf5e987b18a5c153315921df8b",
             "7e480ff99d28f1298d4081eb54444d3179d22be1ecd9bc6c265639e5d0920843",
         ),
         (
             "eInk",
+            "Opensidian",
             "aedf934085a1325f6c4d0819ca21d9dc1a1aaba52497f7750679e7001179b873",
             "912e40bd6ac84c3f9e832def178fabcbe26887dbf1cf714d69b117c8d8b0d01f",
         ),
@@ -508,6 +527,9 @@ mod tests {
     /// sha256 of 16themes.zip, <https://github.com/user-attachments/files/37075026/16themes.zip>
     /// (issue #800 zip), downloaded 2027-01-01.
     const ISSUE_800_ZIP: &str = "de66866b39bd4d4aa88b78ab91380b32388c6ac734088c358e669336527506a3";
+
+    /// Zenburn's dark palette is the Vim colour scheme's (THIRD-PARTY.md); the other 15 match none of the palettes compared for #800.
+    const ZENBURN_AUTHOR: &str = "Jani Nurminen (original Zenburn), adapted by Opensidian";
 
     fn sha256_hex(b: &[u8]) -> String {
         use sha2::{Digest, Sha256};
@@ -534,9 +556,12 @@ mod tests {
                 "{name}/theme.css is not github.com/{repo}@{commit} — vendored themes are never edited"
             );
         }
-        for (t, (name, m_sha, c_sha)) in BUILTIN_THEMES.iter().skip(PINNED.len()).zip(PINNED_800) {
+        for (t, (name, author, m_sha, c_sha)) in BUILTIN_THEMES.iter().skip(PINNED.len()).zip(PINNED_800) {
             assert_eq!(t.name, *name);
-            for (file, bytes, want) in [("manifest.json", t.manifest, m_sha), ("theme.css", t.css, c_sha)] {
+            let field = format!("\"author\": \"{author}\"");
+            assert_eq!(t.manifest.matches(&field).count(), 1, "{name}: the author is not {author:?}");
+            let zip_manifest = t.manifest.replace(&field, "\"author\": \"\"");
+            for (file, bytes, want) in [("manifest.json", zip_manifest.as_str(), m_sha), ("theme.css", t.css, c_sha)] {
                 assert_eq!(sha256_hex(bytes.as_bytes()), *want, "{name}/{file} is not the file in the issue #800 zip ({ISSUE_800_ZIP})");
             }
         }

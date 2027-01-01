@@ -101,6 +101,7 @@ mod tests {
             ("Lucide", "Lucide Icons and Contributors"),
             ("Source Code Pro", "Reserved Font Name 'Source'"),
             ("AnuPpuccin", "GNU GENERAL PUBLIC LICENSE"),
+            ("Zenburn", "Jani Nurminen"),
             ("serde", "Apache License"),
             ("objc2", "Permission is hereby granted"),
         ] {

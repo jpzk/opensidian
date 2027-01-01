@@ -28,6 +28,7 @@ const NOTICES: &[(&str, &str, &str)] = &[
     ("Material Gruvbox (built-in theme)", "Material Gruvbox", "MIT"),
     ("Minimal (built-in theme)", "Minimal", "MIT"),
     ("Solarized (built-in theme)", "Solarized", "MIT"),
+    ("Zenburn (colour scheme, built-in theme)", "Zenburn", "GPL-1.0-or-later"),
     ("Lucide icons (glyph geometry)", "Lucide", "ISC AND MIT"),
     ("Calendar plugin by Liam Cain (setting and dialog wording)", "Calendar plugin by Liam Cain", "MIT"),
 ];
