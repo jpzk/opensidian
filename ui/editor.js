@@ -4115,23 +4115,60 @@ Ed.scrollKeep = function (cm) {
       return r;
     };
   };
-  /* #672: CM6 corrects scrollTop when lines above the view turn out taller or shorter than estimated, but at the end of its
-     measure loop only. A pass that finds the new heights AND moves the viewport goes round once more first, and when that round
-     finds nothing new the loop ends before the correction: a table of 6000 px drawn above the view took its place on the
-     screen, the text moved back under a wheel that turned on. So: note the anchor CM6 itself took last (scrollAnchorAt, asked
-     again after each correction) and make up what is left of it. At the very end CM6 keeps to the bottom, that is not touched. */
+  /* #672: CM6 corrects scrollTop when lines above the view turn out taller or shorter than estimated, but from its height
+     map, and that map can be a pass behind the page. A long paragraph above the view that is drawn only in part got new
+     spacers, the correction was made twice (200 px up under a wheel turning up) or with the wrong sign (330 px back under a
+     thumb going down). And it is made at the end of the measure loop only: a pass that finds new heights AND moves the
+     viewport goes round once more, and when that round finds nothing new the loop ends without it (a table of 6000 px drawn
+     above the view took its place on the screen). So the page itself is asked: the drawn line on top of the view has the
+     same place on the screen after the measure as before. In a line higher than the view it is the letter on top. */
+  const lineY = pos => {                   // screen y of the letter at pos; null = not drawn
+    try {
+      const { node: n, offset: o } = cm.domAtPos(pos, 1); if (n.nodeType !== 3 || o >= n.length) return null;
+      const r = document.createRange(); r.setStart(n, o); r.setEnd(n, o + 1);
+      const q = r.getClientRects()[0]; return q ? q.top : null;
+    } catch (_) { return null; }
+  };
+  const topNow = () => {                   // -> how far (px) the text on top has moved since; null = the page cannot tell
+    const vs = cm.viewState, c = cm.contentDOM;
+    if (!vs || !c || !c.children || sc.scrollTop < 1 || vs.scrollTarget || vs.scrollParent !== sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return null;
+    // an edit: CM6 has noted the anchor of the text BEFORE it, the page shows the text after it. A find reveal scrolls inside the measure
+    if (!(vs.scrollAnchorHeight < 0 || Math.abs(vs.getScrollOffset() - vs.scrollOffset) > 1)) return null;
+    if ((cm.measureRequests || []).some(r => r.key === "osFindReveal")) return null;
+    const b = sc.getBoundingClientRect(), y = b.top + 1; let el = null, r = null;
+    for (const k of c.children) { r = k.getBoundingClientRect(); if (r.height && r.bottom > y) { el = k; break; } }
+    if (!el || el.classList.contains("cm-gap")) return null;
+    let pos = -1, y0 = null, p0 = -1;
+    try { p0 = cm.posAtDOM(el, 0); } catch (_) { return null; }
+    if (r.height > b.height && r.top < b.top && document.caretRangeFromPoint) {
+      const q = document.caretRangeFromPoint(r.left + 8, y + 12);
+      if (q && el.contains(q.startContainer)) try { pos = cm.posAtDOM(q.startContainer, q.startOffset); y0 = lineY(pos); } catch (_) {}
+    }
+    return () => {
+      if (y0 !== null) { const q = lineY(pos); if (q !== null) return q - y0; }
+      let e = el;
+      if (!e.isConnected) { try { const d = cm.domAtPos(p0, 1); e = d.node === c ? c.childNodes[d.offset] : d.node; while (e && e.parentNode !== c) e = e.parentNode; } catch (_) { e = null; } }
+      const q = e && e.getBoundingClientRect(); return q && q.height ? q.top - r.top : null;
+    };
+  };
   const keepAnchor = run => {
-    for (let i = 0; i < 3; i++) {
+    const at = inM === 1 ? topNow() : null;
+    for (let i = 0; i < 4; i++) {
       const vs = cm.viewState; anc = null;
       if (vs && !vs._osKeep && typeof vs.scrollAnchorAt === "function") {
-        const at = vs.scrollAnchorAt; vs._osKeep = 1;
-        vs.scrollAnchorAt = function () { const b = at.apply(this, arguments); if (inM) anc = { from: b.from, top: b.top }; return b; };
+        const f = vs.scrollAnchorAt; vs._osKeep = 1;
+        vs.scrollAnchorAt = function () { const b = f.apply(this, arguments); if (inM) anc = { from: b.from, top: b.top }; return b; };
       }
       run(i);
-      if (!anc || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return;
-      const k = (vs.lineBlockAt(anc.from).top - anc.top) / (vs.scaleY || 1);
+      if (!vs || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc) return;
+      let k = at ? at() : null;
+      if (k === null) {                    // nothing drawn on top before (a far jump): the anchor CM6 itself took last; at the very end CM6 keeps to the bottom
+        if (!anc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return;
+        k = vs.lineBlockAt(anc.from).top - anc.top;
+      }
       if (Math.abs(k) <= 1) return;
-      sc.scrollTop += k;                   // and once more round: the lines there may not be drawn yet
+      const st = sc.scrollTop; sc.scrollTop += k / (vs.scaleY || 1);
+      if (Math.abs(sc.scrollTop - st) < 1) return;   // at an edge. Else once more round: the lines there may not be drawn yet
     }
   };
   cm._osKeep = hook;   // also called by fReveal: a docView that setState just made is not wrapped until the next measure

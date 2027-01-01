@@ -277,11 +277,12 @@ const READING_CHECKS: &str = r#"(function () {
   const out = [];
   const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
   const P = { _t: 0, clientHeight: 300, children: [], getBoundingClientRect: () => ({ top: 50, bottom: 350, height: 300 }),
-    get scrollHeight() { return this.children.reduce((a, b) => a + b.h, 0); },
+    get scrollHeight() { return this.children.reduce((a, b) => a + H(b), 0); },
     get scrollTop() { return this._t = Math.max(0, Math.min(this._t, this.scrollHeight - 300)); }, set scrollTop(v) { this._t = v; void this.scrollTop; } };
-  const draw = hs => { P.children = hs.map(h => ({ h, get i() { return P.children.indexOf(this); }, get isConnected() { return this.i >= 0; },
+  const H = b => Math.max(b.h, parseFloat(b.style.minHeight) || 0);
+  const draw = hs => { P.children = hs.map(h => ({ h, style: {}, get i() { return P.children.indexOf(this); }, get isConnected() { return this.i >= 0; },
     get previousElementSibling() { return P.children[this.i - 1] || null; }, get nextElementSibling() { return P.children[this.i + 1] || null; },
-    getBoundingClientRect() { let y = 50 - P.scrollTop; for (const b of P.children) { if (b === this) break; y += b.h; } return { top: y, bottom: y + this.h, height: this.h }; } })); };
+    getBoundingClientRect() { let y = 50 - P.scrollTop; for (const b of P.children) { if (b === this) break; y += H(b); } return { top: y, bottom: y + H(this), height: H(this) }; } })); };
   const frame = () => { const f = frames.splice(0); for (const x of f) x(); };
   const html = n => Array.from({ length: n }, (_, i) => "line " + i).join("/"), NL = "/";
   document.createElement = () => ({ set innerHTML(h) { this.content = { children: h ? h.split(NL).map(textContent => ({ tagName: "P", textContent })) : [] }; } });
@@ -291,15 +292,17 @@ const READING_CHECKS: &str = r#"(function () {
   // the write: two new blocks in front, every block 20 px until it is filled
   const write = (h, lead) => { const at = pvPlace(g, P, h), n = h.split(NL).length + (lead || 0); P.scrollTop = 0; draw(Array(n).fill(20)); P._pvOf = { name: "N", html: h, lead: lead || 0 }; if (at) pvLand(g, P, at); };
   open(); eq("before", top(), "12:30");
-  write("new a/new b/" + html(20)); eq("all short: as far down as it goes", P.scrollTop, 140);
+  write("new a/new b/" + html(20)); eq("the same block at the same px at once, nothing is filled yet", top(), "14:30"); eq("the note is as high as it was", P.scrollHeight, 2040);
   for (const k of [3, 9, 14, 20, 0, 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21]) { P.children[k].h = 100; frame(); }
   eq("the same block at the same px", top(), "14:30");
   P.scrollTop = 700; frame(); P.children[0].h = 400; frame(); eq("the user scrolled: his place is the one that is held", top(), "7:0");
+  P.children[2].h = 20; frame(); eq("a block that got shorter keeps its height for a while", P.scrollHeight, 2500);
+  clock = 3000; frame(); eq("then not", P.scrollHeight, 2420); eq("and the place is held", top(), "7:0"); eq("no style left", P.children.some(b => b.style.minHeight || b.style.boxSizing), false);
   clock = 6000; frame(); eq("the hold ends", frames.length, 0);
   clock = 0; open(); P.scrollTop = 0; write("x/" + html(20)); eq("at the top: nothing to hold", frames.length, 0);
   open(); P._pvOf.name = "other"; eq("another note: no place", pvPlace(g, P, "x"), null);
   open(); write(html(20) + "/new", 1); for (const b of P.children) b.h = 100; frame(); eq("a block added at the end, Properties now shown on top", top(), "13:30");
-  eq("which block", [[3, "abcdef", "abXcdef"], [1, "abcdef", "abXcdef"], [2, "abc", "abX"], [2, "abcdef", "abdef"], [-1, "ab", "Xab"], [5, "aaaaaa", "aaaaaaa"]].map(([i, a, b]) => pvSame([...a], [...b], i)).join(), "4,1,2,2,-1,5");
+  eq("which block", [[3, "abcdef", "abXcdef"], [1, "abcdef", "abXcdef"], [2, "abc", "abX"], [2, "abcdef", "abdef"], [-1, "ab", "Xab"], [5, "aaaaaa", "aaaaaaa"]].map(([i, a, b]) => pvSame([...a], [...b])(i)).join(), "4,1,2,2,-1,5");
   return out.length ? out.join("; ") : "OK";
 })()"#;
 
@@ -307,7 +310,7 @@ const READING_CHECKS: &str = r#"(function () {
 fn a_reading_view_written_anew_keeps_its_place() {
     let main = ui("main.js");
     let ctx = javascriptcore::Context::new();
-    ctx.evaluate("var frames = [], clock = 0, curOf = () => 'N', isReading = () => true; var document = {}; var performance = { now: () => clock }; var requestAnimationFrame = f => { frames.push(f); };");
+    ctx.evaluate("var frames = [], clock = 0, curOf = () => 'N', isReading = () => true; var document = {}; var performance = { now: () => clock }; var requestAnimationFrame = f => { frames.push(f); }, pvQuiet = (P, f) => f();");
     ctx.evaluate(&ui("editsync.js"));
     for f in ["function ssTopOf(", "function pvPlace(", "function pvBlocks(", "function pvSame(", "function pvLand("] {
         let from = main.find(f).unwrap_or_else(|| panic!("{f} in ui/main.js"));
@@ -321,4 +324,62 @@ fn a_reading_view_written_anew_keeps_its_place() {
     let p = &main[main.find("async function preview(g, sw)").unwrap()..];
     let (a, b, c) = (p.find("pvPlace(g, P, pvHtml)").unwrap(), p.find("g.preview.innerHTML = pvHtml").unwrap(), p.find("pvLand(g, P, place)").unwrap());
     assert!(a < b && b < c, "preview() notes the place before it writes the DOM and gives it back after");
+}
+
+/// #672, the text under the wheel or the thumb moves by itself: CM6 corrects scrollTop from its height map, which can be a
+/// pass behind the page (the correction came twice, or with the wrong sign). The drawn line on top of the view, in a very
+/// long line the letter on top, must have the same place on the screen after the measure as before.
+const PAGE_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  // lines of `hs` px; the measure makes line 0 `grow` px higher and moves the scroller by `wrong`
+  const run = o => {
+    const hs = (o.hs || Array(100).fill(100)).slice(), sum = n => hs.slice(0, n).reduce((a, b) => a + b, 0);
+    const sc = { clientHeight: 800, _t: 0, get scrollHeight() { return sum(hs.length); }, get scrollTop() { return this._t; },
+      set scrollTop(v) { this._t = Math.max(0, Math.min(this.scrollHeight - 800, v)); }, getBoundingClientRect: () => ({ top: 50, bottom: 850, height: 800 }) };
+    const line = i => ({ i, isConnected: true, classList: { contains: c => !!o.gap && c === "cm-gap" }, contains: () => true,
+      getBoundingClientRect: () => ({ left: 0, top: 50 + sum(i) - sc.scrollTop, bottom: 50 + sum(i + 1) - sc.scrollTop, height: hs[i] }) });
+    // one letter per 20 px; letters of the top line below `spacer` px of it
+    let spacer = 0; const text = { nodeType: 3, length: 9999 };
+    document.caretRangeFromPoint = (x, y) => ({ startContainer: text, startOffset: Math.floor((y - 50 + sc.scrollTop - sum(o.tall) - spacer) / 20) });
+    document.createRange = () => ({ setStart(n, p) { this.p = p; }, setEnd() {}, getClientRects() { return [{ top: 50 + sum(o.tall) + spacer + this.p * 20 - sc.scrollTop }]; } });
+    const vs = { scrollParent: sc, scaleY: 1, scrollTarget: o.target || null, scrollAnchorHeight: o.edit ? 2900 : -1, scrollOffset: o.edit ? 3000 : 0, getScrollOffset: () => sc.scrollTop,
+      scrollAnchorAt: () => ({ from: 7, top: 0 }), lineBlockAt: () => ({ top: 0 }) };
+    let n = 0;
+    class DV { update() {} }
+    class V { measure() { if (n++) return; hs[0] += o.grow || 0; spacer += o.spacer || 0; if (o.redraw) cm.contentDOM.children = hs.map((h, i) => line(i)); sc.scrollTop += o.wrong || 0; }
+      posAtDOM(node, p) { return node === text ? p : 100000 + node.i; } domAtPos(p) { return p >= 100000 ? { node: cm.contentDOM, offset: p - 100000 } : { node: text, offset: p }; } }
+    const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.viewState = vs; cm.measureRequests = o.req ? [{ key: o.req }] : [];
+    cm.contentDOM = { children: hs.map((h, i) => line(i)), get childNodes() { return this.children; } };
+    Ed.scrollKeep(cm); sc.scrollTop = o.at === undefined ? 3000 : o.at;
+    if (o.redraw) for (const k of cm.contentDOM.children) Object.defineProperty(k, "isConnected", { get: () => n === 0 });
+    cm.measure();
+    return sc.scrollTop + "/" + n;
+  };
+  eq("corrected once, as it should", run({ grow: 115, wrong: 115 }), "3115/1");
+  eq("corrected twice", run({ grow: 115, wrong: 321 }), "3115/2");
+  eq("corrected the wrong way", run({ grow: 365, wrong: -330 }), "3365/2");
+  eq("not corrected", run({ grow: -80 }), "2920/2");
+  eq("moved for nothing", run({ wrong: 200 }), "3000/2");
+  eq("the lines were drawn anew", run({ grow: 115, wrong: 321, redraw: true }), "3115/2");
+  eq("in a very long line: the letter on top", run({ hs: [1000, 9000, 1000, 1000], tall: 1, spacer: 140 }), "3140/2");
+  eq("after an edit CM6's anchor counts", run({ grow: 115, wrong: 20, edit: true }), "3020/1");
+  eq("a jump to a target", run({ wrong: 500, target: {} }), "3500/1");
+  eq("a find reveal scrolls in the measure", run({ wrong: 500, req: "osFindReveal" }), "3500/1");
+  eq("nothing drawn there", run({ wrong: 500, gap: true }), "3500/1");
+  eq("at the top", run({ grow: 50, at: 0 }), "0/1");
+  eq("at the very end", run({ grow: -50, at: 99999 }), "9150/1");
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn a_measure_does_not_move_the_text_on_the_screen() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("editor.js"));
+    if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(PAGE_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "Ed.scrollKeep and the page");
 }
