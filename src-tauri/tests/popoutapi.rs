@@ -417,7 +417,7 @@ fn a_close_waits_for_the_keys_pressed_before_it() {
       function win() { var w = { on: [], addEventListener: function (t, f) { if (t === 'keydown') w.on.push(f); } }; w.document = { activeElement: null, defaultView: w, addEventListener: function () {} }; return w; }
       var window = win(), document = window.document, P = win();
       window.ResizeObserver = ResizeObserver; window.IntersectionObserver = ResizeObserver;
-      function key(w, k, own) { var e = { key: k, isTrusted: own !== 'page', ctrlKey: !!own, altKey: !!own, shiftKey: !!own, stopped: 0, preventDefault: function () {}, stopImmediatePropagation: function () { e.stopped = 1; } }; w.on.forEach(function (f) { f(e); }); return e.stopped; }"#);
+      function key(w, k, own) { var e = { key: k === 'F24' ? 'Unidentified' : k, code: k, isTrusted: own !== 'page', ctrlKey: !!own, altKey: !!own, shiftKey: !!own, stopped: 0, preventDefault: function () {}, stopImmediatePropagation: function () { e.stopped = 1; } }; w.on.forEach(function (f) { f(e); }); return e.stopped; }"#);
     ev(&c, &include_str!("../../ui/curdoc.js").replacen("const Cur = ", "var Cur = ", 1));
     ev(&c, "Cur.track(P); Cur.mark = function (w) { asked++; return Promise.resolve(can); }; function ask() { log = []; Cur.quiet(P).then(function () { log.push('closes'); }); } 0");
     for (js, want) in [

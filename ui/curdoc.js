@@ -113,8 +113,8 @@ const Cur = (() => {
       for (let n = -1; n !== keys && performance.now() - t0 < 1500;) { n = keys; await new Promise(r => setTimeout(r, 150)); }
     },
     mark: null,                                    // set by ui/popout.js: f(window) -> a promise, true = the mark is on its way
-    marked(e, w) {
-      if (!e.isTrusted || e.key !== "F24" || !e.ctrlKey || !e.altKey || !e.shiftKey) return false;
+    marked(e, w) {                                 // e.code: WebKit has no name for F24, its e.key is "Unidentified"
+      if (!e.isTrusted || e.code !== "F24" || !e.ctrlKey || !e.altKey || !e.shiftKey) return false;
       const m = marks.find(x => x.w === w);
       if (!m) return false;
       e.preventDefault(); e.stopImmediatePropagation(); m.end(true);
