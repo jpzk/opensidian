@@ -9565,6 +9565,45 @@ function cmdFold(kind) {             // "all" | "none" | "more" | "less"
   if (all) Ed.hfAll(cm, kind === "all"); else Ed.hfStep(cm, kind === "more");
 }
 Ed.onFoldHeading = () => { for (const g of groups()) if (g.preview && isReading(g)) pvQuiet(g.preview, () => pvFold(g, g.preview, g.editor.value)); };
+/* #672: preview() writes the whole reading DOM anew when another process (or another pane) changed the note. Embeds, math,
+   diagrams and pictures come back later, so for a moment the note is much shorter and the scroller falls back: a reader far
+   down was thrown to the top. So: the block on top, its place in px and its source line are noted before the write, the line
+   is followed through the change, and the block is held there while the late parts grow, for 5 s at most. A scroll by the
+   user in that time wins: from then on the block HE has on top is the one that is held. */
+function pvPlace(g, P, src) {
+  const of = P._pvOf, ch = P.children, bl = g.pvLines;
+  P._pvHold = 0;                                // a hold that still runs belongs to the DOM that goes away now
+  if (!of || of.name !== curOf(g) || P.scrollTop < 1 || !P.clientHeight || !bl || !ch.length || bl.length !== ch.length) return null;
+  const [i] = ssTopOf(P, ch), old = EdSync.lf(of.src), now = EdSync.lf(src), d = EdSync.diff(old, now);
+  let p = 0, nth = 0; for (let n = bl[i] - 1; n > 0; n--) { const q = old.indexOf("\n", p); if (q < 0) break; p = q + 1; }
+  while (i - nth > 0 && bl[i - nth - 1] === bl[i]) nth++;   // blocks that start on the same source line
+  return { line: now.slice(0, EdSync.mapPos(d, p)).split("\n").length, nth, off: P.getBoundingClientRect().top - ch[i].getBoundingClientRect().top };
+}
+function pvLand(g, P, at) {
+  const ch = P.children, bl = g.pvLines;
+  if (!bl || !ch.length || bl.length !== ch.length) return;
+  let i = 0; while (i + 1 < bl.length && bl[i + 1] <= at.line) i++;
+  while (i > 0 && bl[i - 1] === bl[i]) i--;
+  for (let n = at.nth; n > 0 && bl[i + 1] === bl[i]; n--) i++;
+  let el = ch[i], off = at.off, last = 0;
+  const seq = P._pvHold = (pvLand.n = (pvLand.n || 0) + 1), t0 = performance.now();
+  const Y = () => P.getBoundingClientRect().top, R = e => e.getBoundingClientRect();
+  // a block that is still shorter than it was (an embed not filled yet): its last line stays on top until it has grown
+  const put = () => { const r = R(el), k = Math.min(off, Math.max(0, r.height - 24)) - (Y() - r.top); if (Math.abs(k) >= 1) P.scrollTop += k; last = P.scrollTop; };
+  const his = () => {
+    const y = Y() + 1, up = e => e.previousElementSibling, dn = e => e.nextElementSibling;
+    while (dn(el) && R(el).bottom <= y) el = dn(el);
+    while (up(el) && R(up(el)).bottom > y) el = up(el);
+    off = Y() - R(el).top; last = P.scrollTop;
+  };
+  const tick = () => {
+    if (P._pvHold !== seq || performance.now() - t0 > 5000 || g.preview !== P || !isReading(g) || !P.clientHeight || !el.isConnected) return;
+    const st = P.scrollTop, cut = st < last && st + P.clientHeight >= P.scrollHeight - 1;   // cut: the note got shorter, nobody scrolled
+    if (Math.abs(st - last) >= 1 && !cut) his(); else put();
+    requestAnimationFrame(tick);
+  };
+  put(); requestAnimationFrame(tick);
+}
 async function preview(g, sw) {   // sw: called by setMode (the edit -> reading switch)
   const src = g.editor.value, P = g.preview;
   // modeswitch opt2: the reading DOM is RETAINED while the pane shows the edit
@@ -9609,7 +9648,9 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   if (hide) P.style.display = "none";
   let [pvHtml, pvL] = await inv("render_view", { content: src });
   mswpMark("render");
+  const place = sw ? null : pvPlace(g, P, src);   // #672: an in-place render keeps the text where it is
   g.preview.innerHTML = pvHtml;
+  P._pvOf = { name: curOf(g), src };
   if (hide && g.preview === P && isReading(g)) P.style.display = "";
   // pdfembed: the renderer emits an empty span.pdf-embed (data-* only); the
   // frame is built by the ONE builder live preview uses too (editor.js Ed.pdfFill).
@@ -9663,6 +9704,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
     P._pvObs.observe(P, { subtree: true, childList: true, attributes: true, characterData: true });
   }
   P._pvObs.takeRecords(); P._pvDirty = false;
+  if (place) pvLand(g, P, place);
   if (g.preview === P && g.editor.value === src)
     P._pvk = { src, notes: notesCache, imgs: imgsCache, slb: slbOn, lines: pvL, pp: PPOST ? PPOST.gen : 0, pg: window.Props ? Props.gen : 0 };
   mswpMark("wire");
