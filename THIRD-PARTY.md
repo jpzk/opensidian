@@ -942,7 +942,7 @@ Credits:
                         parameters
  - Clayton Parker (claytron) - Convinced by Kurt Maier to use Zenburn. Point
    out issues with LineNr, fix directory styles, and their usage in MacVim.
- - Paweł Piekarski - Spotted bad FoldColumn and TabLine. Made better 
+ - Paweł Piekarski - Spotted bad FoldColumn and TabLine. Made better
                      FoldColumn colors, fixed TabLine colors.
  - Jim - Fix for missing Include group for terminal
  - Peter (Sakartu) - ColorColumn fixes
