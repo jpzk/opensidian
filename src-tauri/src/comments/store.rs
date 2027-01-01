@@ -151,8 +151,13 @@ impl Store {
     }
 
     /// Read the file again, let `f` change it, write it if that changed a byte.
-    /// Returns whether it was written. If another program writes the file in the
-    /// meantime, `f` runs again on the new content instead of undoing it.
+    /// Returns whether it was written. If another program wrote the file while `f`
+    /// ran, `f` runs again on the new content instead of undoing it.
+    ///
+    /// This makes a lost update unlikely, it does not rule it out: a file system has
+    /// no "replace only if unchanged", so what another program writes between the
+    /// last check and the rename is overwritten. Writers in this app are not
+    /// affected, they hold the index lock.
     pub fn change(&self, id: &str, mut f: impl FnMut(&mut CommentFile) -> R<()>) -> R<bool> {
         let v = Vault::open(&self.root)?;
         let rel = self.rel(id)?;
