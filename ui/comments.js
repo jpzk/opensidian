@@ -815,9 +815,10 @@ const CMT = (() => {
     const val = x => { const v = x.startsWith("--") ? cs.getPropertyValue(x).trim() && "var(" + x + ")" : x; if (!v) return null; e.style.color = v; return col(getComputedStyle(e).color); };
     const bg = over(val("--background-primary") || [255, 255, 255, 1], [255, 255, 255]), solid = x => { const c = val(x); return c && over(c, bg); };
     const acc = solid("--interactive-accent") || bg, clr = ["orange", "cyan", "green", "pink", "purple", "blue", "yellow", "red"].map(x => "--color-" + x).filter(val), name = x => x.startsWith("--") ? "var(" + x + ")" : x;
-    // a muted theme may have no colour far enough from its accent: then the same colours nearer to the text colour, then the text colours
-    const hues = [...clr, ...clr.map(x => "color-mix(in srgb, var(" + x + ") 55%, var(--text-normal))"), "--text-warning", "--text-muted", "--text-normal"].map(x => [x, solid(x)]).filter(x => x[1]);
-    const ag = hues.find(x => apart(x[1], acc) >= .16 && ct(x[1], bg) >= 1.8) || hues.sort((a, b) => apart(b[1], acc) - apart(a[1], acc))[0];
+    // a muted theme may have no colour far enough from its accent: then the same colours nearer to the page (a bright accent), nearer to the text, the farthest first, then the text colours
+    const mix = (p, to) => clr.map(x => "color-mix(in srgb, var(" + x + ") " + p + "%, var(" + to + "))"), sol = L => L.map(x => [x, solid(x)]).filter(x => x[1]), far = L => L.sort((a, b) => apart(b[1], acc) - apart(a[1], acc));
+    const hues = [...sol(clr), ...far(sol(mix(65, "--background-primary"))), ...far(sol(mix(55, "--text-normal"))), ...sol(["--text-warning", "--text-muted", "--text-normal"])];
+    const ag = hues.find(x => apart(x[1], acc) >= .16 && ct(x[1], bg) >= 1.8) || far(hues)[0];
     const ink = (on, L) => { const f = L.find(x => { const c = solid(x); return c && ct(c, on) >= 4.5; }); return f ? "var(" + f + ")" : ct([0, 0, 0], on) > ct([255, 255, 255], on) ? "black" : "white"; };
     // The fill of the blocks. The active one has the colour of the page and has to stand out, so the others go the other way from the
     // sidebar: with a page lighter than the sidebar they are darker than it, in dark themes too. 9 % of the text colour does that in light
