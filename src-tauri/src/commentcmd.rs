@@ -7,7 +7,7 @@
 //! agents have no way here, their channel is `tools/call`.
 
 use crate::{cur_vault, filehist, hist_locate, Vault, FILEHIST};
-use opensidian_lib::comments::api::{Caller, Comments, Error, NoteView, Place, Recovery, Written};
+use opensidian_lib::comments::api::{At, Caller, Comments, Error, NoteView, Place, Recovery, Written};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
@@ -126,4 +126,47 @@ pub(crate) async fn comments_delete(app: tauri::AppHandle, id: String, thread: b
 #[tauri::command]
 pub(crate) async fn comments_reattach(app: tauri::AppHandle, id: String, selection: Selection) -> Result<(), String> {
     run(app, move |c| c.reattach(&id, selection.place()).map(|_| ())).await
+}
+
+/// Names of the notes that have comments. Reads the index only.
+#[tauri::command]
+pub(crate) async fn comments_notes(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    run(app, move |c| Ok(c.notes())).await
+}
+
+/// A version of a note in File recovery, seen from a comment.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct Version {
+    /// path of the note as it is now, with `.md`
+    path: String,
+    seq: u64,
+    ts_ms: u64,
+    /// the version the message was written on
+    exact: bool,
+    /// the passage in this version
+    at: Option<At>,
+}
+
+/// The version of its note the message `id` was written on, and the passage in it. With
+/// `seq` another version of File recovery instead. `null`: that version is not there.
+/// Reads the vault and File recovery only.
+#[tauri::command]
+pub(crate) async fn comments_version(app: tauri::AppHandle, id: String, seq: Option<u64>) -> Result<Option<Version>, String> {
+    use tauri::Manager;
+    let root = cur_vault(&app.state::<Vault>()).ok_or("no vault open")?;
+    run(app, move |c| version_of(c, &root, &id, seq)).await
+}
+
+pub(crate) fn version_of(c: &Comments<'_>, root: &Path, id: &str, seq: Option<u64>) -> Result<Option<Version>, Error> {
+    let (note, sha) = c.stands_on(id)?;
+    let path = format!("{note}.md");
+    let found = filehist::key(Path::new(&path)).and_then(|k| {
+        FILEHIST.with(root, &hist_locate, |h| match seq {
+            Some(n) => h.store.entry(n).cloned().and_then(|e| Some((h.store.read_version(n).ok()?, e))),
+            None => h.version_by_hash(&k, sha.as_deref()?).map(|(e, b)| (b, e)),
+        })?
+    });
+    let Some((bytes, e)) = found else { return Ok(None) };
+    let at = c.place_in(id, &bytes)?;
+    Ok(Some(Version { path, seq: e.seq, ts_ms: e.ts_ms, exact: sha.is_some() && e.sha == sha, at }))
 }

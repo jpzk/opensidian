@@ -491,3 +491,40 @@ fn comments_api_500_comments_an_edit_elsewhere_writes_no_file() {
     assert_eq!((v.threads.len(), v.threads.iter().filter(|t| t.state == Some("attached")).count()), (500, 500));
     assert!(t.disk() == before, "a comment file was written");
 }
+
+/// For the window: which notes have comments at all.
+#[test]
+fn comments_api_notes_names_only_what_is_there_and_shared() {
+    let t = T::new();
+    assert!(t.user().notes().is_empty());
+    t.on_hut(&t.user(), "a");
+    t.user().add("secret/plan", None, Place::WholeNote, "b").unwrap();
+    assert_eq!(t.user().notes(), ["secret/plan", "trips/hut"]);
+    assert_eq!(t.agent("a").notes(), ["trips/hut"]);
+    t.ix.lock().unwrap().remove("trips/hut");
+    assert_eq!(t.user().notes(), ["secret/plan"], "a note that is gone");
+}
+
+/// "View version": the passage in the version of a message, and in another one.
+#[test]
+fn comments_api_place_in_an_old_version() {
+    let t = T::new();
+    let top = t.on_hut(&t.user(), "a");
+    let second = NOTE.replace("The trail", "👩\u{200d}👧 The long trail");
+    t.save("trips/hut", &second);
+    let reply = t.user().reply(&top, "b").unwrap().id;
+    t.save("trips/hut", "All is different now.\n");
+    let u = t.user();
+    assert_eq!(u.stands_on(&top).unwrap(), ("trips/hut".to_string(), Some(hex(NOTE.as_bytes()))));
+    assert_eq!(u.stands_on(&reply).unwrap(), ("trips/hut".to_string(), Some(hex(second.as_bytes()))));
+    let at = |id: &str, old: &str| u.place_in(id, old.as_bytes()).unwrap().map(|a| (a.from, a.to));
+    assert_eq!(at(&top, NOTE), Some(HUT));
+    // 👩‍👧 is 5 units, a space, "long " 5
+    assert_eq!(at(&reply, &second), Some((HUT.0 + 11, HUT.1 + 11)));
+    assert_eq!(at(&top, &second.replace('\n', "\r\n")), Some((HUT.0 + 11, HUT.1 + 11)));
+    assert_eq!(at(&top, "All is different now.\n"), None);
+    assert_eq!(u.place_in(&top, b"\xff\xfe").unwrap(), None);
+    let whole = u.add("trips/hut", None, Place::WholeNote, "c").unwrap().id;
+    assert_eq!(at(&whole, NOTE), None);
+    assert!(matches!(u.stands_on("c-00000000"), Err(Error::Unknown(_))));
+}

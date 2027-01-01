@@ -903,6 +903,14 @@ pub fn diff_prev(s: &Store, seq: u64) -> Result<Vec<DiffLine>, HistoryError> {
     Ok(line_diff(&String::from_utf8_lossy(&old), &String::from_utf8_lossy(&new)))
 }
 
+/// Snapshot `seq` against `now`, the text of the note today (#781). Line ends do not
+/// count as a difference.
+pub fn diff_to(s: &Store, seq: u64, now: &str) -> Result<Vec<DiffLine>, HistoryError> {
+    use opensidian_lib::comments::units::lf;
+    let old = s.read_version(seq)?;
+    Ok(line_diff(&lf(&String::from_utf8_lossy(&old)), &lf(now)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1383,6 +1391,18 @@ mod tests {
         let new: Vec<&str> = d.iter().filter(|l| l.op != "del").map(|l| l.text.as_str()).collect();
         assert_eq!(old.join("\n"), a);
         assert_eq!(new.join("\n"), b);
+    }
+
+    #[test]
+    fn comments_history_diff_to_the_note_now() {
+        let d = tmp("cm-diffnow");
+        let mut h = hist(&d, Settings::default());
+        put(&d, "N.md", "a\r\nb\r\n");
+        let (e, _) = h.snapshot_now("N.md", T0).unwrap().unwrap();
+        assert_eq!(ops(&diff_to(&h.store, e.seq, "a\nc\n").unwrap()), ["eq a", "del b", "ins c"]);
+        assert_eq!(ops(&diff_to(&h.store, e.seq, "a\nb\n").unwrap()), ["eq a", "eq b"], "only the line ends differ");
+        assert!(diff_to(&h.store, 9999, "a").is_err());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

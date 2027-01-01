@@ -284,6 +284,40 @@ impl<'a> Comments<'a> {
         Ok((v, t))
     }
 
+    /// Notes with comments (names without `.md`), sorted. The window asks this once
+    /// after the start, so that notes without comments cost it nothing later.
+    pub fn notes(&self) -> Vec<String> {
+        let ix = self.lock();
+        let mut v: Vec<String> = ix.comments().notes().filter(|n| ix.content(n).is_some() && self.caller.sees(n)).map(str::to_string).collect();
+        v.sort();
+        v
+    }
+
+    /// The note the message `id` is on, and the content hash (hex) of the version of
+    /// it the message was written on.
+    pub fn stands_on(&self, id: &str) -> R<(String, Option<String>)> {
+        let ix = self.lock();
+        let (c, note) = self.open(&ix, &self.store(), id)?;
+        let note = note.ok_or_else(|| Error::NoNote("of this comment".into()))?;
+        Ok((note, c.base().as_deref().and_then(pins::sha_of).map(str::to_string)))
+    }
+
+    /// The passage of the thread `id` is in, in `old`, an other version of its note.
+    /// `None`: a comment on the whole note, or not found there.
+    pub fn place_in(&self, id: &str, old: &[u8]) -> R<Option<At>> {
+        let store = self.store();
+        let (top, note) = {
+            let ix = self.lock();
+            let root = self.family(&ix, id)?.0;
+            let found = self.open(&ix, &store, &root)?;
+            found
+        };
+        let (Some(text), Some(note), true) = (NoteText::from_bytes(old), note, top.scope().is_some()) else { return Ok(None) };
+        let rel = format!("{note}.md");
+        let found = locate_all(&text, [&top], &mut |base| self.recovery.version(&rel, pins::sha_of(base)?));
+        Ok(found.into_iter().next().and_then(|l| l.range).map(|r| At::new(&text, r)))
+    }
+
     /// [`Comments::list`] and the background pass in one: hints that are out of
     /// date are stored. For the window, when a note was opened, saved or changed
     /// from outside; an agent only gets the list. Hints of comments that were not

@@ -79,6 +79,11 @@ impl CommentIndex {
         self.files.keys().map(String::as_str)
     }
 
+    /// Notes that are named by a comment, whether they are there or not.
+    pub fn notes(&self) -> impl Iterator<Item = &str> {
+        self.by_note.keys().map(String::as_str)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }

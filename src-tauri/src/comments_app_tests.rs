@@ -275,3 +275,23 @@ fn comments_commands_keep_the_base_version_until_resolved() {
     commentcmd::as_user(&t.v, |c| c.set_resolved(&w.id, true)).unwrap();
     assert_eq!(prune_and_look(), None, "not released after resolve");
 }
+
+/// The command behind "View version": the exact version, another one, and none.
+#[test]
+fn comments_commands_version_of_a_message() {
+    use opensidian_lib::comments::api::Place;
+    let t = T::with_recovery("version");
+    let sel = Place::Selection { from: 31, to: 51, text: "The hut opens in May" };
+    let w = commentcmd::as_user(&t.v, |c| c.add("trips/hut", None, sel, "?")).unwrap();
+    write_note_inner(&t.v, "trips/hut", "New. The trail is closed in winter. The hut opens in May and sleeps twelve.\n", None).unwrap();
+    let newer = FILEHIST.with(&t.root, &hist_locate, |h| h.snapshot_now("trips/hut.md", filehist::now_ms()).unwrap().unwrap()).unwrap().0;
+    let look = |id: &str, seq| commentcmd::as_user(&t.v, |c| commentcmd::version_of(c, &t.root, id, seq)).map(|v| serde_json::to_value(v).unwrap());
+    let v = look(&w.id, None).unwrap();
+    assert_eq!((v["path"].as_str(), v["exact"].as_bool(), v["at"]["from"].as_u64(), v["at"]["to"].as_u64()), (Some("trips/hut.md"), Some(true), Some(31), Some(51)), "{v}");
+    let n = look(&w.id, Some(newer.seq)).unwrap();
+    assert_eq!((n["seq"].as_u64(), n["exact"].as_bool(), n["at"]["from"].as_u64()), (Some(newer.seq), Some(false), Some(36)), "{n}");
+    assert_eq!(look(&w.id, Some(9999)).unwrap(), serde_json::Value::Null);
+    assert!(look("c-00000000", None).is_err());
+    FILEHIST.with(&t.root, &hist_locate, |h| h.clear().unwrap()).unwrap();
+    assert_eq!(look(&w.id, None).unwrap(), serde_json::Value::Null, "history cleared");
+}
