@@ -808,7 +808,12 @@ const CMT = (() => {
     const acc = solid("--interactive-accent") || bg, hues = ["orange", "cyan", "green", "pink", "purple", "blue", "yellow", "red"].map(x => "--color-" + x).concat("--text-warning", "--text-muted").map(x => [x, solid(x)]).filter(x => x[1]);
     const ag = hues.find(x => apart(x[1], acc) >= .16 && ct(x[1], bg) >= 1.8) || hues.sort((a, b) => apart(b[1], acc) - apart(a[1], acc))[0];
     const ink = (on, L) => { const f = L.find(x => { const c = solid(x); return c && ct(c, on) >= 4.5; }); return f ? "var(" + f + ")" : ct([0, 0, 0], on) > ct([255, 255, 255], on) ? "black" : "white"; };
-    const T = ["--background-primary", "--text-normal", "--text-on-accent"], css = ag ? ".cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: var(" + ag[0] + "); --cmt-ink-agent: " + ink(ag[1], T) + "; --cmt-ink-you: " + ink(acc, ["--text-on-accent", ...T]) + "; --cmt-ink-other: " + ink(solid(OTHER), T) + " }" : "";
+    // the fill of the blocks: 9 % of the text colour, as long as it can be told from the sidebar and from the page (the active block), else the nearest share that can
+    const up = []; for (let p = P; p; p = p.parentElement) up.unshift(col(getComputedStyle(p).backgroundColor));
+    const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), txt = val("--text-normal") || [0, 0, 0, 1], page = over(val("--background-primary") || [0, 0, 0, 0], side);
+    const told = k => { const f = over([txt[0], txt[1], txt[2], txt[3] * k / 100], side); return Math.min(ct(f, side), ct(f, page)); }, shares = [9, 10, 8, 11, 7, 12, 13, 14, 15, 16, 17, 18];
+    const share = shares.find(k => told(k) >= 1.1) || shares.sort((a, b) => told(b) - told(a))[0];
+    const T = ["--background-primary", "--text-normal", "--text-on-accent"], css = "#rpane-cmt { --cmt-ink: " + share + "%; --cmt-ink-hover: " + (share + 4) + "% } " + (ag ? ".cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: var(" + ag[0] + "); --cmt-ink-agent: " + ink(ag[1], T) + "; --cmt-ink-you: " + ink(acc, ["--text-on-accent", ...T]) + "; --cmt-ink-other: " + ink(solid(OTHER), T) + " }" : "");
     e.remove();
     try { if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; } if (sheet._css !== css) { sheet.replaceSync(css); sheet._css = css; } } catch (_) {}     // the colours of comments.css stay
   }
