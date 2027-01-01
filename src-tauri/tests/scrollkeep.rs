@@ -199,6 +199,7 @@ const ANCHOR_CHECKS: &str = r#"(function () {
     class DV { update() {} }
     let grown = 0;                                          // px found above the anchor so far
     const vs = { scrollParent: sc, scaleY: 1, scrollTarget: o.target || null,
+      scrollAnchorHeight: o.edit ? 5 : -1, getScrollOffset: () => 0, scrollOffset: 0,
       scrollAnchorAt(y) { return { from: 7, top: 2900 + grown }; }, lineBlockAt(p) { eq("asked for the anchor", p, 7); return { top: 2900 + grown }; } };
     class V { measure() {
       n++; if (!o.stored) this.viewState.scrollAnchorAt(sc.scrollTop);
@@ -218,6 +219,8 @@ const ANCHOR_CHECKS: &str = r#"(function () {
   eq("a jump to a target is under way", run({ grow: 6057, target: {} }), "3000/1");
   eq("CM6's own stored anchor is its business", run({ grow: 50, stored: true }), "3000/1");
   eq("at the very end", run({ grow: -108, at: 99999 }), "19200/1");
+  eq("at the very end, a callout above was drawn", run({ grow: 226, at: 99999, stored: true }), "19426/2");
+  eq("at the very end, an edit", run({ grow: 226, at: 99999, stored: true, edit: true }), "19200/1");
   return out.length ? out.join("; ") : "OK";
 })()"#;
 

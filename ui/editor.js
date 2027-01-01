@@ -4173,7 +4173,12 @@ Ed.scrollKeep = function (cm) {
       const q = e && e.getBoundingClientRect(); return q && q.height ? q.top - r.top + late : null;
     };
   };
+  const bottom = () => sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
   const keepAnchor = run => {
+    /* at the very end CM6 keeps to the end, by its height map, and its loop can stop before it does: a callout above the view was drawn,
+       the note was 226 px longer and the text 11 lines further down for one frame. An edit at the end is left to CM6, as in topNow */
+    const v0 = cm.viewState, t0 = sc.scrollTop, end = inM === 1 && v0 && t0 >= 1 && bottom() && !v0.scrollTarget && (v0.scrollAnchorHeight < 0 || Math.abs(v0.getScrollOffset() - v0.scrollOffset) > 1)
+      && !(cm.measureRequests || []).some(r => r.key === "osFindReveal");
     const at = inM === 1 ? topNow() : null;
     for (let i = 0; i < 4; i++) {
       const vs = cm.viewState; anc = null;
@@ -4183,6 +4188,7 @@ Ed.scrollKeep = function (cm) {
       }
       run(i);
       if (!vs || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc) return;
+      if (end) { const t = sc.scrollTop; if (bottom() || t < t0 - 1) return; sc.scrollTop = sc.scrollHeight; if (sc.scrollTop - t < 1) return; continue; }
       let k = at ? at() : null;
       if (k === null) {                    // nothing drawn on top before (a far jump): the anchor CM6 itself took last; at the very end CM6 keeps to the bottom
         if (!anc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return;
