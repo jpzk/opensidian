@@ -26,6 +26,8 @@ devui = []
 
 [build-dependencies]
 tauri-build = { version = "2.1", features = [] }
+# licenses_gen.rs (#727) reads the lock files; the version of [dependencies], already in Cargo.lock
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 [dependencies]
 tauri = { version = "2.5", features = [] }

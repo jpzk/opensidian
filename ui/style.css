@@ -3300,6 +3300,21 @@ textarea.templater-prompt-input { min-height: 0 }
 .ostpl-code { font-family: var(--font-monospace, monospace); font-size: .9em }
 .ostpl-credit { margin: 18px 0 8px; text-align: center }
 .ostpl-select { min-width: 120px }
+/* #727 Settings › Licenses (ui/licenses.js): a dense list; a row opens its licence texts below itself */
+.licintro { margin: 0 0 10px }
+#licsearch { width: 100%; color: var(--text-chrome) }
+.liccount { margin: 8px 0 }
+.licrow { min-height: 0; padding-block: 10px; content-visibility: auto; contain-intrinsic-block-size: auto 58px }
+.licrow .slabel { overflow-wrap: anywhere }
+.licver { color: var(--text-chrome-muted); margin-inline: 6px }   /* both sides: the <bdi> is always LTR, so "start" is the wrong side in an RTL locale */
+.licchev { margin-inline-end: 0 }
+.licrow[aria-expanded="true"] > .licchev { transform: rotate(180deg) }
+.lictexts { padding: 12px 17px; border-bottom: 1px solid var(--bg-surface) }
+.scard > .lictexts:last-child { border-bottom: 0 }
+.licfile { font-size: 12px; font-weight: var(--font-semibold, 600); color: var(--text-chrome-muted); margin-bottom: 4px }
+.lictext { margin: 0 0 12px; font-family: var(--font-monospace); font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+           color: var(--text-chrome); user-select: text; -webkit-user-select: text; text-align: left }
+.lictext:last-child { margin-bottom: 0 }
 /* goal tpl-parity (PARITY 6.3): <% %> highlighting in edit mode, Templater 2.26.0's computed colours (light / dark).
    Interpolation tags bold teal, execution tags bold amber, properties amber, strings green, operators red,
    punctuation = the text colour; the command in the monospace stack on the editor background */

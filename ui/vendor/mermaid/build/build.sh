@@ -1,10 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # build.sh — rebuild ui/vendor/mermaid/mermaid.min.js from the committed, pinned recipe (same shape as
-# ui/vendor/excalidraw/build/build.sh). Upstream mermaid 12.3.0 is taken unchanged from its npm tarball
-# (dist/mermaid.core.mjs + its chunks); only the resolved dependency set differs from upstream's own
-# dist/mermaid.min.js: es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877). Never runs install
-# scripts. The build machine needs only node+npm (no jq); every registry/integrity check runs on the
+# ui/vendor/excalidraw/build/build.sh). Upstream mermaid 12.3.0 is taken from its npm tarball
+# (dist/mermaid.core.mjs + its chunks). Two differences from upstream's own dist/mermaid.min.js:
+# es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877), and js-yaml-seq-key.patch, the js-yaml 4.3.3
+# fix for the js-yaml 4.3.2 compiled into the dist (GHSA-2xrw-5p2q-h55j). Never runs install
+# scripts. The build machine needs only node+npm+git (no jq); every registry/integrity check runs on the
 # verifying machine with curl + jq + sha512sum + basenc:
 #
 #   sh build.sh lock            [node] npm install --package-lock-only --before=$CUTOFF -> package-lock.json
@@ -14,7 +15,7 @@
 #                                      lock locally, write <dir>/SHA256SUMS
 #   TGZ=<dir> OUT=<dir> sh build.sh build
 #                               [node] npm cache add <dir>/*.tgz, npm ci --offline (integrity from the
-#                                      lock), esbuild -> OUT/mermaid.min.js, meta.json, SHA256SUMS
+#                                      lock), js-yaml-seq-key.patch, esbuild -> OUT/mermaid.min.js, meta.json, SHA256SUMS
 #   OUT=<dir> sh build.sh bundled [jq] OUT/bundled.txt = name@version of every package in the bundle
 #                                      (metafile inputs mapped through package-lock.json)
 # ESBUILD_WRAP=<cmd prefix> runs esbuild under it (e.g. `unshare -rn`, no network).
@@ -24,6 +25,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 CUTOFF=2026-11-03T23:59:59Z # end of the mermaid 12.3.0 publish day (13:18:31Z); >= 6 weeks before 2026-12-28 (goal estk)
 MER_INTEGRITY=sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==
 ESTK=1.53.1
+YAML_FIX="binary keys are not supported" # only js-yaml >= 4.3.3 / the patch has this text
 REG=${NPM_REGISTRY:-https://registry.npmjs.org}
 LOCK=$HERE/package-lock.json
 mode=${1:-build}
@@ -68,7 +70,7 @@ fetch)
   ;;
 build)
   t=${TGZ:?TGZ=<dir>}; out=${OUT:?OUT=<dir>}; mkdir -p "$out"
-  cp "$HERE/package.json" "$LOCK" "$HERE/entry.js" "$HERE/banner.txt" "$w/"
+  cp "$HERE/package.json" "$LOCK" "$HERE/entry.js" "$HERE/banner.txt" "$HERE/js-yaml-seq-key.patch" "$w/"
   ( cd "$t" && sha256sum -c --quiet SHA256SUMS ) || { echo "MER-TGZ-SHA256 FAIL"; exit 1; }
   cd "$w"; npmenv
   for f in "$t"/*.tgz; do npm cache add "$f" >/dev/null; done
@@ -77,6 +79,12 @@ build)
   ev=$(find node_modules -path '*node_modules/es-toolkit/package.json' -exec grep -h '"version":' {} + | tr -d ' ,"' | sort -u | tr '\n' ' ')
   [ "$ev" = "version:$ESTK " ] || { echo "MER-ESTK-MISMATCH installed: $ev"; exit 1; }
   echo "MER-ESTK installed es-toolkit $ESTK only"
+  # exact context or nothing; the greps (code only: the dist also has source maps) catch a git apply that skipped the file
+  ( cd node_modules/mermaid && GIT_CEILING_DIRECTORIES="$w" git apply -p1 "$w/js-yaml-seq-key.patch" )
+  old=$(grep -rlF --include='*.mjs' 'Array.prototype.slice.call(keyNode)' node_modules/mermaid/dist/chunks/mermaid.core | wc -l)
+  new=$(grep -rlF --include='*.mjs' "$YAML_FIX" node_modules/mermaid/dist/chunks/mermaid.core | wc -l)
+  [ "$old $new" = "0 1" ] || { echo "MER-YAML-PATCH FAIL (old code in $old, fix in $new files)"; exit 1; }
+  echo "MER-YAML-PATCH js-yaml-seq-key.patch applied"
   ${ESBUILD_WRAP:-} ./node_modules/.bin/esbuild --version
   ${ESBUILD_WRAP:-} ./node_modules/.bin/esbuild entry.js --bundle --format=iife --platform=browser \
     --target=es2022 --minify --charset=utf8 --legal-comments=none \

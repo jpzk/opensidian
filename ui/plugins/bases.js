@@ -101,6 +101,7 @@
          the note's scroller, BASES-UI-35) */
       initBody(e) {
         this.path = null; this.file = null; this.handle = null; this.viewName = e && e.view || null;
+        this.nav = null;    // { to }: the file a setState is opening here, until it is loaded (#695)
         this.meta = null; this.q = null; this.err = null; this.notice = null;
         this.firstMs = null; this.t0 = 0; this.seq = 0; this.busy = null; this.again = false;
         this.contentEl.classList.add("bases-view-content");
@@ -286,8 +287,12 @@
         // File recovery (FR-TYPES-11, stock: a .base gets history): opening a base in its view is its baseline snapshot,
         // as a note in an editor (main.js FR.opened) and a board (canvas.js). Without it, Bases ON (#682) left an
         // opened .base with no history at all, so the File recovery picker never offered it.
-        if (p !== this.path) { try { if (typeof FR !== "undefined" && FR) await FR.opened(p); } catch (_) {} }
-        await this.load(p);
+        // #695: this.path stays the OLD file until bases_open answers; nav names the new one from the first moment
+        const nav = this.nav = { to: p };
+        try {
+          if (p !== this.path) { try { if (typeof FR !== "undefined" && FR) await FR.opened(p); } catch (_) {} }
+          await this.load(p);
+        } finally { if (this.nav === nav) this.nav = null; }   // a newer setState owns it now
       }
       buildToolbar() {
         const tb = this.toolbar;
@@ -805,8 +810,13 @@
       const removed = new Set(f.removed || []), modified = new Set(f.modified || []);
       for (const v of [...views]) {
         if (!v.path) continue;
+        /* #695: the tab may be on its way to another file: this view is opening another base (v.path is still the old
+           one), or another view took the leaf while this loop awaited. An event for the file it LEAVES must not close
+           the tab or start work on it; the running open reads the new file from disk anyway */
+        const to = v.nav ? v.nav.to : v.path;
+        if (removed.has(to)) { try { if (v.leaf && v.leaf.view === v && v.leaf.detach) await v.leaf.detach(); } catch (e) { console.error("[bases] close removed:", e); } continue; }
+        if (to !== v.path) continue;
         if (ren.has(v.path)) { await v.renamed(ren.get(v.path)); continue; }
-        if (removed.has(v.path)) { try { if (v.leaf && v.leaf.detach) await v.leaf.detach(); } catch (e) { console.error("[bases] close removed:", e); } continue; }
         if (modified.has(v.path)) { await v.reapply(); continue; }
         await v.requery(true, false);
       }
