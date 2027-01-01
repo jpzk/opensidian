@@ -373,7 +373,8 @@ const CMT = (() => {
   function who(m) {
     const id = m.author_id || "";
     if (id === "user:local") return [tr("cmt-you", "You"), null];
-    if (m.verified && id.startsWith("agent:")) return [tr("cmt-agent", "Agent"), clip([id.slice(6), m.model].filter(Boolean).join(" · "), 80)];
+    // the built-in agent is told by its model, another program by its name (its model is not known)
+    if (m.verified && id.startsWith("agent:")) return [tr("cmt-agent", "Agent"), clip(id === "agent:opensidian" && m.model || id.slice(6), 80), clip([id.slice(6), m.model].filter(Boolean).join(" · "), 200)];
     return [clip(m.author || id || tr("cmt-unknown", "Unknown author"), 60), null];
   }
 
@@ -453,15 +454,16 @@ const CMT = (() => {
     return c;
   }
   function message(n, th, m, first) {
-    const d = el("div", "cmt-msg"), h = el("div", "cmt-head"), [name, more] = who(m), t = when(m.created);
+    const d = el("div", "cmt-msg"), hd = el("div", "cmt-head"), h = el("div", "cmt-by"), [name, more, all] = who(m), t = when(m.created);
     d.dataset.mid = m.id;
-    put(h, el("span", "cmt-who", name), more && el("span", "cmt-model", more));
+    const md = more && el("span", "cmt-model", more); if (md) md.title = all;
+    put(h, el("span", "cmt-who", name), md);
     if (!m.verified) { const u = el("span", "cmt-tag", tr("cmt-unverified", "unverified")); u.title = tr("cmt-unverified-tip", "This comment was not written by this app, or its author was changed."); h.appendChild(u); }
     if (t) { const s = el("span", "cmt-time", t[0]); s.title = t[1]; h.appendChild(s); }
     const b = el("span", "cmt-acts");
     if (first && th.kind === "top" && !m.read_only) b.appendChild(iconButton("resolve", th.resolved ? "rotate-ccw" : "check", th.resolved ? tr("cmt-reopen", "Reopen") : tr("cmt-resolve", "Resolve"), () => resolve(n, th)));
     b.appendChild(iconButton("more", "ellipsis-vertical", tr("cmt-more", "More options"), e => menu(e, n, th, m)));
-    h.appendChild(b); d.appendChild(h);
+    hd.append(h, b); d.appendChild(hd);
     if (open && open.kind === "edit" && open.id === m.id)
       put(d, field("edit/" + m.id, m.text, tr("cmt-edit-comment", "Edit comment"), tr("cmt-save", "Save"), () => edit(n, th, m), () => { drop("edit/" + m.id); open = null; fail = null; paint(); focusCard(th.id); }), error("edit/" + m.id));
     else d.appendChild(body(m));

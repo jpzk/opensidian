@@ -7,7 +7,11 @@
 .cmt-block.is-active { background-color: color-mix(in srgb, var(--interactive-accent) 20%, transparent); box-shadow: -3px 0 0 var(--interactive-accent) }
 [dir="rtl"] .cmt-block { box-shadow: 3px 0 0 color-mix(in srgb, var(--interactive-accent) 45%, transparent) }
 [dir="rtl"] .cmt-block.is-active { box-shadow: 3px 0 0 var(--interactive-accent) }
-@media print { .cmt-mark, .cmt-block { background: none; box-shadow: none } }
+/* the widget of a table is as wide as the note: only the table itself is marked */
+.cmt-block.cm-table-widget { background: none; box-shadow: none }
+.cmt-block.cm-table-widget table { background-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent); box-shadow: -3px 0 0 color-mix(in srgb, var(--interactive-accent) 45%, transparent) }
+.cmt-block.is-active.cm-table-widget table { background-color: color-mix(in srgb, var(--interactive-accent) 20%, transparent); box-shadow: -3px 0 0 var(--interactive-accent) }
+@media print { .cmt-mark, .cmt-block, .cmt-block.cm-table-widget table { background: none; box-shadow: none } }
 
 #rpane-cmt { overflow: hidden }
 #rpane-cmt .cmt-ic { display: flex }
@@ -33,12 +37,13 @@
 #rpane-cmt .cmt-state svg { width: 13px; height: 13px }
 #rpane-cmt [data-state="orphaned"] .cmt-state .cmt-ic { color: var(--text-warning, var(--text-error)) }
 #rpane-cmt .cmt-msg + .cmt-msg { border-top: 1px solid var(--background-modifier-border); padding-top: 6px }
-#rpane-cmt .cmt-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-height: 22px }
+#rpane-cmt .cmt-head { display: flex; align-items: flex-start; gap: 6px; min-height: 22px }
+#rpane-cmt .cmt-by { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-height: 22px }
 #rpane-cmt .cmt-who { font-weight: 600 }
 #rpane-cmt .cmt-who, #rpane-cmt .cmt-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #rpane-cmt .cmt-model, #rpane-cmt .cmt-time, #rpane-cmt .cmt-tag { font-size: 11px; color: var(--text-muted) }
 #rpane-cmt .cmt-tag { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 0 6px }
-#rpane-cmt .cmt-acts { margin-inline-start: auto; display: flex }
+#rpane-cmt .cmt-acts { flex: none; display: flex }
 #rpane-cmt .cmt-acts .cmt-ib { padding: 3px }
 #rpane-cmt .cmt-text { overflow-wrap: anywhere }
 #rpane-cmt .cmt-text > :first-child { margin-top: 0 }
@@ -70,4 +75,5 @@
 
 /* the version a comment was written on, in the File recovery window (ui/filerec.js) */
 #frcard .fr-cmtbar { padding: 8px 24px; font-size: 13px; color: var(--text-muted); border-bottom: 1px solid var(--background-modifier-border) }
+#frcard mark.cmt-mark { color: inherit }
 #frcard div.file-recovery-text { overflow-wrap: anywhere; user-select: text }
