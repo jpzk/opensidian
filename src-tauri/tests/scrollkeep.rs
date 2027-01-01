@@ -231,3 +231,40 @@ fn new_heights_above_the_view_keep_the_text_in_place() {
     if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
     assert_eq!(r, "OK", "Ed.scrollKeep anchor");
 }
+
+/// #672: a table or a callout that CM6 has not drawn yet counts with about the height it will have, in a wide and in a narrow
+/// pane; as one line each (36 px for a table of 4000) the note grew while the thumb was held and the next px took the view back.
+const ESTIMATE_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  const within = (tag, got, a, b) => { if (!(got >= a && got <= b)) out.push(tag + " got " + got + " want " + a + ".." + b); };
+  const pane = (n, cw) => ({ cm: { viewState: { heightOracle: { lineLength: n, charWidth: cw, lineHeight: 24 } } } });
+  const lines = s => ({ length: s.length, lines: s.length, line: i => ({ text: s[i - 1], from: 0, to: 0 }) });
+  eq("wraps word by word", [Ed.wrapRows("aa bb cc", 5), Ed.wrapRows("aa bb cc", 8), Ed.wrapRows("abcdefgh i", 3), Ed.wrapRows("", 3)].join(), "2,1,4,1");
+  const tb = s => { Ed._tbDoc = null; const b = Ed.tblBlocks(lines(s))[0]; return { src: s.join("\n"), tb: { rows: b.rows, al: b.al, cols: b.cols } }; };
+  // the table of seed 22: 6093 px on the box in a pane of 120 px
+  const t = tb(["| a | b | c |", "|---|---|---|", "| flash  | data takes first check reboot  | 0 |", "| boot partition reboot  | image boot few official then the  | 1 |",
+    "| vendor  | reboot data minutes keeps takes then bootloader  | 2 |", "| updating  | boot official boot vendor keeps module tree device data then minutes few  | 3 |",
+    "| current  | tree module flash keeps boot official  | 4 |", "| your your  | tree few current build data your bootloader  | 5 |"]);
+  const wide = Ed.tblEst(t, pane(110, 8)), narrow = Ed.tblEst(t, pane(13, 9.5));
+  within("wide: one row each", wide, 7 * 28, 7 * 34); within("narrow: wrapped", narrow, 2000, 6000);
+  eq("the same pane again", Ed.tblEst(t, pane(13, 9.5)), narrow);
+  within("no editor yet", Ed.tblEst(tb(["| a |", "|---|", "| b |"]), {}), 50, 80);
+  const body = "word ".repeat(60);
+  within("callout, wide", Ed.coEst("> [!note] T\n> " + body, pane(105, 7)), 100, 150);
+  within("callout, narrow", Ed.coEst("> [!note] T\n> " + body, pane(25, 7)), 380, 600);
+  eq("callout, closed", Ed.coEst("> [!note]- T\n> " + body, pane(25, 7)), 48);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn undrawn_tables_and_callouts_count_with_their_height() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("editor.js"));
+    if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(ESTIMATE_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "estimated block heights");
+}

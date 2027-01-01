@@ -4954,7 +4954,7 @@ Ed.coField = function (v, G, bust) {
   class CO extends WidgetType {
     constructor(src, gen) { super(); this.src = src; this.gen = gen; }
     eq(o) { return o.src === this.src && o.gen === this.gen; }
-    get estimatedHeight() { return 24 * Math.max(1, this.src.split("\n").length); }
+    get estimatedHeight() { return Ed.coEst(this.src, v); }
     toDOM(view) {
       const w = Ed.el("div", "cm-embed-block markdown-rendered cm-callout");
       const src = this.src;
@@ -5108,11 +5108,48 @@ Ed.tblBlocks = function (doc) {
   Ed._tbDoc = doc; Ed._tbOut = out;
   return out;
 };
+/* #672: a block CM6 has not drawn yet counts with its widget's estimatedHeight, without one as ONE text line. A table of
+   4000 px in a narrow pane counted as 36 px: the note grew by a fifth when it was drawn, the scroll bar thumb ran away from the
+   pointer that held it and the next px of the drag took the view back. So: rows and wraps counted from the source. */
+// the rows text `s` wraps to in a box of `w` letters, word by word; a longer word is broken
+Ed.wrapRows = (s, w) => {
+  let n = 1, x = 0;
+  for (const t of s.split(/\s+/)) {
+    if (!t) continue;
+    const k = t.length;
+    if (x && x + 1 + k <= w) { x += 1 + k; continue; }
+    if (x) n++;
+    const r = Math.ceil(k / w); n += r - 1; x = k - (r - 1) * w;
+  }
+  return n;
+};
+// a callout: its title, and each source line wrapped; closed ("[!note]-") = the title alone
+Ed.coEst = function (src, v) {
+  const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, lh = o && o.lineHeight > 14 ? o.lineHeight : 24, n = (o && o.lineLength || 80) - 5, L = src.split("\n");
+  if (/^[\s>]*\[![^\]]*\]-/.test(L[0])) return Math.round(24 + lh);
+  return Math.round(24 + lh * L.reduce((a, s) => a + Ed.wrapRows(s.replace(/^[\s>]+/, ""), Math.max(5, n)), 0));
+};
+Ed.tblEst = function (t, v) {
+  const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, cw = o && o.charWidth || 7, W = (o && o.lineLength || 80) * cw;
+  if (t._estW === W) return t._estH;
+  const tb = t.tb, L = t.src.split("\n"), n = tb.cols, PAD = 25, MIN = 3 * cw;   // ui/tables.css: 12 px left and right, 3ch at least
+  const cells = tb.rows.map((r, i) => r.map(c => c ? L[i ? i + 1 : 0].slice(c.s, c.e) : ""));
+  const nat = []; for (let c = 0; c < n; c++) nat.push(Math.max(MIN, ...cells.map(r => (r[c] || "").length * cw)));
+  // the width of the columns: what they ask for, or their share of the pane, never under the minimum
+  let room = W - n * PAD, ask = nat.reduce((a, b) => a + b, 0); const w = nat.slice();
+  if (ask > room) for (const c of nat.map((x, i) => i).sort((a, b) => nat[a] - nat[b])) {
+    w[c] = Math.max(MIN, Math.min(nat[c], room * nat[c] / ask)); room -= w[c]; ask -= nat[c];
+  }
+  let h = 8;
+  for (const r of cells) h += 9 + 2.7 * cw * Math.max(1, ...w.map((x, c) => r[c] ? Ed.wrapRows(r[c], Math.max(1, Math.floor(x / cw + 0.01))) : 1));
+  t._estW = W; return t._estH = Math.round(h);
+};
 Ed.tblField = function (v, G, bust) {
   const { Decoration, WidgetType, EditorView } = CMv;
   class TB extends WidgetType {
     constructor(src, tb) { super(); this.src = src; this.tb = tb; }
     eq(o) { return o.src === this.src; }
+    get estimatedHeight() { return Ed.tblEst(this, v); }
     toDOM(view) {
       const g = G(), tb = this.tb, src = this.src, L = src.split("\n");
       const w = Ed.el("div", "cm-embed-block cm-table-widget markdown-rendered");
