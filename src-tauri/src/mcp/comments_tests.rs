@@ -11,6 +11,7 @@ use crate::agentchat::tools::{result_of, AgentTools, Ctx, Notify};
 use crate::index::Index;
 use crate::mcp::host::{Shared, RECOVERY_OFF};
 use opensidian_mcp_core::exec::VaultTools;
+use opensidian_mcp_core::host::Host;
 use opensidian_mcp_core::hunks::content_hash;
 use opensidian_mcp_core::policy::{Mode, Policy};
 use opensidian_mcp_core::protocol::{validate_args, Server};
@@ -539,6 +540,81 @@ fn comments_tools_comment_files_out_of_reach_of_general_tools() {
         assert!(e.contains("is a name for comments"), "{e}");
     }
     assert_eq!(fs::read_to_string(v.root.join("trips/c-00000002.md")).unwrap(), plain);
+}
+
+/// Review of #792: a file with the name of a comment that turns from plain text into a comment,
+/// or back, is not in the change feed: one of the two texts is the comment. As long as it is
+/// plain text it is reported like every note.
+#[test]
+fn comments_tools_changes_never_carry_the_text_of_a_comment() {
+    let v = V::new("turns", true);
+    let id = v.user_comment("trips/hut", "The hut opens in May", "Giraffe question");
+    let comment = v.text(&id);
+    let key = "trips/c-00000003.md";
+    let mut agents = v.both(Mode::Edit);
+    let cursors = agents.each_mut().map(|a| a.ok("vault_changes", json!({}))["next_cursor"].clone());
+    let host = AppHost::new(v.root.clone(), Arc::clone(&v.ix), Arc::new(Shared::default()));
+    let (_, start) = host.changes(u64::MAX, 0);
+    // another program writes the file; each version is kept with its text
+    let rows: Vec<(&[u8], &str)> = vec![
+        (b"plain one\n", "created"),
+        (comment.as_bytes(), "into a comment"),
+        (b"plain two\n", "back"),
+        (b"plain three\n", "plain"),
+        (b"\xff\xfe", "one text known"),
+        (b"\xff\xfe\xfd", "no text known"),
+        (b"plain four\n", "text again"),
+    ];
+    for (i, (bytes, what)) in rows.iter().enumerate() {
+        fs::write(v.root.join(key), bytes).unwrap();
+        let at = crate::filehist::now_ms() + i as u64;
+        let r = crate::FILEHIST.with(&v.root, &crate::hist_locate, |h| h.store.capture_row(key, crate::history::Reason::External, at));
+        assert!(matches!(r, Some(Ok(crate::history::Outcome::Stored(_)))), "{what}: {r:?}");
+    }
+    let (recs, _) = host.changes(start, 50);
+    let got: Vec<_> = recs.iter().filter(|r| r.path.as_string() == key).map(|r| (r.old_text.as_deref(), r.new_text.as_deref())).collect();
+    let want = [
+        (None, Some("plain one\n")),
+        (Some("plain two\n"), Some("plain three\n")),
+        (Some("plain three\n"), None),
+        (None, Some("plain four\n")),
+    ];
+    assert_eq!(got, want);
+    for (a, cursor) in agents.iter_mut().zip(cursors) {
+        let s = a.ok("vault_changes", json!({"cursor": cursor})).to_string();
+        assert!(s.contains("plain three") && !s.contains("Giraffe") && !s.contains("author"), "{}: {s}", a.id);
+    }
+}
+
+/// Review of #792: only a comment is "not there" for the general tools. A file with such a name
+/// that cannot be read as text is there, and nothing is written or proposed in its place.
+#[test]
+fn comments_tools_an_unreadable_file_with_a_comment_name_exists() {
+    let v = V::new("unreadable", true);
+    let id = v.user_comment("trips/hut", "The hut opens in May", "Giraffe question");
+    let key = "trips/c-00000004.md";
+    let raw = b"caf\xe9 in Latin-1\n";
+    fs::write(v.root.join(key), raw).unwrap();
+    let path = |p: &str| VaultPath::parse(p).unwrap();
+    let mut host = AppHost::new(v.root.clone(), Arc::clone(&v.ix), Arc::new(Shared::default()));
+    assert!(host.exists(&path(key)));
+    assert!(!host.exists(&path(&format!("comments/{id}.md"))), "a comment is not told of");
+    assert!(!host.exists(&path("trips/c-00000005.md")), "no such file");
+    let before = v.disk();
+    assert!(matches!(host.create_text(&path(key), "new\n"), Err(HostError::AlreadyExists(_))));
+    assert!(matches!(host.write_text(&path(key), "new\n"), Err(HostError::Refused(_))));
+    for a in &mut v.both(Mode::Edit) {
+        for (tool, args) in [
+            ("note_create", json!({"path": key, "content": "new\n"})),
+            ("note_propose_create", json!({"path": key, "content": "new\n", "rationale": "r"})),
+        ] {
+            let e = a.err(tool, args);
+            assert!(e.contains("already exists"), "{}: {tool}: {e}", a.id);
+        }
+        let e = a.err("note_edit", json!({"path": key, "base_hash": content_hash("x"), "hunks": [{"mode": "append", "new_text": "x"}]}));
+        assert!(e.contains("not UTF-8"), "{}: {e}", a.id);
+    }
+    assert!(v.disk() == before, "a file was written");
 }
 
 /// Item 8: commenting works while File recovery is off; `note_edit` is still refused.

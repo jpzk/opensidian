@@ -231,12 +231,14 @@ impl AppHost {
                     _ if old.is_none() && prev.is_none() => (ChangeKind::Created, text(&e.sha)),
                     _ => (ChangeKind::Modified, text(&e.sha)),
                 };
-                // #781: comment files are not told of. Without a text it is not known what it was
+                // #781: comment files are not told of, also not when one side is plain text. Without
+                // any text it is not known what it was
                 let from = e.from.as_deref().and_then(|f| VaultPath::parse(f).ok());
-                if [Some(&path), from.as_ref()].into_iter().flatten().any(comments::comment_name)
-                    && [old.as_deref(), new.as_deref()].into_iter().flatten().all(opensidian_lib::comments::file::is_comment_text)
-                {
-                    continue;
+                if [Some(&path), from.as_ref()].into_iter().flatten().any(comments::comment_name) {
+                    let texts = || [old.as_deref(), new.as_deref()].into_iter().flatten();
+                    if texts().next().is_none() || texts().any(opensidian_lib::comments::file::is_comment_text) {
+                        continue;
+                    }
                 }
                 let origin = match e.reason {
                     // a direct agent write names the agent, never "user"
@@ -324,9 +326,12 @@ impl Host for AppHost {
         }
     }
 
+    /// A comment is "not there" for the general tools (#781); `read_locked` says NotFound for it.
+    /// A file that cannot be read for another reason (not UTF-8, too large) is there: nothing
+    /// may be created or proposed in its place.
     fn exists(&self, path: &VaultPath) -> bool {
         let Ok(rel) = rel_of(path) else { return false };
-        if comments::comment_name(path) && self.read_locked(path).is_err() {
+        if comments::comment_name(path) && matches!(self.read_locked(path), Err(HostError::NotFound(_))) {
             return false;
         }
         self.vfs().ok().and_then(|v| v.p_stat(&rel).ok()).is_some()
