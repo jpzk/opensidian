@@ -398,3 +398,50 @@ fn a_measure_does_not_move_the_text_on_the_screen() {
     if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
     assert_eq!(r, "OK", "Ed.scrollKeep and the page");
 }
+
+/// #672: the reading view is laid out anew for another width: the same part of the same block stays on top.
+const WIDE_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  let ro = null, scroll = null, moved = false, frames = [];
+  globalThis.ResizeObserver = class { constructor(f) { ro = f; } observe() {} };
+  globalThis.requestAnimationFrame = f => { frames.push(f); return 1; };
+  // 100 blocks of 100 px at width 900; at width w they are 900 / w times as high
+  const page = () => {
+    const P = { clientWidth: 900, clientHeight: 800, _t: 0, hs: Array(100).fill(100), h(i) { return this.hs[i] * 900 / (this.clientWidth || 900); },
+      sum(n) { let s = 0; for (let i = 0; i < n; i++) s += this.h(i); return s; },
+      get scrollTop() { return this._t; }, set scrollTop(v) { this._t = Math.max(0, Math.min(this.sum(100) - 800, v)); moved = true; },
+      addEventListener(t, f) { scroll = f; }, getBoundingClientRect: () => ({ top: 50 }), get firstElementChild() { return this.ch[0]; } };
+    P.ch = P.hs.map((h, i) => ({ parentNode: P, get nextElementSibling() { return P.ch[i + 1] || null; }, get previousElementSibling() { return P.ch[i - 1] || null; },
+      getBoundingClientRect: () => ({ top: 50 + P.sum(i) - P._t, bottom: 50 + P.sum(i + 1) - P._t, height: P.h(i) }) }));
+    scroll = null; frames = []; pvWide(P); pvWide(P); return P;
+  };
+  const run = () => { if (moved) { moved = false; scroll(); } const f = frames; frames = []; for (const g of f) g(); };   // the scroll event comes with the next frame
+  const width = (P, w) => { P.clientWidth = w; P._t = Math.min(P._t, Math.max(0, P.sum(100) - 800)); ro(); run(); };
+  let P = page(); P.scrollTop = 5050; run(); width(P, 600);
+  eq("narrower: the middle of block 50 stays on top", P._t, 7575);
+  width(P, 900); eq("and back", P._t, 5050);
+  for (const w of [850, 800, 750, 700, 650, 600, 900]) width(P, w);
+  eq("in many steps: no drift", P._t, 5050);
+  P.scrollTop = 2000; run(); width(P, 450); eq("after a way up", P._t, 4000);
+  P = page(); P.scrollTop = 0; run(); width(P, 600); eq("at the top: the top", P._t, 0);
+  P = page(); P.hs[49] = 0; P.scrollTop = 4950; run(); width(P, 450); eq("a folded block above", P._t, 9900);
+  P = page(); P.scrollTop = 5050; run(); width(P, 0); P._t = 1234; width(P, 600); eq("hidden and shown: not ours", P._t, 1234);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn a_reading_view_with_another_width_keeps_its_place() {
+    let main = ui("main.js");
+    let ctx = javascriptcore::Context::new();
+    let f = "function pvWide(";
+    let from = main.find(f).unwrap_or_else(|| panic!("{f} in ui/main.js"));
+    let len = main[from..].find("\n}\n").expect("end of the function") + 3;
+    ctx.evaluate(&main[from..from + len]);
+    let r = ctx.evaluate(WIDE_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "pvWide");
+    let p = &main[main.find("async function preview(g, sw)").unwrap()..];
+    assert!(p[..p.find("\n}\n").unwrap()].contains("pvWide(P);"), "preview() sets it up");
+}

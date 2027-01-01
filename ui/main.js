@@ -9621,6 +9621,36 @@ function pvLand(g, P, at) {
   };
   put(); requestAnimationFrame(tick);
 }
+/* #672: another width of the pane (a sidebar, the window, a split) wraps every paragraph of the reading view anew. scrollTop
+   stayed, the text under it did not: 78 blocks back in a note of 1250 when the right sidebar opened under a held thumb. So
+   the block on top is noted after each scroll, and when the width changes its same part is put on top again before the
+   paint. A width that comes in steps (an animated sidebar) keeps the block noted first: our own write is not a scroll. */
+function pvWide(P) {
+  if (P._pvWide || typeof ResizeObserver !== "function") return;
+  P._pvWide = true;
+  let el = null, px = 0, fr = 0, w = P.clientWidth, own = -1, raf = 0;
+  const R = e => e.getBoundingClientRect();
+  const see = () => {
+    raf = 0;
+    if (P.clientWidth !== w) return;                       // laid out anew already: the observer below comes first
+    if (!w || !P.clientHeight || P.scrollTop < 1) { el = null; return; }
+    const y = R(P).top + 1;
+    if (!el || el.parentNode !== P) el = P.firstElementChild;
+    if (!el) return;
+    while (el.nextElementSibling && R(el).bottom <= y) el = el.nextElementSibling;
+    for (let p = el; (p = p.previousElementSibling);) { const r = R(p); if (!r.height) continue; if (r.bottom <= y) break; el = p; }   // a folded block has no height
+    const r = R(el); px = y - 1 - r.top; fr = px > 0 && r.height > 0 ? px / r.height : 0;
+  };
+  P.addEventListener("scroll", () => { if (!raf && Math.abs(P.scrollTop - own) >= 1) raf = requestAnimationFrame(see); }, { passive: true });
+  new ResizeObserver(() => {
+    const was = w; w = P.clientWidth;
+    if (w === was) return;
+    if (!w || !was || !el || el.parentNode !== P) { el = null; see(); own = -1; return; }   // hidden or shown: whoever shows it puts it in its place
+    const r = R(el), k = r.top + (fr ? fr * r.height : px) - R(P).top;
+    if (r.height && Math.abs(k) >= 1) P.scrollTop += k;
+    own = P.scrollTop;
+  }).observe(P);
+}
 async function preview(g, sw) {   // sw: called by setMode (the edit -> reading switch)
   const src = g.editor.value, P = g.preview;
   // modeswitch opt2: the reading DOM is RETAINED while the pane shows the edit
@@ -9722,6 +9752,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   }
   P._pvObs.takeRecords(); P._pvDirty = false;
   if (place) pvLand(g, P, place);
+  pvWide(P);
   if (g.preview === P && g.editor.value === src)
     P._pvk = { src, notes: notesCache, imgs: imgsCache, slb: slbOn, lines: pvL, pp: PPOST ? PPOST.gen : 0, pg: window.Props ? Props.gen : 0 };
   mswpMark("wire");

@@ -4200,7 +4200,8 @@ Ed.scrollKeep = function (cm) {
     }
   };
   cm._osKeep = hook;   // also called by fReveal: a docView that setState just made is not wrapped until the next measure
-  cm.measure = function () { hook(); inM++; try { keepAnchor(i => i ? ms.call(this, false) : ms.apply(this, arguments)); } finally { if (!--inM) note(); } };
+  // a pane squeezed to no width at all (both sidebars open in a small window): one letter per row, nothing to keep in place
+  cm.measure = function () { hook(); inM++; try { if (sc.clientWidth === 0) ms.apply(this, arguments); else keepAnchor(i => i ? ms.call(this, false) : ms.apply(this, arguments)); } finally { if (!--inM) note(); } };
   hook();
   // after the layout, before the paint. Only scrollTop is written, no measure: a new layout in here would be a "ResizeObserver loop" error
   if (typeof ResizeObserver === "function" && cm.contentDOM) new ResizeObserver(() => {
