@@ -2784,7 +2784,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 #ldcard .ldbtns button { box-sizing: border-box; height: 30px; border: 0; border-radius: 5px; padding: 0 12px;
   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500; cursor: pointer }
 #ldcard .ldbtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
-:is(:root, :root[data-vthemecompat]) :is(#ldcard .ldbtns button, #frconf button:not(.mod-destructive), #bmebtns #bme-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }   /* design audit: the plain answers follow the theme, like #ulbtns above */
+:is(:root, :root[data-vthemecompat]) :is(#ldcard .ldbtns button:not(.mod-cta), #frconf button:not(.mod-destructive), #bmebtns #bme-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }   /* design audit: the plain answers follow the theme, like #ulbtns above */
 :is(:root, :root[data-vthemecompat]) #ldcard .ldbtns button.mod-cta { background-color: var(--interactive-accent); color: var(--text-on-accent) }
 .ssecrestartbtn { margin-inline-start: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; font-size: 12px; cursor: pointer }
 /* #295 Settings › Security › Microphone: ask | always allow | off (ui/security.js micRow) */
