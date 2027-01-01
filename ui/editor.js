@@ -3098,7 +3098,9 @@ Object.assign(Ed, {
     if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
     if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();       // #657: and the CURRENT Vim key bindings setting
     if (v._tplI != null) v._ext[v._tplI] = Ed.TPLC.of(Ed.tplHlExt());   // goal tpl-parity: and the CURRENT Templater highlighting
-    v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
+    const set = () => v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
+    if (load) set();
+    else EdSync.keepPlace(v.cm, EdSync.diff(v.cm.state.doc.toString(), EdSync.lf(s)), set);   // #672: a merge with the disk keeps the place
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
     Ed.sync(g);

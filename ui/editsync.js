@@ -72,11 +72,26 @@ const EdSync = {
     if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
     if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();       // #657: and the CURRENT Vim key bindings setting
-    cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
-    v._fresh = null; v._Ld = null; v._snap = null;
-    Ed.hfRestore(v);                       // fold-heading: a fresh state has no folds; the note's record re-applies (R7)
+    EdSync.keepPlace(cm, d, () => {
+      cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
+      v._fresh = null; v._Ld = null; v._snap = null;
+      Ed.hfRestore(v);                     // fold-heading: a fresh state has no folds; the note's record re-applies (R7)
+    });
     return true;
   },
+  /* #672: CM6 draws a fresh state from its top and the scroller falls to 0, so a note that another process wrote while
+     it was read or scrolled jumped to its first line. Run `set` (the setState) and give the line on top back, at the same
+     px; `d` = the change old -> new text (EdSync.diff), null when equal. No Ed.holdLand: it would pull against a scroll
+     bar thumb that is held down right now. */
+  keepPlace(cm, d, set) {
+    const at = Ed.snapOf(cm), p = at && !at.top ? EdSync.mapPos(d, cm.state.doc.line(at.l + 1).from) : -1;
+    set();
+    if (p < 0) return;
+    cm.dispatch({ effects: Ed.snapFx(cm, p, at.c - Ed.scOff(cm)) });
+    cm.measure();                          // now, not in the next frame: nobody sees the top in between
+  },
+  /* where a position of the old text is in the new one (`d` as in diff); a place inside the replaced part -> its start */
+  mapPos: (d, p) => !d || p < d.from ? p : p >= d.to ? p + d.insert.length - (d.to - d.from) : d.from,
   MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose
