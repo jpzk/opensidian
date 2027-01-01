@@ -417,7 +417,7 @@ const CMT = (() => {
   const cardOf = id => cards().find(c => c.dataset.id === id) || null;
   function focusCard(id) { const c = cardOf(id); if (c && !typingElsewhere(fg())) { c.focus({ preventScroll: true }); c.scrollIntoView({ block: "nearest" }); } }
   const typed = () => { const t = open && boxes.get(open.kind + "/" + open.id); return !!t && t.value.trim() !== "" && t.value !== t.dataset.was; };
-  function drop(k) { const t = boxes.get(k); boxes.delete(k); if (t) t.remove(); }
+  function drop(k) { boxes.delete(k); }      // the field itself stays until the next paint: no empty block while the answer is on its way
 
   // today: the time; yesterday and the last days: day and time; older: the date. [shown, in full]
   function when(s) {
