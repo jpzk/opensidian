@@ -353,7 +353,9 @@ const Popout = {
     for (let k = 0; k < 3 && !win; k++) {
       const t0 = performance.now();
       try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
-      win = window.open("about:blank", "_blank");
+      // from a timer of this page: WebKit refuses, without asking main.rs, when the code that runs was entered through
+      // a pop-out (a promise settled by one that just closed), since only this page may open windows
+      win = await new Promise((ok, no) => window.setTimeout(() => { try { ok(window.open("about:blank", "_blank")); } catch (e) { no(e); } }, 0));
       if (performance.now() - t0 < 4000) break;
     }
     if (!win) { say("Could not open a new window", "popout"); return null; }

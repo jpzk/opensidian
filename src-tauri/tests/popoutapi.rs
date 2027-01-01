@@ -325,6 +325,7 @@ fn the_page_goes_only_when_every_window_is_saved() {
 
 /// The backend's grant is good for 5 s. A page that was busy longer between the grant and its window.open (a big graph on
 /// a slow machine) asks again, instead of leaving the tab where it was. A window refused at once is not asked for twice.
+/// And window.open runs from a timer of the page: from code entered through a pop-out WebKit says no (2 in 90 windows).
 #[test]
 fn a_grant_that_ran_out_is_asked_for_again() {
     let c = javascriptcore::Context::new();
@@ -332,7 +333,7 @@ fn a_grant_that_ran_out_is_asked_for_again() {
       var performance = { now: function () { return now; } };
       function say(m) { log.push('say ' + m); } function errStr(e) { return String(e); }
       function inv(name) { armed = now; log.push('arm'); now += busy.shift() || 0; return Promise.resolve('popout-' + log.length); }
-      var no = false, window = { open: function (u) { if (no || now - armed > 5000) { log.push('denied'); return null; }
+      var timer = false, no = false, window = { setTimeout: function (f) { Promise.resolve().then(function () { timer = true; f(); timer = false; }); }, open: function (u) { if (!timer || no || now - armed > 5000) { log.push('denied'); return null; }
         return { get document() { log.push('open ' + u); throw 'far enough'; } }; } };
       function ask() { log = []; Popout.make({}).then(function (r) { log.push('gave ' + r); }, function (e) { log.push(String(e)); }); return 0; }"#);
     ev(&c, &include_str!("../../ui/popout.js").replacen("const Popout = ", "var Popout = ", 1));
