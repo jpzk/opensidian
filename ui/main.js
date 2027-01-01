@@ -9567,17 +9567,20 @@ function cmdFold(kind) {             // "all" | "none" | "more" | "less"
 Ed.onFoldHeading = () => { for (const g of groups()) if (g.preview && isReading(g)) pvQuiet(g.preview, () => pvFold(g, g.preview, g.editor.value)); };
 /* #672: preview() writes the whole reading DOM anew when another process (or another pane) changed the note. Embeds, math,
    diagrams and pictures come back later, so for a moment the note is much shorter and the scroller falls back: a reader far
-   down was thrown to the top. So: the block on top and its place in px are noted before the write, the block is found again
+   down was thrown to the top. So the block on top and its place in px are noted before the write, the block is found again
    in the new DOM and held there while the late parts grow, for 5 s at most. A scroll by the user in that time wins: from
-   then on the block HE has on top is the one that is held. No source lines here: the line map of a note with raw HTML or
-   footnotes can be out of step with the DOM. */
+   then on the block HE has on top is the one that is held. And a block that did not change but is shorter than it was keeps
+   its old height until its late parts are in (2.5 s), or the thumb jumps with the height of the note. No source lines here:
+   the line map of a note with raw HTML or footnotes can be out of step with the DOM. */
 function pvPlace(g, P, html) {
   const of = P._pvOf, ch = P.children;
   P._pvHold = 0;                                // a hold that still runs belongs to the DOM that goes away now
   if (!of || of.name !== curOf(g) || P.scrollTop < 1 || !P.clientHeight || !ch.length) return null;
-  const was = pvBlocks(of.html), now = pvBlocks(html);
-  const i = ssTopOf(P, ch)[0], at = pvSame(was, now, Math.min(i - of.lead, was.length - 1));   // min: a plugin can add blocks of its own
-  return { at, off: P.getBoundingClientRect().top - ch[i].getBoundingClientRect().top };
+  const was = pvBlocks(of.html), now = pvBlocks(html), to = pvSame(was, now);
+  const i = ssTopOf(P, ch)[0], at = to(Math.min(i - of.lead, was.length - 1));   // min: a plugin can add blocks of its own
+  const hs = [];                                // new block -> height it had; only when no plugin added blocks
+  if (ch.length === was.length + of.lead) was.forEach((s, n) => { const j = to(n); if (now[j] === s) hs[j] = ch[n + of.lead].getBoundingClientRect().height; });
+  return { at, hs, n: now.length, off: P.getBoundingClientRect().top - ch[i].getBoundingClientRect().top };
 }
 // the top-level blocks of rendered html as strings; a template is inert: nothing in it loads or runs
 function pvBlocks(html) {
@@ -9585,17 +9588,21 @@ function pvBlocks(html) {
   return Array.from(t.content.children, e => e.tagName + e.textContent);
 }
 // block i of `was` in `now`: counted from the front before the change, from the end after it; -1 (Properties) stays
-function pvSame(was, now, i) {
+function pvSame(was, now) {
   const m = Math.min(was.length, now.length); let a = 0, b = 0;
   while (a < m && was[a] === now[a]) a++;
   while (b < m - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
-  return i < a ? i : was.length - i <= b ? now.length - (was.length - i) : Math.min(i, Math.max(a, now.length - b - 1));
+  return i => i < a ? i : was.length - i <= b ? now.length - (was.length - i) : Math.min(i, Math.max(a, now.length - b - 1));
 }
 function pvLand(g, P, at) {
-  const lead = P._pvOf.lead; let el = P.children[Math.max(0, at.at + lead)], off = at.off, last = 0;
+  const lead = P._pvOf.lead, ch = P.children; let el = ch[Math.max(0, at.at + lead)], off = at.off, last = 0;
   if (!el) return;
   const seq = P._pvHold = (pvLand.n = (pvLand.n || 0) + 1), t0 = performance.now();
   const Y = () => P.getBoundingClientRect().top, R = e => e.getBoundingClientRect();
+  let low = ch.length === at.n + lead ? at.hs.map((h, j) => [ch[j + lead], h]).filter(([e, h]) => { const n = R(e).height; return n && n < h - 1; }) : [];
+  // box-sizing: the height noted is that of the whole box
+  pvQuiet(P, () => { for (const [e, h] of low) { e.style.boxSizing = "border-box"; e.style.minHeight = h + "px"; } });
+  const free = () => { const l = low; low = []; if (l.length) pvQuiet(P, () => { for (const [e] of l) e.style.minHeight = e.style.boxSizing = ""; }); };
   // a block that is still shorter than it was (an embed not filled yet): its last line stays on top until it has grown
   const put = () => { const r = R(el), k = Math.min(off, Math.max(0, r.height - 24)) - (Y() - r.top); if (Math.abs(k) >= 1) P.scrollTop += k; last = P.scrollTop; };
   const his = () => {
@@ -9605,9 +9612,11 @@ function pvLand(g, P, at) {
     off = Y() - R(el).top; last = P.scrollTop;
   };
   const tick = () => {
-    if (P._pvHold !== seq || performance.now() - t0 > 5000 || g.preview !== P || !isReading(g) || !P.clientHeight || !el.isConnected) return;
+    const t = performance.now() - t0;
+    if (P._pvHold !== seq || t > 5000 || g.preview !== P || !isReading(g) || !P.clientHeight || !el.isConnected) { free(); return; }
     const st = P.scrollTop, cut = st < last && st + P.clientHeight >= P.scrollHeight - 1;   // cut: the note got shorter, nobody scrolled
     if (Math.abs(st - last) >= 1 && !cut) his(); else put();
+    if (t > 2500 && low.length) { free(); put(); }
     requestAnimationFrame(tick);
   };
   put(); requestAnimationFrame(tick);
