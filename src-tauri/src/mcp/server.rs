@@ -2422,7 +2422,7 @@ mod tests {
         assert_eq!(post(a, &s, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).status, 202);
         let l = post(a, &s, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
         assert_eq!(l.status, 200);
-        assert_eq!(l.json()["result"]["tools"].as_array().map(Vec::len), Some(20), "{:?}", l.json());
+        assert_eq!(l.json()["result"]["tools"].as_array().map(Vec::len), Some(24), "{:?}", l.json());
         // every request wants the token, the session id alone is nothing
         assert_eq!(post(a, &format!("Mcp-Session-Id: {sid}\r\n"), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 401);
         // an unknown session, another protocol version
