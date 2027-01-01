@@ -4170,9 +4170,9 @@ Ed.scrollKeep = function (cm) {
   /* What is drawn in the editor later (a callout's text, a picture, a diagram) makes the text under it move AFTER the last
      measure, and CM6 hears of it a frame later: one frame was painted 196 px off. So the place of each drawn line in the note is
      kept, and the line that should be on top tells how far it was pushed. */
-  let rec = [], recW = 0;
+  let rec = [], recW = 0, recT = 0, recEnd = false;
   const note = () => {
-    rec = []; recW = sc.clientWidth; if (!sc.clientHeight || !cm.contentDOM || !cm.contentDOM.children) return;
+    rec = []; recW = sc.clientWidth; recT = sc.scrollTop; recEnd = bottom(); if (!sc.clientHeight || !cm.contentDOM || !cm.contentDOM.children) return;
     const o = sc.scrollTop - sc.getBoundingClientRect().top;
     for (const k of cm.contentDOM.children) { const r = k.getBoundingClientRect(); if (r.height) rec.push([k, r.top + o, r.height]); }
   };
@@ -4181,6 +4181,23 @@ Ed.scrollKeep = function (cm) {
     const st = sc.scrollTop, k = rec.find(k => k[1] + k[2] > st + 1);
     if (!k || k[1] > st + 1 || !k[0].isConnected || k[0].classList.contains("cm-gap")) return null;
     const r = k[0].getBoundingClientRect(); return r.height ? [k[0], r.top - sc.getBoundingClientRect().top + st - k[1]] : null;
+  };
+  /* The pane got another width (sidebar, split, window): every line wraps anew and CM6 throws its heights away. Near the end of a note the new
+     estimate was 1300 px shorter, the redraw clamped the scroller and CM6 kept its anchor for THAT place: line 124 on top, then line 101. The
+     place noted at the old width answers instead: the same part of the same line goes to the top again. Not at the very end, that is kept to. */
+  const rewrapped = () => {                // -> as topNow
+    const vs = cm.viewState, w = sc.clientWidth;
+    if (!vs || !rec.length || !w || !recW || w === recW || recEnd || recT < 1 || vs.scrollTarget || vs.scrollParent !== sc) return null;
+    const st = sc.scrollTop < 1 || bottom() ? Math.max(recT, sc.scrollTop) : sc.scrollTop, k = rec.find(k => k[1] + k[2] > st + 1);   // a clamp is no movement of the user
+    if (!k || !k[0].isConnected || k[0].classList.contains("cm-gap")) return null;
+    let p = -1; try { p = cm.posAtDOM(k[0], 0); } catch (_) { return null; }
+    const part = (st - k[1]) / k[2];
+    return () => {
+      const y = sc.getBoundingClientRect().top, q = k[0].isConnected && k[0].getBoundingClientRect();
+      if (q && q.height) return q.top + part * q.height - y;
+      if (cm.viewState !== vs) return null;
+      const b = vs.lineBlockAt(p); return cm.documentTop + (b.top + part * b.height) * (vs.scaleY || 1) - y;
+    };
   };
   const topNow = () => {                   // -> how far (px) the text on top has moved since; null = the page cannot tell
     const vs = cm.viewState, c = cm.contentDOM;
@@ -4215,9 +4232,10 @@ Ed.scrollKeep = function (cm) {
   const keepAnchor = run => {
     /* at the very end CM6 keeps to the end, by its height map, and its loop can stop before it does: a callout above the view was drawn,
        the note was 226 px longer and the text 11 lines further down for one frame. An edit at the end is left to CM6, as in topNow */
-    const v0 = cm.viewState, t0 = sc.scrollTop, end = inM === 1 && v0 && t0 >= 1 && bottom() && !v0.scrollTarget && (v0.scrollAnchorHeight < 0 || Math.abs(v0.getScrollOffset() - v0.scrollOffset) > 1)
+    const wide = inM === 1 ? rewrapped() : null;
+    const v0 = cm.viewState, t0 = sc.scrollTop, end = !wide && inM === 1 && v0 && t0 >= 1 && bottom() && !v0.scrollTarget && (v0.scrollAnchorHeight < 0 || Math.abs(v0.getScrollOffset() - v0.scrollOffset) > 1)
       && !(cm.measureRequests || []).some(r => r.key === "osFindReveal");
-    const at = inM === 1 ? topNow() : null;
+    const at = wide || (inM === 1 ? topNow() : null);
     for (let i = 0; i < 4; i++) {
       const vs = cm.viewState; anc = null;
       if (vs && !vs._osKeep && typeof vs.scrollAnchorAt === "function") {
@@ -4225,6 +4243,11 @@ Ed.scrollKeep = function (cm) {
         vs.scrollAnchorAt = function () { const b = f.apply(this, arguments); if (inM) anc = { from: b.from, top: b.top }; return b; };
       }
       run(i);
+      /* CM6's loop gives up after five rounds when the drawn range changes in each of them (a theme that styles every n-th line), and a place it
+         was to scroll to stays undone: after another process wrote the note the scroller stood at 0, the lines were drawn 9000 px further down and
+         the pane was EMPTY until the next key. So the place is taken here */
+      const to = inM === 1 && vs && cm.viewState === vs && vs.editorHeight && vs.scrollTarget;
+      if (to && i < 3 && (to.isSnapshot || to.range.head >= vs.viewport.from && to.range.head <= vs.viewport.to)) { vs.scrollTarget = null; cm.docView.scrollIntoView(to); continue; }
       if (!vs || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc) return;
       if (end) { const t = sc.scrollTop; if (bottom() || t < t0 - 1) return; sc.scrollTop = sc.scrollHeight; if (sc.scrollTop - t < 1) return; continue; }
       let k = at ? at() : null;

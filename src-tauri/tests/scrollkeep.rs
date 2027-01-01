@@ -359,7 +359,7 @@ const PAGE_CHECKS: &str = r#"(function () {
       viewport: o.vp || { from: 0, to: 1e9 }, scrollAnchorAt: () => ({ from: 7, top: 0 }), lineBlockAt: () => ({ top: 0 }) };
     let n = 0, quiet = false, seen = null;
     globalThis.ResizeObserver = class { constructor(f) { seen = f; } observe() {} };
-    class DV { update() {} }
+    class DV { update() {} scrollIntoView(t) { sc.scrollTop = t.y; } }
     class V { measure() { if (quiet || n++) return; hs[0] += o.grow || 0; spacer += o.spacer || 0; hole[1] += o.wider || 0; if (o.redraw) cm.contentDOM.children = hs.map((h, i) => line(i)); sc.scrollTop += o.wrong || 0; }
       posAtDOM(node, p) { return node === text ? p : 100000 + node.i; } domAtPos(p) { if (p > vs.viewport.to) return { node: cm.contentDOM, offset: hs.length - 1 }; return p >= 100000 ? { node: cm.contentDOM, offset: p - 100000 } : { node: text, offset: p }; } }
     const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.viewState = vs; cm.measureRequests = o.req ? [{ key: o.req }] : [];
@@ -368,7 +368,10 @@ const PAGE_CHECKS: &str = r#"(function () {
     if (o.redraw) for (const k of cm.contentDOM.children) Object.defineProperty(k, "isConnected", { get: () => n === 0 });
     // `late`: line 0 grows after a measure that saw it small; the frame is shown with or without a scroll and a measure after it
     if (o.late) { quiet = true; cm.measure(); quiet = false; hs[0] += o.late; if (o.cut) cm.contentDOM.children.forEach(k => Object.defineProperty(k, "isConnected", { value: false })); if (o.wheel) sc.scrollTop += o.wheel; else { seen(); return sc.scrollTop + "/" + n; } }
-    cm.measure();
+    // `wrap`: the pane gets another width, every line is `wrap` px high now and the browser clamps the scroller; nobody scrolled
+    if (o.wrap) { quiet = true; sc.clientWidth = 900; cm.measure(); quiet = false; sc.clientWidth = 640; hs.fill(o.wrap); sc.scrollTop += 0; vs.scrollAnchorHeight = 2900; vs.getScrollOffset = () => vs.scrollOffset; }
+    if (o.stuck) vs.editorHeight = 800;
+    cm.measure(); if (o.stuck) eq("nothing left to scroll to", vs.scrollTarget, null);
     return sc.scrollTop + "/" + n;
   };
   eq("corrected once, as it should", run({ grow: 115, wrong: 115 }), "3115/1");
@@ -388,6 +391,13 @@ const PAGE_CHECKS: &str = r#"(function () {
   eq("grew after the measure, other lines drawn", run({ late: 196, cut: true }), "3000/0");
   eq("after an edit CM6's anchor counts", run({ grow: 115, wrong: 20, edit: true }), "3020/1");
   eq("a jump to a target", run({ wrong: 500, target: {} }), "3500/1");
+  // another process wrote the note, CM6 gave up before it scrolled back to the place: an empty pane
+  eq("a target CM6 left undone", run({ at: 0, target: { isSnapshot: true, y: 5000, range: { head: 5 } }, stuck: true }), "5000/2");
+  // a sidebar opens or closes: the same line, at the same part of it, stays on top
+  eq("narrower, the note shrinks below the view", run({ at: 8000, wrap: 60 }), "4800/2");
+  eq("another width, in the middle of a line", run({ at: 8050, wrap: 60 }), "4830/2");
+  eq("another width, the note grows", run({ at: 8000, wrap: 150 }), "12000/2");
+  eq("another width, at the very end", run({ at: 99999, wrap: 60 }), "5200/1");
   eq("a find reveal scrolls in the measure", run({ wrong: 500, req: "osFindReveal" }), "3500/1");
   eq("nothing drawn there", run({ wrong: 500, gap: true }), "3500/1");
   eq("at the top", run({ grow: 50, at: 0 }), "0/1");
