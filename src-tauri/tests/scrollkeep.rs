@@ -258,6 +258,13 @@ const ESTIMATE_CHECKS: &str = r#"(function () {
   within("callout, wide", Ed.coEst("> [!note] T\n> " + body, pane(105, 7)), 100, 150);
   within("callout, narrow", Ed.coEst("> [!note] T\n> " + body, pane(25, 7)), 380, 600);
   eq("callout, closed", Ed.coEst("> [!note]- T\n> " + body, pane(25, 7)), 48);
+  // a callout of seed 246 in a pane of 120 px: CM6 counts 9 px per letter, the letters of the font are 7 wide. Counted with the letters it was a third too high
+  let fonts = 0; globalThis.getComputedStyle = () => { fonts++; return { fontStyle: "normal", fontWeight: "400", fontSize: "19px", fontFamily: "x" }; };
+  document.createElement = () => ({ getContext: () => ({ measureText: s => ({ width: s.length * 7 }) }) });
+  const real = pane(120 / 9, 9); real.cm.contentDOM = {};
+  const co = "> [!warning] Callout 16\n> few the device bootloader bootloader first few your kernel module takes then kernel vendor official flash module boot";
+  eq("callout, the real width of the words", Ed.coEst(co, real), 28 + 24 * (1 + 9));
+  eq("the same pane again", Ed.coEst(co, real), 28 + 24 * (1 + 9)); eq("the font is read once", fonts, 1);
   return out.length ? out.join("; ") : "OK";
 })()"#;
 

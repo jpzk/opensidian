@@ -5260,11 +5260,43 @@ Ed.wrapRows = (s, w) => {
   }
   return n;
 };
-// a callout: its title, and each source line wrapped; closed ("[!note]-") = the title alone
+// the same with the real width of each word, `w` and len in px; a space is `sp` wide, a longer word sticks out (.cm-callout)
+Ed.wrapPx = (s, w, len, sp) => {
+  let n = 1, x = 0;
+  for (const t of s.split(/\s+/)) {
+    if (!t) continue;
+    const k = len(t);
+    if (x && x + sp + k <= w) { x += sp + k; continue; }
+    if (x) n++;
+    x = k;
+  }
+  return n;
+};
+/* #672: the width of a word in the font of this editor, from a canvas: no layout. CM6's own letter width is that of "abc def ghi ...",
+   a callout in a narrow pane counted a third too high with it, and the text above the view got shorter as soon as it was drawn.
+   -> { len(word), sp, h: heights counted so far }, null without a canvas. Made anew when the font changes */
+Ed.txtPx = function (cm) {
+  const o = cm && cm.viewState && cm.viewState.heightOracle; if (!o || !cm.contentDOM || typeof getComputedStyle !== "function") return null;
+  const key = o.charWidth + "/" + o.lineHeight; if (cm._osTx && cm._osTx.key === key) return cm._osTx.t;
+  let t = null;
+  try {
+    const c = Ed._txCv = Ed._txCv || document.createElement("canvas").getContext("2d"), s = getComputedStyle(cm.contentDOM), font = s.fontStyle + " " + s.fontWeight + " " + s.fontSize + " " + s.fontFamily, m = new Map();
+    const len = w => { let x = m.get(w); if (x === undefined) { c.font = font; x = c.measureText(w).width; if (m.size > 20000) m.clear(); m.set(w, x); } return x; };
+    if (len("mm") > 0) t = { len, sp: len("a a") - len("aa"), h: new Map() };
+  } catch (_) {}
+  cm._osTx = { key, t };
+  return t;
+};
+// a callout: its title, and each source line wrapped in the box without its padding (16 px); closed ("[!note]-") = the title alone
 Ed.coEst = function (src, v) {
-  const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, lh = o && o.lineHeight > 14 ? o.lineHeight : 24, n = (o && o.lineLength || 80) - 5, L = src.split("\n");
+  const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, lh = o && o.lineHeight > 14 ? o.lineHeight : 24, cw = o && o.charWidth || 7, W = (o && o.lineLength || 80) * cw - 16, L = src.split("\n");
   if (/^[\s>]*\[![^\]]*\]-/.test(L[0])) return Math.round(24 + lh);
-  return Math.round(24 + lh * L.reduce((a, s) => a + Ed.wrapRows(s.replace(/^[\s>]+/, ""), Math.max(5, n)), 0));
+  const t = Ed.txtPx(v.cm), key = Math.round(W) + "\n" + src; let h = t && t.h.get(key);
+  if (h) return h;
+  h = Math.round(28 + lh * L.reduce((a, s, i) => { s = s.replace(/^[\s>]+/, ""); if (!i) s = s.replace(/^\[![^\]]*\]\+?\s*/, "");
+    return a + (t ? Ed.wrapPx(s, Math.max(3 * cw, W), t.len, t.sp) : Ed.wrapRows(s, Math.max(5, Math.floor(W / cw)))); }, 0));
+  if (t) Ed.capSet(t.h, key, h);
+  return h;
 };
 Ed.tblEst = function (t, v) {
   const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, cw = o && o.charWidth || 7, W = (o && o.lineLength || 80) * cw;
