@@ -1412,6 +1412,7 @@ lic-error = لائسنس پڑھے نہیں جا سکے: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = تبصرے
+cmt-core-desc = دائیں سائیڈبار میں اقتباسات اور پورے نوٹ پر تبصرہ کریں۔
 cmt-add-note = پورے نوٹ پر تبصرہ کریں
 menu-comment-on-the-whole-note = پورے نوٹ پر تبصرہ کریں
 cmd-comments-add-to-note = تبصرے: پورے نوٹ پر تبصرہ کریں

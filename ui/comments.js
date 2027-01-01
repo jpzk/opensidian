@@ -3,6 +3,10 @@
    marked in the note. The files, finding a passage again and every rule (who may change what) are in
    src-tauri/src/comments/; this file shows what comments_list answers and calls the comments_* commands.
 
+   A CORE PLUGIN, "os-comments" (our own key, no stock id), on without a key in core-plugins.json. Off: no tab,
+   no marks, no menu rows, no commands; the agent and MCP tools follow the same key in Rust (commentcmd.rs). The
+   comment files are not touched, and stay hidden.
+
    A VAULT WITHOUT COMMENTS pays one call (comments_notes) after the start. Its tab stays hidden, no
    listener is on the page, no editor gets an extension, and a save looks into one empty Set.
 
@@ -26,6 +30,7 @@ const CMT = (() => {
   const census = () => { if (typeof updateTitle === "function") updateTitle(); };
   const DRAFT = "draft";
 
+  let on = false;             // the core plugin is on: the boot read of ui/plugins/settings.js decides
   let notes = new Set();      // notes with comments
   const V = new Map();        // note -> the last answer of comments_list
   const bad = new Map();      // note -> why the list could not be read
@@ -109,7 +114,7 @@ const CMT = (() => {
     if (cm) {
       const old = ranges(cm), m = new Map();
       for (const t of v ? v.threads : []) if (marked(t)) { const r = fresh ? [t.at.from, t.at.to] : old.get(t.id); if (r) m.set(t.id, r); }
-      if (draft && draft.note === n && !draft.whole) { const r = draft.cm !== cm ? null : draft.put ? old.get(DRAFT) : [draft.from, draft.to]; draft.put = draft.put || draft.cm === cm; if (r) m.set(DRAFT, r); }
+      if (draft && draft.note === n && !draft.whole) { const r = !draft.cm || draft.cm !== cm ? null : draft.put ? old.get(DRAFT) : [draft.from, draft.to]; draft.put = draft.put || draft.cm === cm; if (r) m.set(DRAFT, r); }
       place(cm, m);
       if (fresh) g.view._cmt = v;
     }
@@ -134,6 +139,7 @@ const CMT = (() => {
 
   /* ---------- asking ---------- */
   async function refresh(n) {
+    if (!on) return;
     clearTimeout(later.get(n)); later.delete(n);
     const q = (asked.get(n) || 0) + 1; asked.set(n, q);
     const at = views(n).map(g => [g, g.view, Ed.cm(g) ? Ed.cm(g).state.doc : null, bufDirty(g)]);
@@ -155,12 +161,14 @@ const CMT = (() => {
     tab(); paint(); census();     // the marks are there also while the view is closed
   }
   // saves and changes of other programs come in bursts
-  function soon(n) { clearTimeout(later.get(n)); later.set(n, setTimeout(() => refresh(n), 120)); }
+  function soon(n) { if (!on) return; clearTimeout(later.get(n)); later.set(n, setTimeout(() => refresh(n), 120)); }
   let allT = 0;
-  function reload() { clearTimeout(allT); allT = setTimeout(names, 150); }
+  function reload() { if (!on) return; clearTimeout(allT); allT = setTimeout(names, 150); }
   async function names() {
     let l;
+    if (!on) return;
     try { l = await inv("comments_notes"); } catch (e) { console.error("[comments]", e); return; }
+    if (!on) return;
     notes = new Set(l);
     for (const n of [...V.keys()]) if (!notes.has(n) && !views(n).length) V.delete(n);
     if (notes.size) listen();
@@ -170,22 +178,26 @@ const CMT = (() => {
 
   /* ---------- hooks of main.js: each is one look into a Set for a note without comments ---------- */
   // the vault is open and painted
+  let booted = false;
+  const idle = window.requestIdleCallback || (f => setTimeout(f, 200));
   function boot() {
+    booted = true;
     TAURI.event.listen("comments-changed", e => {
       for (const n of Array.isArray(e.payload) ? e.payload : []) { if (views(n).length) soon(n); else V.delete(n); }
       reload();
     }).catch(() => {});
-    (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => names());
+    if (on) idle(() => names());
   }
   // group g shows note n (opened, or its tab brought to the front)
   function opened(g, n) {
+    if (!on) { const k = F && Ed.cm(g); if (k && ranges(k).size) place(k, new Map()); return; }   // a tab kept from before it was switched off
     if (!notes.has(n) && !(draft && draft.note === n)) return;
     const cm = Ed.cm(g), v = g.view;
     if (cm && V.get(n) && v._cmt === V.get(n) && v._cmtDoc === cm.state.doc && F && cm.state.field(F, false) !== undefined) return;
     refresh(n);
   }
   function saved(n) { if (notes.has(n)) soon(n); }
-  function preview(g) { if (V.has(curOf(g))) reading(g); }
+  function preview(g) { if (V.has(curOf(g)) || (!on && listening)) reading(g); }
   // a note was renamed or deleted in the app
   function moved(from, to) {
     if (!notes.has(from) && !V.has(from)) return;
@@ -246,7 +258,7 @@ const CMT = (() => {
     if (rTab !== "cmt" || $("rpane-cmt").hidden) await setRTab("cmt");
     paint();
   }
-  function tab() { const b = $("rtab-cmt"); if (b) b.hidden = !(notes.size || shown); }
+  function tab() { const b = $("rtab-cmt"); if (b) b.hidden = !on || !(notes.size || shown); }
 
   /* ---------- writing ---------- */
   function why(e) {
@@ -278,8 +290,30 @@ const CMT = (() => {
     }
     return null;
   }
-  async function start(n, whole) {
-    const s = whole ? null : selection(n);
+  /* What is selected in the reading view, as a passage of the source: the words themselves if they are in the selected
+     blocks exactly once (marks like ** between them are skipped), else these blocks. */
+  function readPassage(g) {
+    const P = g.preview, bl = g.pvLines, ch = P ? P.children : [], s = getSelection();
+    if (!on || !isReading(g) || !s || s.isCollapsed || !P.contains(s.anchorNode) || !P.contains(s.focusNode) || !bl || bl.length !== ch.length) return null;
+    const words = s.toString().trim(), r = s.getRangeAt(0); if (!words) return null;
+    let a = -1, b = -1;
+    for (let k = 0; k < ch.length; k++) if (s.containsNode(ch[k], true)) { if (a < 0) a = k; b = k; }
+    if (a < 0) return null;
+    // a selection made by a triple click ends at the start of the next block
+    for (const q = document.createRange(); b > a && ch[b].contains(r.endContainer); b--) { q.selectNodeContents(ch[b]); q.setEnd(r.endContainer, r.endOffset); if (q.toString().trim()) break; }
+    const src = g.editor.value, L = src.split("\n"), off = k => { let o = 0; for (let i = 0; i < k; i++) o += L[i].length + 1; return Math.min(o, src.length); };
+    const base = off(bl[a] - 1), part = src.slice(base, b + 1 < bl.length ? off(bl[b + 1] - 1) : src.length);
+    const at = (i, t) => ({ from: base + i, to: base + i + t.length, quote: t });
+    if (words.length <= 2000) {
+      const esc = c => c.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), MK = "[*_~=`]*";
+      const re = new RegExp(words.split(/\s+/).map(w => [...w].map(esc).join(MK)).join("[\\s*_~=`>]+"), "gu");
+      const m = re.exec(part); if (m && !re.exec(part)) return at(m.index, m[0]);
+    }
+    const all = part.trim(); return all ? at(part.indexOf(all), all) : null;
+  }
+  async function start(n, whole, read) {
+    if (!on) return;
+    const s = whole ? null : read || selection(n);
     if (!whole && !s) { say(tr("cmt-err-select", "Select the passage in the note first."), "comments"); return; }
     draft = whole ? { note: n, whole: true } : { note: n, whole: false, cm: s.cm, from: s.from, to: s.to, quote: s.quote };
     open = null; fail = null; act = null;
@@ -293,7 +327,11 @@ const CMT = (() => {
     const ok = await write("new", d.note, async () => {
       await save(d.note);
       let sel = null;
-      if (!d.whole) {
+      if (!d.whole && !d.cm) {  // selected in the reading view
+        const g = viewOfNote(d.note), src = g ? g.editor.value : "";
+        if (src.slice(d.from, d.to) !== d.quote) throw new Error("no text is selected");
+        sel = { from: d.from, to: d.to, text: d.quote };
+      } else if (!d.whole) {
         const r = views(d.note).some(x => Ed.cm(x) === d.cm) && ranges(d.cm).get(DRAFT);
         if (!r) throw new Error("no text is selected");
         sel = { from: r[0], to: r[1], text: d.cm.state.sliceDoc(r[0], r[1]) };
@@ -550,7 +588,7 @@ const CMT = (() => {
   let sig = "", composing = false;       // a repaint moves the text field: not in the middle of an input method's word
   function paint() {
     const P = pane();
-    if (!P || P.hidden || !rightOpen || composing) return;
+    if (!on || !P || P.hidden || !rightOpen || composing) return;
     const n = rNote(), v = n ? V.get(n) : null, mine = draft && draft.note === n;
     const s = JSON.stringify([n, v && v.threads, n && bad.get(n), act, showRes, mine && [draft.whole, draft.quote], open, fail, busy, I18.lang(), frOn()]);
     if (s === sig && P.firstChild) return;
@@ -591,18 +629,51 @@ const CMT = (() => {
   }
   // called by main.js when the tab is shown or the active note changed
   function render(n) {
+    if (!on) return;
     shown = true; tab();
     if (n && !V.has(n) && !bad.has(n)) { refresh(n); }
     paint();
   }
   I18.onChange(() => { sig = ""; paint(); });
 
+  /* ---------- the core plugin: ui/plugins/settings.js switches it, at start and in Settings › Core plugins ---------- */
+  const host = window.__osPluginHost, ip = host && host.app && host.app.internalPlugins;
+  const plugin = {
+    id: "os-comments",
+    enabled: false,           // until the boot read: on, unless core-plugins.json says "os-comments": false
+    instance: { id: "os-comments", name: "Comments", description: "Comment on passages and on whole notes, in the right sidebar.", defaultOn: true },
+    async load() {},
+    async unload() {},
+    async enable() { turn(true); },
+    async disable() { turn(false); },
+    async toggle(v) { turn(!!v); },
+  };
+  function turn(v) {
+    plugin.enabled = v; if (ip && ip.config) ip.config[plugin.id] = v;
+    if (v === on) return;
+    on = v;
+    if (on) { if (booted) idle(() => names()); }
+    else {
+      clearTimeout(allT); for (const t of later.values()) clearTimeout(t); later.clear();
+      for (const [n, q] of asked) asked.set(n, q + 1);      // an answer on its way is not shown
+      if (menuEl && /^comment:/.test(menuEl.dataset.mt || "")) closeMenu();
+      // a text that is not sent yet stays in its field (boxes)
+      notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; sig = "";
+      for (const g of groups()) if (g.view && curOf(g)) paintView(g, curOf(g), false);
+      pane().replaceChildren();
+      if (rTab === "cmt") setRTab("bl", false);
+    }
+    tab(); census();
+  }
+  if (ip && ip.plugins) { ip.plugins[plugin.id] = plugin; if (ip.config) ip.config[plugin.id] = false; }
+
   /* ---------- commands ---------- */
-  const can = () => mdActive() && !fg().graphOn;
-  const canSel = () => can() && edEditable() && !!selection(cur());
-  const addSelection = () => { const n = cur(); if (n) start(n, false); };
+  const can = () => on && mdActive() && !fg().graphOn;
+  const canSel = () => can() && (isReading(fg()) ? !!readPassage(fg()) : edEditable() && !!selection(cur()));
+  const addSelection = p => { const n = cur(); if (n) start(n, false, p || readPassage(fg())); };
   const addNote = () => { const n = cur(); if (n) start(n, true); };
   async function show() {
+    if (!on) return;
     const n = rNote(), g = n && viewOfNote(n), cm = g && !isReading(g) && Ed.cm(g);
     let id = null;
     if (cm) { const p = cm.state.selection.main.head; for (const [k, [a, b]] of ranges(cm)) if (k !== DRAFT && p >= a && p <= b) id = k; }
@@ -635,13 +706,15 @@ const CMT = (() => {
   }
   /*#census-fn*/
   function tok() {
+    // off: counted on the page, not from what this file knows
+    if (!on) return booted ? " [cmtoff:marks=" + document.querySelectorAll(".cmt-mark, .cmt-block, .cmt-card").length + "|tab=" + ($("rtab-cmt").hidden ? 0 : 1) + "]" : "";
     if (!shown && !notes.size) return "";
     const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 120), xy = e => { const b = e.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
-    const P = pane(), on = rightOpen && !P.hidden, g = fg(), cm = g && !isReading(g) && Ed.cm(g), n = rNote();
+    const P = pane(), seen = rightOpen && !P.hidden, g = fg(), cm = g && !isReading(g) && Ed.cm(g), n = rNote();
     const hl = cm ? [...ranges(cm)].map(([k, [a, b]]) => k + "=" + a + "-" + b) : g && g.preview ? [...g.preview.children].map((e, i) => e.dataset.cmt ? i + "=" + e.dataset.cmt : "").filter(Boolean) : [];
-    let t = " [cmt:notes=" + notes.size + "|open=" + (on ? 1 : 0) + "|n=" + (n && V.get(n) ? V.get(n).threads.length : "-") + "|act=" + (act || "-") + "|draft=" + (draft ? (draft.whole ? "note" : "sel") : "-") + "|busy=" + (busy ? 1 : 0) + "|err=" + q(fail && fail.text) + "|hl=" + hl.join(";") + "]";
+    let t = " [cmt:notes=" + notes.size + "|open=" + (seen ? 1 : 0) + "|n=" + (n && V.get(n) ? V.get(n).threads.length : "-") + "|act=" + (act || "-") + "|draft=" + (draft ? (draft.whole ? "note" : "sel") : "-") + "|busy=" + (busy ? 1 : 0) + "|err=" + q(fail && fail.text) + "|hl=" + hl.join(";") + "]";
     const mk = cm ? cm.contentDOM.querySelector(".cmt-mark, .cmt-block") : g && g.preview && g.preview.querySelector(".cmt-block"); if (mk) t += " [cmthl:" + xy(mk) + "," + q(mk.dataset.cmt) + "]";
-    if (!on) return t;
+    if (!seen) return t;
     cards().slice(0, 20).forEach((c, i) => { const th = thread(n, c.dataset.id); if (th) t += " [cmtth=" + i + ":" + xy(c) + "," + th.id + "," + (th.state || th.kind) + "," + (th.resolved ? 1 : 0) + "," + th.messages.length + "]"; });
     t += tokCards(P);
     for (const b of [...P.querySelectorAll("[data-do], textarea")].slice(0, 60)) { const m = b.closest("[data-mid]"), c = b.closest("[data-id]"); t += " [cmtb=" + (m ? m.dataset.mid : c ? c.dataset.id : "-") + "/" + (b.dataset.do || "text") + ":" + xy(b) + "]"; }
@@ -649,5 +722,5 @@ const CMT = (() => {
   }
   /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
-  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, show, can, canSel, any });
+  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, show, can, canSel, any, on: () => on });
 })();

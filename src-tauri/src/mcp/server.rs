@@ -639,7 +639,8 @@ impl Runtime {
             return Ok(());
         }
         let view = access.view(&key);
-        let policy = view.policy(&self.conf.vault_id);
+        let mut policy = view.policy(&self.conf.vault_id);
+        policy.comments_off = !crate::commentcmd::switched_on(&self.conf.root);
         let was_on = self.st().on;
         if !was_on {
             self.start(policy)?;
@@ -860,6 +861,17 @@ impl Runtime {
                     let _ = send(&s.out, std::slice::from_ref(&n));
                 }
             }
+        }
+    }
+
+    /// the Comments core plugin may have been switched (#781): every session has the comment
+    /// tools, or has not, from its next call on
+    pub fn comments_switched(&self) {
+        let mut policy = self.st().policy.clone();
+        let off = !crate::commentcmd::switched_on(&self.conf.root);
+        if self.is_on() && policy.comments_off != off {
+            policy.comments_off = off;
+            self.set_policy(policy);
         }
     }
 
@@ -1721,6 +1733,41 @@ mod tests {
         }
         assert!(t.rt.clients().is_empty());
         assert!(!t.rt.is_on());
+    }
+
+    /// #781: the Comments core plugin. A client that is connected loses the comment tools at once
+    /// and gets them back, a change of the access settings in between does not bring them back
+    #[test]
+    fn mcp_session_follows_the_comments_switch() {
+        let t = setup("cmtswitch", true);
+        let core = t.root.join(".obsidian/core-plugins.json");
+        fs::create_dir_all(core.parent().unwrap()).unwrap();
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let mut c = C::open(&t);
+        c.init();
+        fn comment_tools(c: &mut C) -> (usize, usize) {
+            c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+            let l = c.recv().unwrap();
+            let l = l["result"]["tools"].as_array().unwrap_or_else(|| panic!("{l}"));
+            (l.iter().filter(|d| d["name"].as_str().unwrap().contains("comment")).count(), l.len())
+        }
+        assert_eq!(comment_tools(&mut c), (5, 24));
+        fs::write(&core, r#"{"os-comments":false}"#).unwrap();
+        t.rt.comments_switched();
+        assert_eq!(c.recv().unwrap()["method"], "notifications/tools/list_changed");
+        assert_eq!(comment_tools(&mut c), (0, 19));
+        t.rt.comments_switched(); // nothing new: no second notice
+        c.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"comment_list","arguments":{"path":"A.md"}}}));
+        let r = c.recv().unwrap();
+        assert!(r["id"] == 3 && r.to_string().contains("unknown tool"), "{r}");
+        assert!(t.denied.lock().unwrap().is_empty(), "the user was asked about a tool that is not there");
+        t.rt.apply(&access(&t, true, "edit")).unwrap();
+        assert_eq!(c.recv().unwrap()["method"], "notifications/tools/list_changed");
+        assert_eq!(comment_tools(&mut c).0, 0);
+        fs::write(&core, "{}").unwrap();
+        t.rt.comments_switched();
+        assert_eq!(c.recv().unwrap()["method"], "notifications/tools/list_changed");
+        assert_eq!(comment_tools(&mut c).0, 5);
     }
 
     #[test]

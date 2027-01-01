@@ -13844,6 +13844,7 @@ const CMDS = [
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
+for (const c of CMDS) if (c.id.startsWith("comments:")) c.coreOff = () => !CMT.on();   // #781: same rule for Comments
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 for (const c of CMDS) if (c.id.startsWith("templates:")) c.coreOff = c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();   // goal tpl-ui: same rule for Templates; goal defaults-off: insert current date / time follow the core switch
 for (const c of CMDS) if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();   // goal defaults-off: same rule for Bases (off on a fresh vault)

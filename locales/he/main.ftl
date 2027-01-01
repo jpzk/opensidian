@@ -1412,6 +1412,7 @@ lic-error = לא ניתן היה לקרוא את הרישיונות: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = הערות
+cmt-core-desc = הערות על קטעים ועל פתקים שלמים, בסרגל הצד הימני.
 cmt-add-note = הערה על הפתק כולו
 menu-comment-on-the-whole-note = הערה על הפתק כולו
 cmd-comments-add-to-note = הערות: הערה על הפתק כולו

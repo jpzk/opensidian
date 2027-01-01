@@ -222,6 +222,13 @@ impl AgentTools {
         ToolOut::ok("the user was notified")
     }
 
+    /// The policy of the vault, without the comment tools while Comments is switched off (#781).
+    fn policy(&self, c: &super::cfg::Cfg) -> Policy {
+        let mut p = c.policy(&self.cx.vault);
+        p.comments_off = !crate::commentcmd::switched_on(&self.cx.root);
+        p
+    }
+
     fn vault_call(&self, session: &str, call: &Call, args: Value, cancel: &Cancel) -> ToolOut {
         let c = (self.cx.cfg)();
         let vc = c.vault(&self.cx.vault);
@@ -235,7 +242,7 @@ impl AgentTools {
         let mut g = sess.lock().unwrap_or_else(|e| e.into_inner());
         let Sess { server, host } = &mut *g;
         let mode = (self.cx.mode)();
-        server.set_policy(pmode::apply(c.policy(&self.cx.vault), mode));
+        server.set_policy(pmode::apply(self.policy(&c), mode));
         // a refused call asks inline; the run's cancel wakes a blocked ask
         let stop = Arc::new(Stop::default());
         // what the inline ask answered (None = nobody was asked)
@@ -274,7 +281,7 @@ impl Tools for AgentTools {
     fn defs(&self) -> Vec<Value> {
         let c = (self.cx.cfg)();
         let mode = (self.cx.mode)();
-        let mut v: Vec<Value> = offered(&c.policy(&self.cx.vault))
+        let mut v: Vec<Value> = offered(&self.policy(&c))
             .iter()
             .filter(|d| d["name"].as_str().is_some_and(|n| pmode::offers(mode, n)))
             .filter_map(|d| super::llm::fn_schema(d))

@@ -3685,7 +3685,13 @@ fn filehist_clear(v: State<Vault>) -> Result<(), String> {
 pub(crate) fn filehist_cfg_written(root: &Path, file: &str) {
     match file {
         "file-recovery" => FILEHIST.reload_settings(root),
-        "core-plugins" => FILEHIST.plugin_switched(root, &hist_locate),
+        "core-plugins" => {
+            FILEHIST.plugin_switched(root, &hist_locate);
+            // #781: the comment tools of connected MCP clients follow the Comments switch
+            if let Some(rt) = mcp::server::RUNTIME.get() {
+                rt.comments_switched();
+            }
+        }
         _ => {}
     }
 }

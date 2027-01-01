@@ -1408,6 +1408,7 @@ lic-error = 라이선스를 읽을 수 없습니다: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = 댓글
+cmt-core-desc = 오른쪽 사이드바에서 구절이나 노트 전체에 댓글을 답니다.
 cmt-add-note = 노트 전체에 댓글 달기
 menu-comment-on-the-whole-note = 노트 전체에 댓글 달기
 cmd-comments-add-to-note = 댓글: 노트 전체에 댓글 달기

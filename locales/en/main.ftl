@@ -1414,6 +1414,7 @@ lic-error = The licenses could not be read: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = Comments
+cmt-core-desc = Comment on passages and on whole notes, in the right sidebar.
 cmt-add-note = Comment on the whole note
 menu-comment-on-the-whole-note = Comment on the whole note
 cmd-comments-add-to-note = Comments: Comment on the whole note

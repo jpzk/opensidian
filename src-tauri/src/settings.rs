@@ -558,6 +558,8 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (goal dfon: no key = on, false = off; the UI
         // never reads stock's own "bases" key). Its remote-content grant is NOT a vault key (D-1, app-side basesnet.rs)
         ("core-plugins", "os-bases") => v.is_boolean(),
+        // #781: the Comments core plugin switch, OUR key (no key = on, false = off); Rust reads it too (commentcmd::switched_on)
+        ("core-plugins", crate::commentcmd::CORE_PLUGIN) => v.is_boolean(),
         // #708 (agent-core): the Agent core plugin switch, ui/plugins/settings.js setAgentChatOn. A bool only; Rust reads
         // the same key (agentchat::cfg::CORE_PLUGIN / plugin_on: only an explicit true is on) and refuses every Agent write while off
         ("core-plugins", "agent-chat") => v.is_boolean(),

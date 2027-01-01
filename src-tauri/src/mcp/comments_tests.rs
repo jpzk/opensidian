@@ -340,6 +340,51 @@ fn comments_tools_offered_by_mode_switch_and_rate() {
     }
 }
 
+/// Comments is a core plugin: on without a key in core-plugins.json, and while it is off the
+/// built-in agent has no comment tools, is not asked about one, and no file changes.
+#[test]
+fn comments_switch_is_on_by_default_and_off_takes_the_tools_from_the_agent() {
+    use crate::commentcmd::switched_on;
+    use crate::settings::{vcfg_in, VaultCfg};
+    let v = V::new("switch", true);
+    let id = v.user_comment("trips/hut", "The hut opens in May", "?");
+    let core = v.root.join(".obsidian/core-plugins.json");
+    assert!(switched_on(&v.root), "no file");
+    // another key, a hand-made value that is no bool, the old list of plugins, a broken file
+    for text in [r#"{"canvas":false}"#, r#"{"os-comments":"no"}"#, r#"["graph"]"#, "{"] {
+        fs::write(&core, text).unwrap();
+        assert!(switched_on(&v.root), "{text}");
+        assert_eq!(fs::read_to_string(&core).unwrap(), text, "asking writes nothing");
+    }
+    let chat = v.chat(json!({"served": true, "mode": "edit"}), ChatMode::Auto);
+    let offered = || chat.defs().iter().filter_map(|d| d["function"]["name"].as_str().map(String::from)).filter(|n| TOOLS.contains(&n.as_str())).count();
+    assert_eq!(offered(), TOOLS.len());
+    fs::write(&core, r#"{"canvas":false}"#).unwrap();
+    let put = |on: bool| vcfg_in(&v.root, &VaultCfg { file: "core-plugins".into(), patch: Some(json!({"os-comments": on})) }).unwrap();
+    assert_eq!(put(false), json!({"canvas": false, "os-comments": false}));
+    assert!(!switched_on(&v.root));
+    let before = v.disk();
+    assert_eq!(offered(), 0);
+    let mut a = v.builtin(json!({"served": true, "mode": "edit"}));
+    let hash = content_hash(HUT);
+    for (t, args) in [
+        ("comment_list", json!({"path": "trips/hut.md"})),
+        ("comment_read", json!({"id": id})),
+        ("note_comment", json!({"path": "trips/hut.md", "base_hash": hash, "text": "x"})),
+        ("comment_reply", json!({"id": id, "text": "x"})),
+        ("comment_edit", json!({"id": id, "text": "x"})),
+    ] {
+        let e = a.err(t, args);
+        assert!(e.contains("unknown tool"), "{t}: {e}");
+    }
+    // a comment file stays hidden from the general tools
+    a.err("note_read", json!({"path": v.file(&id).strip_prefix(&v.root).unwrap().to_str().unwrap()}));
+    assert!(v.disk() == before, "switched off, something was written");
+    put(true);
+    assert_eq!(offered(), TOOLS.len());
+    assert_eq!(a.ok("comment_read", json!({"id": id}))["status"], "open");
+}
+
 /// Item 4: an agent cannot edit a comment of the user or of another agent, and cannot set
 /// `author`, `author-id` or `model`.
 #[test]

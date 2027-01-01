@@ -1408,6 +1408,7 @@ lic-error = No se pudieron leer las licencias: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = Comentarios
+cmt-core-desc = Comenta pasajes y notas completas en la barra lateral derecha.
 cmt-add-note = Comentar toda la nota
 menu-comment-on-the-whole-note = Comentar toda la nota
 cmd-comments-add-to-note = Comentarios: Comentar toda la nota

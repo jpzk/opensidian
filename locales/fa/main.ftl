@@ -1412,6 +1412,7 @@ lic-error = خواندن مجوزها ممکن نشد: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = نظرها
+cmt-core-desc = نظر دادن درباره بخش‌ها و کل یادداشت‌ها در نوار کناری راست.
 cmt-add-note = نظر درباره کل یادداشت
 menu-comment-on-the-whole-note = نظر درباره کل یادداشت
 cmd-comments-add-to-note = نظرها: نظر درباره کل یادداشت

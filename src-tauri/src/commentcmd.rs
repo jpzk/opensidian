@@ -12,6 +12,16 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 
+/// The switch of the core plugin in .obsidian/core-plugins.json. Our own key, no stock id.
+pub const CORE_PLUGIN: &str = "os-comments";
+
+/// Are comments on in this vault? Yes, unless the file says `false`: the rule of the window
+/// (ui/plugins/settings.js). Off takes the view and the tools away. What belongs to the files
+/// stays as it is: they are hidden, and File recovery keeps the versions they stand on.
+pub fn switched_on(root: &Path) -> bool {
+    crate::settings::core_switch(root, CORE_PLUGIN, true)
+}
+
 /// The File recovery store of the vault at this root.
 pub struct FileRecovery<'a>(pub &'a Path);
 

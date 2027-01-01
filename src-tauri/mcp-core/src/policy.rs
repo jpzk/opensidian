@@ -140,6 +140,9 @@ pub const TOOLS: [ToolSpec; 28] = [
     t("agent_inbox_wait", Always, RateClass::None),
 ];
 
+/// The comment tools (#781). Not there while the vault has comments switched off.
+pub const COMMENT_TOOLS: [&str; 5] = ["comment_list", "comment_read", "note_comment", "comment_reply", "comment_edit"];
+
 pub fn tool_spec(name: &str) -> Option<&'static ToolSpec> {
     TOOLS.iter().find(|s| s.name == name)
 }
@@ -240,6 +243,10 @@ pub struct Policy {
     /// it) is visible for the one call it was granted for. Never set in a
     /// stored policy.
     pub once_path: Option<VaultPath>,
+    /// The vault has comments switched off (a core plugin): the comment
+    /// tools do not exist. No mode, switch or grant brings them back, and a
+    /// call is not asked about.
+    pub comments_off: bool,
 }
 
 impl Default for Policy {
@@ -255,6 +262,7 @@ impl Default for Policy {
             read_limit: RateLimit { max: 120, window_ms: 60_000 },
             proposal_limit: RateLimit { max: 30, window_ms: 60_000 },
             once_path: None,
+            comments_off: false,
         }
     }
 }
@@ -266,6 +274,9 @@ impl Policy {
 
     /// Would `spec` be offered under this policy (ignoring paths)?
     fn offers(&self, spec: &ToolSpec) -> Result<(), Refusal> {
+        if self.comments_off && COMMENT_TOOLS.contains(&spec.name) {
+            return Err(Refusal::UnknownTool(spec.name.to_string()));
+        }
         match spec.need {
             Need::Mode(m) if self.mode < m => {
                 return Err(Refusal::NeedsMode {
@@ -699,6 +710,25 @@ mod tests {
         // can switch off even an every-mode tool
         p.disabled_tools.insert("agent_inbox_wait".into());
         assert!(p.check_tool("agent_inbox_wait").is_err());
+    }
+
+    #[test]
+    fn comments_off_removes_the_comment_tools_and_only_them() {
+        let named: Vec<_> = TOOLS.iter().map(|s| s.name).filter(|n| n.contains("comment")).collect();
+        assert_eq!(BTreeSet::from(COMMENT_TOOLS), named.into_iter().collect::<BTreeSet<_>>());
+        let on = Policy::with_mode(Mode::Edit);
+        let off = Policy { comments_off: true, ..on.clone() };
+        let want: Vec<_> = on.allowed_tools().into_iter().filter(|n| !COMMENT_TOOLS.contains(n)).collect();
+        assert_eq!(off.allowed_tools(), want);
+        for t in COMMENT_TOOLS {
+            assert!(on.check_tool(t).is_ok());
+            let granted = off.with_grants(&[Grant::Mode(Mode::Edit), Grant::ToolOn(t.to_string())]);
+            for p in [&off, &granted] {
+                let r = p.check_tool(t).unwrap_err();
+                assert_eq!(r, Refusal::UnknownTool(t.to_string()));
+                assert!(!r.asks(), "{t}");
+            }
+        }
     }
 
     #[test]

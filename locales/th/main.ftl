@@ -1412,6 +1412,7 @@ lic-error = อ่านสัญญาอนุญาตไม่ได้: { $
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = ความคิดเห็น
+cmt-core-desc = แสดงความคิดเห็นกับข้อความบางส่วนหรือทั้งโน้ตในแถบด้านข้างขวา
 cmt-add-note = แสดงความคิดเห็นต่อทั้งโน้ต
 menu-comment-on-the-whole-note = แสดงความคิดเห็นต่อทั้งโน้ต
 cmd-comments-add-to-note = ความคิดเห็น: แสดงความคิดเห็นต่อทั้งโน้ต

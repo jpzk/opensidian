@@ -1408,6 +1408,7 @@ lic-error = ライセンスを読み込めませんでした: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = コメント
+cmt-core-desc = 文章の一部やノート全体に、右サイドバーでコメントできます。
 cmt-add-note = ノート全体にコメント
 menu-comment-on-the-whole-note = ノート全体にコメント
 cmd-comments-add-to-note = コメント: ノート全体にコメント

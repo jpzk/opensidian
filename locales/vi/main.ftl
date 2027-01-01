@@ -1412,6 +1412,7 @@ lic-error = Không thể đọc giấy phép: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = Bình luận
+cmt-core-desc = Bình luận về đoạn văn và cả ghi chú, trong thanh bên phải.
 cmt-add-note = Bình luận toàn bộ ghi chú
 menu-comment-on-the-whole-note = Bình luận toàn bộ ghi chú
 cmd-comments-add-to-note = Bình luận: Bình luận toàn bộ ghi chú

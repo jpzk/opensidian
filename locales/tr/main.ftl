@@ -1412,6 +1412,7 @@ lic-error = Lisanslar okunamadı: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = Yorumlar
+cmt-core-desc = Sağ kenar çubuğunda bölümlere ve notların tamamına yorum yapın.
 cmt-add-note = Notun tamamına yorum yap
 menu-comment-on-the-whole-note = Notun tamamına yorum yap
 cmd-comments-add-to-note = Yorumlar: Notun tamamına yorum yap

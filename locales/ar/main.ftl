@@ -1412,6 +1412,7 @@ lic-error = تعذرت قراءة التراخيص: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = التعليقات
+cmt-core-desc = التعليق على المقاطع وعلى الملاحظات كاملة في الشريط الجانبي الأيمن.
 cmt-add-note = التعليق على الملاحظة كلها
 menu-comment-on-the-whole-note = التعليق على الملاحظة كلها
 cmd-comments-add-to-note = التعليقات: التعليق على الملاحظة كلها

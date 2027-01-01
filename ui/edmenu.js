@@ -164,11 +164,11 @@ const EdMenu = (() => {
       const shown = OMenu.clip(sel, SEARCH_LABEL_MAX);
       return { ...R(I18N.tk("menu-search-for", "Search for “" + shown + "”", { text: shown }), go(() => searchFor(sel)), "selection", undefined, "searchFor"), tip: OMenu.clip(sel, SEARCH_TIP_MAX) };
     };
-    const out = [...ADD];
+    // #781: a comment on this passage, kept beside the note (Format > Comment writes %% markup into it); the first row
+    const out = sel && CMT.on() ? [R(I18N.m("Add comment"), go(() => CMT.addSelection()), "selection", undefined, "addComment"), "---", ...ADD] : [...ADD];
     if (sel) out.push(
       searchRow(),
-      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT, "extractSelection"),
-      R(I18N.m("Add comment"), go(() => CMT.addSelection()), "selection", undefined, "addComment"));   // #781: a comment on this passage, kept beside the note (Format > Comment writes %% markup into it)
+      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT, "extractSelection"));
     out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format", icon: "format" }, PAR, INS, "---", ...CLIP);
     return out;
   }
@@ -331,7 +331,7 @@ const EdMenu = (() => {
     inv("open_external", { url: u }).catch(err => console.warn("open_external:", err));
   }
 
-  /* reading view (RECON §A1 rv-*): menus on links only; a selection gets one app row, "Copy"
+  /* reading view (RECON §A1 rv-*): menus on links only; a selection gets "Add comment" (#781) and "Copy"
      (Q4: an app .menu, not WebKit's native one). Anywhere else: no menu, as in stock. */
   function openReading(e) {
     const P = e.target.closest(".preview");
@@ -358,6 +358,8 @@ const EdMenu = (() => {
       mt = "read:sel";
       rows = [R(I18N.m("Copy"), go(() => clipPut(st)), "clipboard", undefined, "copy")];
     }
+    const ps = rows && st ? CMT.readPassage(g) : null;     // #781: read now, the click on the row may take the selection away
+    if (ps) rows.unshift(R(I18N.m("Add comment"), go(() => { if (fg() !== g) focusGroup(g); CMT.addSelection(ps); }), "selection", undefined, "addComment"), "---");
     if (!rows) return true;                  // reading view, no target: no menu (stock)
     closeMenu();
     const B = OMenu.shell();

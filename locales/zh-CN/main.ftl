@@ -1408,6 +1408,7 @@ lic-error = 无法读取许可证：{ $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = 批注
+cmt-core-desc = 在右侧边栏中对段落和整篇笔记添加批注。
 cmt-add-note = 批注整篇笔记
 menu-comment-on-the-whole-note = 批注整篇笔记
 cmd-comments-add-to-note = 批注：批注整篇笔记

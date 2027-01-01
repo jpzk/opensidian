@@ -1412,6 +1412,7 @@ lic-error = Lisensi tidak dapat dibaca: { $error }
 
 ## #781: comments on notes (ui/comments.js, ui/filerec.js)
 ui-comments = Komentar
+cmt-core-desc = Komentari bagian teks dan seluruh catatan, di bilah samping kanan.
 cmt-add-note = Komentari seluruh catatan
 menu-comment-on-the-whole-note = Komentari seluruh catatan
 cmd-comments-add-to-note = Komentar: Komentari seluruh catatan
