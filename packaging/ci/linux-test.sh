@@ -133,7 +133,7 @@ sect() { awk '/^ *(Running|Doc-tests) /{if(n!="")print n" "p; n=$0; p=0; next}
   END{if(n!="")print n" "p}' "$1"; }
 TOTAL=$(sect "$L" | awk '{s+=$NF} END{print s+0}')
 FAILED=$(awk '/^test result:/{for(i=1;i<=NF;i++) if($(i+1)=="failed;") s+=$i} END{print s+0}' "$L")
-LIB=$(sect "$L" | awk '/Running unittests src\/main.rs /{print $NF; exit}')
+LIB=$(sect "$L" | awk '/Running unittests src\/main.rs / && !d{print $NF; d=1}')
 LIB=${LIB:-0}
 MCORE=$(sect "$M" | awk '{s+=$NF} END{print s+0}')
 MFAILED=$(awk '/^test result:/{for(i=1;i<=NF;i++) if($(i+1)=="failed;") s+=$i} END{print s+0}' "$M")
@@ -142,7 +142,7 @@ MFAILED=$(awk '/^test result:/{for(i=1;i<=NF;i++) if($(i+1)=="failed;") s+=$i} E
   echo "mcp_core_test_rc=$MRC passed_mcp_core=$MCORE failed_mcp_core=$MFAILED floor=$MCORE_MIN"
   echo "cargo_build_devfast_rc=$BRC"
   grep -hE '^test .* FAILED$|^failures:$|panicked at' "$L" "$M" | head -40 || true; } | tee "$OUT/summary.txt"
-grep -hE '^test result:|Running ' "$L" "$M" | sed 's/^/    /' | head -100
+grep -hE '^test result:|Running ' "$L" "$M" | sed -n '1,100s/^/    /p'
 ok=1
 [ "$TRC" = 0 ] || { say "FAIL: cargo test rc=$TRC ($FAILED failed)"; ok=0; }
 [ "$TOTAL" -ge "$TOTAL_MIN" ] || { say "FAIL: $TOTAL tests passed < floor $TOTAL_MIN"; ok=0; }

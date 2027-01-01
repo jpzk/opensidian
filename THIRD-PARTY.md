@@ -1152,7 +1152,7 @@ themselves. The fonts are not GPL-licensed; bundling them does not change that o
 ## Plugin-API libraries (vendored, loaded only for community plugins)
 
 These files are unmodified upstream bytes under `ui/vendor/` (Mermaid: rebuilt from its
-unmodified upstream npm dist, see below), served from 'self'
+upstream npm dist with one recorded security patch, see below), served from 'self'
 under the app's CSP and loaded only when a community plugin asks for them
 (`moment`, `loadMathJax`, `loadPdfJs`, `loadPrism`, `loadMermaid`; Mermaid also renders
 mermaid code blocks in notes). Versions, publish dates,
@@ -1228,8 +1228,10 @@ THE SOFTWARE.
 **Licence:** MIT. GPL-compatible. Full text: `ui/vendor/mermaid/LICENSE`.
 
 The single bundled file is rebuilt by us from upstream's npm package (its
-`dist/mermaid.core.mjs`, unchanged) with every dependency pinned to the version
-upstream shipped, except es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877);
+`dist/mermaid.core.mjs`) with every dependency pinned to the version
+upstream shipped, except es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877),
+and with one change: `js-yaml-seq-key.patch`, the js-yaml 4.3.3 (MIT) fix of
+GHSA-2xrw-5p2q-h55j for the js-yaml 4.3.2 inside the dist;
 recipe, package-lock (sha512 integrity) and the esbuild package list are in
 `ui/vendor/mermaid/build/`. It contains the third-party packages below (the
 esbuild metafile list `build/bundled.txt`, plus what upstream compiled into the

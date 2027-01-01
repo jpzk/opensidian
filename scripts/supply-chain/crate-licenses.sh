@@ -16,7 +16,9 @@
 #               file (and the license-file), CRLF -> LF, otherwise verbatim
 #   no such file in the archive (some workspaces forget it): the same files of the upstream GitHub
 #               repository at the commit the archive records (.cargo_vcs_info.json), in the crate's
-#               directory, else the repository root; "from" names that commit.
+#               directory, else the repository root; "from" names that commit. Every such file must
+#               have a row (sha256 of its bytes) in crate-licenses-upstream.tsv, else the script stops
+#               and prints the rows to review and add. A recorded file that differs or is gone stops it too.
 #   neither   = rows of crate-licenses-fallback.tsv: another file of the same archive (@FILE), or a
 #               locked crate with the same licence expression; a crate with no text at all fails.
 #
@@ -29,11 +31,12 @@ set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
 lock=${LOCK:-$root/src-tauri/Cargo.lock} out=${OUT:-$root/src-tauri/data/licenses/crates.json}
-fb=$here/crate-licenses-fallback.tsv
+fb=$here/crate-licenses-fallback.tsv up=${UPSTREAM:-$here/crate-licenses-upstream.tsv}
 die() { echo "crate-licenses: $*" >&2; exit 1; }
 all=false
 case ${1:-} in "") ;; --all) all=true ;; *) echo "usage: crate-licenses.sh [--all]" >&2; exit 2 ;; esac
 for c in jq curl tar sha256sum awk; do command -v "$c" >/dev/null || die "missing $c"; done
+[ -f "$up" ] || die "no $up"
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 re='^(licen[sc]e|copying|copyright|unlicense|notice)[^/]*$'
 skip='\.(spdx|rs|toml|json|html)$'
@@ -62,25 +65,44 @@ add() {  # add <file name> <path>: one licence text -> $t/files (tsv) + $t/texts
   id=$(sha256sum "$t/txt" | cut -c1-16)
   cp "$t/txt" "$t/texts/$id"; printf '%s\t%s\n' "$1" "$id" >> "$t/files"
 }
-upstream() {  # upstream <repository url>: licence files at the recorded commit; sets $from
-  local slug sha dir p d
+get() {  # get <path under raw.githubusercontent.com> -> $t/raw + $got (its sha256); 1 = no such file (404)
+  local code
+  code=$(curl -sSL --proto '=https' --retry 3 -m 60 -o "$t/raw" -w '%{http_code}' "https://raw.githubusercontent.com/$1") || die "$1: download failed"
+  [ "$code" != 404 ] || return 1
+  [ "$code" = 200 ] || die "$1: HTTP $code"
+  got=$(sha256sum "$t/raw" | cut -d' ' -f1)
+}
+upstream() {  # upstream <repository url> <archive top dir>: licence files at the recorded commit; sets $from
+  local slug sha dir p d want path at
   slug=$(sed -nE 's#^https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+).*#\1#p' <<<"$1"); slug=${slug%.git}
   [ -n "$slug" ] || return 0
   tar xzOf "$t/c.crate" "$2/.cargo_vcs_info.json" > "$t/vcs" 2>/dev/null || return 0
   sha=$(jq -r '.git.sha1 // ""' "$t/vcs"); dir=$(jq -r '.path_in_vcs // ""' "$t/vcs")
   [[ $sha =~ ^[0-9a-f]{40}$ ]] && [[ $dir != *..* ]] || return 0
   for d in "$dir" ""; do
+    at=$slug/$sha/${d:+$d/}
+    # recorded: exactly the recorded files, each equal to its sha256
+    awk -F'\t' -v a="$at" '!/^#/ && index($2,a)==1 && substr($2,length(a)+1) !~ /\// {print $1 "\t" $2}' "$up" > "$t/rows"
+    while IFS=$'\t' read -r want path; do
+      get "$path" || die "$path: recorded in $(basename "$up"), but gone upstream"
+      [ "$got" = "$want" ] || die "$path: sha256 $got differs from the recorded $want"
+      add "${path##*/}" "$t/raw"
+    done < "$t/rows"
+    # not recorded: look which other files exist, print their hashes, use none of them
+    : > "$t/more"
     for p in LICENSE LICENSE.md LICENSE.txt LICENSE-MIT LICENSE-MIT.md LICENSE-MIT.txt LICENSE-APACHE LICENSE-APACHE.md \
              LICENSE-APACHE.txt LICENSE-APACHE-2.0 LICENSE-ZLIB LICENSE-ZLIB.md LICENSE-ZLIB.txt COPYRIGHT COPYING NOTICE; do
-      if curl -fsSL --proto '=https' --retry 2 -m 60 -o "$t/raw" "https://raw.githubusercontent.com/$slug/$sha/${d:+$d/}$p" 2>/dev/null; then add "$p" "$t/raw"; fi
+      cut -f2 "$t/rows" | grep -xF -- "$at$p" >/dev/null && continue
+      if get "$at$p"; then printf '%s\t%s\n' "$got" "$at$p" >> "$t/more"; fi
     done
+    [ ! -s "$t/more" ] || { cat "$t/more" >> "$t/unrec"; return 0; }
     [ -s "$t/files" ] && { from="https://github.com/$slug/tree/$sha${d:+/$d}"; return 0; }
   done
   return 0
 }
 
 mkdir -p "$t/texts" "$(dirname "$out")"
-: > "$t/new"; n=0
+: > "$t/new"; : > "$t/unrec"; n=0
 while read -r name ver sum; do
   grep -qxF "$name $ver $sum" "$t/have" && continue
   n=$((n+1)); crate "$name" "$ver" "$sum"
@@ -100,6 +122,7 @@ while read -r name ver sum; do
     + { texts: [ $files | split("\n")[] | select(. != "") | split("\t") | { file: .[0], id: .[1] } ] }' >> "$t/new"
   echo "crate-licenses: $name $ver: $lic ($(wc -l < "$t/files") texts)${from:+ from $from}" >&2
 done < "$t/list"
+[ ! -s "$t/unrec" ] || { awk '!s[$0]++' "$t/unrec"; die "the upstream files above have no recorded sha256: review them, then add these rows to $up"; }
 
 : > "$t/newtexts"
 for f in "$t/texts"/*; do [ -f "$f" ] || continue; jq -cn --arg i "$(basename "$f")" --rawfile s "$f" '{($i): $s}' >> "$t/newtexts"; done
