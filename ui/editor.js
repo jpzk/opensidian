@@ -4082,12 +4082,14 @@ Ed.scrollKeep = function (cm) {
        height of the note swung by thousands of px while it was scrolled and the scroller was clamped far up. One plain
        line of our own gives the same answer wherever the view is. */
     dv.measureTextSize = function () {
-      const d = document.createElement("div"); let h = 0, w = 0, t = 0;
-      d.className = "cm-line"; d.style.cssText = "position:absolute;width:99999px;visibility:hidden"; d.textContent = "abc def ghi jkl mno pqr stu";
+      // alone in a box of its own: a theme that styles every n-th .cm-line must not see another n with other lines drawn
+      const o = document.createElement("div"), d = document.createElement("div"); let h = 0, w = 0, t = 0;
+      o.style.cssText = "position:absolute;visibility:hidden";
+      d.className = "cm-line"; d.style.cssText = "width:99999px"; d.textContent = "abc def ghi jkl mno pqr stu"; o.appendChild(d);
       cm.observer.ignore(() => {
-        cm.contentDOM.appendChild(d);
+        cm.contentDOM.appendChild(o);
         const r = document.createRange(); r.selectNodeContents(d); const b = r.getBoundingClientRect();
-        h = d.getBoundingClientRect().height; w = b.width / 27; t = b.height; d.remove();
+        h = d.getBoundingClientRect().height; w = b.width / 27; t = b.height; o.remove();
       });
       return { lineHeight: h, charWidth: w || 7, textHeight: t || h };
     };

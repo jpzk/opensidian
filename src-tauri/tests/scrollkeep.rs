@@ -125,13 +125,13 @@ const BASE_CHECKS: &str = r#"(function () {
   const out = [];
   const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
   let ignored = 0, inside = false; const kids = [];
-  document.createElement = () => ({ style: {}, getBoundingClientRect: () => ({ height: 24 }), remove() { eq("removed unseen by CM6", inside, true); kids.splice(kids.indexOf(this), 1); } });
+  document.createElement = () => ({ style: {}, in: [], appendChild(d) { this.in.push(d); }, getBoundingClientRect: () => ({ height: 24 }), remove() { eq("removed unseen by CM6", inside, true); kids.splice(kids.indexOf(this), 1); } });
   document.createRange = () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 189, height: 17 }) });
   class DV { update() {} measureTextSize() { return { lineHeight: this.first, charWidth: 7, textHeight: 17 }; } }
   class V { measure() { const r = this.docView.measureTextSize(); if (Math.abs(r.lineHeight - this.base) > .3) this.wiped++; this.base = r.lineHeight; this.r = r; } }
   const cm = new V(); cm.scrollDOM = { scrollTop: 0 }; cm.docView = new DV(); cm.base = 24; cm.wiped = 0;
   cm.observer = { ignore(f) { ignored++; inside = true; try { f(); } finally { inside = false; } } };
-  cm.contentDOM = { appendChild(d) { eq("added unseen by CM6", inside, true); eq("a plain line", d.className, "cm-line"); kids.push(d); } };
+  cm.contentDOM = { appendChild(d) { eq("added unseen by CM6", inside, true); eq("one plain line, alone in its box", d.in.map(x => x.className).join() + "/" + d.className, "cm-line/undefined"); kids.push(d); } };
   Ed.scrollKeep(cm);
   for (const h of [24, 21, 24, 32, 21]) { cm.docView.first = h; cm.measure(); }
   eq("height map thrown away", cm.wiped, 0);
