@@ -3705,6 +3705,12 @@ Object.assign(Ed, {
     if (Ed.superStay(e, Ed.isMac(), Ed.superHeld)) { e.preventDefault(); Ed.cmT0 = -1; return; }
     const nav = Ed.navKey(e, Ed.isMac());
     if (nav) { e.preventDefault(); Ed.cmStart(); Ed.navRun(g, nav); return Ed.cmEnd(g); }
+    // #672: the caret on the hidden Properties block (a note just opened): CM6 finds no row below a block taller than the view and
+    // lets the webview scroll instead, past the caret, and the view jumped back to it later. Down = the first line of the text.
+    if (e.key === "ArrowDown" && !mod && !e.altKey && !e.shiftKey) {
+      const f = Ed.focusPos(g) || s.b, top = Ed.navBodyStart(g);
+      if (f.l < top) { e.preventDefault(); Ed.cmStart(); Ed.place(g, top, 0, true, true); return Ed.cmEnd(g); }
+    }
     // fix/097-fixlist: Up/Down (+Shift) leaving / entering a #272 split list row -> Ed.flexMove
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !mod && !e.altKey) {
       const cm = Ed.cm(g), down = e.key === "ArrowDown";
@@ -4074,7 +4080,7 @@ Ed.scrollToLine = function (g, line) {
 Ed.scrollKeep = function (cm) {
   if (!cm || cm._osKeep || typeof cm.measure !== "function") return;
   const sc = cm.scrollDOM, ms = cm.measure;
-  let inM = 0;
+  let inM = 0, anc = null;
   const hook = () => {
     const dv = cm.docView;
     if (!dv || dv._osKeep || typeof dv.update !== "function") return;
@@ -4109,8 +4115,27 @@ Ed.scrollKeep = function (cm) {
       return r;
     };
   };
+  /* #672: CM6 corrects scrollTop when lines above the view turn out taller or shorter than estimated, but at the end of its
+     measure loop only. A pass that finds the new heights AND moves the viewport goes round once more first, and when that round
+     finds nothing new the loop ends before the correction: a table of 6000 px drawn above the view took its place on the
+     screen, the text moved back under a wheel that turned on. So: note the anchor CM6 itself took last (scrollAnchorAt, asked
+     again after each correction) and make up what is left of it. At the very end CM6 keeps to the bottom, that is not touched. */
+  const keepAnchor = run => {
+    for (let i = 0; i < 3; i++) {
+      const vs = cm.viewState; anc = null;
+      if (vs && !vs._osKeep && typeof vs.scrollAnchorAt === "function") {
+        const at = vs.scrollAnchorAt; vs._osKeep = 1;
+        vs.scrollAnchorAt = function () { const b = at.apply(this, arguments); if (inM) anc = { from: b.from, top: b.top }; return b; };
+      }
+      run(i);
+      if (!anc || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return;
+      const k = (vs.lineBlockAt(anc.from).top - anc.top) / (vs.scaleY || 1);
+      if (Math.abs(k) <= 1) return;
+      sc.scrollTop += k;                   // and once more round: the lines there may not be drawn yet
+    }
+  };
   cm._osKeep = hook;   // also called by fReveal: a docView that setState just made is not wrapped until the next measure
-  cm.measure = function () { hook(); inM++; try { return ms.apply(this, arguments); } finally { inM--; } };
+  cm.measure = function () { hook(); inM++; try { keepAnchor(i => i ? ms.call(this, false) : ms.apply(this, arguments)); } finally { inM--; } };
   hook();
 };
 /* the editor scroller OWNS its plain vertical wheel. CM6 virtualises: lines it has
