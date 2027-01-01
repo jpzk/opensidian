@@ -4088,6 +4088,26 @@ Ed.scrollToLine = function (g, line) {
   if (i === 0 && f === 0) { Ed.land(cm, { top: true }); return; }   // line 0 = the top of the note (title in view)
   Ed.land(cm, { l: i, f }, true);
 };
+/* #672: a line higher than the view (a paragraph of many screens). CM6 leaves parts of it empty and guesses their height, so "px from the top of
+   the line" is another text after each redraw; what the reader sees is the letter on top. */
+Ed.letterY = function (cm, pos) {          // screen y of the letter at pos; null = not drawn
+  try {
+    const { node: n, offset: o } = cm.domAtPos(pos, 1); if (n.nodeType !== 3 || o >= n.length) return null;
+    const r = document.createRange(); r.setStart(n, o); r.setEnd(n, o + 1);
+    const q = r.getClientRects()[0]; return q ? q.top : null;
+  } catch (_) { return null; }
+};
+/* the first letter that is really seen in the drawn line el (r = its box, b = the box of the scroller) -> [pos, screen y], null = none or a lower line.
+   The letter found in an empty part stands at its edge, screens away, and moves when the empty part gets another size: 2200 px back under a held thumb */
+Ed.letterOnTop = function (cm, el, r, b) {
+  if (r.height > b.height && r.top < b.top && document.caretRangeFromPoint) for (let d = 12; d < b.height; d += b.height / 4) {
+    const q = document.caretRangeFromPoint(r.left + 8, b.top + d);
+    if (!q || !el.contains(q.startContainer)) return null;
+    let pos = -1, y = null; try { pos = cm.posAtDOM(q.startContainer, q.startOffset); y = Ed.letterY(cm, pos); } catch (_) { y = null; }
+    if (y !== null && Math.abs(y - b.top - d) < 80) return [pos, y];
+  }
+  return null;
+};
 /* #697: CM6's own redraw must not move the scroller. When a scroll brings new lines
    in, CM6's measure loop rebuilds the drawn range (docView.update) and expects the
    scroller where it left it (its anchor correction runs after, against the height
@@ -4160,13 +4180,6 @@ Ed.scrollKeep = function (cm) {
      viewport goes round once more, and when that round finds nothing new the loop ends without it (a table of 6000 px drawn
      above the view took its place on the screen). So the page itself is asked: the drawn line on top of the view has the
      same place on the screen after the measure as before. In a line higher than the view it is the letter on top. */
-  const lineY = pos => {                   // screen y of the letter at pos; null = not drawn
-    try {
-      const { node: n, offset: o } = cm.domAtPos(pos, 1); if (n.nodeType !== 3 || o >= n.length) return null;
-      const r = document.createRange(); r.setStart(n, o); r.setEnd(n, o + 1);
-      const q = r.getClientRects()[0]; return q ? q.top : null;
-    } catch (_) { return null; }
-  };
   /* What is drawn in the editor later (a callout's text, a picture, a diagram) makes the text under it move AFTER the last
      measure, and CM6 hears of it a frame later: one frame was painted 196 px off. So the place of each drawn line in the note is
      kept, and the line that should be on top tells how far it was pushed. */
@@ -4208,19 +4221,11 @@ Ed.scrollKeep = function (cm) {
     const b = sc.getBoundingClientRect(), y = b.top + 1, p = pushed(), late = p ? p[1] : 0; let el = p && p[0], r = el && el.getBoundingClientRect();
     if (!el) for (const k of c.children) { r = k.getBoundingClientRect(); if (r.height && r.bottom > y) { el = k; break; } }
     if (!el || el.classList.contains("cm-gap")) return null;
-    let pos = -1, y0 = null, p0 = -1;
+    let p0 = -1;
     try { p0 = cm.posAtDOM(el, 0); } catch (_) { return null; }
-    /* a line higher than the view: the first letter that is really seen. CM6 leaves parts of such a line empty; the letter found in an
-       empty part stands at its edge, screens away, and moves when the empty part gets another size: 2200 px back under a held thumb */
-    if (r.height > b.height && r.top < b.top && document.caretRangeFromPoint) for (let d = 12; d < b.height; d += b.height / 4) {
-      const q = document.caretRangeFromPoint(r.left + 8, b.top + d);
-      if (!q || !el.contains(q.startContainer)) break;
-      try { pos = cm.posAtDOM(q.startContainer, q.startOffset); y0 = lineY(pos); } catch (_) { y0 = null; }
-      if (y0 !== null && Math.abs(y0 - b.top - d) < 80) break;
-      y0 = null;
-    }
+    const seen = Ed.letterOnTop(cm, el, r, b);   // a line higher than the view: the letter
     return () => {
-      if (y0 !== null) { const q = lineY(pos); if (q !== null) return q - y0 + late; }
+      if (seen) { const q = Ed.letterY(cm, seen[0]); if (q !== null) return q - seen[1] + late; }
       let e = el;
       // no longer drawn (the view moved on in the same measure): domAtPos answers with the LAST line of the note, 42000 px away. Ask the height map
       if (!e.isConnected) { const w = cm.viewState.viewport; if (!w || p0 < w.from || p0 > w.to) return null;
