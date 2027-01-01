@@ -15,6 +15,7 @@ struct T {
 impl Drop for T {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+        let _ = fs::remove_dir_all(self.root.with_extension("data"));
     }
 }
 
@@ -22,11 +23,25 @@ const NOTE: &str = "The trail is closed in winter. The hut opens in May and slee
 
 impl T {
     fn new(tag: &str) -> T {
+        T::start(tag, false)
+    }
+
+    /// File recovery has to be known before the first tick: that one decides if it is on.
+    fn with_recovery(tag: &str) -> T {
+        T::start(tag, true)
+    }
+
+    fn start(tag: &str, recovery: bool) -> T {
         let root = std::env::temp_dir().join(format!("opensidian-comments-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("trips")).unwrap();
         fs::write(root.join("trips/hut.md"), NOTE).unwrap();
         fs::write(root.join("Other.md"), "other\n").unwrap();
+        let data = root.with_extension("data");
+        let _ = fs::remove_dir_all(&data);
+        if recovery {
+            hist_test_vault(&root, &data);
+        }
         let v = Arc::new(Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) });
         bind_vault(&v, &root).unwrap();
         let mut t = T { root, v, prev: None };
@@ -209,10 +224,7 @@ fn comments_saving_a_note_does_not_resolve_and_writes_no_comment_file() {
 #[test]
 fn comments_commands_round_leaves_the_note_and_the_watcher_alone() {
     use opensidian_lib::comments::api::Place;
-    let mut t = T::new("cmds");
-    let data = t.root.with_extension("data");
-    let _ = fs::remove_dir_all(&data);
-    hist_test_vault(&t.root, &data);
+    let mut t = T::with_recovery("cmds");
     let hut = t.root.join("trips/hut.md");
     let (bytes, time) = (fs::read(&hut).unwrap(), fs::metadata(&hut).unwrap().modified().unwrap());
     let user = |v: &Vault, text: &str, place: Place<'_>| commentcmd::as_user(v, |c| c.add("trips/hut", None, place, text));
@@ -238,7 +250,6 @@ fn comments_commands_round_leaves_the_note_and_the_watcher_alone() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!((fs::read(&hut).unwrap(), fs::metadata(&hut).unwrap().modified().unwrap()), (bytes, time));
-    let _ = fs::remove_dir_all(&data);
 }
 
 /// Criterion 4 through the commands: commenting keeps the version it stands on, "History
@@ -246,10 +257,7 @@ fn comments_commands_round_leaves_the_note_and_the_watcher_alone() {
 #[test]
 fn comments_commands_keep_the_base_version_until_resolved() {
     use opensidian_lib::comments::{api::Place, pins};
-    let t = T::new("pins");
-    let data = t.root.with_extension("data");
-    let _ = fs::remove_dir_all(&data);
-    hist_test_vault(&t.root, &data);
+    let t = T::with_recovery("pins");
     let sel = Place::Selection { from: 31, to: 51, text: "The hut opens in May" };
     let w = commentcmd::as_user(&t.v, |c| c.add("trips/hut", None, sel, "?")).unwrap();
     // the passage is written anew: only the kept version still tells where it was
@@ -264,5 +272,4 @@ fn comments_commands_keep_the_base_version_until_resolved() {
     assert_eq!(prune_and_look().as_deref(), Some(NOTE.as_bytes()));
     commentcmd::as_user(&t.v, |c| c.set_resolved(&w.id, true)).unwrap();
     assert_eq!(prune_and_look(), None, "not released after resolve");
-    let _ = fs::remove_dir_all(&data);
 }
