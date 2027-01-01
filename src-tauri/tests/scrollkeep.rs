@@ -458,8 +458,8 @@ const EDGE_CHECKS: &str = r#"(function () {
     const el = c => c && { classList: { contains: x => c.split(" ").includes(x) } }, sel = { anchor: o.anchor || o.head, head: o.head }, did = [];
     const row = { previousElementSibling: el(o.up), nextElementSibling: el(o.down) };
     row.closest = () => row; row.nodeType = 1; const C = { childNodes: [null, row] };
-    const S = { focusNode: {}, focusOffset: 0, modify(a, d, g) { did.push(a + "-" + d + "-" + g); this.at = o.web; } };
-    const cm = { state: { selection: { main: sel, ranges: Array(o.n || 1).fill(sel) }, doc: { lineAt: () => ({ number: 5, from: 200, to: 300 }) } }, root: { getSelection: () => S }, contentDOM: C, domAtPos: () => o.start ? { node: C, offset: 1 } : { node: { nodeType: 3, parentElement: row }, offset: 4 },
+    const S = { focusNode: o.inside ? { nodeType: 1, closest: () => null } : { nodeType: 3, parentElement: row }, focusOffset: 0, modify(a, d, g) { did.push(a + "-" + d + "-" + g); this.at = o.web; } };
+    const cm = { state: { selection: { main: sel, ranges: Array(o.n || 1).fill(sel) }, doc: { lineAt: p => ({ number: p < 200 ? (p < 100 ? 1 : 4) : p > 300 ? 6 : 5, from: 200, to: 300 }) } }, root: { getSelection: () => S }, contentDOM: C, domAtPos: () => o.start ? { node: C, offset: 1 } : { node: { nodeType: 3, parentElement: row }, offset: 4 },
       posAtDOM: () => S.at, moveByChar: (s, fwd) => ({ head: s.head + (fwd ? o.skip || 1 : -(o.skip || 1)) }), dispatch: t => did.push((t.selection.anchor === undefined ? "" : t.selection.anchor + "-") + t.selection.head + (t.scrollIntoView ? " shown" : "")) };
     return Ed.edgeMove(cm, !o.back, !!o.shift) + " " + did.join(" ");
   };
@@ -472,6 +472,8 @@ const EDGE_CHECKS: &str = r#"(function () {
   eq("a block no caret may enter is skipped", run({ head: 300, down: "cm-embed-block", web: 300, skip: 40 }), "true move-forward-line 340 shown");
   eq("the end of the note", run({ head: 300, down: "cm-embed-block", web: 300, skip: 0.1 }).split(" ")[0], "true");
   eq("a block above, the caret stays", run({ head: 210, up: "cm-embed-block", web: 210, back: true }), "true move-backward-line 199 shown");
+  eq("the webview went into the block: a step", run({ head: 290, down: "cm-embed-block", web: 302, inside: true }), "true move-forward-line 301 shown");
+  eq("the webview went to the top of the note: a step", run({ head: 200, up: "cm-embed-block", web: 0, back: true, start: true }), "true move-backward-line 199 shown");
   eq("text above, a block below, Up", run({ head: 210, up: "cm-line", down: "cm-embed-block", web: 150, back: true }), "false ");
   eq("Shift keeps the other end", run({ head: 290, anchor: 250, down: "cm-embed-block", web: 290, shift: true }), "true extend-forward-line 250-301 shown");
   eq("more than one caret: not ours", run({ head: 290, down: "cm-embed-block", web: 290, n: 2 }), "false ");
@@ -489,4 +491,46 @@ fn an_arrow_key_next_to_a_block_moves_the_caret() {
     assert_eq!(r, "OK", "Ed.edgeMove");
     let ed = ui("editor.js");
     assert!(ed.contains("if (cm && Ed.edgeMove(cm, down, e.shiftKey)) { e.preventDefault(); return; }"), "Ed.onKey uses it");
+}
+
+/// #672: a part that gets its content after it is drawn has the height it had before from the start; a caret in hidden text has a place.
+const LATE_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  const pane = w => ({ contentDOM: { getBoundingClientRect: () => ({ width: w }) }, viewState: { contentDOMWidth: w } });
+  const el = h => ({ style: {}, offsetHeight: h, isConnected: true });
+  let seen = null, later = null; ResizeObserver = class { constructor(f) { seen = f; } observe() {} }; setTimeout = f => { later = f; };
+  const cm = pane(600), a = el(0);
+  Ed.late(a, "k", cm, 1); eq("never seen: as it comes", a.style.minHeight, undefined);
+  seen([{ target: a }]); eq("0 px is no height", Ed.lateH("k", cm), 0);
+  a.offsetHeight = 260; seen([{ target: a }]); eq("the height is kept", Ed.lateH("k", cm), 260);
+  eq("another width: not known", Ed.lateH("k", pane(300)), 0);
+  const b = el(0); Ed.late(b, "k", cm, 1); eq("made anew: the same height at once", b.style.minHeight, "260px");
+  seen([{ target: b }]); later(); eq("let go later", b.style.minHeight, "");
+  let done = null; const c = el(0); Ed.late(c, "k", cm, f => { done = f; }); eq("held until it is filled", c.style.minHeight, "260px");
+  done(); eq("filled", c.style.minHeight, "");
+  const d = el(0); Ed.late(d, "new", cm, () => {}, 90); eq("first time: the estimate", d.style.minHeight, "90px");
+  const e = el(30); Ed.late(e, "k", cm, 0); eq("content is in: nothing held", e.style.minHeight, undefined);
+  for (let i = 0; i < 500; i++) Ed.capSet(Ed._lateH, "x" + i, [1, 1]); eq("bounded", Ed._lateH.size, 400);
+
+  // text that is not shown: the next letter that is
+  const Z = { left: 0, right: 0, top: 0, bottom: 0 }, q = t => ({ left: 5, right: 5, top: t, bottom: t + 20 });
+  const dv = { update() {}, coordsAt: p => p > 20 && p < 40 ? Z : p >= 100 ? Z : q(p) };
+  const v = { scrollDOM: { scrollTop: 0 }, docView: dv, state: { doc: { lineAt: p => p < 100 ? { from: 0, to: 60 } : { from: 100, to: 120 } } }, measure() {} };
+  Ed.scrollKeep(v);
+  eq("seen: as it is", dv.coordsAt(10, 1).top, 10); eq("hidden: the letter behind", dv.coordsAt(35, 1).top, 40); eq("hidden: the letter before", dv.coordsAt(23, 1).top, 20);
+  eq("a whole line hidden", dv.coordsAt(110, 1), Z);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn late_parts_keep_their_height_and_hidden_text_has_a_place() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false; var ResizeObserver, setTimeout;");
+    ctx.evaluate(&ui("editor.js"));
+    if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(LATE_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "late parts");
 }

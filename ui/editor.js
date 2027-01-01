@@ -2845,10 +2845,13 @@ Ed.edgeMove = function (cm, down, extend) {
   if (!by || by.classList.contains("cm-line")) return false;
   const S = cm.root.getSelection(); if (!S || !S.modify || !S.focusNode) return false;
   S.modify(extend ? "extend" : "move", down ? "forward" : "backward", "line");
-  let at = sel.head; try { at = cm.posAtDOM(S.focusNode, S.focusOffset); } catch (_) {}
-  if (at !== sel.head) return true;                    // moved: CM6 reads the selection of the page, as after the key itself
-  const to = cm.moveByChar(CMs.EditorSelection.cursor(down ? ln.to : ln.from), down).head;
-  if (down ? to > sel.head : to < sel.head)
+  const to = cm.moveByChar(CMs.EditorSelection.cursor(down ? ln.to : ln.from), down).head, no = p => st.doc.lineAt(p).number;
+  let at = sel.head, f = S.focusNode; try { at = cm.posAtDOM(f, S.focusOffset); } catch (_) {}
+  f = f && f.nodeType !== 1 ? f.parentElement : f;
+  // moved into text of this line or next to the block: CM6 reads the selection of the page, as after the key itself. A place INSIDE the
+  // block is none CM6 takes, and from a line start Up was seen going to the very top of the note
+  if (at !== sel.head && f && f.closest(".cm-line") && (no(at) === ln.number || Math.abs(no(at) - no(to)) <= 2)) return true;
+  if (at !== sel.head || (down ? to > sel.head : to < sel.head))
     cm.dispatch({ selection: extend ? CMs.EditorSelection.range(sel.anchor, to) : CMs.EditorSelection.cursor(to), scrollIntoView: true, userEvent: "select" });
   return true;
 };
@@ -4129,6 +4132,19 @@ Ed.scrollKeep = function (cm) {
       if (h && or && or.lineWrapping && Math.abs(Math.max(5, cm.contentDOM.getBoundingClientRect().width / (w || 7)) - or.lineLength) > 1) or.lineHeight = 0;
       return { lineHeight: h, charWidth: w || 7, textHeight: t || h };
     };
+    /* #672: a page key can put the caret into text live preview does not show (the address of a link). That has no box, CM6 got the rectangle
+       0/0/0/0 for it and scrolled the corner of the WINDOW to the caret's old height: PageDown took the view 130 px up. The next letter that
+       is seen answers for it, else the line. */
+    const co = dv.coordsAt;
+    if (typeof co === "function") dv.coordsAt = function (pos, side) {
+      const none = q => !q || !(q.top || q.bottom || q.left || q.right), r = co.apply(this, arguments);
+      if (!r || !none(r)) return r;
+      const ln = cm.state.doc.lineAt(pos);
+      for (let d = 1; d <= 300 && (pos - d >= ln.from || pos + d <= ln.to); d++) for (const p of [pos + d, pos - d]) {
+        const q = p >= ln.from && p <= ln.to ? co.call(this, p, p > pos ? 1 : -1) : null; if (!none(q)) return q;
+      }
+      return r;
+    };
     dv.update = function () {
       if (!inM) return up.apply(this, arguments);
       const st = sc.scrollTop;
@@ -4515,6 +4531,7 @@ Ed.lpExt = function (v, G) {
         im.addEventListener("load", m, { once: true });
         im.addEventListener("error", m, { once: true });
       }
+      for (const im of ims) Ed.late(im, "img\n" + im.getAttribute("src"), view, im.complete ? 0 : done => { im.addEventListener("load", done, { once: true }); im.addEventListener("error", done, { once: true }); });
       const cb = c.matches && c.matches("input.tbox") ? c : (c.querySelector ? c.querySelector("input.tbox") : null);
       if (cb) Ed.taskBox(cb);
       return c;
@@ -4910,6 +4927,7 @@ Ed.cbField = function (v, G, bust) {
   class CB extends WidgetType {
     constructor(lang, src, path, gen, nth) { super(); this.lang = lang; this.src = src; this.path = path; this.gen = gen; this.nth = nth; }
     eq(o) { return o.lang === this.lang && o.src === this.src && o.path === this.path && o.gen === this.gen && o.nth === this.nth; }
+    get estimatedHeight() { return Ed.lateH(this.lang + "\n" + this.src, v.cm) || -1; }
     toDOM(view) {
       const w = Ed.el("div", "cm-preview-code-block cm-embed-block markdown-rendered cm-lang-" + this.lang);
       // goal bases-p5 BASES-UI-32/33, FMT-43: a ```base fence = a live base (bases.js embeds); its edits write back
@@ -4923,7 +4941,7 @@ Ed.cbField = function (v, G, bust) {
       }
       // #187: the app's own mermaid renderer (ui/mermaid.js) when no plugin processes the language:
       // the stock shape is div.cm-preview-code-block > div.mermaid-wrapper (guard or diagram)
-      if (Ed.cbOwn(this.lang)) { try { w.appendChild(Merm.block(this.src)); } catch (e) { console.error("[mermaid]", e); } return w; }
+      if (Ed.cbOwn(this.lang)) { try { w.appendChild(Merm.block(this.src)); } catch (e) { console.error("[mermaid]", e); } return Ed.late(w, this.lang + "\n" + this.src, view, 1); }
       const el = Ed.el("div", "block-language-" + this.lang);
       w.appendChild(el);
       // the widget ignores editor events (ignoreEvent): its wiki links follow here (dataview file links)
@@ -4933,7 +4951,7 @@ Ed.cbField = function (v, G, bust) {
       });
       const h = Ed.cbHook;
       if (h) try { w._cbOff = h.render(this.lang, this.src, el, this.path); } catch (e) { console.error("[plugin] code block " + this.lang + ":", e); }
-      return w;
+      return Ed.late(w, this.lang + "\n" + this.src, view, 1);
     }
     destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }
     ignoreEvent() { return true; }
@@ -5048,7 +5066,7 @@ Ed.coField = function (v, G, bust) {
   class CO extends WidgetType {
     constructor(src, gen) { super(); this.src = src; this.gen = gen; }
     eq(o) { return o.src === this.src && o.gen === this.gen; }
-    get estimatedHeight() { return Ed.coEst(this.src, v); }
+    get estimatedHeight() { return Ed.lateH("co\n" + this.src, v.cm) || Ed.coEst(this.src, v); }
     toDOM(view) {
       const w = Ed.el("div", "cm-embed-block markdown-rendered cm-callout");
       const src = this.src;
@@ -5060,11 +5078,14 @@ Ed.coField = function (v, G, bust) {
         if (e.defaultPrevented || (e.target.closest && (e.target.closest(".callout-title") || e.target.closest("a")))) return;
         try { const p = view.posAtDOM(w, 0); view.dispatch({ selection: { anchor: p } }); view.focus(); } catch (_) {}
       });
-      if (typeof inv === "function") inv("render", { content: src }).then(html => {
-        w.innerHTML = html;
-        view.requestMeasure();
-      }).catch(e => console.error("callout render:", e));
-      return w;
+      // #672: drawn before = the same html at once; the first time the box has about its height until the text comes
+      const key = this.gen + "\n" + src, was = Ed._coHtml.get(key);
+      if (was !== undefined) { w.innerHTML = was; return Ed.late(w, "co\n" + src, view, 0); }
+      if (typeof inv !== "function") return w;
+      return Ed.late(w, "co\n" + src, view, done => inv("render", { content: src }).then(html => {
+        w.innerHTML = html; Ed.capSet(Ed._coHtml, key, html);
+        done(); view.requestMeasure();
+      }).catch(e => { done(); console.error("callout render:", e); }), this.estimatedHeight);
     }
     ignoreEvent() { return true; }
   }
@@ -5201,6 +5222,28 @@ Ed.tblBlocks = function (doc) {
   }
   Ed._tbDoc = doc; Ed._tbOut = out;
   return out;
+};
+/* #672: a part that gets its content AFTER it is drawn (a callout's text, a picture, a diagram, a plugin's block) is made anew
+   each time it comes back into view: 0 px high, then its real height. Beside the view that is a jump of the text and of the
+   note's height each time, 2600 px to and fro in a narrow pane with the thumb held. So the height it had last in a pane of this
+   width is kept, and the new part has it from the start, until its content is in.
+   Ed.late(el, key, view, wait, est): wait = 0 the content is in; a function(done); else 2.5 s. -> el */
+Ed._lateH = new Map(); Ed._coHtml = new Map();
+Ed.capSet = (m, k, x) => { m.delete(k); m.set(k, x); if (m.size > 400) m.delete(m.keys().next().value); };
+// the width as CM6 measured it last: no layout is asked for while the editor is being built
+Ed.lateH = (key, cm) => { const e = Ed._lateH.get(key), vs = cm && cm.viewState; return e && vs && Math.abs(e[1] - vs.contentDOMWidth) <= 1 ? e[0] : 0; };
+Ed.late = function (el, key, cm, wait, est) {
+  const h = Ed.lateH(key, cm) || est || 0;
+  let held = !!wait && h > 0;
+  const done = () => { if (held) { held = false; el.style.minHeight = el.style.boxSizing = ""; } };
+  if (held) { el.style.boxSizing = "border-box"; el.style.minHeight = h + "px"; }
+  if (typeof wait === "function") wait(done); else if (held) setTimeout(done, 2500);
+  if (typeof ResizeObserver === "function") {
+    Ed._lateRO = Ed._lateRO || new ResizeObserver(es => { for (const e of es) { const f = e.target._osLate; if (f) f(); } });
+    el._osLate = () => { const n = el.offsetHeight, w = cm && cm.contentDOM ? cm.contentDOM.getBoundingClientRect().width : 0; if (n > 0 && w > 0 && !held && el.isConnected) Ed.capSet(Ed._lateH, key, [n, w]); };
+    Ed._lateRO.observe(el);
+  }
+  return el;
 };
 /* #672: a block CM6 has not drawn yet counts with its widget's estimatedHeight, without one as ONE text line. A table of
    4000 px in a narrow pane counted as 36 px: the note grew by a fifth when it was drawn, the scroll bar thumb ran away from the
