@@ -15,9 +15,9 @@
 @media print { .cmt-mark, .cmt-block, .cmt-block.cm-table-widget table { background: none; box-shadow: none } }
 
 /* FLAT: no border and no line in the list. A thread is a filled block. Many themes give two of their surfaces one colour, so the
-   fill is the sidebar's own colour with some of the text colour in it; the active thread has the colour of the page. How much of the
-   text colour (--cmt-ink) is 9 %, or what tones() finds when the fill would be too near to the sidebar or to the page. */
-#rpane-cmt { overflow: hidden; --cmt-ink: 9%; --cmt-ink-hover: 13%; --cmt-fill: color-mix(in srgb, var(--text-normal) var(--cmt-ink), transparent); --cmt-fill-hover: color-mix(in srgb, var(--text-normal) var(--cmt-ink-hover), transparent); --cmt-press: color-mix(in srgb, var(--text-normal) 11%, transparent) }
+   fill is the sidebar's own colour with some of the text colour in it; the active thread has the colour of the page. tones() measures the
+   theme and sets how much (--cmt-ink) of what (--cmt-tone): in dark themes black, so that the active block is the brightest there too. */
+#rpane-cmt { overflow: hidden; --cmt-tone: var(--text-normal); --cmt-ink: 9%; --cmt-ink-hover: 13%; --cmt-fill: color-mix(in srgb, var(--cmt-tone) var(--cmt-ink), transparent); --cmt-fill-hover: color-mix(in srgb, var(--cmt-tone) var(--cmt-ink-hover), transparent); --cmt-press: color-mix(in srgb, var(--text-normal) 11%, transparent) }
 #rpane-cmt button { border: 0; box-shadow: none; height: auto; font: inherit; font-size: 12px; line-height: 1.4; cursor: pointer; color: var(--text-normal); background: none; border-radius: var(--button-radius, 5px) }
 #rpane-cmt button:disabled { cursor: default }
 #rpane-cmt .cmt-ic { display: flex }

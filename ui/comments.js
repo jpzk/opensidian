@@ -792,7 +792,16 @@ const CMT = (() => {
      Themes choose any accent, in some it is their orange. So the colour of the agent is the first colour of the theme that is clearly
      not the accent, and the letter on each avatar is the first text colour of the theme that can be read on it (4.5:1), black or white if
      none can. Measured once per theme, and only when there is something to paint. */
-  const col = s => { const m = (s || "").match(/^(rgba?|color)\((?:srgb )?([^)]*)\)/); if (!m) return [0, 0, 0, 0]; const v = m[2].split(/[\s,/]+/).filter(Boolean).map(Number), k = m[1] === "color" ? 255 : 1; return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1]; };
+  // any other notation (a theme may say oklch(from …), which computes to oklch()) is painted on one pixel and read back
+  let px = null; const seen = new Map();
+  const painted = s => {
+    if (!s || s === "transparent") return [0, 0, 0, 0];
+    if (seen.has(s)) return seen.get(s);
+    if (!px) { const c = document.createElement("canvas"); c.width = c.height = 1; px = c.getContext("2d", { willReadFrequently: true }); }
+    px.clearRect(0, 0, 1, 1); px.fillStyle = "rgba(0, 0, 0, 0)"; px.fillStyle = s; px.fillRect(0, 0, 1, 1);
+    const d = px.getImageData(0, 0, 1, 1).data, r = [d[0], d[1], d[2], d[3] / 255]; if (seen.size > 200) seen.clear(); seen.set(s, r); return r;
+  };
+  const col = s => { const m = (s || "").match(/^(rgba?|color)\((?:srgb )?([^)]*)\)/); if (!m) return painted(s); const v = m[2].split(/[\s,/]+/).filter(Boolean).map(Number), k = m[1] === "color" ? 255 : 1; return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1]; };
   const over = (c, b) => [0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3])), lin = c => c.slice(0, 3).map(x => (x /= 255) <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
   const lum = c => { const f = lin(c); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; }, ct = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
   const lab = c => { const [r, g, b] = lin(c), q = (x, y, z) => Math.cbrt(x * r + y * g + z * b), l = q(.4122, .5363, .0815), m = q(.2119, .6807, .1074), s = q(.0883, .2817, .6300);
@@ -805,15 +814,21 @@ const CMT = (() => {
     const P = pane(), cs = getComputedStyle(P), e = document.createElement("span"); e.style.transition = "none"; P.append(e);
     const val = x => { const v = x.startsWith("--") ? cs.getPropertyValue(x).trim() && "var(" + x + ")" : x; if (!v) return null; e.style.color = v; return col(getComputedStyle(e).color); };
     const bg = over(val("--background-primary") || [255, 255, 255, 1], [255, 255, 255]), solid = x => { const c = val(x); return c && over(c, bg); };
-    const acc = solid("--interactive-accent") || bg, hues = ["orange", "cyan", "green", "pink", "purple", "blue", "yellow", "red"].map(x => "--color-" + x).concat("--text-warning", "--text-muted").map(x => [x, solid(x)]).filter(x => x[1]);
+    const acc = solid("--interactive-accent") || bg, clr = ["orange", "cyan", "green", "pink", "purple", "blue", "yellow", "red"].map(x => "--color-" + x).filter(val), name = x => x.startsWith("--") ? "var(" + x + ")" : x;
+    // a muted theme may have no colour far enough from its accent: then the same colours nearer to the text colour, then the text colours
+    const hues = [...clr, ...clr.map(x => "color-mix(in srgb, var(" + x + ") 55%, var(--text-normal))"), "--text-warning", "--text-muted", "--text-normal"].map(x => [x, solid(x)]).filter(x => x[1]);
     const ag = hues.find(x => apart(x[1], acc) >= .16 && ct(x[1], bg) >= 1.8) || hues.sort((a, b) => apart(b[1], acc) - apart(a[1], acc))[0];
     const ink = (on, L) => { const f = L.find(x => { const c = solid(x); return c && ct(c, on) >= 4.5; }); return f ? "var(" + f + ")" : ct([0, 0, 0], on) > ct([255, 255, 255], on) ? "black" : "white"; };
-    // the fill of the blocks: 9 % of the text colour, as long as it can be told from the sidebar and from the page (the active block), else the nearest share that can
+    // The fill of the blocks. The active one has the colour of the page and has to stand out, so the others go the other way from the
+    // sidebar: with a page lighter than the sidebar they are darker than it, in dark themes too. 9 % of the text colour does that in light
+    // themes; in dark ones it is a share of black, unless the sidebar is almost black itself.
     const up = []; for (let p = P; p; p = p.parentElement) up.unshift(col(getComputedStyle(p).backgroundColor));
     const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), txt = val("--text-normal") || [0, 0, 0, 1], page = over(val("--background-primary") || [0, 0, 0, 0], side);
-    const told = k => { const f = over([txt[0], txt[1], txt[2], txt[3] * k / 100], side); return Math.min(ct(f, side), ct(f, page)); }, shares = [9, 10, 8, 11, 7, 12, 13, 14, 15, 16, 17, 18];
-    const share = shares.find(k => told(k) >= 1.1) || shares.sort((a, b) => told(b) - told(a))[0];
-    const T = ["--background-primary", "--text-normal", "--text-on-accent"], css = "#rpane-cmt { --cmt-ink: " + share + "%; --cmt-ink-hover: " + (share + 4) + "% } " + (ag ? ".cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: var(" + ag[0] + "); --cmt-ink-agent: " + ink(ag[1], T) + "; --cmt-ink-you: " + ink(acc, ["--text-on-accent", ...T]) + "; --cmt-ink-other: " + ink(solid(OTHER), T) + " }" : "");
+    const told = (t, k) => { const f = over([t[0], t[1], t[2], t[3] * k / 100], side); return Math.min(ct(f, side), ct(f, page) / 1.05); };
+    const pick = (t, shares) => shares.find(k => told(t, k) >= 1.1) || shares.sort((a, b) => told(t, b) - told(t, a))[0];
+    const deep = lum(txt) > lum(side) && lum(page) >= lum(side) ? pick([0, 0, 0, 1], [25, 30, 35, 40, 45, 50, 55, 60]) : 0, dark = deep && told([0, 0, 0, 1], deep) >= 1.09;
+    const share = dark ? deep : pick(txt, [9, 10, 8, 11, 7, 12, 13, 14, 15, 16, 17, 18]);
+    const T = ["--background-primary", "--text-normal", "--text-on-accent"], css = "#rpane-cmt { --cmt-ink: " + share + "%; --cmt-ink-hover: " + (share + (dark ? 12 : 4)) + "%; --cmt-tone: " + (dark ? "black" : "var(--text-normal)") + " } " + (ag ? ".cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: " + name(ag[0]) + "; --cmt-ink-agent: " + ink(ag[1], T) + "; --cmt-ink-you: " + ink(acc, ["--text-on-accent", ...T]) + "; --cmt-ink-other: " + ink(solid(OTHER), T) + " }" : "");
     e.remove();
     try { if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; } if (sheet._css !== css) { sheet.replaceSync(css); sheet._css = css; } } catch (_) {}     // the colours of comments.css stay
   }
@@ -884,7 +899,8 @@ const CMT = (() => {
   }
   const any = () => notes.size > 0;
 
-  /* How the flat blocks are painted: [cmtfl:<fill of a block|sidebar>,<active block|other blocks>,<lines drawn in the list>,<px between blocks>]
+  /* How the flat blocks are painted: [cmtfl:<fill of a block|sidebar>,<active block|other blocks>,<lines drawn in the list>,<px between blocks>,<1: the active block and the others lie on
+     different sides of the sidebar, so it is the one that stands out>]
      (contrast as in WCAG, the weakest of all blocks; 0 = there is no such pair). A line = a border, outline or shadow of anything but the
      focused element and the Markdown of a message. */
   /*#census-fn*/
@@ -892,8 +908,8 @@ const CMT = (() => {
     const L = P.querySelector(".cmt-list"), up = []; for (let e = L; e; e = e.parentElement) up.unshift(col(getComputedStyle(e).backgroundColor));
     const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), all = [...P.querySelectorAll(".cmt-card")], fill = c => over(col(getComputedStyle(c).backgroundColor), side);
     const act1 = all.find(c => c.classList.contains("is-active")), rest = all.filter(c => c !== act1);
-    let f1 = 99, f2 = 99, gap = 999, lines = 0;
-    for (const c of rest) { f1 = Math.min(f1, ct(fill(c), side)); if (act1) f2 = Math.min(f2, ct(fill(act1), fill(c))); }
+    let f1 = 99, f2 = 99, gap = 999, lines = 0, opp = act1 && rest.length ? 1 : 0; const sl = lum(side);
+    for (const c of rest) { f1 = Math.min(f1, ct(fill(c), side)); if (act1) { f2 = Math.min(f2, ct(fill(act1), fill(c))); if ((lum(fill(act1)) - sl) * (lum(fill(c)) - sl) > 0) opp = 0; } }
     for (let i = 1; i < all.length; i++) gap = Math.min(gap, all[i].getBoundingClientRect().top - all[i - 1].getBoundingClientRect().bottom);
     for (const e of L ? [L, ...L.querySelectorAll("*")] : []) {
       if (e === document.activeElement || e.closest(".cmt-text")) continue;
@@ -905,7 +921,7 @@ const CMT = (() => {
     for (const a of avs("")) ink = Math.min(ink, ct(over(col(getComputedStyle(a).color), face(a)), face(a)));
     const ay = avs(".is-you")[0], aa = avs(".is-agent")[0]; if (ay && aa) far = Math.round(apart(face(ay), face(aa)) * 100);
     const f = (x, no) => x === no ? 0 : Math.round(x * 100) / 100;
-    return " [cmtfl:" + [f(f1, 99), f(f2, 99), lines, f(gap, 999)].join(",") + "] [cmtav:" + f(ink, 99) + "," + far + "]";
+    return " [cmtfl:" + [f(f1, 99), f(f2, 99), lines, f(gap, 999), opp].join(",") + "] [cmtav:" + f(ink, 99) + "," + far + "]";
   }
   /*#census-fn*/
   function tok() {
