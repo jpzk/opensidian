@@ -173,30 +173,26 @@ fn follow_treats_a_crlf_note_as_clean_and_never_saves_it_back_as_lf() {
 }
 
 /// #672: a fresh state is drawn from its top. A note that another process writes while the user has scrolled down keeps the
-/// line that is on top, also when text was put in above it; in a line higher than the view the letter on top. A note at its top stays there.
+/// line that is on top, also when text was put in above it; a note at its top stays at the top.
 #[test]
 fn an_external_write_keeps_the_scroll_position() {
     let c = ctx();
     let out = js(&c, r##"(function(){
         globalThis.Ed = {};
-        const mkDoc = t => ({ toString: () => t, line: n => { let p = 0; for (let i = 1; i < n; i++) p = t.indexOf("\n", p) + 1; return { from: p, number: n }; }, lineAt: p => ({ number: t.slice(0, p).split("\n").length }) });
+        const mkDoc = t => ({ toString: () => t, line: n => { let p = 0; for (let i = 1; i < n; i++) p = t.indexOf("\n", p) + 1; return { from: p }; } });
         CMs.EditorState = { create: s => ({ doc: mkDoc(s.doc), selection: s.selection }) };
         // 20 px a line, the scroller's top edge at line `top`; setState drops to 0, as CM6 does
-        // `off`: line `top` is higher than the view and CM6 draws the letter on top `off` px lower in the fresh state than it was
-        const run = (old, now, top, off) => {
+        const run = (old, now, top) => {
             const cm = { st: top * 20 - (top ? 5 : 0), measured: 0, state: { doc: mkDoc(old), selection: { map: () => "sel" }, changes: () => 0 },
                 setState(s) { cm.state = s; cm.st = 0; }, measure() { cm.measured++; },
                 dispatch(tr) { cm.st = cm.state.doc.toString().slice(0, tr.effects.pos).split("\n").length * 20 - 20 - tr.effects.ym; } };
-            cm.scrollDOM = { getBoundingClientRect: () => ({ top: 0, bottom: 300, height: 300 }), get scrollTop() { return cm.st; }, set scrollTop(v) { cm.st = v; } };
-            cm.contentDOM = { children: off ? [{ classList: { contains: () => true }, getBoundingClientRect: () => ({ top: -900, bottom: 900, height: 1800 }) }] : [] };
-            const s0 = cm.st, l0 = cm.state.doc.line(top + 1).from; Ed.letterOnTop = () => [l0, 12]; Ed.letterY = (_, p) => p === cm.state.doc.toString().indexOf("e") ? s0 + 12 + off - cm.st : null;
             Ed.scOff = () => 0; Ed.hfRestore = () => {}; Ed.snapFx = (_, pos, ym) => ({ pos, ym });
             Ed.snapOf = () => cm.st <= 0 ? { l: 0, c: 0, top: true } : { l: top, c: top * 20 - cm.st };
             const r = EdSync.fresh({ cm, _ext: [] }, now);
             return [r, cm.st, cm.measured].join("/");
         };
         const t = "a\nb\nc\nd\ne\nf";
-        return [run(t, t + "\nappended", 4), run(t, "new\nnew\n" + t, 4), run(t, "b\nc\nd\ne\nf", 4), run(t, t + "\nappended", 0), run(t, t, 4), run(t, t + "\nappended", 4, 30), run(t, t + "\nappended", 4, -40)].join(" ");
+        return [run(t, t + "\nappended", 4), run(t, "new\nnew\n" + t, 4), run(t, "b\nc\nd\ne\nf", 4), run(t, t + "\nappended", 0), run(t, t, 4)].join(" ");
     })()"##);
-    assert_eq!(out, "true/75/1 true/115/1 true/55/1 true/0/0 false/75/0 true/105/2 true/35/2");
+    assert_eq!(out, "true/75/1 true/115/1 true/55/1 true/0/0 false/75/0");
 }

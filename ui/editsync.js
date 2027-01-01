@@ -84,24 +84,11 @@ const EdSync = {
      px; `d` = the change old -> new text (EdSync.diff), null when equal. No Ed.holdLand: it would pull against a scroll
      bar thumb that is held down right now. */
   keepPlace(cm, d, set) {
-    const at = Ed.snapOf(cm), p = at && !at.top ? EdSync.mapPos(d, cm.state.doc.line(at.l + 1).from) : -1, l = p < 0 ? null : EdSync.letterNow(cm);
+    const at = Ed.snapOf(cm), p = at && !at.top ? EdSync.mapPos(d, cm.state.doc.line(at.l + 1).from) : -1;
     set();
     if (p < 0) return;
-    /* In a line higher than the view the px below its top do not find the place again: CM6 draws only a part of a very long line and guesses the rest, so
-       another part of the paragraph stood there (2000 px back under a held thumb). Aim at the letter that was on top: CM6 draws the text around it */
-    const q = l ? EdSync.mapPos(d, l[0]) : -1, doc = cm.state.doc, same = q >= 0 && doc.lineAt(q).number === doc.lineAt(p).number;
-    cm.dispatch({ effects: Ed.snapFx(cm, same ? q : p, at.c - Ed.scOff(cm)) });
+    cm.dispatch({ effects: Ed.snapFx(cm, p, at.c - Ed.scOff(cm)) });
     cm.measure();                          // now, not in the next frame: nobody sees the top in between
-    for (let i = 0; same && i < 3; i++) {
-      const y = Ed.letterY(cm, q), k = y === null ? 0 : y - cm.scrollDOM.getBoundingClientRect().top - l[1]; if (Math.abs(k) <= 1) break;
-      cm.scrollDOM.scrollTop += k; cm.measure();
-    }
-  },
-  letterNow(cm) {                          // -> [pos, px below the top of the view] of the letter on top in a line higher than the view, else null
-    const b = cm.scrollDOM.getBoundingClientRect();
-    for (const el of cm.contentDOM.children) { const r = el.getBoundingClientRect(); if (!r.height || r.bottom <= b.top + 1) continue;
-      const s = el.classList.contains("cm-line") ? Ed.letterOnTop(cm, el, r, b) : null; return s && [s[0], s[1] - b.top]; }
-    return null;
   },
   /* where a position of the old text is in the new one (`d` as in diff); a place inside the replaced part -> its start */
   mapPos: (d, p) => !d || p < d.from ? p : p >= d.to ? p + d.insert.length - (d.to - d.from) : d.from,
