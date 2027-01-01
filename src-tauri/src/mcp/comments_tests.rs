@@ -582,7 +582,7 @@ fn comments_tools_changes_never_carry_the_text_of_a_comment() {
     assert_eq!(got, want);
     for (a, cursor) in agents.iter_mut().zip(cursors) {
         let s = a.ok("vault_changes", json!({"cursor": cursor})).to_string();
-        assert!(s.contains("plain three") && !s.contains("Giraffe") && !s.contains("author"), "{}: {s}", a.id);
+        assert!(s.contains("plain four") && !s.contains("Giraffe") && !s.contains("author"), "{}: {s}", a.id);
     }
 }
 
@@ -609,7 +609,10 @@ fn comments_tools_an_unreadable_file_with_a_comment_name_exists() {
             ("note_propose_create", json!({"path": key, "content": "new\n", "rationale": "r"})),
         ] {
             let e = a.err(tool, args);
-            assert!(e.contains("already exists"), "{}: {tool}: {e}", a.id);
+            // the built-in agent has no proposals at all
+            let no_proposals = tool == "note_propose_create" && a.id == "agent:opensidian";
+            let want = if no_proposals { "not available in the Agent" } else { "already exists" };
+            assert!(e.contains(want), "{}: {tool}: {e}", a.id);
         }
         let e = a.err("note_edit", json!({"path": key, "base_hash": content_hash("x"), "hunks": [{"mode": "append", "new_text": "x"}]}));
         assert!(e.contains("not UTF-8"), "{}: {e}", a.id);
