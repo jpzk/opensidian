@@ -9576,11 +9576,11 @@ function pvPlace(g, P, html) {
   const of = P._pvOf, ch = P.children;
   P._pvHold = 0;                                // a hold that still runs belongs to the DOM that goes away now
   if (!of || of.name !== curOf(g) || P.scrollTop < 1 || !P.clientHeight || !ch.length) return null;
-  const was = pvBlocks(of.html), now = pvBlocks(html), to = pvSame(was, now);
-  const i = ssTopOf(P, ch)[0], at = to(Math.min(i - of.lead, was.length - 1));   // min: a plugin can add blocks of its own
-  const hs = [];                                // new block -> height it had; only when no plugin added blocks
-  if (ch.length === was.length + of.lead) was.forEach((s, n) => { const j = to(n); if (now[j] === s) hs[j] = ch[n + of.lead].getBoundingClientRect().height; });
-  return { at, hs, n: now.length, off: P.getBoundingClientRect().top - ch[i].getBoundingClientRect().top };
+  const was = pvBlocks(of.html), now = pvBlocks(html), to = pvSame(was, now), els = of.els;   // els: the blocks as they came, a plugin can wrap them or add its own
+  const t = ch[ssTopOf(P, ch)[0]]; let u = t, i = -1; while (u && i < 0) { i = els.findIndex(e => u === e || u.contains(e)); u = u.previousElementSibling; }
+  const hs = [];                                // new block -> the height it had
+  was.forEach((s, n) => { const j = to(n); if (now[j] === s && els[n] && els[n].isConnected) hs[j] = els[n].getBoundingClientRect().height; });
+  return { at: i < 0 ? -1 : to(i), hs, off: P.getBoundingClientRect().top - (i < 0 ? t : els[i]).getBoundingClientRect().top };   // -1: the Properties above the text
 }
 // the top-level blocks of rendered html as strings; a template is inert: nothing in it loads or runs
 function pvBlocks(html) {
@@ -9595,11 +9595,11 @@ function pvSame(was, now) {
   return i => i < a ? i : was.length - i <= b ? now.length - (was.length - i) : Math.min(i, Math.max(a, now.length - b - 1));
 }
 function pvLand(g, P, at) {
-  const lead = P._pvOf.lead, ch = P.children; let el = ch[Math.max(0, at.at + lead)], off = at.off, last = 0;
-  if (!el) return;
+  const els = P._pvOf.els; let el = at.at < 0 ? P.children[0] : els[at.at], off = at.off, last = 0;
+  if (!el || !el.isConnected) return;
   const seq = P._pvHold = (pvLand.n = (pvLand.n || 0) + 1), t0 = performance.now();
   const Y = () => P.getBoundingClientRect().top, R = e => e.getBoundingClientRect();
-  let low = ch.length === at.n + lead ? at.hs.map((h, j) => [ch[j + lead], h]).filter(([e, h]) => { const n = R(e).height; return n && n < h - 1; }) : [];
+  let low = at.hs.map((h, j) => [els[j], h]).filter(([e, h]) => { const n = e && e.isConnected ? R(e).height : 0; return n && n < h - 1; });
   // box-sizing: the height noted is that of the whole box
   pvQuiet(P, () => { for (const [e, h] of low) { e.style.boxSizing = "border-box"; e.style.minHeight = h + "px"; } });
   const free = () => { const l = low; low = []; if (l.length) pvQuiet(P, () => { for (const [e] of l) e.style.minHeight = e.style.boxSizing = ""; }); };
@@ -9667,7 +9667,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   mswpMark("render");
   const place = sw ? null : pvPlace(g, P, pvHtml);   // #672: an in-place render keeps the text where it is
   g.preview.innerHTML = pvHtml;
-  P._pvOf = { name: curOf(g), html: pvHtml, lead: 0 };
+  P._pvOf = { name: curOf(g), html: pvHtml, els: Array.from(g.preview.children) };
   if (hide && g.preview === P && isReading(g)) P.style.display = "";
   // pdfembed: the renderer emits an empty span.pdf-embed (data-* only); the
   // frame is built by the ONE builder live preview uses too (editor.js Ed.pdfFill).
@@ -9685,7 +9685,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   try { bsReadingFill(g.preview, src, curOf(g)); } catch (e) { console.error("[bases] reading:", e); }   // goal bases-p5 UI-32/34: ```base fences + ![[x.base]] -> live bases
   mswpMark("html");
   // #119: the Properties block, read-only, above the body (visible mode); it maps to line 1
-  { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); P._pvOf.lead = 1; } }
+  { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); } }
   g.pvLines = pvL;
   pvFold(g, P, src);                         // fold-heading: arrows + recorded folds (before the observer is armed)
   mswpMark("blines");
