@@ -115,3 +115,39 @@ fn find_reveal_keeps_the_guard() {
     if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
     assert_eq!(r, "OK", "fReveal and Ed.scrollKeep");
 }
+
+/// #672, the jump far up: CM6 measures its BASE line height on the first short line it has drawn. With another value it
+/// throws the whole height map away (viewState.measure: `Rt.empty()`), the note shrinks and the scroller is clamped far up.
+/// The base must not depend on what is drawn: a text line (24 px) here, a code line (21 px) there.
+const BASE_CHECKS: &str = r#"(function () {
+  "use strict";
+  const out = [];
+  const eq = (tag, got, want) => { if (String(got) !== String(want)) out.push(tag + " got " + got + " want " + want); };
+  let ignored = 0, inside = false; const kids = [];
+  document.createElement = () => ({ style: {}, getBoundingClientRect: () => ({ height: 24 }), remove() { eq("removed unseen by CM6", inside, true); kids.splice(kids.indexOf(this), 1); } });
+  document.createRange = () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 189, height: 17 }) });
+  class DV { update() {} measureTextSize() { return { lineHeight: this.first, charWidth: 7, textHeight: 17 }; } }
+  class V { measure() { const r = this.docView.measureTextSize(); if (Math.abs(r.lineHeight - this.base) > .3) this.wiped++; this.base = r.lineHeight; this.r = r; } }
+  const cm = new V(); cm.scrollDOM = { scrollTop: 0 }; cm.docView = new DV(); cm.base = 24; cm.wiped = 0;
+  cm.observer = { ignore(f) { ignored++; inside = true; try { f(); } finally { inside = false; } } };
+  cm.contentDOM = { appendChild(d) { eq("added unseen by CM6", inside, true); eq("a plain line", d.className, "cm-line"); kids.push(d); } };
+  Ed.scrollKeep(cm);
+  for (const h of [24, 21, 24, 32, 21]) { cm.docView.first = h; cm.measure(); }
+  eq("height map thrown away", cm.wiped, 0);
+  eq("size", [cm.r.lineHeight, cm.r.charWidth, cm.r.textHeight].join(), "24,7,17");
+  eq("nothing left in the editor", kids.length, 0);
+  cm.docView = new DV(); cm.docView.first = 21; cm.measure();
+  eq("a replaced docView too", cm.wiped, 0);
+  return out.length ? out.join("; ") : "OK";
+})()"#;
+
+#[test]
+fn base_line_height_does_not_depend_on_the_drawn_lines() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("editor.js"));
+    if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
+    let r = ctx.evaluate(BASE_CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
+    assert_eq!(r, "OK", "Ed.scrollKeep base line height");
+}
