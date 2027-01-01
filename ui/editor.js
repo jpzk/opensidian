@@ -4147,7 +4147,9 @@ Ed.scrollKeep = function (cm) {
     return () => {
       if (y0 !== null) { const q = lineY(pos); if (q !== null) return q - y0; }
       let e = el;
-      if (!e.isConnected) { try { const d = cm.domAtPos(p0, 1); e = d.node === c ? c.childNodes[d.offset] : d.node; while (e && e.parentNode !== c) e = e.parentNode; } catch (_) { e = null; } }
+      // no longer drawn (the view moved on in the same measure): domAtPos answers with the LAST line of the note, 42000 px away. Ask the height map
+      if (!e.isConnected) { const w = cm.viewState.viewport; if (!w || p0 < w.from || p0 > w.to) return null;
+        try { const d = cm.domAtPos(p0, 1); e = d.node === c ? c.childNodes[d.offset] : d.node; while (e && e.parentNode !== c) e = e.parentNode; } catch (_) { e = null; } }
       const q = e && e.getBoundingClientRect(); return q && q.height ? q.top - r.top : null;
     };
   };

@@ -338,18 +338,18 @@ const PAGE_CHECKS: &str = r#"(function () {
     const hs = (o.hs || Array(100).fill(100)).slice(), sum = n => hs.slice(0, n).reduce((a, b) => a + b, 0);
     const sc = { clientHeight: 800, _t: 0, get scrollHeight() { return sum(hs.length); }, get scrollTop() { return this._t; },
       set scrollTop(v) { this._t = Math.max(0, Math.min(this.scrollHeight - 800, v)); }, getBoundingClientRect: () => ({ top: 50, bottom: 850, height: 800 }) };
-    const line = i => ({ i, isConnected: true, classList: { contains: c => !!o.gap && c === "cm-gap" }, contains: () => true,
+    const line = i => ({ i, isConnected: true, get parentNode() { return cm.contentDOM; }, classList: { contains: c => !!o.gap && c === "cm-gap" }, contains: () => true,
       getBoundingClientRect: () => ({ left: 0, top: 50 + sum(i) - sc.scrollTop, bottom: 50 + sum(i + 1) - sc.scrollTop, height: hs[i] }) });
     // one letter per 20 px; letters of the top line below `spacer` px of it
     let spacer = 0; const text = { nodeType: 3, length: 9999 };
     document.caretRangeFromPoint = (x, y) => ({ startContainer: text, startOffset: Math.floor((y - 50 + sc.scrollTop - sum(o.tall) - spacer) / 20) });
     document.createRange = () => ({ setStart(n, p) { this.p = p; }, setEnd() {}, getClientRects() { return [{ top: 50 + sum(o.tall) + spacer + this.p * 20 - sc.scrollTop }]; } });
     const vs = { scrollParent: sc, scaleY: 1, scrollTarget: o.target || null, scrollAnchorHeight: o.edit ? 2900 : -1, scrollOffset: o.edit ? 3000 : 0, getScrollOffset: () => sc.scrollTop,
-      scrollAnchorAt: () => ({ from: 7, top: 0 }), lineBlockAt: () => ({ top: 0 }) };
+      viewport: o.vp || { from: 0, to: 1e9 }, scrollAnchorAt: () => ({ from: 7, top: 0 }), lineBlockAt: () => ({ top: 0 }) };
     let n = 0;
     class DV { update() {} }
     class V { measure() { if (n++) return; hs[0] += o.grow || 0; spacer += o.spacer || 0; if (o.redraw) cm.contentDOM.children = hs.map((h, i) => line(i)); sc.scrollTop += o.wrong || 0; }
-      posAtDOM(node, p) { return node === text ? p : 100000 + node.i; } domAtPos(p) { return p >= 100000 ? { node: cm.contentDOM, offset: p - 100000 } : { node: text, offset: p }; } }
+      posAtDOM(node, p) { return node === text ? p : 100000 + node.i; } domAtPos(p) { if (p > vs.viewport.to) return { node: cm.contentDOM, offset: hs.length - 1 }; return p >= 100000 ? { node: cm.contentDOM, offset: p - 100000 } : { node: text, offset: p }; } }
     const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.viewState = vs; cm.measureRequests = o.req ? [{ key: o.req }] : [];
     cm.contentDOM = { children: hs.map((h, i) => line(i)), get childNodes() { return this.children; } };
     Ed.scrollKeep(cm); sc.scrollTop = o.at === undefined ? 3000 : o.at;
@@ -363,6 +363,8 @@ const PAGE_CHECKS: &str = r#"(function () {
   eq("not corrected", run({ grow: -80 }), "2920/2");
   eq("moved for nothing", run({ wrong: 200 }), "3000/2");
   eq("the lines were drawn anew", run({ grow: 115, wrong: 321, redraw: true }), "3115/2");
+  // CM6 answers a place outside the drawn lines with the last line of the note: the view jumped there
+  eq("the line on top is no longer drawn", run({ grow: 115, wrong: 115, redraw: true, vp: { from: 0, to: 100010 } }), "3115/1");
   eq("in a very long line: the letter on top", run({ hs: [1000, 9000, 1000, 1000], tall: 1, spacer: 140 }), "3140/2");
   eq("after an edit CM6's anchor counts", run({ grow: 115, wrong: 20, edit: true }), "3020/1");
   eq("a jump to a target", run({ wrong: 500, target: {} }), "3500/1");
