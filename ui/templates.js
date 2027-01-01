@@ -495,18 +495,19 @@ var TPL = null;
     out += out0.slice(prev);
     return { output: out, sel };
   }
-  /* carets at these offsets: one = a plain caret, several = multiple selections (allowed for this view first) */
-  function setSels(g, offs) {
+  /* carets at these offsets: one = a plain caret, several = multiple selections (allowed for this view first);
+     focus false = the carets only: the keyboard and the scroll stay (a scroll would close an open title) */
+  function setSels(g, offs, focus) {
     const cm = Ed.cm(g);
     if (!cm || !offs.length) return;
     st.cursor = offs[0];
-    if (offs.length === 1 || typeof CMs === "undefined") { Ed.placeOffset(g, offs[0]); return; }
+    if (offs.length === 1 || typeof CMs === "undefined") { Ed.placeOffset(g, offs[0], focus); return; }
     try {
       if (!cm.state.facet(CMs.EditorState.allowMultipleSelections)) cm.dispatch({ effects: CMs.StateEffect.appendConfig.of(CMs.EditorState.allowMultipleSelections.of(true)) });
       const n = cm.state.doc.length;
-      cm.dispatch({ selection: CMs.EditorSelection.create(offs.map(o => CMs.EditorSelection.cursor(Math.max(0, Math.min(o, n))))), scrollIntoView: true });
-      cm.focus();
-    } catch (e) { Ed.placeOffset(g, offs[0]); }
+      cm.dispatch({ selection: CMs.EditorSelection.create(offs.map(o => CMs.EditorSelection.cursor(Math.max(0, Math.min(o, n))))), scrollIntoView: focus !== false });
+      if (focus !== false) cm.focus();
+    } catch (e) { Ed.placeOffset(g, offs[0], focus); }
   }
   const CUR_RE = /<%\s*tp\.file\.cursor\(\s*(\d*)\s*\)\s*%>/g;
   /* "Templater: Jump to next cursor location": the markers with the lowest number in the active note are removed and
@@ -607,20 +608,9 @@ var TPL = null;
     g.tabs.push(mkTab(name)); g.active = g.tabs.length - 1;
     await loadActive(g);
     if (tget("jump_to_cursor_after_file_name")) { if (aj && m.sel.length) setSels(g, m.sel); else { Ed.placeOffset(g, 0); st.cursor = 0; } st.focus = "body"; }
-    else { st.focus = titleFocus(g) ? "title" : "body"; }
+    else { st.focus = openNewNoteTitle(g, name) ? "title" : "body"; }   // #623: main.js, the same road as New note
     st.last = "created"; st.why = "-"; st.n++; ut();
     if (r.ops && r.ops.length) await confirmAndApply(tpl, r.ops, "apply");
-  }
-  /* the new note's inline title gets the focus with its text selected (stock's rename prompt after a create) */
-  function titleFocus(g) {
-    try {
-      if (typeof openTitleEdit !== "function" || !g || !g.content) return false;
-      const host = g.content.querySelector(".cm-scroller") || g.content.querySelector(".preview") || g.content;
-      if (!openTitleEdit(g, host)) return false;
-      const el = document.querySelector(".titleedit");
-      if (el && window.getSelection) { const rg = document.createRange(); rg.selectNodeContents(el); const s = window.getSelection(); s.removeAllRanges(); s.addRange(rg); }
-      return true;
-    } catch (_) { return false; }
   }
   /* a note THIS app just created through a user action (main.js tplCreated): the trigger, if the user armed it.
      Excluded folders: nothing. An empty note gets the matching folder / regex template (templater.json mode); a note
@@ -658,7 +648,7 @@ var TPL = null;
     const g = typeof state !== "undefined" && state ? fg() : null;
     if (!g || curOf(g) !== p.name || !Ed.cm(g) || Ed.text(g) !== p.text) { setTimeout(noteShown, 150); return; }
     pendingCursor = null;
-    setSels(g, p.sel);
+    setSels(g, p.sel, !titleEditing());   // #623: while the new note is being named the caret only waits in the body
     ut();
   }
 

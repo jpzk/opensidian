@@ -3059,7 +3059,7 @@ Object.assign(Ed, {
     const ln = g.view.cm.state.doc.lineAt(o); return { l: ln.number - 1, c: o - ln.from }; },
   offOf(g, l, c) { return Ed.off(g, l, c); },
   offsetOf(g, p) { return Ed.off(g, p.l, p.c); },
-  placeOffset(g, o) { const p = Ed.lc(g, Math.max(0, Math.min(o, g.view.cm.state.doc.length))); Ed.place(g, p.l, p.c); },
+  placeOffset(g, o, focus) { const p = Ed.lc(g, Math.max(0, Math.min(o, g.view.cm.state.doc.length))); Ed.place(g, p.l, p.c, focus); },
   /* a model-level caller mutated the Ed.lines array in place: dispatch the
      difference as ONE minimal change (common prefix/suffix), its own undo step */
   commit(g) {
@@ -3182,6 +3182,7 @@ Object.assign(Ed, {
   // (find bar Ctrl+Z hands focus back to the text, R26.20) — CM6 history does not focus
   undo(g) { const cm = Ed.cm(g); if (cm) { CMc.undo(cm); if (!cm.hasFocus) cm.focus(); } },
   redo(g) { const cm = Ed.cm(g); if (cm) { CMc.redo(cm); if (!cm.hasFocus) cm.focus(); } },
+  edited(g) { const cm = Ed.cm(g); return !!cm && CMc.undoDepth(cm.state) > 0; },   // changed since it was loaded; unlike bufDirty an autosave does not clear it
   focus(g) { const cm = Ed.cm(g); if (cm) cm.focus(); },
   pos(g, node, off) {                                  // DOM position -> {l, c}
     const cm = Ed.cm(g); if (!cm || !node || !cm.contentDOM.contains(node)) return null;
@@ -4310,6 +4311,15 @@ Ed.TASK_RE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) \[[^\]\n]\] /;
    the marker DOM alone. */
 Ed.lpSrc = v => !!(v && v.lp && v.lp.classList && v.lp.classList.contains("src"));
 Ed.lpMk = (x, rev, src) => (rev && !src ? x.rv : x.d);
+/* #724: the markers to show for a find match at columns [lo, hi) of a line: every marker of each token that has
+   a marker UNDER the match. A match on text that is drawn anyway (a link's label) shows nothing, so the link
+   keeps its rendered form while the search walks over it. */
+Ed.hitMk = function (toks, els, lo, hi) {
+  const out = [];
+  for (const t of toks) if (t.mk.some(i => els[i].s < hi && els[i].e > lo)) out.push(...t.mk);
+  return out;
+};
+Ed.isCurHit = cls => (" " + cls + " ").includes(" fcur ");   // main.js F_CUR
 /* #278 (Ctrl+A in source mode): CM6 re-uses a mark span only for a range that CONTINUES across a line
    break, so two ADJACENT element ranges with equal specs (heading "#" + " ", quote ">" + " ") become two
    sibling spans with identical classes. In source mode nothing tells them apart (no .rv swap there, and
@@ -4401,6 +4411,7 @@ Ed.lpExt = function (v, G) {
     const opq = Ed.lpOpaque ? Ed.lpOpaque(view) : null;
     const frs = Ed.lpFenceRows(doc);   // #331: fence rows take the stock line class HyperMD-codeblock
     const hit = (rs, s, e) => { for (const r of rs) if (s < r[1] && e > r[0]) return true; return false; };
+    const hf = !src && v._hlField ? st.field(v._hlField, false) : null, fd = hf && hf.fd;   // #724: the find bar's marks
     let last = -1;
     for (const { from, to } of view.visibleRanges) {
       let pos = from;
@@ -4419,6 +4430,12 @@ Ed.lpExt = function (v, G) {
             labels.push((ln.number - 1) + "." + t.s + "-" + t.e + ":" + t.kind);
           }
         }
+        // #724: the CURRENT find match may sit in markup live preview folds away (the address of a [text](url) link).
+        // Display:none text has no box, so it was neither marked nor scrolled to: show that token's source, as a caret there does
+        if (fd) fd.between(ln.from, ln.to, (a, b, d) => {
+          if (!Ed.isCurHit(d.spec.class)) return;
+          for (const i of Ed.hitMk(P.toks, P.els, a - ln.from, b - ln.from)) (rv || (rv = new Set())).add(i);
+        });
         const fl = g && g._fl && g._fl.l === ln.number - 1 ? (g._fl.fade ? " navflash fade" : " navflash") : "";
         const whole = ors && ln.length > 0 && ors.some(r => r[0] <= 0 && r[1] >= ln.length);
         // gh #75 (PR #80, fix-75d): WebKitGTK leaves a STALE caret on a blank task row. Typing then deleting the
@@ -4466,7 +4483,7 @@ Ed.lpExt = function (v, G) {
   const plugin = ViewPlugin.fromClass(class {
     constructor(view) { this.decorations = build(view); }
     update(u) {
-      if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.some(t => t.reconfigured || t.effects.some(e => e.is(bust)))) {
+      if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.some(t => t.reconfigured || t.effects.some(e => e.is(bust) || (v._hlFx && e.is(v._hlFx) && e.value.k === "fd")))) {
         const tt = Ed._tt ? performance.now() : 0;
         this.decorations = build(u.view);
         if (tt) Ed.ttAdd("lp_ms", tt);                  // #128 sub-timing: the LP row decorations

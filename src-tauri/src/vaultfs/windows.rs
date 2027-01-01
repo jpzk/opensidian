@@ -687,11 +687,7 @@ impl Vault {
         let t = self.dir(tdir, true)?;
         hook("trash:resolved");
         for i in 0..10_000u32 {
-            let name = if i == 0 {
-                format!("{stem}.{ext}")
-            } else {
-                format!("{stem}.{i}.{ext}")
-            };
+            let name = super::trash_name(stem, ext, i);
             let dest = t.path.join(&name);
             match OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(&dest) {
                 Ok(f) => drop(f),

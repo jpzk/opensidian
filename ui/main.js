@@ -1429,7 +1429,7 @@ function scPreviewEl(g, h, line) {
     const a = bl[i] - 1, b = i + 1 < bl.length ? bl[i + 1] - 1 : a + 1;
     return { el: ch[i], f: Math.min(1, Math.max(0, (line - a) / Math.max(1, b - a))) };
   }
-  const { segs } = fRSegs(P);
+  const { segs } = fRSegs(P, true);
   let k = h.nth || 0;
   const q = (h.text || "").toLowerCase();
   if (!q) return P.firstElementChild ? { el: P.firstElementChild, f: 0 } : null;
@@ -2985,7 +2985,7 @@ function fileMenuRows(R, p, where, o) {
     else exRenStart("file", p);
   }), null, "rename");
   const del = label => item(label,
-    run(() => k === "md" ? askDelete(nm) : k === "canvas" ? cvDelete(p) : fopsAskDelete([p])), null, "delete");   // #345: danger, every type
+    run(() => askDeletePath(p)), null, "delete");   // #345: danger, every type; #726: every type has a delete
   const merge = () => { if (k === "md") item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)", "mergeFile"); };
   const copyPath = () => item(I18N.m("Copy path"), run(() => fopsCopyPaths([p])), null, "copyPath");   // #579: clip_set_text
   const history = () => { if (frOn()) item(I18N.m("Open version history"), run(() => FR.open(p)), null, "fileVersionHistory"); };   // goal fh098: File recovery (absent while it is off)
@@ -3173,7 +3173,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
   blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
   if (fresh) await refreshTree();          // R20: a NEW note is the only save that changes the tree
   if (PLGNW) try { PLGNW(name, fresh); } catch (e) { console.error("[plugin] noteWritten:", e); }   // plugins: create / modify + re-index, like stock
-  for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
+  await graphsRefresh();
   /* perfhunt P9: the Backlinks tab of note X lists OTHER notes only (linked
      mentions skip self-links, unlinked_in skips X itself), so saving X — an
      existing note, no tree change — cannot change what it shows. Typing in X
@@ -3405,24 +3405,12 @@ function mkView(g) {
     if ((e.target !== lp && e.target !== sc) || g.graphOn) return;
     // R34.15: the ::before is not an event target — a click on the title's ink
     // reports .lp itself, so the title band is identified by GEOMETRY. Inside
-    // it a single press is inert and the DOUBLE click opens the rename surface (R34.1, issue #142); anywhere else below the
+    // it a press opens the rename surface (R34.1, #624: one click); anywhere else below the
     // last row keeps R17's "caret at the end of the note".
-    // issue #142 (operator 2026-11-16, diverges from stock on purpose): a SINGLE press on the band opens
-    // nothing and moves no caret; only the double click below opens the rename surface.
-    if (titleHit(sc, e.clientX, e.clientY)) { e.preventDefault(); return; }
+    if (titleHit(sc, e.clientX, e.clientY)) { e.preventDefault(); titlePress(g, sc, e); return; }
     e.preventDefault();
     const L = Ed.lines(g);
     Ed.place(g, L.length - 1, L[L.length - 1].length);
-  });
-  // issue #142: DOUBLE CLICK on the title band = the R34 rename surface, caret at the click point
-  // (openTitleEdit maps (x, y) into the editor with caretRangeFromPoint).
-  lp.addEventListener("dblclick", e => {
-    const g = v.g;
-    const sc = Ed.scOf(lp);              // approach B: the CM6 scroller fills .lp and carries the title band
-    if (!g || (e.target !== lp && e.target !== sc) || g.graphOn || e.button !== 0) return;
-    if (!titleHit(sc, e.clientX, e.clientY)) return;
-    e.preventDefault();
-    openTitleEdit(g, sc, e.clientX, e.clientY);
   });
   return v;
 }
@@ -3559,7 +3547,7 @@ function renderLayout() {         // boot / vault switch only — every later ch
    R28.4 leaf ids are STABLE across restarts: an id is minted once per tab and
    then carried through the file, so a restore is a restore (the ids the next
    save writes are the ids the last one wrote) rather than a rebuild. */
-const WS_VIEW_L = { files: "file-explorer", search: "search", bm: "bookmarks" };
+const WS_VIEW_L = { files: "file-explorer", search: "search", bm: "bookmarks", agent: "opensidian-agent" };   // #715: the Agent view is ours, so is its leaf type
 const WS_VIEW_R = { bl: "backlink", out: "outgoing-link", tags: "tag", toc: "outline" };
 let wsWrites = 0;        // successful write_workspace calls THIS PROCESS (census [ws:])
 let wsRestored = 0;      // leaves rebuilt from the file on this launch
@@ -3698,7 +3686,8 @@ function wsSide(which) {
   // showing. Obsidian's search leaf comes back still holding its query, so the
   // query travels in the leaf's state where Obsidian puts it.
   const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value }
-    : view === "file-explorer" ? { sortOrder: feSortRaw } : {};   // #626: the explorer's order, where the reference app writes it
+    : view === "file-explorer" ? { sortOrder: feSortRaw }   // #626: the explorer's order, where the reference app writes it
+    : view === WS_VIEW_L.agent && window.__osAgentChat ? window.__osAgentChat.wsState() : {};   // #715: the open session
   if (wsSideRaw[which]) return wsSideKeep(which, view, open, lst);
   const o = { id: wsIdOf(wsIds, which), type: "split", direction: "horizontal",
               children: [{ id: wsIdOf(wsIds, which + "tabs"), type: "tabs",
@@ -3741,6 +3730,7 @@ function wsSideKeep(which, view, open, lst) {
     const ls = hit.tn.children[hit.i].state;
     ls.state = Object.assign({}, ls.state && typeof ls.state === "object" ? ls.state : {}, lst);
   }
+  if (hit && view === WS_VIEW_L.agent) hit.tn.children[hit.i].state.state = lst;   // #715: replaced, not merged: the session list has no session
   // #626: the file-explorer leaf carries the sort order whichever pane is showing; its other keys ride through
   if (which === "left") for (const tn of wsSideTabs(o)) for (const l of tn.children) {
     if (!l || !l.state || l.state.type !== "file-explorer") continue;
@@ -4104,6 +4094,9 @@ function wsSidesIn(doc) {
       runSearch();                     // fire+forget: results fill in, boot is not blocked on them
     }
   }
+  // #715: the Agent view comes back with its session once Rust said it is on and knows that session (null: any
+  // restore still on its way belongs to the layout this one replaces)
+  if (window.__osAgentChat) window.__osAgentChat.wsRestore(ls && ls.type === WS_VIEW_L.agent ? ls.state || {} : null);
   if (rs) {
     const t = WS_VIEW_R_IN[rs.type];
     if (t && t !== rTab) setRTab(t, false);
@@ -5012,7 +5005,7 @@ function utBuild() {             // pane/focus census in the window title (headl
           "|img=" + rvc(rvq(rvp, "img")) +
           "|lprow=" + rvc(rvq(rvl, ".lprow")) + "]";
     /* issue #142 -> [tcur:tab=<cursor>|ttl=<cursor>|rvttl=<cursor>|ted=<cursor>] — the computed cursor of the focused
-       group's ACTIVE tab header, of the live-preview title band (.lp::before, the double-click target), of
+       group's ACTIVE tab header, of the live-preview title band (.lp::before: a click opens its editor, #624), of
        the reading view's title band and of an open tab rename field (.tab .exren, the caret surface). "-" = not in the DOM (no active tab / no title on this note). */
     const tcAct = rvg.tabsEl && rvg.tabsEl.querySelector(".tab.active");
     const tcPs = el => el && el.dataset.title ? String(getComputedStyle(el, "::before").cursor || "?").replace(/[[\]|=]/g, "").slice(0, 24) : "-";
@@ -5256,8 +5249,8 @@ function utBuild() {             // pane/focus census in the window title (headl
   // really in the head (a refused/unlisted cssTheme reads "none": the census
   // reports what is painting, not what the config wishes were)
   const vthemeTok = " [vtheme:" +
-    (document.getElementById("vault-theme") && effTheme()
-      ? String(effTheme()).replace(/[[\]|]/g, "").slice(0, 40) : "none") + "]";
+    (document.getElementById("vault-theme") && themePainted()
+      ? themePainted().replace(/[[\]|]/g, "").slice(0, 40) : "none") + "]";
   // themefs item 6: hot reloads APPLIED this session — the phase's latency
   // clock (edit the file, poll the title until this bumps, subtract; the
   // pixels are then proved separately with getComputedStyle/thmpx).
@@ -6917,15 +6910,30 @@ function openTitleEdit(g, host, x, y) {
   const sel = window.getSelection();
   if (sel) {
     const r = rng && el.contains(rng.startContainer) ? rng : document.createRange();
-    if (!(rng && el.contains(rng.startContainer))) r.selectNodeContents(el), r.collapse(false);
+    if (r !== rng) { r.selectNodeContents(el); if (typeof x === "number") r.collapse(false); }   // #623: no click point = the whole name selected
     sel.removeAllRanges(); sel.addRange(r);
   }
   el.addEventListener("keydown", onTitleKey);
   el.addEventListener("input", onTitleInput);   // R34.12/R34.13: refuse WHILE typing, as Obsidian does
   el.addEventListener("blur", onTitleBlur);   // #159: leaving the title COMMITS (stock 1.13.7); only Escape reverts
   host.addEventListener("scroll", onTitleScroll);
+  wrap.addEventListener("mousedown", e => onTitleRepress(e));   // #624: the second press of a double click
   updateTitle();
   return true;
+}
+
+/* #623: a note the user just made (New note: Ctrl+N, the explorer, a strip's "+", the empty tab; a note from a
+   template) opens its title with the whole name selected: type = rename, Tab / Enter = into the body, Escape = keep it.
+   The create roads call this after their loadActive; loadActive itself never does, so opening, restoring or switching
+   to a note leaves the title alone. That load awaits IPC: the title takes the keyboard only if the user is still where
+   the create put them (this pane, this note, nothing typed into its body, no prompt opened meanwhile). A title without
+   a box (hidden by a theme or snippet) does not open (titleBox) and the body keeps the caret loadActive gave it. */
+function openNewNoteTitle(g, name) {
+  if (g !== fg() || curOf(g) !== name || Ed.edited(g)) return false;
+  // "Create note to the right": a field of the pane it was called from still has the focus, and that is no prompt; the
+  // find bar over the new note is one
+  if (typingElsewhere(g) && !groups().some(h => h !== g && h.content.contains(document.activeElement))) return false;
+  return openTitleEdit(g, Ed.sc(g));
 }
 
 /* Scrolling the note away from under an absolutely-positioned overlay would
@@ -6951,12 +6959,35 @@ function onTitleKey(e) {
     closeTitleEdit();
     return;
   }
-  if (e.key === "Enter") {
+  // #623: a plain Tab goes to the body by Enter's road (same checks, same rename). Shift+Tab, the Tab chords and a
+  // Tab the IME still composes with stay the browser's
+  const tab = e.key === "Tab" && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing);
+  if (e.key === "Enter" || tab) {
     e.preventDefault(); e.stopPropagation();
     commitTitleEdit();
     return;
   }
+  if (titleChord(e)) return;
   e.stopPropagation();                       // a filename contains characters the R14 keymap binds
+}
+
+/* An app shortcut while the title is edited (#623: a new note opens there, and Ctrl+N then Ctrl+W must still close the
+   tab). The title is left as by a click elsewhere (onTitleBlur): the typed name is kept, a refused one reverts with its
+   notice. The command runs once the file has its new name: during the move it would save, close or list the note under
+   the old one. Left to the title: a key without Ctrl/Cmd/Alt (text; F-keys aside), a key the IME composes with, the
+   commands that edit the note's text (Ctrl+B ...), and Rename file, which this box already is. */
+const TITLE_APP = new Set(["editor:save-file", "editor:open-search", "editor:open-search-replace"]);
+function titleChord(e) {
+  const ch = e.isComposing ? null : chordOf(e), c = ch && keymap[ch];
+  if (!c || !/^(ctrl|alt)\+|^(shift\+)?f\d+$/.test(ch)) return false;
+  if (c.id === "workspace:edit-file-title" || (c.id.startsWith("editor:") && !TITLE_APP.has(c.id))) return false;
+  e.preventDefault(); e.stopPropagation();
+  titleLeave().then(() => { if (!ulPending && !delPending) c.run(); });   // R34.6: the Update links question comes first
+  return true;
+}
+async function titleLeave() {
+  if (titleCheck()) await commitTitleEdit();
+  else closeTitleEdit();
 }
 
 /* #159: stock 1.13.7 COMMITS the inline title when it loses focus (a click into the body renamed
@@ -6968,6 +6999,34 @@ function onTitleBlur() {
   if (!titling) return;
   if (!titleCheck()) { closeTitleEdit(); return; }
   commitTitleEdit();
+}
+
+/* #624 (replaces #142's "only a double click opens it"): ONE press on the title band opens the rename surface with the
+   caret at the click point, a DOUBLE click selects the whole name. The surface opens on the press, so the second press
+   of a double click lands on the surface itself (onTitleRepress), not on the band. Only the left button opens it.
+   A title that is still open in another pane is left the way every click elsewhere leaves it: #159 commits it.
+   openTitleEdit alone would drop what was typed there. */
+function titlePress(g, host, e) {
+  if (e.button !== 0) return;
+  if (titling) {
+    const same = titling.name === curOf(g), typed = (titling.el.textContent || "").trim() !== titling.orig;
+    onTitleBlur();
+    if (same && typed) return;               // this very note is being renamed right now: its old name must not open again
+  }
+  if (openTitleEdit(g, host, e.clientX, e.clientY)) titling.press = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+}
+/* A press inside the open surface. A single one is the browser's (caret, drag selection). The second one of a double
+   click selects the whole name, where the browser would take one word. `detail` counts the clicks; an engine that starts
+   counting again because the first press hit another element (the band) is covered by the time and place of that press. */
+function onTitleRepress(e) {
+  if (!titling || e.button !== 0) return;
+  const p = titling.press;
+  titling.press = null;
+  if (e.detail < 2 && !(p && e.timeStamp - p.t < 500 && Math.abs(e.clientX - p.x) < 5 && Math.abs(e.clientY - p.y) < 5)) return;
+  e.preventDefault();
+  const sel = window.getSelection(), r = document.createRange();
+  r.selectNodeContents(titling.el);
+  sel.removeAllRanges(); sel.addRange(r);
 }
 
 /* R34.1 — ENTER RENAMES THE FILE. The order is Obsidian's, measured, and it is
@@ -7232,10 +7291,10 @@ async function askDelete(nm) {
   const files = bl.length, lines = bl.reduce((a, b) => a + b.lines.length, 0);
   openDelete(nm, files, lines);
 }
-function openDelete(nm, files, lines) {
-  delPending = { name: nm, files, lines };
+function openDelete(nm, files, lines, file) {   // file (#726): not a note, so no link count is stated
+  delPending = { name: nm, files, lines, file: !!file };
   $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
-  $("delsay").textContent = delSentence(files, lines);
+  $("delsay").textContent = file ? "" : delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
   $("del-no").focus();                       // the DEFAULT is Cancel — see style.css
@@ -7254,13 +7313,41 @@ async function delAnswer(kind) {
   const nm = delPending.name;
   const cv = !!delPending.canvas;             // cv-vault CV-148: a .canvas row asked (explorer menu Delete)
   const batch = delPending.batch;              // #579: a selection asked once for all of its items (fopsAskDelete)
+  const fl = !!delPending.file;               // #726: an image, PDF, drawing, .base, .txt, ... (askDeletePath)
   closeDelete();
   if (kind !== "yes") return;                // Cancel: the vault is not touched at all
   if (batch) { await fopsDeleteRun(batch); return; }
   if (cv) { await cvTrash(nm); return; }
+  if (fl) {                                   // #726: any other file row
+    try { await fileTrash(nm); } catch (err) { say(String(err && err.message || err)); return; }
+    await refreshTree();
+    await refreshBm();
+    updateTitle();
+    return;
+  }
   try { await inv("delete_note", { name: nm }); }
   catch (err) { say(String(err && err.message || err)); return; }
   await afterDelete(nm);
+}
+/* #726 — DELETE FOR EVERY FILE TYPE. An image, PDF, audio, video, drawing, .base, .txt or any other listed file is
+   deleted as a note is: the same confirmation naming the file (Cancel focused, Escape = Cancel), then one move to
+   the vault's .trash (trash_file, filemove.rs). The dialog states no link count for these: backlinks_ctx counts
+   links to notes only, and "No other note links to it." would be untrue for an embedded image.
+   askDeletePath() is the one entry for a single file path: the file menu's Delete and the Delete key. */
+function askDeletePath(p) {
+  if (/\.md$/.test(p)) return askDelete(wsPathIn(p));
+  if (/\.canvas$/i.test(p)) return cvDelete(p);
+  openDelete(p, 0, 0, true);
+}
+/* one file to .trash. A drawing's pending edit lands first, so the trashed copy is the newest; the views on the file
+   close only once it is gone from its place (a refused delete keeps them). Throws the backend's reason. */
+async function fileTrash(p) {
+  if (/\.excalidraw$/i.test(p) && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before delete:", e); }
+  await inv("trash_file", { path: p });
+  const ls = [];
+  try { PLG.app.workspace.iterateAllLeaves(l => { const v = l && l.view; if (v && ((v.file && v.file.path) || v.path) === p) ls.push(l); }); } catch (_) {}
+  for (const l of ls) try { await l.detach(); } catch (e) { console.error("[explorer] close the view of a deleted file:", e); }
+  if (treeFileFocus && treeFileFocus.p === p) treeFileFocus = null;
 }
 /* The note is gone from disk; now the UI stops claiming otherwise. Tabs first,
    because a tab holding an unsaved buffer of a deleted note would RESURRECT it:
@@ -7283,6 +7370,7 @@ async function afterDelete(nm) {
   const mi = mruList.indexOf(nm);
   if (mi >= 0) mruList.splice(mi, 1);
   await refreshTree();                       // the explorer row goes
+  await graphsRefresh();                    // #760: a graph that stays open must not offer the deleted note as a note
   await refreshBm();                         // a bookmark of it is now a bookmark with no file (backend leaves it: R24.8)
   updateTitle();
 }
@@ -7305,6 +7393,19 @@ $("delbox").addEventListener("keydown", e => {
   e.stopPropagation();
 });
 $("delbox").addEventListener("mousedown", e => { if (e.target === $("delbox")) e.preventDefault(); });  // click-off is not an answer
+$("delcard").tabIndex = -1;   // a press on the dialog's text keeps the keyboard in the dialog: Escape and Tab still answer
+/* #726: a drawing opened from its row mounts late and focuses itself. When Delete was pressed before that, the drawing
+   took the keyboard from the open question: Escape did nothing. As for the switcher (focusin, above), a focus that lands
+   outside the dialog goes back to Cancel, unless another layer (a plugin modal, a menu, the settings) asked for it. */
+function delKeepFocus(e) {
+  const box = $("delbox"), layer = a => !!(a && a.closest && a.closest(".modal-container, .menu, .ctxmenu, #settings"));
+  if (!delPending || !e.target || box.contains(e.target) || layer(e.target)) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (delPending && !(a && (box.contains(a) || layer(a)))) $("del-no").focus({ preventScroll: true });
+  }, 0);
+}
+document.addEventListener("focusin", delKeepFocus, true);
 
 /* [modal:del] + [del:<name>/<files>/<lines>/<focused button 0=Cancel,1=Delete>]
    + [delsay:<the stated sentence>] + [delx:<cx,cy>;<cx,cy>].
@@ -8443,8 +8544,7 @@ function fileRow(p, depth) {
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu (goal fh098 FR-ENTRY-05)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else if (bsOpens(p)) openBase(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;
-  if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
+  row.onauxclick = e => { const f = e.button === 1 && fmOpener(p); if (f) { e.preventDefault(); f(p, e); } };   // middle = new tab; #628: asked per click, a drawing row outlives an Excalidraw on/off
   return row;
 }
 
@@ -8919,7 +9019,7 @@ async function movePathTo(p, folder) {   // one vault path into <folder> ("" = t
 /* ---------- #579 SELECTED FOLDER OPERATIONS ----------
    A selection (treeSel) may hold folders, files, or both. Every batch op is COMPOSED from the backend commands a
    single item already goes through — create_dir, move_note (+ update_links on the vault's link setting), canvas_io
-   rename, move_file, delete_note, canvas_io trash, remove_empty_dir — one call per item, each with its own vault
+   rename, move_file, delete_note, canvas_io trash, trash_file, remove_empty_dir — one call per item, each with its own vault
    confinement (safe_rel / O_NOFOLLOW / O_EXCL). There is no new shell or fs shortcut on the JS side.
    fopsPlan() checks the WHOLE batch before anything is touched: a folder into itself or one of its subfolders, a name
    already taken in the target (or taken twice by the batch), a hidden / dot path, a target that is not a vault
@@ -9020,8 +9120,8 @@ async function fopsMove(paths, folder, asName) {
   return !fail;
 }
 /* Delete: ONE confirmation naming the count, then every file through its own delete path (delete_note -> .trash,
-   canvas_io trash -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). A file kind with no
-   delete path in this app (image, PDF, audio, drawing, ...) refuses the whole batch up front: nothing is deleted. */
+   canvas_io trash, trash_file -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). #726: every
+   listed file kind has a delete path, so a selection or a folder holding an image, a PDF, a drawing, ... goes too. */
 async function fopsDeletePlan(paths) {
   const { dirs, files } = await fopsListing();
   const roots = fopsRoots(paths, dirs);
@@ -9033,8 +9133,6 @@ async function fopsDeletePlan(paths) {
       rm.push(p, ...[...dirs].filter(d => d.startsWith(p + "/")));
     } else ops.push({ kind: files.get(p), old: p });
   }
-  const nod = ops.filter(o => o.kind === "file");
-  if (nod.length) return { err: I18N.m("Not deleted: this app has no delete for these files:") + " " + nod.map(o => o.old).slice(0, 3).join(", ") + (nod.length > 3 ? " (+" + (nod.length - 3) + ")" : ""), n: roots.length };
   rm.sort((a, b) => b.split("/").length - a.split("/").length);
   return { roots, ops, rm, n: roots.length, nd: roots.filter(p => dirs.has(p)).length };
 }
@@ -9057,6 +9155,8 @@ async function fopsDeleteRun(plan) {
     if (op.kind === "canvas") {
       await cvCloseLeaves(op.old);
       try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+    } else if (op.kind === "file") {
+      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
     } else {
       const nm = wsPathIn(op.old);
       try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
@@ -9121,29 +9221,47 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
   if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain a slash, a backslash or a colon, or start with a dot"), "fops"); return; }
   await fopsMove([old], fopsPar(old), nn);
 }, true);
-/* F2 / Delete on the explorer's folder: the keys act on the folder row last clicked (treeAnchor) or the selection,
+/* F2 / Delete on the explorer: the keys act on the row last clicked (treeAnchor) or the selection,
    ONLY while the explorer owns the keyboard — the last press landed in #tree and nothing editable holds focus — and
-   only when a folder is among the targets (a note keeps its own F2 = the active tab's rename). F2 is single-only. */
+   only on rows still on screen. F2 needs a folder among them (a file keeps its own F2 = the active tab's rename) and is
+   single-only. #726: Delete takes every row type: one file asks as its menu does, a folder / selection asks once. */
 let fopsKeyOwn = false;
 document.addEventListener("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
-function fopsKeyTargets() {
+function fopsKeyTargets(del, opened) {
   if (!fopsKeyOwn) return null;
   const a = document.activeElement;
-  if (a && a !== document.body && !$("tree").contains(a)) return null;
-  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
+  if (a && a !== document.body && !$("tree").contains(a) && !opened) return null;
+  if (a && !opened && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
   const t = treeSel.length ? treeSel.slice() : treeAnchor != null ? [treeAnchor] : [];
-  const isDir = p => [...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === p);
+  const rows = new Map([...document.querySelectorAll("#tree .trow")].map(r => [treeRowPath(r), r]));
+  if (del) return t.length && t.every(p => rows.has(p) && rows.get(p).getClientRects().length > 0) ? t : null;   // painted rows only: never a file inside a collapsed folder
+  const isDir = p => { const r = rows.get(p); return !!r && r.dataset.folder != null; };
   return t.some(isDir) ? t : null;
 }
-function fopsKey(e) {                      // from the global keydown, before the keymap; true = the key was ours
+function fopsKey(e, opened) {                      // from the global keydown, before the keymap; true = the key was ours
   if ((e.key !== "F2" && e.key !== "Delete") || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-  const t = fopsKeyTargets();
+  const t = fopsKeyTargets(e.key === "Delete", opened);
   if (!t) return false;
   e.preventDefault();
   if (e.key === "F2") { if (t.length === 1) fopsRename(t[0]); }   // Rename is single-only: F2 on a multi-selection does nothing
+  else if (t.length === 1 && ![...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === t[0])) askDeletePath(t[0]);
   else fopsAskDelete(t);
   return true;
 }
+/* #726: a note or a drawing opened from its row takes the focus as it mounts (the editor, Excalidraw's container) and
+   would keep Delete for itself. While the row press is the LAST thing the user did, Delete is still the explorer's:
+   caught here before the opened view sees it, and the confirmation (Cancel focused) comes first. Any other key or press
+   means the user moved on, and Delete is the view's again (a character of the note, the shapes of the drawing). */
+let fopsRowPress = false;
+document.addEventListener("mousedown", e => { fopsRowPress = e.button === 0 && !!(e.target && e.target.closest && e.target.closest("#tree .trow")); }, true);
+document.addEventListener("keydown", e => {
+  if (!fopsRowPress || /^(Shift|Control|Alt|AltGraph|Meta)$/.test(e.key)) return;
+  fopsRowPress = false;
+  const a = document.activeElement;
+  if (e.key !== "Delete" || !a || !a.closest || !a.closest(".excalidraw, .cm-editor")) return;
+  if (settingsOpen || delPending || modalKind || menuEl || !$("rnbox").hidden) return;
+  if (fopsKey(e, true)) e.stopImmediatePropagation();
+}, true);
 async function treeMoveMany(paths, folder) { return fopsMove(paths, folder); }   // a selection drag (and #485's file selection)
 /* "Move N items to...": the folder prompt (openMoveModal's), minus every folder the batch cannot go into */
 async function openMoveManyModal(paths) {
@@ -9185,7 +9303,6 @@ function cmdMoveFile() {
 // .active highlight. R20: treeHighlight() is the zero-IPC half (tab switch /
 // focus change); refreshTree() re-lists the vault (watcher, create, rename).
 let treeSig = "", treeRows = new Map(), treeActive = null;
-let exTreeOn = false;                    // excal-ux B1: was the Excalidraw core plugin serving at the last listing (refreshTree)
 let treeOthers = [];                     // excal-ux B2: the non-note, non-canvas files the explorer lists (a rename checks a taken name against it)
 /* goal cvf-filecards CVR-B-037 (seam, coordinator grant 2026-10-26; cvf-media reuses it): a canvas file card that is the
    lone selection makes ITS file the active file while its board tab is the one showing — the explorer highlights its
@@ -9218,11 +9335,9 @@ function treeHighlight() {
 }
 async function refreshTree() {
   const mediaP = inv("canvas_io", { op: "media", path: "" }).catch(() => []);   // goal cv-journeys: audio / video rows, in parallel
-  const extraP = inv("tree_extra_files").catch(() => []);   // #485: "Detect all file extensions" on = every other file too (stock)
-  // goal excal-ux B1: plain drawings are listed while the Excalidraw core plugin serves them (off = a type nothing
-  // opens, as .canvas with Canvas off); a row opens the core view (fileRow)
-  exTreeOn = excalOn();
-  const excalP = exTreeOn ? inv("excal_io", { op: "list" }).catch(() => []) : Promise.resolve([]);
+  const extraP = inv("tree_extra_files").catch(() => []);   // .txt and .excalidraw always (#628, stock); #485: "Detect all file extensions" on = every other file too
+  // plain drawings (excal-ux B1) are among them whether or not the Excalidraw core plugin is on (#628, stock lists the
+  // file type without it); a row opens the core view while it is on (fileRow, fmOpener)
   // goal bases-p2 BASES-UI-5: .base files are listed (BASE tag) while the Bases core plugin is on
   bsTreeOn = basesOn();
   const basesP = bsTreeOn ? inv("bases_list").catch(() => []) : Promise.resolve([]);
@@ -9241,9 +9356,8 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const excals = await excalP;
   const bss = await basesP;
-  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : []), ...(Array.isArray(bss) ? bss : [])])];
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(bss) ? bss : [])])];
   treeOthers = others;
   if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
@@ -9860,6 +9974,7 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
   g.tabs.push(mkTab(name));
   g.active = g.tabs.length - 1;
   await loadActive(g);
+  openNewNoteTitle(g, name);                 // #623
 }
 async function cmdSave() {                   // force save, no debounce
   if (!state) return;
@@ -10019,13 +10134,24 @@ function edSelRestore(r) {
 }
 async function mdRun(it, e) {
   const r = mdEdSel, k = modalKind; mdEdSel = null;
-  closeModal();
+  closeModal(k === "cp" && !!it.theme);   // #769: a picked theme keeps its preview painting until chooseVaultTheme applies it
   edSelRestore(r);
   const v = await it.run(e);
   if (k === "qs") qsFocusEd();
   return v;
 }
+/* closed without a choice (Escape, a press beside it, the same hotkey again): the note that had the keyboard
+   has it again. Hiding the focused input leaves it with <body>, and what is typed next would go nowhere. */
+let mdFrom = null;                     // {g, t}: the note that had the keyboard when the modal opened
+function dismissModal() {
+  const f = mdFrom;
+  closeModal();
+  if (!f || fg() !== f.g || f.g.tabs[f.g.active] !== f.t || !isLp(f.t.mode)) return;
+  const cm = Ed.cm(f.g);
+  if (cm) cm.focus();
+}
 function openModal(kind, src) {
+  if (!modalKind) { const g = fg(), cm = g && Ed.cm(g); mdFrom = cm && cm.hasFocus ? { g, t: g.tabs[g.active] } : null; }
   mdEdSel = kind === "cp" ? edSelSnap() : null;   // BEFORE minput.focus() takes the selection
   modalKind = kind; mdSrc = src;
   $("minput").value = "";
@@ -10036,9 +10162,10 @@ function openModal(kind, src) {
   $("minput").focus();
   updateTitle();
 }
-function closeModal() {
+function closeModal(keepTheme) {
   if (!modalKind) return;
-  modalKind = null;
+  modalKind = mdFrom = null;
+  if (keepTheme !== true) themePreview(null);   // #769: closed without a pick -> the saved theme again
   mdNew = "";
   if (PLG && qsModal) PLG.app.keymap.popScope(qsModal.scope);
   $("modal").hidden = true;
@@ -10074,6 +10201,14 @@ function mdFilter() {
     .map(([, , it]) => it);
   mdSel = 0;
   renderModal();
+  mdThemeFollow(false);
+}
+/* #769: Arrow Up / Down onto a "Use theme: <name>" row paints that theme at once. Only an arrow STARTS a preview (typing
+   alone never repaints the window); from then on it follows the selected row, and a row that is no theme, Escape, a
+   click outside or another modal goes back to the saved theme. */
+function mdThemeFollow(arrow) {
+  const it = modalKind === "cp" ? mdItems[mdSel] : null;
+  themePreview(it && it.theme && (arrow || themePrev !== null) ? it.theme : null);
 }
 /* C4 (R5.1): the switcher's dead end. A query that matches no note used to
    paint the single dead word "No matches" — the only move left was Escape and
@@ -10215,6 +10350,7 @@ $("minput").onkeydown = async e => {
     if (!mdItems.length) return;
     mdSel = (mdSel + (e.key === "ArrowDown" ? 1 : mdItems.length - 1)) % mdItems.length;
     renderModal();
+    mdThemeFollow(true);
   } else if (e.key === "Enter" && modalKind === "qs" && !qsCreateOff) {
     /* goal qscreate, every chord measured on stock (notes/stock.md r1 c03..c13):
        Shift+Enter creates ALWAYS (even beside a partial match; an exact name opens
@@ -10250,9 +10386,9 @@ $("minput").onkeydown = async e => {
     if (e.shiftKey && mdNew) { const n = mdNew; closeModal(); await qsCreateNote(n); }
   }
 };
-$("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
+$("modal").onmousedown = e => { if (e.target === $("modal")) { e.preventDefault(); dismissModal(); } };
 async function cmdQuickSwitch() {
-  if (modalKind === "qs") return closeModal();
+  if (modalKind === "qs") return dismissModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
   try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
@@ -10418,7 +10554,7 @@ let EXCAL = null;
           im.src = url;
         }),
         notify: m => say(m, "excalidraw"),
-        changed: () => { updateTitle(); exRibbonSync(); if (excalOn() !== exTreeOn) refreshTree().catch(() => {}); },   // excal-ux B1: on/off re-lists the drawings
+        changed: () => { updateTitle(); exRibbonSync(); },   // #628: drawings are listed with the plugin off too
         // goal excal-settings: Settings > Core plugins > Excalidraw (settings.js, <vault>/.obsidian/excalidraw.json)
         cfg: {
           get: k => (window.__osExcalCfg ? __osExcalCfg.get(k) : undefined),
@@ -10818,7 +10954,7 @@ var bsRibbonBtn = (() => {                  // BASES-UI-2: "Create new base", th
   const t = I18N.tk("bases-create-new", "Create new base");
   b.title = t;
   b.setAttribute("aria-label", t);
-  b.innerHTML = lucideSvg("layout-list");
+  b.innerHTML = lucideSvg("database");
   b.hidden = true;
   b.addEventListener("click", () => { cmdNewBase().catch(e => console.error("[bases] new:", e)); });
   rb.appendChild(b);
@@ -12057,6 +12193,7 @@ function folderMenuFull(item, sep, f) {
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
     await loadActive(g);
+    openNewNoteTitle(g, name);   // #623
   }, null, "newNote");
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
   if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too
@@ -12643,9 +12780,14 @@ const vthemeMark = name => {
   compatBody();
   document.documentElement.dataset.vtheme = (++themeGen) + ":" + (name || "");
 };
-async function themeInject(name) {
+/* THEMESEL-BEGIN (#769; src-tauri/tests/themepreview.rs runs this block in JavaScriptCore) */
+let themeSeq = 0;   // the newest inject / remove wins: an older theme_css answer that arrives late never paints
+const themePainted = () => String(document.documentElement.dataset.vtheme || "").replace(/^\d+:/, "");   // "" = no theme
+async function themeInject(name, preview) {
+  const seq = ++themeSeq;
   try {
     const r = await inv("theme_css", { name });
+    if (seq !== themeSeq) return;
     // swap IN PLACE: the old css keeps painting until the new bytes are
     // ready (item 6 re-injects through here — remove-then-insert would let
     // a frame of Default through on every hot reload), and the element's
@@ -12698,13 +12840,15 @@ async function themeInject(name) {
     // and a mark set first would have the graph re-read tokens off a
     // stylesheet that has not been swapped yet.
     vthemeMark(name);
-    if (r.message) say(r.message, "theme");  // R4X.4: the strip is LOUD
+    if (r.message && !preview) say(r.message, "theme");  // R4X.4: the strip is LOUD (a preview is not a choice: said on the pick)
   } catch (e) {
+    if (seq !== themeSeq) return;
     themeRemove();                           // stale css must not keep painting
     say(String(e), "theme");                 // R6: the refusal names the file
   }
 }
 function themeRemove() {
+  themeSeq++;
   const el = document.getElementById("vault-theme");
   if (el) el.remove();
   // the bridge lives and dies with the theme: aliases painting while no
@@ -12721,14 +12865,32 @@ function themeRemove() {
    survive the next boot — then the DOM, through effTheme (so a "" write,
    which no picker offers any more, still paints the default theme). */
 async function chooseVaultTheme(name) {
+  clearTimeout(themePrevT);
   try { await inv("set_css_theme", { name }); }
-  catch (e) { say(String(e), "theme"); return; }
+  catch (e) { say(String(e), "theme"); themePreview(null); return; }
+  themePrev = null;
   vaultTheme = name;
   { const t = effTheme(); if (t) await themeInject(t); else themeRemove(); }
   renderThemeCtl();
   armCssReload();                        // item 6: the watched set follows what is applied
   if (state) updateTitle();
 }
+/* #769: paint a listed theme WITHOUT choosing it (name), or go back to the saved one (null). Nothing is written:
+   vaultTheme, appearance.json and the hot-reload watch keep the saved theme. A held arrow key repeats every ~30 ms and
+   a theme is up to several 100 KB of css, so a preview waits 60 ms for the selection to rest; going back is immediate. */
+let themePrev = null, themePrevT = 0;    // themePrev: the previewed name, null = the saved theme is wanted
+function themePreview(name) {
+  if (name === themePrev) return;
+  themePrev = name;
+  clearTimeout(themePrevT);
+  const paint = async () => {
+    const t = name === null ? effTheme() : name;
+    if (t) await themeInject(t, true); else themeRemove();
+    if (state) updateTitle();
+  };
+  if (name === null) paint(); else themePrevT = setTimeout(paint, 60);
+}
+/* THEMESEL-END */
 /* the ONE insertion authority for snippet elements: enabledCssSnippets order
    (T3 RESULT 3), independent of WHEN the element is created — at load and on
    toggle-on the element lands last among snips (same as append), but a hot
@@ -12806,6 +12968,7 @@ async function rlwLoad() {
    notice: no vault / no snippets dir is Obsidian's silent normal (T0). */
 async function loadVaultCss() {
   for (const l of [...snipEls.keys()]) snipRemove(l);
+  clearTimeout(themePrevT); themePrev = null;   // #769: no preview survives a vault switch
   themeRemove();
   vaultSnips = []; vaultSnipsOn = [];
   vaultThemesScan = { listed: [], excluded: [] }; vaultTheme = "";
@@ -12866,7 +13029,7 @@ async function onVaultCssChanged(ch) {
   if (ch.kind === "theme") {
     // stale-event guard: the poller's word is never newer than this side's
     // own state — only the theme that IS painting gets re-injected
-    if (ch.name !== effTheme()) return;
+    if (ch.name !== effTheme() || themePrev !== null) return;   // #769: during a preview the saved theme is not painting; going back re-reads it
     await themeInject(ch.name);
   } else if (ch.kind === "snippet") {
     if (!vaultSnipsOn.includes(ch.name)) return;
@@ -13785,11 +13948,12 @@ function cpItems() {
     .concat(themes.map(([label, name]) => ({
       label: "Use theme: " + label,
       hint: "",
+      theme: name,                         // #769: the arrows preview it (mdThemeFollow)
       run: () => chooseVaultTheme(name),
     })));
 }
 function cmdPalette() {
-  modalKind === "cp" ? closeModal() : openModal("cp", cpItems);
+  modalKind === "cp" ? dismissModal() : openModal("cp", cpItems);
 }
 
 /* m5 F2 rename: inline prompt over the focused note tab; the disk move and the
@@ -13799,6 +13963,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
+    if (tb.kind === "lg" && tb.center === old) { tb.center = nn; tb.name = "Graph of " + nn.split("/").pop(); }   // #760: a local graph follows the new name of its note, linked or not
     if (tb.kind) continue;
     if (tb.name === old) { tb.name = nn; if (tb.view) setInlineTitle(tb.view, nn); }   // #20: the rendered title follows the FILE, in every retained view
     if (tb.hist) for (const e of tb.hist) if (e.n === old) e.n = nn;
@@ -13822,6 +13987,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   }
   for (const h of groups()) renderTabs(h);
   await refreshTree();
+  await graphsRefresh();                // #760: the shown graphs draw the new name (the old one is no note any more)
   /* R9.8: the note's name changed, so the rust side rewrote its entry in
      .obsidian/bookmarks.json (move_note_in). bmCache is a COPY of that file taken
      at the last refresh, and the bookmarks pane paints from the cache — so
@@ -13942,10 +14108,10 @@ document.addEventListener("keydown", e => {
   if (bmEdit) return;                      // R4X.7: and the Edit bookmark modal (its own handler: Escape = Cancel, Enter = Save)
   if (bmAdd) return;                       // bmactive: and its Add mode (Escape = Cancel, Enter = Save, typing = the Title input)
   if (wsmOpen) { if (e.key === "Escape") { e.preventDefault(); wsmClose(); } return; }   // #94: the workspace manager owns the keyboard (its box handler: Escape closes, Enter saves)
-  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords)
+  if (titleEditing()) return;              // R34.1: so does the title box (a filename contains chords); titleChord there lets the app shortcuts through
   if (e.key === "Escape") {
     if (menuEl) { closeMenu(); return; }   // bmmenu: Obsidian closes an open context menu on Escape (recon 15-escape.png); the guards above keep settings' own Escape (R14) first
-    if (modalKind) { closeModal(); return; }
+    if (modalKind) { dismissModal(); return; }
     if (!$("rnbox").hidden) { $("rnbox").hidden = true; updateTitle(); return; }
     /* R26.14 FROM THE NOTE. The bar's own two inputs close it in their own
        handlers (and put the caret on the match). But focus does not stay in the
@@ -15723,8 +15889,8 @@ async function startGraph(g, cfg) {
     if (!hit || !hit.resolved || (hit.kind !== 0 && hit.kind !== 3)) return;   // GC31: empty canvas, ghost, tag
     graphNodeMenu(e, hit, cfg.center() ? "lg" : "gg");
   };
-  // ggclick: a MIDDLE click on a global-graph node = Ctrl+click (stock: new tab right of the graph)
-  cv.onauxclick = e => { if (e.button === 1 && !cfg.center()) { e.preventDefault(); cv.onclick(e); } };
+  // ggclick: a MIDDLE click on a global-graph node = Ctrl+click (stock: new tab right of the graph); #760: also in a local graph with no pane to navigate
+  cv.onauxclick = e => { if (e.button === 1 && (!cfg.center() || (cfg.orphan && cfg.orphan()))) { e.preventDefault(); cv.onclick(e); } };
   cv.onclick = async e => {
     if (moved) { moved = false; return; }               // was a pan, not a click
     const r = cv.getBoundingClientRect();
@@ -15799,6 +15965,52 @@ async function startGraph(g, cfg) {
 // R19: the depth-N neighbourhood cut (formerly lgFilter here) lives in
 // index.rs GraphCache::local — served over graph_local from the cached adjacency.
 
+async function graphsRefresh() {       // redraw every shown graph from the index (after a write, a rename, a delete)
+  for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
+}
+
+/* #760: an ORPHAN local graph (its linked tab was closed or unlinked, or it was never linked: a bookmark, a
+   split, a restored lone graph) has no pane to navigate, so a node click did nothing. The graph stays where
+   it is (#13) and the click opens the note in a NORMAL tab, never in the graph's own one: */
+function lgPaneOf(t) {                 // the linked group a click navigates, or null: gone, or it shows a graph (navigate would overwrite that tab)
+  const h = t.linkId == null ? null : groups().find(x => x.id === t.linkId);
+  const a = h && h.active >= 0 ? h.tabs[h.active] : null;
+  return !h || (a && (a.kind === "lg" || a.kind === "gg")) ? null : h;
+}
+const lgOrphan = t => !lgPaneOf(t) && !linkMembers(t).some(m => !m.t.kind);
+function lgOrphanSpot(g) {             // the pane a plain click in the orphan graph of g navigates, or null: a new tab next to the graph
+  rTrack();                            // the last focused note leaf, dropped once closed
+  const shown = h => (h.active >= 0 ? h.tabs[h.active] : null);
+  const h = rLeaf && rLeaf.g !== g ? rLeaf.g
+    : groups().find(x => x !== g && shown(x) && !shown(x).kind)      // any other pane that shows a note
+    || groups().find(x => x !== g && !shown(x));                     // the empty "New tab" leaf
+  const a = h ? shown(h) : null;
+  return !h || (a && (a.kind || a.pinned)) ? null : h;               // a pinned or non-note tab is never replaced
+}
+const lgMod = e => !!e && (e.button === 1 || e.ctrlKey || e.metaKey);
+async function lgOrphanOpen(g, t, n, e) {
+  // as stock 1.15.0 and as on the global graph (ggclick Q3): Ctrl/Cmd or middle = new tab
+  // right of the graph, Ctrl+Alt = split right; the graph takes the clicked note as its centre each time
+  const h = lgMod(e) ? null : lgOrphanSpot(g);
+  if (h) await navigate(h, n);
+  else if (lgMod(e) && e.altKey && e.button !== 1) await splitWith(g, "row", mkTab(n));
+  else {
+    g.prefetch = null; otel.cancel(g.settleSp); g.settleSp = null;   // the graph is hidden behind the note: it re-centres when it is shown again
+    await openNewTab(n, g);
+  }
+  if (t.center !== n) await lgRecenter(g, t, n);                     // the walk goes on from the clicked note
+}
+async function lgRecenter(g, t, n) {   // a local graph tab takes a new centre outside its link
+  t.center = n;
+  t.name = "Graph of " + n.split("/").pop();
+  if (g.tabs[g.active] === t) {
+    g.graphSettled = false;            // census: old node coords are stale until the re-filtered sim settles
+    if (g.graphRefresh) await g.graphRefresh();
+  }
+  renderTabs(g);
+  updateTitle();
+}
+
 async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
   // lgkeep: a hidden local graph does not follow its linked tab (lgFollow re-centres only the ACTIVE
   // one), so on the way back it catches up first. Stock (goal/lgkeep notes/stock.md run u): a source
@@ -15814,11 +16026,13 @@ async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
     fetch: () => gcFetchLg(t, t.center),   // R19: served from the index adjacency cache; graphctx: graph_view when a filter is set
     center: () => t.center,
     scope: () => gcScopeLg(t),         // graphctx GC1: the leaf's ONE card, bound to this tab's options
-    onClick: async n => {              // R7.4: navigate the LINKED group; lgFollow re-centers
-      const lk = groups().find(x => x.id === t.linkId);
+    orphan: () => lgOrphan(t),         // #760: no pane follows this graph
+    onClick: async (n, e) => {         // R7.4: navigate the LINKED group; lgFollow re-centers
+      const lk = lgPaneOf(t);
       // R19: the next neighbourhood is fetched IN PARALLEL with the note (graphRefresh picks it up)
       g.prefetch = { n, p: gcFetchLg(t, n) };
       if (lk) await navigate(lk, n);
+      else if (lgOrphan(t)) await lgOrphanOpen(g, t, n, e);   // #760
       await linkSync(t, n);          // R13.3: manual members follow too
     },
   });
@@ -18518,7 +18732,7 @@ wfArm();
    ONE BAR PER PANE, owned by the group (g.findEl / g.find), because a split is
    two independent notes and a single global bar would search one and mark the
    other. The census reports the FOCUSED group's bar (fTok, in updateTitle). */
-const F_MARK = "fmk", F_CUR = "fcur";
+const F_MARK = "fmk", F_CUR = "fcur", F_SKIP = /^(svg|style|script|math|mjx-container)$/;
 function fState(g) {
   if (!g.find) g.find = { open: false, rep: false, q: "", r: "", hits: [], idx: 0 };
   return g.find;
@@ -18544,11 +18758,14 @@ const fSurf = g => (!g ? null : fRead(g) ? g.preview : Ed.sc(g));   // #125: the
    from. Marks never change the text (a <span> wrapping a run adds no
    characters), so these offsets are stable whether or not the previous query's
    marks are still in the DOM. */
-function fRSegs(el) {
+function fRSegs(el, all) {             // all: drawings included (the search jump only locates a block, it wraps nothing)
   const segs = [], parts = [];
   let len = 0;
   if (!el) return { segs, text: "" };
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+  // #724: text inside a drawing or a typeset formula is not note text. An HTML mark in an <svg> <text> or
+  // <style> blanks the label / breaks the diagram's own styles, so those subtrees are left out whole
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: n =>
+    n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : !all && F_SKIP.test(n.localName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP });
   for (let n = w.nextNode(); n; n = w.nextNode()) {
     const t = n.nodeValue || "";
     if (!t) continue;
@@ -18695,11 +18912,11 @@ function fScan(g) {
   }
   return out;
 }
-function fClear(g) {                   // unwrap every mark, leaving the row byte-identical
+function fClear(g, keepLp) {           // unwrap every mark, leaving the row byte-identical (keepLp: fMarks replaces the lp set itself)
   /* BOTH surfaces: a mode switch leaves the marks it painted behind in the view
      the user just left, where nothing else will ever come back to remove them. */
   // the lp surface is a CM6 decoration set (Ed.hl "fd"); only the preview holds DOM marks
-  if (g.lp) Ed.hl(g, "fd", []);
+  if (g.lp && !keepLp) Ed.hl(g, "fd", []);
   for (const sc of [g.preview]) {
     if (!sc) continue;
     for (const m of [...sc.querySelectorAll("span." + F_MARK)]) {
@@ -18719,8 +18936,8 @@ function fClear(g) {                   // unwrap every mark, leaving the row byt
    hit indices rather than spans — "every match is marked" must not be
    satisfiable by marking one match twice. */
 function fMarks(g) {
-  fClear(g);
-  const st = fState(g);
+  const st = fState(g), lp = st.open && st.hits.length > 0 && !fRead(g);
+  fClear(g, lp);                       // #724: the lp set is replaced in ONE step below, not cleared first
   if (!st.open || !st.hits.length) return;
   /* Reading view: the hits are offsets into the concatenated rendered text, so
      the same right-to-left splitText walk runs over the preview's text nodes.

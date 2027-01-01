@@ -16,9 +16,11 @@
    - Snapshots before a direct edit and the change feed: File recovery (history/). The
      feed is the history journal: one record per stored version, its text and the one
      before it.
-   - ui_show / command_run: typed `agent:intent` events through a sink the app installs
+   - workspace_state, ui_show: asked of the page and awaited (uiask.rs, #718, #719).
+   - command_run: a typed `agent:intent` event through a sink the app installs
      (a fixed switch in the UI, never evaluated text).
    - Inbox: "Send to agent" items per session, with a condition variable for `wait`. */
+use super::uiask;
 use crate::index::Index;
 use opensidian_mcp_core::host::{ChangeKind, ChangeRecord, Entry, EntryKind, Host, HostError, SearchHit, SearchPage, SearchQuery, UiIntent, UiOutcome};
 use opensidian_mcp_core::paths::VaultPath;
@@ -47,8 +49,6 @@ pub struct Shared {
     pub inbox: Mutex<BTreeMap<String, Vec<Value>>>,
     /// notified on every new inbox item or proposal outcome
     pub wake: Condvar,
-    /// what the UI reports for workspace_state (active note, tabs, selection)
-    pub workspace: Mutex<Value>,
     pub ui: Mutex<Option<UiSink>>,
 }
 
@@ -385,17 +385,17 @@ impl Host for AppHost {
     }
 
     fn workspace_state(&self) -> Value {
-        let w = self.shared.workspace.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if w.is_object() { w } else { json!({"active": null, "tabs": []}) }
+        // #718: asked of the page on every call. Nothing is cached, so it cannot be stale or never set.
+        match uiask::ask(|ev| self.shared.emit(ev), json!({"kind": "state"}), uiask::STATE_WAIT) {
+            Ok(v) => uiask::clean_state(&v),
+            Err(why) => uiask::no_state(why),
+        }
     }
 
     fn ui_show(&mut self, intent: &UiIntent) -> Result<UiOutcome, HostError> {
+        // #719: "shown" is what the page confirms after opening it, not that an event was sent
         let ev = json!({"kind": "show", "intent": intent.to_json()});
-        Ok(if self.shared.emit(&ev) {
-            UiOutcome { shown: true, deferred_reason: None }
-        } else {
-            UiOutcome { shown: false, deferred_reason: Some("no opensidian window is showing this vault".into()) }
-        })
+        Ok(uiask::outcome(uiask::ask(|ev| self.shared.emit(ev), ev, uiask::SHOW_WAIT)))
     }
 
     /// the id passed the policy's allowlist (cfg::SAFE_COMMANDS only); checked again here
@@ -475,6 +475,75 @@ mod tests {
 
     fn call(s: &mut Server<VaultTools>, h: &mut AppHost, name: &str, args: Value) -> Value {
         rpc(s, h, 7, "tools/call", json!({"name": name, "arguments": args}))["result"].clone()
+    }
+
+    /// a window that answers every question with `v`, as ui/agentui.js does
+    fn window(h: &AppHost, v: Value) {
+        *h.shared.ui.lock().unwrap() = Some(Box::new(move |ev: &Value| {
+            let (id, v) = (ev["ask"].as_str().unwrap().to_string(), v.clone());
+            std::thread::spawn(move || uiask::agent_ui_answer(id, v));
+            true
+        }));
+    }
+
+    /// #718: the tool reports the note open in the window, with the path the other tools take
+    #[test]
+    fn workspace_state_reports_what_the_window_shows() {
+        let d = vault("wstate");
+        let mut h = host(&d);
+        let mut s = server(Mode::Read);
+        ready(&mut s, &mut h);
+        window(&h, json!({
+            "active": {"view": "note", "path": "sub/B.md", "mode": "livepreview", "unsaved": false},
+            "tabs": [{"view": "note", "path": "A.md", "visible": false}, {"view": "note", "path": "sub/B.md", "visible": true}],
+            "selection": null
+        }));
+        let r = call(&mut s, &mut h, "workspace_state", json!({}));
+        let o = &r["structuredContent"];
+        assert_eq!(o["active"]["path"], "sub/B.md", "{r}");
+        assert_eq!(o["tabs"].as_array().unwrap().len(), 2, "{r}");
+        let p = o["active"]["path"].clone();
+        let r = call(&mut s, &mut h, "note_read", json!({"path": p}));
+        assert!(r.to_string().contains("bananas"), "the reported path opens with note_read: {r}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #718: no window is "unknown", never "nothing is open"
+    #[test]
+    fn workspace_state_without_a_window_says_so() {
+        let d = vault("wnone");
+        let mut h = host(&d);
+        let mut s = server(Mode::Read);
+        ready(&mut s, &mut h);
+        let r = call(&mut s, &mut h, "workspace_state", json!({}));
+        assert!(r["structuredContent"]["unavailable"].as_str().unwrap().contains("no opensidian window"), "{r}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #719: "shown" is the window's word, and the window gets the typed intent
+    #[test]
+    fn ui_show_reports_what_the_window_did() {
+        let d = vault("show");
+        let mut h = host(&d);
+        let mut s = server(Mode::Read);
+        ready(&mut s, &mut h);
+        let args = json!({"view": "note", "path": "sub/B.md"});
+        let r = call(&mut s, &mut h, "ui_show", args.clone());
+        assert_eq!(r["structuredContent"]["shown"], false, "no window: {r}");
+        window(&h, json!({"shown": false, "reason": "the note did not open"}));
+        let r = call(&mut s, &mut h, "ui_show", args.clone());
+        assert_eq!(r["structuredContent"], json!({"shown": false, "view": "note", "deferred_reason": "the note did not open"}));
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let s2 = Arc::clone(&seen);
+        *h.shared.ui.lock().unwrap() = Some(Box::new(move |ev: &Value| {
+            s2.lock().unwrap().push(ev.clone());
+            uiask::agent_ui_answer(ev["ask"].as_str().unwrap().into(), json!({"shown": true}))
+        }));
+        let r = call(&mut s, &mut h, "ui_show", args);
+        assert_eq!(r["structuredContent"]["shown"], true, "{r}");
+        let ev = seen.lock().unwrap()[0].clone();
+        assert_eq!((ev["kind"].as_str(), ev["intent"]["path"].as_str()), (Some("show"), Some("sub/B.md")), "{ev}");
+        let _ = fs::remove_dir_all(&d);
     }
 
     // symlinks via std::os::unix (the config-folder alias and the escape link

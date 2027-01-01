@@ -250,7 +250,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
             "Search the vault",
             format!("Full-text search over the notes this vault shares. Returns up to 20 notes with up to 10 snippets each, and `next_cursor` for more. `complete: false` means the index is still warming and results may be missing; retry later rather than concluding something does not exist. {data}"),
             object(&[
-                ("query", string("Words or phrase to search for.")),
+                ("query", string("One word or an exact phrase, as it stands on a line of the note; case is ignored.")),
                 ("tag", string("Only notes with this tag (without #).")),
                 ("path_prefix", string("Only notes inside this folder (vault-relative).")),
                 ("limit", integer("Maximum notes per page.", Some(1), Some(20))),
@@ -406,7 +406,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
             d("Propose a new note for the user to review. Refused if the path exists."),
             object(&[
                 ("path", path()),
-                ("content", string("Markdown content of the new note.")),
+                ("content", string("Markdown body of the new note. The file name is the title: no H1 that repeats it.")),
                 ("rationale", rationale()),
             ], &["path", "content", "rationale"]),
             proposal_out(),
@@ -494,7 +494,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
             d("Create a new note without review (Edit mode only). Refused if the path exists. Prefer note_propose_create unless the user asked for direct edits."),
             object(&[
                 ("path", path()),
-                ("content", string("Markdown content.")),
+                ("content", string("Markdown body of the new note. The file name is the title: no H1 that repeats it.")),
             ], &["path", "content"]),
             edit_out(),
         ),

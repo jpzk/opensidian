@@ -14,11 +14,13 @@ Design and threat model: design/agent-design.md.
 - run.rs:  the agent loop thread per session (steps cap, cancel, events "agentchat:ev")
 - tools.rs: the tools: mcp-core Server<VaultTools> with the Agent's policy, notify_user,
            the sessions folder write-protected, the inline-permission seam (Ask)
+- websearch.rs: the optional web_search tool (SearXNG server set in Settings, off by default)
 - perm.rs:  inline permissions: Rust-owned pending requests (nonce, TTL, session, window,
            args hash), the answer command, Always allow behind the native confirm
 - md.rs:    sessions as markdown in the vault: file name, format (render/parse), history for the
            model, the session list, the debounced Writer on the run's Emit seam
 - pmode.rs: the per-session permission mode (Ask first / Auto edit / Read only), in-process only
+- prompts.rs: saved prompts, "/name" -> the note agent/prompts/name.md (#723)
 - sess.rs:  the chat session commands (list, new, open, send, stop, model, delete, move, rename,
            mode)
 */
@@ -34,9 +36,11 @@ pub mod net;
 pub mod run;
 #[allow(dead_code)]
 pub mod tools;
+pub mod websearch;
 #[allow(dead_code)]
 pub mod perm;
 #[allow(dead_code)]
 pub mod md;
 pub mod pmode;
+pub mod prompts;
 pub mod sess;
