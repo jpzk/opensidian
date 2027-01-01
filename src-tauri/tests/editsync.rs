@@ -230,3 +230,32 @@ fn an_external_write_is_a_change_with_an_empty_history() {
     })()"##);
     assert_eq!(out, r##"[true,[1,1],[0,0],14,true,1,true,null,"os.sync"] [false,[1,1],[1,1],10,false,1,false,1,"undo"] fresh=0 A.md:2,again"##);
 }
+
+/// A selection with foreign text coming in above AND below it lies whole in the replaced part. CM6 maps it inside out
+/// (from > to) over all of that part, and the next key typed replaced the whole note. It becomes a caret; a selection
+/// that is not inside the part moves with its text.
+#[test]
+fn a_selection_inside_the_replaced_part_becomes_a_caret() {
+    let c = ctx();
+    let cm6 = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/vendor/codemirror/cm6.js");
+    js(&c, "var window = globalThis; 0");
+    js(&c, &format!("{};0", std::fs::read_to_string(cm6).unwrap()));
+    let out = js(&c, r##"(function(){
+        const S = window.__osModules["@codemirror/state"], C = window.__osModules["@codemirror/commands"];
+        CMs = S; CMc = C;
+        globalThis.Ed = { HIST: new S.Compartment(), histExt: () => C.history(), snapOf: () => null, hfLines: () => [] };
+        const run = (how, now) => {
+            const v = { name: "A.md" }, cm = v.cm = { dispatch(t) { cm.state = (t.state ? t : cm.state.update(t)).state; }, setState(s) { cm.state = s; }, measure() {} };
+            v._ext = [Ed.HIST.of(Ed.histExt())];
+            cm.state = S.EditorState.create({ doc: "one\ntwo\nthree\nfour\nfive\n", selection: { anchor: 9, head: 15 }, extensions: v._ext });
+            how === "fresh" ? EdSync.fresh(v, now) : EdSync.apply(cm, now);
+            const m = cm.state.selection.main, at = m.from + "-" + m.to;
+            cm.dispatch(cm.state.replaceSelection("X"));
+            return at + " " + JSON.stringify(cm.state.doc.toString());
+        };
+        const both = "a\nb\none\ntwo\nthree\nfour\nfive\nsix\n", above = "a\nb\none\ntwo\nthree\nfour\nfive\n";
+        return ["fresh", "apply"].map(h => run(h, both) + " " + run(h, above)).join(" | ");
+    })()"##);
+    let one = r##"0-0 "Xa\nb\none\ntwo\nthree\nfour\nfive\nsix\n" 13-19 "a\nb\none\ntwo\ntXour\nfive\n""##;
+    assert_eq!(out, format!("{one} | {one}"));
+}

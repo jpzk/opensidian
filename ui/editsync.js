@@ -50,12 +50,19 @@ const EdSync = {
       return { text: base.slice(0, t.from) + t.insert + base.slice(t.to, m.from) + m.insert + base.slice(m.to), conflict: false };
     return { text: mine, conflict: true };
   },
+  /* a selection that lies whole in the replaced part (text came in above AND below it) is mapped by CM6 inside out, from > to, over all of that part, and the
+     next key typed replaced everything in it. It becomes a caret at the start of the part; any other selection is left to CM6 */
+  selIn(cm, d) {
+    const s = cm.state.selection, m = s.ranges && s.map(cm.state.changes(d));
+    if (!m || !m.ranges.some(r => r.from > r.to)) return {};
+    return { selection: CMs.EditorSelection.create(m.ranges.map(r => r.from > r.to ? CMs.EditorSelection.cursor(r.to) : r), m.mainIndex) };
+  },
   /* replace a CM6 view's doc with `text` as ONE undoable change; true if it changed */
   apply(cm, text) {
     if (!cm) return false;
     const cur = cm.state.doc.toString(), d = EdSync.diff(cur, EdSync.lf(text));
     if (!d) return false;
-    cm.dispatch(cm.state.update({ changes: d,
+    cm.dispatch(cm.state.update({ changes: d, ...EdSync.selIn(cm, d),
       annotations: [CMc.isolateHistory.of("full"), CMs.Transaction.userEvent.of("os.sync")] }));
     return true;
   },
@@ -71,7 +78,7 @@ const EdSync = {
        to 0, and giving the place back afterwards could not save a scroll bar thumb held down at that moment. It went dead when the note had no height for
        an instant, or stood for another place because the note was 11% shorter. A change keeps the heights and the line on top */
     const folds = Ed.hfLines(cm.state);
-    cm.dispatch(cm.state.update({ changes: d,
+    cm.dispatch(cm.state.update({ changes: d, ...EdSync.selIn(cm, d),
       annotations: [CMs.Transaction.addToHistory.of(false), CMs.Transaction.userEvent.of("os.sync")] }));
     cm.dispatch({ effects: Ed.HIST.reconfigure([]) });              // history out and in again = an empty one
     cm.dispatch({ effects: Ed.HIST.reconfigure(Ed.histExt()) });
