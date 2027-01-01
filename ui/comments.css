@@ -1,6 +1,7 @@
 /* opensidian: comments (issue #781), ui/comments.js. SPDX-License-Identifier: GPL-3.0-or-later.
-   Theme variables only. Marks: the accent, and for comments of an agent a second colour of the theme. */
-.cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: color-mix(in srgb, var(--color-orange, var(--text-warning)) 78%, var(--text-normal)); --cmt-c: var(--interactive-accent) }
+   Theme variables only. Marks: the accent, and for comments of an agent a second colour of the theme: tones() in comments.js
+   picks the one that is clearly not the accent, and the letters that can be read on the avatars. */
+.cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: var(--color-orange, var(--text-warning)); --cmt-c: var(--interactive-accent) }
 .cmt-mark.is-agent, .cmt-block.is-agent { --cmt-c: var(--cmt-agent) }
 .cmt-mark { background-color: color-mix(in srgb, var(--cmt-c) 20%, transparent) }
 .cmt-mark.is-active { background-color: color-mix(in srgb, var(--cmt-c) 38%, transparent); box-shadow: inset 0 -2px 0 var(--cmt-c) }
@@ -40,9 +41,9 @@
 #rpane-cmt .cmt-state > span:not(.cmt-ic) { flex: 1 1 120px; min-width: 0 }
 #rpane-cmt .cmt-msg { display: flex; flex-direction: column; gap: 3px }
 #rpane-cmt .cmt-head { display: flex; align-items: flex-start; gap: 6px; min-height: 20px }
-#rpane-cmt .cmt-av { flex: none; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; line-height: 1; user-select: none; background: color-mix(in srgb, var(--text-muted) 80%, var(--text-normal)); color: var(--background-primary) }
-#rpane-cmt .cmt-av.is-you { background: var(--interactive-accent); color: var(--text-on-accent) }
-#rpane-cmt .cmt-av.is-agent { background: var(--cmt-agent); color: var(--background-primary) }
+#rpane-cmt .cmt-av { flex: none; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; line-height: 1; user-select: none; background: color-mix(in srgb, var(--text-muted) 80%, var(--text-normal)); color: var(--cmt-ink-other, var(--background-primary)) }
+#rpane-cmt .cmt-av.is-you { background: var(--interactive-accent); color: var(--cmt-ink-you, var(--text-on-accent)) }
+#rpane-cmt .cmt-av.is-agent { background: var(--cmt-agent); color: var(--cmt-ink-agent, var(--background-primary)) }
 #rpane-cmt .cmt-by { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; line-height: 20px }
 #rpane-cmt .cmt-who { font-weight: 600 }
 #rpane-cmt .cmt-who, #rpane-cmt .cmt-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

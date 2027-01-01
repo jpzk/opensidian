@@ -114,6 +114,7 @@ const CMT = (() => {
   /* fresh: the positions of the answer are those of this editor's text. Otherwise only what is known moves on. */
   function paintView(g, n, fresh) {
     const cm = Ed.cm(g), v = V.get(n);
+    if (v && v.threads.length) toned();
     if (cm) {
       const old = ranges(cm), m = new Map();
       for (const t of v ? v.threads : []) if (marked(t)) { const r = fresh ? [t.at.from, t.at.to] : old.get(t.id); if (r) m.set(t.id, r); }
@@ -787,10 +788,41 @@ const CMT = (() => {
     }
     census();
   }
+  /* ---------- the second colour and the letters of the avatars ----------
+     Themes choose any accent, in some it is their orange. So the colour of the agent is the first colour of the theme that is clearly
+     not the accent, and the letter on each avatar is the first text colour of the theme that can be read on it (4.5:1), black or white if
+     none can. Measured once per theme, and only when there is something to paint. */
+  const col = s => { const m = (s || "").match(/^(rgba?|color)\((?:srgb )?([^)]*)\)/); if (!m) return [0, 0, 0, 0]; const v = m[2].split(/[\s,/]+/).filter(Boolean).map(Number), k = m[1] === "color" ? 255 : 1; return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1]; };
+  const over = (c, b) => [0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3])), lin = c => c.slice(0, 3).map(x => (x /= 255) <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+  const lum = c => { const f = lin(c); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; }, ct = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const lab = c => { const [r, g, b] = lin(c), q = (x, y, z) => Math.cbrt(x * r + y * g + z * b), l = q(.4122, .5363, .0815), m = q(.2119, .6807, .1074), s = q(.0883, .2817, .6300);
+    return [.2105 * l + .7936 * m - .0041 * s, 1.9780 * l - 2.4286 * m + .4506 * s, .0259 * l + .7828 * m - .8087 * s]; };     // OKLab
+  const apart = (a, b) => { const x = lab(a), y = lab(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+  const OTHER = "color-mix(in srgb, var(--text-muted) 80%, var(--text-normal))";
+  let sheet = null, toneObs = null, toneAt = 0;
+  function tones() {
+    toneAt = 0; if (!on) return;
+    const P = pane(), cs = getComputedStyle(P), e = document.createElement("span"); e.style.transition = "none"; P.append(e);
+    const val = x => { const v = x.startsWith("--") ? cs.getPropertyValue(x).trim() && "var(" + x + ")" : x; if (!v) return null; e.style.color = v; return col(getComputedStyle(e).color); };
+    const bg = over(val("--background-primary") || [255, 255, 255, 1], [255, 255, 255]), solid = x => { const c = val(x); return c && over(c, bg); };
+    const acc = solid("--interactive-accent") || bg, hues = ["orange", "cyan", "green", "pink", "purple", "blue", "yellow", "red"].map(x => "--color-" + x).concat("--text-warning", "--text-muted").map(x => [x, solid(x)]).filter(x => x[1]);
+    const ag = hues.find(x => apart(x[1], acc) >= .16 && ct(x[1], bg) >= 1.8) || hues.sort((a, b) => apart(b[1], acc) - apart(a[1], acc))[0];
+    const ink = (on, L) => { const f = L.find(x => { const c = solid(x); return c && ct(c, on) >= 4.5; }); return f ? "var(" + f + ")" : ct([0, 0, 0], on) > ct([255, 255, 255], on) ? "black" : "white"; };
+    const T = ["--background-primary", "--text-normal", "--text-on-accent"], css = ag ? ".cmt-mark, .cmt-block, #rpane-cmt { --cmt-agent: var(" + ag[0] + "); --cmt-ink-agent: " + ink(ag[1], T) + "; --cmt-ink-you: " + ink(acc, ["--text-on-accent", ...T]) + "; --cmt-ink-other: " + ink(solid(OTHER), T) + " }" : "";
+    e.remove();
+    try { if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; } if (sheet._css !== css) { sheet.replaceSync(css); sheet._css = css; } } catch (_) {}     // the colours of comments.css stay
+  }
+  function toned() {          // before the first paint; from then on after each change of the theme
+    if (toneObs) return;
+    toneObs = new MutationObserver(() => { if (!toneAt) toneAt = requestAnimationFrame(tones); });
+    toneObs.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+    for (const e of [document.documentElement, document.body]) toneObs.observe(e, { attributes: true, attributeFilter: ["class", "style"] });
+    tones();
+  }
   // called by main.js when the tab is shown or the active note changed
   function render(n) {
     if (!on) return;
-    shown = true; tab();
+    shown = true; toned(); tab();
     if (n && !V.has(n) && !bad.has(n)) { refresh(n); }
     paint();
   }
@@ -821,6 +853,7 @@ const CMT = (() => {
       notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; showRes = false; flt = "all"; sig = ""; unpeek(); unsuggest(); watch(null, null);
       for (const g of groups()) if (g.view && curOf(g)) paintView(g, curOf(g), false);
       pane().replaceChildren();
+      if (toneObs) { toneObs.disconnect(); toneObs = null; }
       if (rTab === "cmt") setRTab("bl", false);
     }
     tab(); census();
@@ -850,9 +883,6 @@ const CMT = (() => {
      focused element and the Markdown of a message. */
   /*#census-fn*/
   function tokCards(P) {
-    const col = s => { const m = (s || "").match(/^(rgba?|color)\((?:srgb )?([^)]*)\)/); if (!m) return [0, 0, 0, 0]; const v = m[2].split(/[\s,/]+/).filter(Boolean).map(Number), k = m[1] === "color" ? 255 : 1; return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1]; };
-    const over = (c, b) => [0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3])), lum = c => { const f = c.map(x => (x /= 255) <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4)); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
-    const ct = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
     const L = P.querySelector(".cmt-list"), up = []; for (let e = L; e; e = e.parentElement) up.unshift(col(getComputedStyle(e).backgroundColor));
     const side = up.reduce((b, c) => over(c, b), [255, 255, 255]), all = [...P.querySelectorAll(".cmt-card")], fill = c => over(col(getComputedStyle(c).backgroundColor), side);
     const act1 = all.find(c => c.classList.contains("is-active")), rest = all.filter(c => c !== act1);
@@ -864,8 +894,12 @@ const CMT = (() => {
       const s = getComputedStyle(e);
       if (["Top", "Right", "Bottom", "Left"].some(k => parseFloat(s["border" + k + "Width"]) > 0 && s["border" + k + "Style"] !== "none" && col(s["border" + k + "Color"])[3] > 0) || (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none")) lines++;
     }
+    // [cmtav:<weakest letter on its avatar>,<distance of the colours of You and Agent, OKLab x 100>]
+    let ink = 99, far = 0; const avs = k => [...P.querySelectorAll(".cmt-av" + k)], face = a => over(col(getComputedStyle(a).backgroundColor), side);
+    for (const a of avs("")) ink = Math.min(ink, ct(over(col(getComputedStyle(a).color), face(a)), face(a)));
+    const ay = avs(".is-you")[0], aa = avs(".is-agent")[0]; if (ay && aa) far = Math.round(apart(face(ay), face(aa)) * 100);
     const f = (x, no) => x === no ? 0 : Math.round(x * 100) / 100;
-    return " [cmtfl:" + [f(f1, 99), f(f2, 99), lines, f(gap, 999)].join(",") + "]";
+    return " [cmtfl:" + [f(f1, 99), f(f2, 99), lines, f(gap, 999)].join(",") + "] [cmtav:" + f(ink, 99) + "," + far + "]";
   }
   /*#census-fn*/
   function tok() {
