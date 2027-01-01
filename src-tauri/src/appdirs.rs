@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* goal android — WHERE THINGS LIVE ON A PHONE. Desktop keeps $HOME
-   (~/.opensidian.json, ~/.local/share/dev.koto.opensidian/locks): this module
+   (~/.opensidian.json, ~/.local/share/<APP_ID>/locks): this module
    is compiled only for android (and for its own tests), so the desktop build
    does not even see it.
 

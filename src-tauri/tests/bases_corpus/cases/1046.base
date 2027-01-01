@@ -1,0 +1,34 @@
+# batch f 0480
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05749: '(2.675).toFixed(2)'
+  f05750: '(2.675).toFixed(20)'
+  f05751: '(2.675).toFixed(-1)'
+  f05752: '(2.675).ceil()'
+  f05753: '(2.675).floor()'
+  f05754: '(2.675).abs()'
+  f05755: '(2.675).toString()'
+  f05756: '(1.005)'
+  f05757: '(1.005).round()'
+  f05758: '(1.005).round(0)'
+  f05759: '(1.005).round(1)'
+  f05760: '(1.005).round(2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05749
+      - formula.f05750
+      - formula.f05751
+      - formula.f05752
+      - formula.f05753
+      - formula.f05754
+      - formula.f05755
+      - formula.f05756
+      - formula.f05757
+      - formula.f05758
+      - formula.f05759
+      - formula.f05760

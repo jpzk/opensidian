@@ -1,0 +1,34 @@
+# batch f 0540
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f06469: '([1, [2, [3, [4]]]]).contains(null)'
+  f06470: '([1, [2, [3, [4]]]]).containsAll(1, 2)'
+  f06471: '([1, [2, [3, [4]]]]).containsAny([1])'
+  f06472: '([1, [2, [3, [4]]]]).isEmpty()'
+  f06473: '([1, [2, [3, [4]]]]).slice(1)'
+  f06474: '([1, [2, [3, [4]]]]).slice(-1)'
+  f06475: '([1, [2, [3, [4]]]]).filter(value)'
+  f06476: '([1, [2, [3, [4]]]]).map(value)'
+  f06477: '([1, [2, [3, [4]]]]).map(index)'
+  f06478: '([1, [2, [3, [4]]]]).flat().length'
+  f06479: '([1, [2, [3, [4]]]]).sort().reverse()'
+  f06480: '([1, [2, [3, [4]]]]).unique().length'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f06469
+      - formula.f06470
+      - formula.f06471
+      - formula.f06472
+      - formula.f06473
+      - formula.f06474
+      - formula.f06475
+      - formula.f06476
+      - formula.f06477
+      - formula.f06478
+      - formula.f06479
+      - formula.f06480

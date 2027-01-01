@@ -19,8 +19,8 @@ expect_fail() { local name=$1 pat=$2; shift 2
 
 if "$here/vex-check.sh" >"$t/out" 2>&1; then ok "repo: rc=0"; else cat "$t/out"; bad "repo: rc!=0"; fi
 
-scratch; sed -i '/id = "RUSTSEC-2025-0098"/d' "$t/r/deny.toml"
-expect_fail "id removed from deny.toml only" "only in VEX: \[RUSTSEC-2025-0098\]" "$here/vex-check.sh" "$t/r"
+scratch; sed -i '/id = "RUSTSEC-2026-0543"/d' "$t/r/deny.toml"
+expect_fail "id removed from deny.toml only" "only in VEX: \[RUSTSEC-2026-0543\]" "$here/vex-check.sh" "$t/r"
 
 scratch; sed -i '/"RUSTSEC-2026-0543"/d' "$t/r/src-tauri/.cargo/audit.toml"
 expect_fail "id removed from audit.toml only" "audit ignore list differ" "$here/vex-check.sh" "$t/r"
@@ -38,11 +38,18 @@ expect_fail "entry without reason" "needs id, analysis.state, analysis.detail" "
 
 expect_fail "today past real expiry" "expired on 2027-05-15" env VEX_TODAY=2027-06-01 "$here/vex-check.sh"
 
-scratch; sed -i 's/^ignore = \[/ignore = [\n  "RUSTSEC-2024-0429",/' "$t/r/src-tauri/.cargo/audit.toml"
+# "resolved" rules on a synthetic entry (the repo VEX has none since glib 0.18.5 left the graph
+# with the tauri 2.13 family; RUSTSEC-2024-0429 is fixed upstream in glib >= 0.20).
+resolved_vex() { jq --arg d "$1" '.vulnerabilities += [.vulnerabilities[0] | .id="RUSTSEC-2099-0002" | ."bom-ref"="vex:RUSTSEC-2099-0002"
+  | .analysis = {state: "resolved", detail: $d, response: ["update"]}]' "$root/supply-chain/vex.cdx.json" >"$t/r/supply-chain/vex.cdx.json"; }
+scratch; resolved_vex "fixed in the shipped crate, proven by scripts/supply-chain/example-proof.sh"
+if "$here/vex-check.sh" "$t/r" >"$t/out" 2>&1; then ok "resolved entry with a proving script: rc=0"; else cat "$t/out"; bad "resolved entry with a proving script: rc!=0"; fi
+
+scratch; resolved_vex "fixed in the shipped crate, proven by scripts/supply-chain/example-proof.sh"
+sed -i 's/^ignore = \[/ignore = [\n  "RUSTSEC-2099-0002",/' "$t/r/src-tauri/.cargo/audit.toml"
 expect_fail "resolved id also ignored in audit.toml" "resolved' in the VEX but ignored in audit" "$here/vex-check.sh" "$t/r"
 
-scratch; jq '(.vulnerabilities[] | select(.id=="RUSTSEC-2024-0429") | .analysis.detail) = "trust me"' \
-  "$root/supply-chain/vex.cdx.json" >"$t/r/supply-chain/vex.cdx.json"
+scratch; resolved_vex "trust me"
 expect_fail "resolved without a proving script" "names no scripts/supply-chain" "$here/vex-check.sh" "$t/r"
 
 # CVE-2024-43091: affected by operator decision 2026-11-24 (no self-built WebKitGTK, adopt >= 2.54.0)

@@ -1,0 +1,4 @@
+count: 1 result
+tz: UTC
+case: plain formula starting with ! is a tag? (!ok)
+write: UI sort menu Sort A->Z on file name, stock re-serialised -> 206.written.base

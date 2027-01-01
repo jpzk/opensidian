@@ -1,0 +1,16 @@
+# corpus case 127. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  roll: 'lnk.asFile().properties.num'
+  bl: 'file.backlinks.length'
+  blm: 'file.backlinks.map(value.asFile().name).sort().join(",")'
+views:
+  - type: table
+    name: Case 127
+    order:
+      - file.name
+      - formula.roll
+      - formula.bl
+      - formula.blm

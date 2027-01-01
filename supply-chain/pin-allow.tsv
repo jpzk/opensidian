@@ -8,3 +8,8 @@
 # build input; every rpm it records is rpm -K verified against the F44 key from the pinned OCI).
 fetch	scripts/supply-chain/fedora-resolve.sh	--data "$1" "$HUB"	2027-02-28	-	lock GENERATOR, not a build input: koji XML-RPC metadata query (event/tag listing), no artifact; output = fedora-pkgset.lock.tsv reviewed in PR
 fetch	scripts/supply-chain/fedora-resolve.sh	"$KOJI/$sn/$ver/$rel/$ar/$f"	2027-02-28	-	lock GENERATOR: kojipkgs rpm is spliced with the Fedora 44 sigcache header and rpm -K verified (F44 key from the pinned OCI) before its sha256 is recorded; builds fetch by that sha256 (fedora-env.sh)
+# 2026-12-15 (T3 pinsupply, #527 mcp-tcp-smoke.sh): 2 fetch entries, LOOPBACK ONLY. The -o targets are the
+# HTTP replies of the app's own MCP server on 127.0.0.1 (a port probe and the request helper), not downloads:
+# nothing fetched is executed or installed, so there is no hash to check. Needles are the exact command text.
+fetch	packaging/ci/mcp-tcp-smoke.sh	curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/mcp"	2027-03-15	-	loopback port probe of the app's own MCP server (http://127.0.0.1 literal); reply discarded to /dev/null, nothing downloaded
+fetch	packaging/ci/mcp-tcp-smoke.sh	curl -s --max-time 90 -D "$o.h" -o "$o.b" -w '%{http_code}' "$@"	2027-03-15	-	post() request helper: every caller passes "$URL" = http://127.0.0.1:$PA/mcp (the app's own MCP server, mcp-tcp-smoke.sh:119); -D/-o keep reply headers/body for asserts, nothing downloaded

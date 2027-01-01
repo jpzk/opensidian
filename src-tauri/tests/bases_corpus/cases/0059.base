@@ -1,0 +1,16 @@
+# corpus case 059. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  sp1: 'str.split(",")'
+  sp2: 'str.split(",", 2)'
+  sp3: '"a1b22c".split(/\d+/)'
+views:
+  - type: table
+    name: Case 059
+    order:
+      - file.name
+      - formula.sp1
+      - formula.sp2
+      - formula.sp3

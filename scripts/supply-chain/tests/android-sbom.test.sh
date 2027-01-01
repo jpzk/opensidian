@@ -3,7 +3,7 @@
 # android-sbom.sh self-test, offline (bash + jq; no cargo, no gradle, no network).
 # The fixture checkout is written into a temp dir by this script (no build.gradle / Cargo.lock is
 # committed under tests/, so GitHub's dependency graph never picks fixture coordinates up):
-#   Cargo.lock: opensidian -> jni, libc, serde, gtk -> glib (path-patched); aarch64 resolve: no gtk, no glib
+#   Cargo.lock: opensidian -> jni, libc, serde, gtk -> glib; aarch64 resolve: no gtk, no glib
 #   Gradle: classpath AGP + kotlin plugin, buildSrc AGP, implementation webkit/appcompat,
 #           testImplementation junit, apply(from = "tauri.build.gradle.kts") (absent, gitignored),
 #           wrapper 8.14.3 with distributionSha256Sum, RustPlugin targetList aarch64,armv7,x86_64
@@ -37,6 +37,8 @@ version = 4
 [[package]]
 name = "glib"
 version = "0.18.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9999999999999999999999999999999999999999999999999999999999999999"
 
 [[package]]
 name = "gtk"
@@ -195,6 +197,22 @@ expect_fail "resolve without jni refused" "no jni" \
 jq '.packages += [{name: "ghost", version: "1.0.0", id: "registry+x#ghost@1.0.0"}] | .resolve.nodes += [{id: "registry+x#ghost@1.0.0"}]' "$t/meta.json" >"$t/meta-ghost.json"
 expect_fail "resolved crate absent from Cargo.lock refused" "not in rust-sbom.sh output: ghost@1.0.0" \
   "$S" -C "$C" -t aarch64-linux-android -m "$t/meta-ghost.json" -j "$t/vendor.cdx.json" -o "$t/x"
+# android branch shape (rel-blockers F): glib path-patched ([patch.crates-io] vendor/glib-0.18.5 ->
+# no source/checksum in Cargo.lock), reachable only through gtk, i.e. outside the android graph.
+unsrc() { # unsrc <checkout> <crate>: drop source + checksum of <crate> in its Cargo.lock
+  awk -v n="$2" '/^name = /{cur = ($0 == "name = \"" n "\"")} cur && /^(source|checksum) = /{next} {print}' \
+    "$1/src-tauri/Cargo.lock" >"$1/l" && mv "$1/l" "$1/src-tauri/Cargo.lock"; }
+mk_checkout "$t/pglib"; unsrc "$t/pglib" glib
+grep -A2 '^name = "glib"' "$t/pglib/src-tauri/Cargo.lock" | grep -q '^source' && bad "fixture: glib source not removed"
+if fg=$("$S" -C "$t/pglib" -t aarch64-linux-android -m "$t/meta.json" -j "$t/vendor.cdx.json" -o "$t/outg" 2>"$t/logg"); then
+  check "path-patched glib outside the android graph: SBOM built, cargo = jni libc serde, no glib" "$fg" \
+    '[.components[] | select(.purl // "" | startswith("pkg:cargo/")) | .name] | sort == ["jni","libc","serde"]'
+  check "no unverified-source component in the android SBOM" "$fg" \
+    '[.components[] | select(any(.properties[]?; .name == "opensidian:unverified-source"))] | length == 0'
+else cat "$t/logg"; bad "path-patched glib outside the android graph refused"; fi
+mk_checkout "$t/pjni"; unsrc "$t/pjni" jni
+expect_fail "path crate IN the android graph (jni) refused" "without a crates.io source: jni" \
+  "$S" -C "$t/pjni" -t aarch64-linux-android -m "$t/meta.json" -j "$t/vendor.cdx.json" -o "$t/x"
 mk_checkout "$t/mit"; sed -i 's/GPL-3.0-or-later/MIT/' "$t/mit/src-tauri/Cargo.toml"
 expect_fail "root license other than GPL-3.0-or-later refused" "license 'MIT'" \
   "$S" -C "$t/mit" -t aarch64-linux-android -m "$t/meta.json" -j "$t/vendor.cdx.json" -o "$t/x"

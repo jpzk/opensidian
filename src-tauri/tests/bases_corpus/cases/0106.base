@@ -1,0 +1,14 @@
+# corpus case 106. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lm: '[1, 2, 3].map(value * 10)'
+  lmi: '["a", "b"].map(value + index)'
+views:
+  - type: table
+    name: Case 106
+    order:
+      - file.name
+      - formula.lm
+      - formula.lmi

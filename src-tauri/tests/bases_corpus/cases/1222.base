@@ -1,0 +1,10 @@
+filters:
+  or: []
+formulas:
+  dbl: num * 2
+views:
+  - type: table
+    name: V
+    order:
+      - file.name
+      - formula.dbl

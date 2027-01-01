@@ -1,0 +1,3 @@
+Unable to parse your base file:
+
+Nested mappings are not allowed in compact mappings at line 1, column 12: filters: and: - file.name == "fx01" formulas: dbl: num * 2 views: - t… ^

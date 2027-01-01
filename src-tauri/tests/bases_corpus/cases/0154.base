@@ -1,0 +1,13 @@
+# corpus case 154. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+    - 'file.hasTag("a")'
+views:
+  - type: table
+    name: Case 154
+    order:
+      - file.name
+      - num
+      - ok
+      - str

@@ -1,0 +1,23 @@
+# filter ft0016
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - or:
+          - or:
+              - and:
+                  - 'num < 0'
+          - '!num'
+          - or:
+              - '"x".foo()'
+              - not:
+                  - 'ts > "2024-06-01"'
+              - or:
+                  - '!nope'
+                  - 'num == null'
+    order:
+      - file.name

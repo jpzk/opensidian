@@ -1,0 +1,12 @@
+file name	mx	mn	mxs	mx0
+fx01	5	1	10	
+fx02	5	1	0	
+fx03	5	1		
+fx04	5	1	1000	
+fx05	5	1	Type error in "max", parameter "inputs". Expected Number, given String.	
+fx06	5	1	1e+21	
+fx07	5	1	9007199254740992	
+fx08	5	1		
+fx09	5	1		
+fx10	5	1		
+fx11	5	1		

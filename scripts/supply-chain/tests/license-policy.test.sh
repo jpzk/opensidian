@@ -86,6 +86,12 @@ jq '.exceptions[0].reason = ""' "$here/license-policy.json" >"$t/p1.json"
 expect_fail "RED: policy exception without reason" "no reason" "$gate" -p "$t/p1.json" "$fx"
 jq '.exceptions[1].match = []' "$here/license-policy.json" >"$t/p2.json"
 expect_fail "RED: policy exception without scope" "matches nothing" "$gate" -p "$t/p2.json" "$fx"
+jq '.first_party[0].reason = ""' "$here/license-policy.json" >"$t/p3.json"
+expect_fail "RED: policy first_party entry without reason" "no reason" "$gate" -p "$t/p3.json" "$fx"
+jq '.first_party[0].name = "pkg:cargo/x"' "$here/license-policy.json" >"$t/p4.json"
+expect_fail "RED: policy first_party entry with a non crate name" "bad crate name" "$gate" -p "$t/p4.json" "$fx"
+jq '.first_party = {}' "$here/license-policy.json" >"$t/p5.json"
+expect_fail "RED: policy first_party not an array" "first_party is not an array" "$gate" -p "$t/p5.json" "$fx"
 printf '[licenses]\nversion = 2\n' >"$t/deny-empty.toml"
 expect_fail "RED: deny.toml without allow list" "no [licenses] allow" "$gate" -d "$t/deny-empty.toml" "$fx"
 
@@ -114,6 +120,37 @@ expect_pass "shipped webkit-embedded.tsv licenses pass as nested components (sco
   "$gate" "$(mut --argjson e "$emb" "$wk.components = \$e")"
 "$gate" "$(nest x '[{expression: "MIT"}]')" 2>"$t/se" && grep -q "PASS .* (16 components + root" "$t/se" \
   && ok "component count includes nested components" || { cat "$t/se"; bad "nested count"; }
+# first-party path crates (#527 opensidian-mcp-core; release 0.9.9 run 49537630767 denied it):
+# root licence ONLY with the opensidian:first-party property rust-sbom.sh emits AND purl
+# pkg:cargo/<license-policy.json first_party name>@<version>. Every other GPL stays denied.
+[ "$(jq -c '[.first_party[].name]' "$here/license-policy.json")" = '["opensidian-mcp-core"]' ] \
+  && ok "first_party == [opensidian-mcp-core] (update both deliberately)" || bad "first_party changed"
+# the component exactly as rust-sbom.sh emits it for the real src-tauri/Cargo.lock (producer and gate agree)
+"$here/rust-sbom.sh" "$root/src-tauri/Cargo.lock" >"$t/rust.json" 2>"$t/rse" || { cat "$t/rse"; bad "rust-sbom.sh on the real lock"; }
+fpc=$(jq -c '[.components[] | select(.name == "opensidian-mcp-core")] | if length == 1 then .[0] + {licenses: [{expression: "GPL-3.0-or-later"}]} else error("want 1 mcp-core, got \(length)") end' "$t/rust.json") \
+  || bad "rust-sbom.sh output has no single opensidian-mcp-core component"
+jq -e '.properties == [{name: "opensidian:first-party", value: "src-tauri/mcp-core"}] and .purl == "pkg:cargo/opensidian-mcp-core@\(.version)"' <<<"$fpc" >/dev/null \
+  && ok "rust-sbom.sh marks opensidian-mcp-core first-party (property + purl)" || bad "rust-sbom.sh first-party shape: $fpc"
+fp() { mut --argjson c "$1" '.components += [$c]'; }
+expect_pass "GREEN: first-party opensidian-mcp-core (rust-sbom.sh output) with GPL-3.0-or-later" "$gate" "$(fp "$fpc")"
+expect_pass "GREEN: first-party crate nested under a part is still first-party" \
+  "$gate" "$(mut --argjson c "$fpc" '(.components[] | select(."bom-ref" == "opensidian-flatpak")).components = [$c]')"
+expect_fail "RED: third-party crate with GPL-3.0-or-later and no marker is still denied" "DENY pkg:cargo/gplcrate@1.0.0: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -nc '{type: "library", "bom-ref": "pkg:cargo/gplcrate@1.0.0", name: "gplcrate", version: "1.0.0", purl: "pkg:cargo/gplcrate@1.0.0", licenses: [{expression: "GPL-3.0-or-later"}]}')")"
+expect_fail "RED: first-party property on a non-declared name is denied" "DENY pkg:cargo/gplcrate@1.0.0: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -nc '{type: "library", "bom-ref": "pkg:cargo/gplcrate@1.0.0", name: "gplcrate", version: "1.0.0", purl: "pkg:cargo/gplcrate@1.0.0", properties: [{name: "opensidian:first-party", value: "src-tauri/gplcrate"}], licenses: [{expression: "GPL-3.0-or-later"}]}')")"
+expect_fail "RED: declared name without the first-party property is denied" "DENY pkg:cargo/opensidian-mcp-core@0.1.0: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -c 'del(.properties)' <<<"$fpc")")"
+expect_fail "RED: empty first-party property value is denied" "DENY pkg:cargo/opensidian-mcp-core@0.1.0: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -c '.properties = [{name: "opensidian:first-party", value: ""}]' <<<"$fpc")")"
+expect_fail "RED: declared name + marker under a non-cargo purl is denied" "DENY pkg:npm/opensidian-mcp-core@0.1.0: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -c '.purl = "pkg:npm/opensidian-mcp-core@0.1.0" | ."bom-ref" = .purl' <<<"$fpc")")"
+expect_fail "RED: declared name + marker, purl version differs from the component version" "DENY pkg:cargo/opensidian-mcp-core@9.9.9: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -c '.purl = "pkg:cargo/opensidian-mcp-core@9.9.9" | ."bom-ref" = .purl' <<<"$fpc")")"
+expect_fail "RED: purl of a declared name on a component named otherwise is denied" "DENY pkg:cargo/opensidian-mcp-core@0.1.0: not allowed: GPL-3.0-or-later" \
+  "$gate" "$(fp "$(jq -c '.name = "evil"' <<<"$fpc")")"
+expect_fail "RED: first-party gets the ROOT licence only, not anything else" "DENY pkg:cargo/opensidian-mcp-core@0.1.0: not allowed: SSPL-1.0" \
+  "$gate" "$(fp "$(jq -c '.licenses = [{expression: "SSPL-1.0"}]' <<<"$fpc")")"
 # every violation is listed, not just the first
 "$gate" "$(mut '(.components[] | select(.name == "serde" or .name == "d3-array") | .licenses) = [{license: {id: "SSPL-1.0"}}]')" 2>"$t/se" && bad "two violations: passed" \
   || { [ "$(grep -c '^license-policy: DENY' "$t/se")" -eq 2 ] && grep -q 'FAILED 2 violation' "$t/se" && ok "two violations both reported" || { cat "$t/se"; bad "two violations"; }; }

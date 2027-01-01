@@ -1,0 +1,34 @@
+# batch f 0052
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00613: 'nope.containsAll()'
+  f00614: 'nope.containsAll(0, 2)'
+  f00615: 'nope.containsAll(1e21)'
+  f00616: 'nope.containsAll([])'
+  f00617: 'date("2024-01-31").containsAll()'
+  f00618: 'date("2024-01-31").containsAll([])'
+  f00619: 'date("2024-01-31").containsAll(20)'
+  f00620: 'date("2024-01-31").containsAll(-2, -1)'
+  f00621: 'duration("1d").containsAll()'
+  f00622: 'duration("1d").containsAll(null)'
+  f00623: 'duration("1d").containsAll(["l", "o"])'
+  f00624: 'duration("1d").containsAll(",")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00613
+      - formula.f00614
+      - formula.f00615
+      - formula.f00616
+      - formula.f00617
+      - formula.f00618
+      - formula.f00619
+      - formula.f00620
+      - formula.f00621
+      - formula.f00622
+      - formula.f00623
+      - formula.f00624

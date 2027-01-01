@@ -1,0 +1,3 @@
+Unable to parse your base file:
+
+Nested mappings are not allowed in compact mappings at line 7, column 11: - type: table ^

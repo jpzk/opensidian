@@ -1,0 +1,20 @@
+# corpus case 041. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ts: 'str.isType("string")'
+  tn: 'num.isType("number")'
+  tl: 'lst.isType("list")'
+  td: 'day.isType("date")'
+  tb: 'ok.isType("boolean")'
+views:
+  - type: table
+    name: Case 041
+    order:
+      - file.name
+      - formula.ts
+      - formula.tn
+      - formula.tl
+      - formula.td
+      - formula.tb

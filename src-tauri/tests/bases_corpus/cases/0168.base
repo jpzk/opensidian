@@ -1,0 +1,16 @@
+# corpus case 168 (raw). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+summaries:
+  bad: 'values.nosuch()'
+views:
+  - type: table
+    name: Case 168
+    order:
+      - file.name
+      - num
+      - str
+    summaries:
+      num: bad
+      str: NoSuchSummary

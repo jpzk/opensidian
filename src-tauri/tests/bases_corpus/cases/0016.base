@@ -1,0 +1,12 @@
+# corpus case 016. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ws: '"  " + (  1 +   2  )'
+views:
+  - type: table
+    name: Case 016
+    order:
+      - file.name
+      - formula.ws

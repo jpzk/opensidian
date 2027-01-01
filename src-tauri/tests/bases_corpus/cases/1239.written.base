@@ -1,0 +1,14 @@
+filters:
+  and:
+    - file.name == "fx01"
+formulas:
+  dübel: num * 2
+views:
+  - type: table
+    name: V
+    order:
+      - file.name
+      - formula.dübel
+    sort:
+      - property: file.name
+        direction: ASC

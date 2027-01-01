@@ -1,0 +1,21 @@
+# corpus case 178: formula with YAML block scalar, top-level filter combined with view filter
+filters:
+  or:
+    - file.inFolder("Fx")
+    - file.inFolder("Fx/sub")
+formulas:
+  multi: >-
+    num
+    + 1
+  lit: |
+    "pipe"
+views:
+  - type: table
+    name: Case 178
+    filters:
+      not:
+        - file.inFolder("Fx/sub")
+    order:
+      - file.name
+      - formula.multi
+      - formula.lit

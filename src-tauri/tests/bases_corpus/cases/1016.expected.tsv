@@ -1,0 +1,2 @@
+file name	g00037	g00038	g00039	g00040	g00041	g00042	g00043	g00044	g00045	g00046	g00047	g00048
+fx01	Cannot find function "startsWith" on type Boolean	[ ]	Unable to negate true		[x]	[x]	Invalid operator between String and Number	Invalid operator between Boolean and Boolean	Unable to negate false	Cannot find function "contains" on type Number	Invalid operator between Number and String	[x]

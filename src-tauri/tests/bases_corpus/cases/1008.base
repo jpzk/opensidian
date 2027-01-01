@@ -1,0 +1,34 @@
+# batch g 0038
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00445: 'if((if(list(num), 0.1.unique(), [null, "abc"][-1]) * null < "42") - list(!true), ([(0 >= note.num).split(0.5 + 100), (flt / -2.5).upper(false / 0.25)][1] % (null + true / null / 42) > ("42".flat() <= 10)))'
+  g00446: '[-true, day < ok]'
+  g00447: '([1.5, 0][-1] < 7 >= true) + day + "10"'
+  g00448: 'if(1, -2.5, "A")'
+  g00449: '(if((1234567.891.floor() < 0 - 0.1), if([0, 0], number([10, 1]), !("a b")), 10.flat().toString(max(1234567.891, false))) < if(([0, 10] % 0.2 + 0.5), (min(''x'', 1)).flat()))'
+  g00450: 'null'
+  g00451: '-note.num'
+  g00452: '((1 * 0.5 > 0.25) / !2.5)'
+  g00453: '(number([day && -3, if("Hello", str)] - 0.toString(true)) > [(42 / null % 100), !note.num])'
+  g00454: '!([2, 10])'
+  g00455: 'max((((day - "A").unique(null.ceil("10"))).repeat(-(lst - note["str"])) != (!("42".join(lst)) / -(0.2.floor("0")))), (!((1234567.891 != "" > if(lst, 2, "A"))) != (2.5 || true < 7)))'
+  g00456: '[100 <= "0", num * "true"]'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00445
+      - formula.g00446
+      - formula.g00447
+      - formula.g00448
+      - formula.g00449
+      - formula.g00450
+      - formula.g00451
+      - formula.g00452
+      - formula.g00453
+      - formula.g00454
+      - formula.g00455
+      - formula.g00456

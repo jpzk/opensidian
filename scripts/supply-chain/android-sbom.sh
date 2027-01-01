@@ -237,7 +237,9 @@ if [ -z "$meta" ]; then
     || die "cargo metadata --locked --filter-platform $tgt failed in $C/src-tauri"
 fi
 [ -s "$meta" ] || die "missing/empty metadata $meta"
-"$here/rust-sbom.sh" "$lock" >"$t/rust.full.json" || die "rust-sbom.sh failed on $lock"
+# --graph: a path-patched crate outside this target graph (android branch: glib 0.18.5, gtk only) is
+# allowed by rust-sbom.sh as unverified-source and dropped by the filter below; in-graph ones fail.
+"$here/rust-sbom.sh" --graph "$meta" "$lock" >"$t/rust.full.json" || die "rust-sbom.sh failed on $lock"
 jq -e '.resolve.nodes | type == "array" and length > 0' "$meta" >/dev/null 2>&1 || die "$meta has no .resolve.nodes (cargo metadata without --no-deps?)"
 jq -r '(.resolve.nodes | map(.id)) as $ids | .packages[] | select(.id as $i | $ids | index($i)) | "\(.name)@\(.version)"' "$meta" \
   | sort -u > "$t/resolved"
@@ -261,6 +263,8 @@ for bad in webkit2gtk gtk landlock objc2; do
   jq -e --arg n "$bad" '[.components[] | select(.name == $n)] | length == 0' "$t/rust.cdx.json" >/dev/null \
     || die "desktop-only crate '$bad' survived the $tgt filter (not an Android resolve?)"
 done
+jq -e '[.components[] | select(any(.properties[]?; .name == "opensidian:unverified-source"))] | length == 0' "$t/rust.cdx.json" >/dev/null \
+  || die "unverified-source crate survived the $tgt filter"
 jq -e '[.components[] | select(.name == "jni")] | length >= 1' "$t/rust.cdx.json" >/dev/null \
   || die "no jni in the $tgt graph (not an Android resolve?)"
 

@@ -18,21 +18,47 @@
    the parent stays open beside it. root._sub points at it; closeMenu() removes it.
    NOT .ctxmenu: style.css's `.ctxmenu div` would paint every inner div as a row.
 
-   Rows: { title, fn, why, icon, section, chk, warn, sub }
+   Rows: { title, fn, why, icon, section, chk, warn, sub, tip }
      fn   — called on click/Enter (the row closes the menu itself, as the .ctxmenu rows did)
      why  — set (a string) = the row is DISABLED, `why` is its hover title
+     icon — a SEMANTIC key of the shared icon registry (ui/icons.js): the row's
+            glyph is drawn by menuIcon(), the one wrapper every menu surface uses
      chk  — true = the radio row is the checked one: a check mark after the title (#214: no leading gutter)
      sub  — array of rows (or a function returning one): the row opens a submenu
+     tip  — the hover title of an ENABLED row (#639: the full text behind a clipped label, OMenu.clip)
    "---" is a separator. Census (main.js menuTok): [menu:] reads .menu-item-title
    and .menu-separator, [mdis:] .is-disabled, [menu2:]/[mg2:]/[mgy2:] the submenu,
    [msel:] the keyboard-selected row. */
 const OMenu = (() => {
-  const CHEVRON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"' +
-    ' stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>';
-  const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"' +
-    ' stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.5 3.5L13 5"/></svg>';
+  const CHEVRON = menuIcon("submenu");     // the shared Lucide glyph, at the shared size
+  const CHECK = menuIcon("check");
   const div = cls => { const d = document.createElement("div"); d.className = cls; return d; };
   const refresh = () => { if (typeof updateTitle === "function") updateTitle(); };
+  /* #639: USER TEXT inside a menu label (a selection, a file name) is shown CLIPPED, so one long
+     or multi-line string cannot blow the menu up: every whitespace run (newlines and tabs too)
+     becomes one space, the ends are trimmed, and at most `n` user-perceived characters stay,
+     then "…". Characters = grapheme clusters (Intl.Segmenter), else code points, so a cut never
+     splits a surrogate pair, an emoji sequence or a letter from its combining marks. The walk
+     stops at n + 1 characters (a "Select all" selection can be megabytes). The caller keeps
+     the FULL text for the action itself (a search runs on the whole selection). */
+  function clip(s, n) {
+    const max = n > 0 ? n : 40;
+    const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+    let it = null;
+    try { if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") it = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t); } catch (_) { it = null; }
+    let out = "", k = 0, glue = false;
+    for (const g of it || t) {                         // a string iterates by code point
+      const c = it ? g.segment : g;
+      // no Segmenter: a combining mark, a variation selector, a ZWJ and the code point after
+      // a ZWJ stay with the character before them (code points never split a surrogate pair)
+      const join = !it && k > 0 && (glue || /[\p{M}\u200d\u{1f3fb}-\u{1f3ff}]/u.test(c));
+      glue = !it && c === "\u200d";
+      if (join) { out += c; continue; }
+      if (k === max) return out.trimEnd() + "…";
+      out += c; k++;
+    }
+    return out;
+  }
 
   // a menu SHELL: root + grabber + scroll; b.item()/b.sep() fill it in order
   function shell() {
@@ -51,17 +77,18 @@ const OMenu = (() => {
         if (!grp) grp = scroll.appendChild(div("menu-group"));
         const d = div("menu-item tappable");
         if (r.section) d.dataset.section = r.section;
-        if (r.icon) d.appendChild(div("menu-item-icon")).innerHTML = r.icon;
+        if (r.icon) d.appendChild(div("menu-item-icon")).innerHTML = menuIcon(r.icon);
         d.appendChild(div("menu-item-title")).textContent = r.title;
         // #214: a radio row reserves NO leading column (its title lines up with every other row's), and
         // the checked one carries the mark AFTER its title, at the row's right end (stock 1.13.7, measured)
         if (r.chk) { d.classList.add("mod-checked"); d.appendChild(div("menu-item-icon mod-checked")).innerHTML = CHECK; }
-        if (r.warn) d.classList.add("is-warning");
+        if (r.warn || menuIsDanger(r.icon)) d.classList.add("is-warning");   // a trash row: --text-error ink, text and glyph
         if (r.sub) { d.classList.add("has-submenu"); d.appendChild(div("menu-item-icon mod-submenu")).innerHTML = CHEVRON; d._sub = r.sub; }
         if (r.why != null) {
           d.classList.add("is-disabled"); d.setAttribute("aria-disabled", "true");
           if (r.why) d.title = r.why;
         } else {
+          if (r.tip) d.title = r.tip;          // #639: a clipped label's full (capped) text on hover
           d.addEventListener("mousedown", ev => ev.stopPropagation());
           d.addEventListener("click", ev => { ev.stopPropagation(); activate(el, d); });
         }
@@ -173,5 +200,5 @@ const OMenu = (() => {
     rows: m => [...m.querySelectorAll(":scope > .menu-scroll .menu-item, :scope > .menu-scroll .menu-separator")],
     label: d => d.classList.contains("menu-separator") ? "---" : (d.querySelector(".menu-item-title") || d).textContent,
   };
-  return { shell, owns, closeSub, openSub, select, census, deepest };
+  return { shell, owns, closeSub, openSub, select, census, deepest, clip };
 })();

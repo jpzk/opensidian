@@ -147,6 +147,10 @@ var FR = null;
   /* ---- the modal ---- */
   let mo = null;   // { root, input, pick, list, title, body, diffT, files, file, vers, sel, text, diff, conf, picks }
   const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+  const I18 = window.I18N;   // captured at load, before any plugin script
+  const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
+  /* a version an agent wrote directly names the agent (journal origin agent:<name>); as text, never markup */
+  const byAgent = v => (v && typeof v.by === "string" && v.by.startsWith("agent:") ? v.by.slice(6) : null);
   function build() {
     const root = el("div", "modal-container fr-container"); root.id = "frbox";
     /* FR-ENTRY-33: the class names themes / CSS snippets target (modal, rows, textarea, diff) are stock's; ours styles
@@ -157,6 +161,7 @@ var FR = null;
     const input = el("input", "fr-input"); input.type = "search"; input.placeholder = "Choose a file..."; input.spellcheck = false; input.autocomplete = "off";
     sw.appendChild(input);
     const pick = el("div", "fr-pick suggestion-container"); pick.hidden = true;
+    pick.addEventListener("scroll", ut);   // census: [frpick=] row geometry follows a wheel / key scroll of the list (#472)
     const list = el("div", "fr-list");
     left.append(sw, pick, list);
     const head = el("div", "fr-head");
@@ -217,20 +222,29 @@ var FR = null;
   const fold = s => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   /* the picker rows for a query: matching paths, best fuzzy score first, then natural locale order of the name */
   const pickHits = (files, query) => { const q = fold(String(query || "").trim()); return files.map(p => [p, fuzzy(q, fold(label(p)))]).filter(h => h[1] >= 0).sort((a, b) => a[1] - b[1] || coll.compare(label(a[0]), label(b[0]))).map(h => h[0]); };
-  let pickIx = 0;
+  let pickIx = 0, pickXY = "";
+  /* #472: the rows are rebuilt only when the hit list changes (a rebuild resets the list's scroll); a selection change
+     just moves is-selected and scrolls that row into the list box. Only a real pointer move selects the hovered row:
+     the engine also fires mousemove at an unchanged position when rows scroll under a resting pointer. */
   function paintPick() {
     if (!mo) return;
-    mo.picks = pickHits(mo.files, mo.input.value);
-    mo.pick.innerHTML = "";
-    pickIx = Math.min(pickIx, Math.max(0, mo.picks.length - 1));
-    mo.picks.forEach((p, i) => {
-      const d = el("div", "suggestion-item fr-pickrow" + (i === pickIx ? " is-selected" : ""), label(p));
-      d.dataset.path = p;
-      d.onmousedown = e => { e.preventDefault(); choose(p); };
-      d.onmousemove = () => { if (pickIx !== i) { pickIx = i; paintPick(); } };
-      mo.pick.appendChild(d);
-    });
+    const picks = pickHits(mo.files, mo.input.value);
+    pickIx = Math.min(pickIx, Math.max(0, picks.length - 1));
+    if (!mo.picks || picks.join("\n") !== mo.picks.join("\n") || mo.pick.children.length !== picks.length) {
+      mo.picks = picks;
+      mo.pick.innerHTML = "";
+      picks.forEach((p, i) => {
+        const d = el("div", "suggestion-item fr-pickrow", label(p));
+        d.dataset.path = p;
+        d.onmousedown = e => { e.preventDefault(); choose(p); };
+        d.onmousemove = e => { const xy = e.clientX + "," + e.clientY; if (xy === pickXY) return; pickXY = xy; if (pickIx !== i) { pickIx = i; paintPick(); } };
+        mo.pick.appendChild(d);
+      });
+    }
     mo.pick.hidden = !mo.picks.length || document.activeElement !== mo.input;
+    [...mo.pick.children].forEach((d, i) => d.classList.toggle("is-selected", i === pickIx));
+    const sel = mo.pick.children[pickIx];
+    if (sel && !mo.pick.hidden) sel.scrollIntoView({ block: "nearest" });
     ut();
   }
   function pickKey(e) {
@@ -260,7 +274,10 @@ var FR = null;
     mo.list.innerHTML = "";
     mo.vers.forEach((v, i) => {
       const r = el("div", "modal-sidebar-list-item file-recovery-list-item-header tappable");   // FR-ENTRY-33
-      r.append(el("div", "fr-date", fmtDate(v.ts_ms)), el("div", "fr-size", fmtSize(rowLen(v))));
+      const who = byAgent(v);
+      r.append(el("div", "fr-date", fmtDate(v.ts_ms)));
+      if (who !== null) r.append(el("div", "fr-by", tr("filerec-by-agent", "Written by agent: " + who, { name: who })));
+      r.append(el("div", "fr-size", fmtSize(rowLen(v))));
       r.dataset.seq = String(v.seq);
       r.tabIndex = -1;   // FR-ENTRY-28: focusable (the active row has focus on open), not a Tab stop
       r.onclick = () => select(i);
@@ -494,6 +511,7 @@ var FR = null;
   /* ---- census ---- */
   const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 80);
   const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
+  /*#census-fn*/
   function tok() {
     let t = " [frc:on=" + (plugin.enabled ? 1 : 0) + "|loaded=" + (plugin._loaded ? 1 : 0) + "|int=" + cfg.get("intervalMinutes") + "|keep=" + cfg.get("keepDays") + "]";
     if (conf) { const y = conf.querySelector(".fr-yes"), n = conf.querySelector(".fr-no"); t += " [modal:frconf] [frconf:yes " + ctr(y) + "|no " + ctr(n) + "]"; }
@@ -516,7 +534,7 @@ var FR = null;
         (mo.body.querySelector("div.file-recovery-diff > div.diff-view > div.diff-line") ? 1 : 0) + "]"; }
     return t;
   }
-  if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());
+  /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
   FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, commitField, pairWords, wordMarks, pickHits };

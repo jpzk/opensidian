@@ -444,6 +444,7 @@
   /* ---------------------------------------------- census (main.js canvasTok) */
   const ctr = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
   const esc = s => String(s).replace(/[[\]|@]/g, "_");
+  /*#census-fn*/
   function census(v) {
     let t = "";
     if (dlg && dlg.sizeEl) {

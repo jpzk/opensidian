@@ -26,6 +26,7 @@
        move_note / create_dir) and are then fed to main.js onVaultChanged, the
        same path an external edit takes, so open tabs and the tree stay right. */
     const files = new Map();                      // path -> TFile | TFolder (root not included)
+    let filesVer = 0;                             // bumped by every attach / detach: the link memos below key on it
     const vroot = new TFolder(); vroot.path = "/"; vroot.name = "";
     let modelP = null, filesP = null, unlisten = null;   // vaultName, modelOn, filesOn: K.st (api.js)
     const noteOf = p => (p.endsWith(".md") ? p.slice(0, -3) : null);
@@ -38,11 +39,11 @@
       if (f instanceof TFile) { const d = f.name.lastIndexOf("."); f.basename = d > 0 ? f.name.slice(0, d) : f.name; f.extension = d > 0 ? f.name.slice(d + 1).toLowerCase() : ""; }
       const par = dir ? ensureFolder(dir) : vroot;
       f.parent = par; if (!par.children.includes(f)) par.children.push(f);
-      files.set(path, f);
+      files.set(path, f); filesVer++;
     }
     function detachF(f) {
       if (f.parent) { const i = f.parent.children.indexOf(f); if (i >= 0) f.parent.children.splice(i, 1); }
-      if (files.get(f.path) === f) files.delete(f.path);
+      if (files.get(f.path) === f) { files.delete(f.path); filesVer++; }
     }
     function ensureFolder(path) {
       const g = files.get(path); if (g instanceof TFolder) return g;
@@ -781,18 +782,38 @@
     /* link resolution: exact path, path+".md", then the shortest note whose path
        ends with it (case-insensitive) — the app resolves [[x]] by full path OR
        basename (index.rs resolve), and a shortest-path tie-break matches
-       Obsidian's "shortest" link format for unique names. */
+       Obsidian's "shortest" link format for unique names.
+       pf-meta: the answer depends only on the link path and the SET of vault
+       files, so it is memoised per path until a file is attached or detached
+       (filesVer), and the suffix match only looks at the files whose lower-cased
+       name is the link's last segment (byName, rebuilt once per file-set change)
+       instead of scanning every file. */
+    const resMemo = new Map(), byName = new Map(), ord = new Map(); let resVer = -1;   // ord: file-map order, the tie-break of the old full scan
+    const lastSeg = s => s.slice(s.lastIndexOf("/") + 1);
     function resolveLink(lp, src) {
       let p = getLinkpath(String(lp).split("|")[0]).trim();
       if (!p) return src ? vault.getFileByPath(src) : null;
       p = normalizePath(p);
-      for (const c of [p, p + ".md"]) { const f = files.get(c); if (f instanceof TFile) return f; }
-      const lc = p.toLowerCase(), lmd = lc + ".md"; let best = null;
-      for (const f of files.values()) {
-        if (!(f instanceof TFile)) continue;
-        const fp = f.path.toLowerCase();
-        if (fp === lc || fp === lmd || fp.endsWith("/" + lc) || fp.endsWith("/" + lmd)) if (!best || f.path.length < best.path.length) best = f;
+      if (resVer !== filesVer) {
+        resMemo.clear(); byName.clear(); ord.clear(); resVer = filesVer;
+        for (const f of files.values()) if (f instanceof TFile) {
+          ord.set(f, ord.size);
+          const k = lastSeg(f.path.toLowerCase()), b = byName.get(k);
+          if (b) b.push(f); else byName.set(k, [f]);
+        }
       }
+      if (resMemo.has(p)) return resMemo.get(p);
+      let best = null;
+      for (const c of [p, p + ".md"]) { const f = files.get(c); if (!best && f instanceof TFile) best = f; }
+      if (!best) {
+        const lc = p.toLowerCase(), lmd = lc + ".md";
+        for (const k of [lastSeg(lc), lastSeg(lmd)]) for (const f of byName.get(k) || []) {
+          const fp = f.path.toLowerCase();
+          if (fp === lc || fp === lmd || fp.endsWith("/" + lc) || fp.endsWith("/" + lmd))
+            if (!best || f.path.length < best.path.length || (f.path.length === best.path.length && ord.get(f) < ord.get(best))) best = f;
+        }
+      }
+      resMemo.set(p, best);
       return best;
     }
     const idxQ = new Set(); let idxT = 0;
@@ -826,17 +847,32 @@
       metadataCache.trigger("resolved");
       touch();
     }
+    /* resolvedLinks / unresolvedLinks. pf-meta: these were rebuilt from scratch on
+       EVERY read (every link of every note resolved again). Each note's pair of maps
+       is now kept with the CachedMetadata it came from and the file set it was
+       resolved against, so a read after a one-file change re-resolves that file
+       only, and a read with nothing changed returns the same objects (as stock's
+       maintained properties do). */
+    const lmMemo = new Map(); let lmAll = null;
     function linkMap(resolved) {
-      const o = {};
-      for (const [p, c] of caches) {
-        const m = {};
-        for (const l of (c.links || []).concat(c.embeds || [])) {
-          const f = resolveLink(l.link, p), k = f ? f.path : getLinkpath(l.link);
-          if (!!f === resolved) m[k] = (m[k] || 0) + 1;
+      if (!lmAll || lmAll.cv !== cacheVer || lmAll.fv !== filesVer) {
+        const r = {}, u = {};
+        for (const [p, c] of caches) {
+          let e = lmMemo.get(p);
+          if (!e || e.c !== c || e.fv !== filesVer) {
+            e = { c, fv: filesVer, r: {}, u: {} };
+            for (const l of (c.links || []).concat(c.embeds || [])) {
+              const f = resolveLink(l.link, p), k = f ? f.path : getLinkpath(l.link), m = f ? e.r : e.u;
+              m[k] = (m[k] || 0) + 1;
+            }
+            lmMemo.set(p, e);
+          }
+          r[p] = e.r; u[p] = e.u;
         }
-        o[p] = m;
+        for (const p of lmMemo.keys()) if (!caches.has(p)) lmMemo.delete(p);
+        lmAll = { cv: cacheVer, fv: filesVer, r, u };
       }
-      return o;
+      return resolved ? lmAll.r : lmAll.u;
     }
     /* MetadataCache: the typings' class; app.metadataCache is its one instance.
        The methods live on the prototype (a plugin may patch them there) and

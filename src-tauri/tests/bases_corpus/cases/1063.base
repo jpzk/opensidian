@@ -1,0 +1,34 @@
+# batch g 0036
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00421: '3 > 0.25'
+  g00422: '(7.contains() / nope * -(""))'
+  g00423: '-nope'
+  g00424: 'num'
+  g00425: '(((0 == [0, 0]).abs([day, str][0])).unique(min("true" % flt, note.num.reverse())) / ([false, 1.5][0]).isType()) - -((if(10, str) - "Hello".slice(true)))'
+  g00426: '3'
+  g00427: '"a b"'
+  g00428: '(-(0.5) == list(null)) != "10" && file.name || ((null || true).trim()).upper()'
+  g00429: 'if(min(!(0.1 && 1), [1 > 100, lst == lst]), ((null < lst).unique(nope.isEmpty()) < 3.upper(42)), !0.1)'
+  g00430: '-007'
+  g00431: '(((007 && false % "42" && false % "true" % -2.5)).round(if(0.1.repeat() + 0, number(2.5).lower()))).upper(if(if(100.reverse(null) != 0, min(007.isEmpty("Hello"), 10 % num)), list(1234567.891 == 2 && true), [max("42".contains(0.25), 2.5 || 0), list(if(true, "true", -3))]))'
+  g00432: '(((7 + 0.1).title() < lst.repeat(nope).reverse()) && (("a b" * 2.5 <= 100)).toString("true" >= 3 == str))'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00421
+      - formula.g00422
+      - formula.g00423
+      - formula.g00424
+      - formula.g00425
+      - formula.g00426
+      - formula.g00427
+      - formula.g00428
+      - formula.g00429
+      - formula.g00430
+      - formula.g00431
+      - formula.g00432

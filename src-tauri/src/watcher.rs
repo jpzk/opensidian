@@ -42,11 +42,32 @@ pub struct Change {
     pub modified: Vec<String>,
     /// (old, new) pairs — excluded from added/removed
     pub renamed: Vec<(String, String)>,
+    /// agent access provenance feed (mcp-design §11.6 / §11.9): (note, text the
+    /// index had before, text now) of the added / modified notes, filled only by
+    /// `reconcile_with(.., feed: true)` within FEED_MAX_*; never sent to the UI
+    #[serde(skip)]
+    pub texts: Vec<Fed>,
+    /// Bases P2 (§4.5): non-note files (`.base`, attachments), vault paths
+    /// WITH the extension — kept out of the note lists above on purpose
+    pub files: FileChange,
 }
+
+/// one note change for the agent provenance feed: (note, before, after);
+/// before = None for a note the index did not have (a new file)
+pub type Fed = (String, Option<String>, String);
+
+/// the feed's bound per tick: a git checkout of thousands of notes must not
+/// turn the tick into a copy of the vault. Notes past it are simply not fed
+/// (agent access then diffs them lazily, from what it saw last, as before);
+/// a note over FEED_NOTE_MAX bytes (agent access does not read it either,
+/// mcp/host.rs READ_CAP) is never fed
+pub const FEED_MAX_NOTES: usize = 64;
+pub const FEED_MAX_BYTES: usize = 16 * 1024 * 1024;
+pub const FEED_NOTE_MAX: usize = 8 * 1024 * 1024;
 
 impl Change {
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty() && self.files.is_empty()
     }
 }
 
@@ -214,7 +235,27 @@ pub fn diff(prev: &Snapshot, cur: &Snapshot) -> Diff {
 /// index lock for the whole call, so a concurrent write_note (which writes +
 /// upserts under that same lock) is either fully before or fully after us.
 pub fn reconcile(root: &Path, d: &Diff, ix: &mut Index) -> Change {
+    reconcile_with(root, d, ix, false)
+}
+
+/// `reconcile`, and with `feed` also the before/after texts of every external
+/// add/modify (Change::texts) for agent access. The "before" is the INDEX's
+/// copy, read here before upsert replaces it: it is in RAM, it is exactly the
+/// version the app last had (our own writes upsert it under this same lock, so
+/// they never show up as a change at all), and it costs one copy. File
+/// recovery's latest snapshot was the other candidate, but it is a disk read
+/// per note, and it only exists for notes with history (the plugin can be off).
+pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Change {
     let mut c = Change::default();
+    let mut budget = (if feed { FEED_MAX_NOTES } else { 0 }, FEED_MAX_BYTES);
+    let mut keep = |c: &mut Change, n: &str, before: Option<&str>, after: &str| {
+        let size = before.map_or(0, str::len) + after.len();
+        if budget.0 == 0 || size > budget.1 || before.map_or(0, str::len).max(after.len()) > FEED_NOTE_MAX {
+            return;
+        }
+        budget = (budget.0 - 1, budget.1 - size);
+        c.texts.push((n.to_string(), before.map(str::to_string), after.to_string()));
+    };
     // #250: one vault fd per tick; every note is read by the no-follow fd walk
     // with the note cap on the opened fd. A note (or a parent) swapped for a
     // symlink after snapshot() is refused and skipped, like an unreadable one
@@ -225,6 +266,7 @@ pub fn reconcile(root: &Path, d: &Diff, ix: &mut Index) -> Change {
         if ix.content(n) == Some(s.as_str()) {
             continue; // own write (or a touch): index already has these bytes
         }
+        keep(&mut c, n, ix.content(n), &s);
         ix.upsert(n, &s);
         c.modified.push(n.clone());
     }
@@ -261,6 +303,7 @@ pub fn reconcile(root: &Path, d: &Diff, ix: &mut Index) -> Change {
             c.renamed.push((old, n.clone()));
             continue;
         }
+        keep(&mut c, n, ix.content(n), s);
         ix.upsert(n, s);
         c.added.push(n.clone());
     }
@@ -320,6 +363,365 @@ pub fn sweep_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> 
     }
     ghosts
 }
+
+/* ---------- THE WALK GATE (pf-index, #474): walk only when the vault moved ----------
+   A tick used to walk the whole vault (one lstat per note) every TICK_MS even when
+   nothing had changed: O(notes) per second, forever — ~4% of a core at 2k notes,
+   ~37% at 30k (debug build), all of it on idle ticks. On Linux an inotify watch per
+   vault folder now says WHETHER anything happened; the tick itself is unchanged and
+   still decides WHAT happened by walking, so the S1 guard, reconcile, ghosts and file
+   history see exactly the walks they saw before, just not the idle ones.
+   A tick walks when:
+     * the gate is new or bound to another root (watches added BEFORE that walk, so a
+       change lands either in the walk or in an event),
+     * any event arrived for a non-dot name since the last tick (a new folder gets its
+       watches before the walk that lists it), or the queue overflowed (re-armed),
+     * every SAFETY_TICKS idle ticks (a filesystem that does not deliver inotify,
+       e.g. a network mount, still converges),
+     * the S1 test hook is configured (its phases arm it on idle ticks), or
+       inotify is unavailable (other OSes, watch limit hit): plain polling as before.
+   What an idle tick used to retry for free (an added note whose read failed, see
+   forget_unread) is retried by the event that changes it (chmod = IN_ATTRIB, a
+   truncate = IN_MODIFY) or at the latest by the safety walk. */
+pub const SAFETY_TICKS: u32 = 30;
+
+thread_local! {
+    static GATE: std::cell::RefCell<Gate> = std::cell::RefCell::new(Gate::default());
+}
+
+/// does this tick have to walk `root`? (the watcher thread's gate)
+pub fn gate_wants_walk(root: &Path) -> bool {
+    partial_spec().is_some() || GATE.with(|g| g.borrow_mut().wants_walk(root))
+}
+
+#[derive(Default)]
+pub struct Gate {
+    root: Option<std::path::PathBuf>,
+    #[cfg(target_os = "linux")]
+    ino: Option<ino::Ino>,
+    idle: u32,
+}
+
+impl Gate {
+    pub fn wants_walk(&mut self, root: &Path) -> bool {
+        if self.root.as_deref() != Some(root) {
+            self.root = Some(root.to_path_buf());
+            self.arm(root);
+            return true;
+        }
+        if self.events(root) {
+            self.idle = 0;
+            return true;
+        }
+        self.idle += 1;
+        if self.idle >= SAFETY_TICKS {
+            self.idle = 0;
+            return true;
+        }
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    fn arm(&mut self, root: &Path) {
+        self.ino = ino::Ino::watch(root);
+        self.idle = 0;
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn arm(&mut self, _root: &Path) {}
+
+    /// true = something moved (or the gate cannot tell: polling)
+    #[cfg(target_os = "linux")]
+    fn events(&mut self, root: &Path) -> bool {
+        let Some(i) = self.ino.as_mut() else { return true };
+        match i.drain() {
+            Some(moved) => moved,
+            None => {
+                self.arm(root); // overflow / root gone: re-watch, then walk
+                true
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn events(&mut self, _root: &Path) -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod ino {
+    use std::collections::HashMap;
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+
+    const MASK: u32 = libc::IN_CREATE
+        | libc::IN_DELETE
+        | libc::IN_MODIFY
+        | libc::IN_ATTRIB
+        | libc::IN_CLOSE_WRITE
+        | libc::IN_MOVED_FROM
+        | libc::IN_MOVED_TO
+        | libc::IN_DELETE_SELF
+        | libc::IN_MOVE_SELF
+        | libc::IN_ONLYDIR
+        | libc::IN_DONT_FOLLOW;
+
+    /// one inotify fd, one watch per non-dot, non-symlink vault folder
+    pub struct Ino {
+        fd: i32,
+        root_wd: i32,
+        dirs: HashMap<i32, PathBuf>,
+    }
+
+    impl Drop for Ino {
+        fn drop(&mut self) {
+            unsafe { libc::close(self.fd) };
+        }
+    }
+
+    impl Ino {
+        /// None = cannot watch (no inotify, limit hit): the caller polls
+        pub fn watch(root: &Path) -> Option<Ino> {
+            let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+            if fd < 0 {
+                return None;
+            }
+            let mut i = Ino { fd, root_wd: -1, dirs: HashMap::new() };
+            i.root_wd = i.add(root).filter(|&wd| wd >= 0)?;
+            i.add_tree(root)?;
+            Some(i)
+        }
+
+        /// Some(wd); Some(-1) = the folder is already gone or is not a real folder (a
+        /// symlink: IN_DONT_FOLLOW|IN_ONLYDIR refuse it) — its parent's watch reports
+        /// that; None = cannot watch (watch limit hit, ...)
+        fn add(&mut self, dir: &Path) -> Option<i32> {
+            let c = CString::new(dir.as_os_str().as_bytes()).ok()?;
+            let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), MASK) };
+            if wd < 0 {
+                let e = std::io::Error::last_os_error().raw_os_error();
+                return matches!(e, Some(libc::ENOENT) | Some(libc::ENOTDIR)).then_some(-1);
+            }
+            self.dirs.insert(wd, dir.to_path_buf());
+            Some(wd)
+        }
+
+        /// every folder under `dir` the note walk would enter (index::walk's filter)
+        fn add_tree(&mut self, dir: &Path) -> Option<()> {
+            let mut ok = true;
+            crate::vaultfs::walk_tree(dir, usize::MAX, |e, _| {
+                let enter = !e.name.as_bytes().starts_with(b".") && e.ft.is_some_and(|t| t.is_dir() && !t.is_symlink());
+                if enter && ok {
+                    ok = self.add(&e.path).is_some();
+                }
+                enter && ok
+            });
+            ok.then_some(())
+        }
+
+        /// read every queued event. Some(true) = a non-dot name moved, Some(false) =
+        /// nothing did, None = overflow / root gone / a new folder could not be watched
+        pub fn drain(&mut self) -> Option<bool> {
+            let mut moved = false;
+            let mut buf = [0u8; 8192];
+            let hdr = std::mem::size_of::<libc::inotify_event>();
+            loop {
+                let n = unsafe { libc::read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+                if n <= 0 {
+                    return Some(moved); // EAGAIN: queue empty
+                }
+                let mut off = 0usize;
+                while off + hdr <= n as usize {
+                    let ev: libc::inotify_event = unsafe { std::ptr::read_unaligned(buf.as_ptr().add(off).cast()) };
+                    let name = &buf[off + hdr..off + hdr + ev.len as usize];
+                    let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
+                    off += hdr + ev.len as usize;
+                    if ev.mask & libc::IN_Q_OVERFLOW != 0 || (ev.wd == self.root_wd && ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0) {
+                        return None;
+                    }
+                    if ev.mask & libc::IN_IGNORED != 0 {
+                        self.dirs.remove(&ev.wd);
+                        continue;
+                    }
+                    if name.is_empty() || name.starts_with(b".") {
+                        continue; // a folder's own attrib / a dot entry: not a vault member
+                    }
+                    moved = true;
+                    if ev.mask & libc::IN_ISDIR == 0 {
+                        continue;
+                    }
+                    // a folder moved in or out: the wd -> path map may be stale, re-watch it all
+                    if ev.mask & (libc::IN_MOVED_FROM | libc::IN_MOVED_TO) != 0 {
+                        return None;
+                    }
+                    // a new folder: watch it (and whatever already landed in it) before the walk
+                    if ev.mask & libc::IN_CREATE != 0 {
+                        let Some(parent) = self.dirs.get(&ev.wd).cloned() else { return None };
+                        let sub = parent.join(std::ffi::OsStr::from_bytes(name));
+                        match self.add(&sub) {
+                            None => return None,
+                            Some(-1) => {} // gone again / a symlink: nothing to watch
+                            Some(_) => self.add_tree(&sub)?,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/* ---------- Bases P2 (SPEC §4.5): the files that are not notes ----------
+   A base lists every vault file (`file.ext`, `file.size`, attachments), and
+   an open `.base` must re-apply an external write of itself (§3 D-5). The
+   note snapshot above is keyed by note name and feeds the Index; the other
+   files get their own stat-only snapshot keyed by vault path WITH the
+   extension, so nothing that reads `Change.added/removed/modified` as note
+   names ever sees an attachment. Same walk policy as the note walk (vaultfs,
+   no symlinks, dot entries skipped); the fingerprint comes from fstatat on
+   the held parent (p_stat), no bytes are read. A rename is paired only when
+   it is unambiguous: one removed and one added path with the same extension,
+   size and mtime (a rename keeps both) — otherwise delete + create. */
+
+/// (mtime ms, size) of one non-note file
+pub type OtherMeta = (i64, u64);
+/// vault path (with extension) -> fingerprint
+pub type Others = BTreeMap<String, OtherMeta>;
+
+/// non-note file changes of one tick, vault paths WITH the extension
+#[derive(Debug, Default, PartialEq, Clone, Serialize)]
+pub struct FileChange {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub modified: Vec<String>,
+    pub renamed: Vec<(String, String)>,
+}
+
+impl FileChange {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+    }
+}
+
+/// the per-tick walk bound (a vault bigger than this is listed only this far)
+pub const OTHERS_MAX: usize = 200_000;
+
+/// every non-note regular file of the vault, stat only
+pub fn others(root: &Path) -> Others {
+    let mut out = Others::new();
+    let Ok(v) = crate::vaultfs::Vault::open(root) else { return out };
+    let mut rels: Vec<String> = Vec::new();
+    crate::vaultfs::walk_tree(root, usize::MAX, |e, _| {
+        if rels.len() >= OTHERS_MAX {
+            return false;
+        }
+        let Some(name) = e.name.to_str() else { return false };
+        if name.starts_with('.') {
+            return false;
+        }
+        let Some(t) = e.ft else { return false };
+        if t.is_symlink() {
+            return false;
+        }
+        if t.is_dir() {
+            return true;
+        }
+        if t.is_file() && !name.ends_with(".md") && e.rel.to_str().is_some() {
+            rels.push(crate::vaultfs::rel_slash(&e.rel));
+        }
+        false
+    });
+    for r in rels {
+        if let Ok(st) = v.p_stat(Path::new(&r)) {
+            if st.kind == "file" {
+                out.insert(r, (st.mtime_ms, st.size));
+            }
+        }
+    }
+    out
+}
+
+fn ext_of(p: &str) -> &str {
+    let leaf = p.rsplit('/').next().unwrap_or(p);
+    leaf.rsplit_once('.').map(|(_, e)| e).unwrap_or("")
+}
+
+/// pure diff of two non-note snapshots (names sorted), with the
+/// unambiguous rename pairing described above
+pub fn others_diff(prev: &Others, cur: &Others) -> FileChange {
+    let mut c = FileChange::default();
+    for (p, m) in cur {
+        match prev.get(p) {
+            None => c.added.push(p.clone()),
+            Some(pm) if pm != m => c.modified.push(p.clone()),
+            _ => {}
+        }
+    }
+    c.removed = prev.keys().filter(|p| !cur.contains_key(*p)).cloned().collect();
+    let key = |p: &str, m: &OtherMeta| (ext_of(p).to_ascii_lowercase(), *m);
+    let mut pairs = Vec::new();
+    for a in &c.added {
+        let ka = key(a, &cur[a]);
+        let olds: Vec<&String> = c.removed.iter().filter(|r| key(r, &prev[*r]) == ka).collect();
+        let twins = c.added.iter().filter(|o| key(o, &cur[*o]) == ka).count();
+        if olds.len() == 1 && twins == 1 {
+            pairs.push((olds[0].clone(), a.clone()));
+        }
+    }
+    for (o, n) in &pairs {
+        c.removed.retain(|r| r != o);
+        c.added.retain(|a| a != n);
+    }
+    c.renamed = pairs;
+    c
+}
+
+/// one tick's non-note change for `root`, against the baseline this process
+/// keeps per vault root (the first call for a root seeds it silently)
+pub fn others_tick(root: &Path) -> FileChange {
+    static BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, Others>> = std::sync::Mutex::new(BTreeMap::new());
+    let mut cur = others(root);
+    let mut b = BASE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = match b.get(root) {
+        Some(prev) => {
+            let mut c = others_diff(prev, &cur);
+            // THE S1 GUARD for these files too: a removal is a claim about the disk
+            // (a removed open .base empties its leaf), so a claimed one is stat'ed
+            let vfs = crate::vaultfs::Vault::open(root).ok();
+            let alive = |p: &str| vfs.as_ref().and_then(|v| v.p_stat(Path::new(p)).ok()).filter(|s| s.kind == "file").map(|s| (s.mtime_ms, s.size));
+            let mut healed = Vec::new();
+            for r in c.removed.iter().chain(c.renamed.iter().map(|(o, _)| o)) {
+                if let Some(m) = alive(r) {
+                    cur.insert(r.clone(), m);
+                    healed.push(r.clone());
+                }
+            }
+            if !healed.is_empty() {
+                c.removed.retain(|r| !healed.contains(r));
+                let (gone, kept): (Vec<_>, Vec<_>) = c.renamed.drain(..).partition(|(o, _)| healed.contains(o));
+                c.renamed = kept;
+                c.added.extend(gone.into_iter().map(|(_, n)| n));
+                c.added.sort();
+                for r in &healed {
+                    if prev.get(r) != cur.get(r) {
+                        c.modified.push(r.clone());
+                    }
+                }
+                c.modified.sort();
+            }
+            c
+        }
+        None => {
+            if b.len() >= 8 {
+                b.clear();
+            }
+            FileChange::default()
+        }
+    };
+    b.insert(root.to_path_buf(), cur);
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,6 +804,33 @@ mod tests {
             assert_eq!(ix.content("Locked/n"), Some(""));
         }
         fs::set_permissions(root.join("Locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// agent access feed: the text BEFORE an external change is the index's copy, taken
+    /// before upsert replaces it; own writes are not in it; nothing kept unless asked,
+    /// and never serialized to the UI
+    #[test]
+    fn feed_keeps_before_and_after_of_external_changes_only() {
+        let root = tmp("feed");
+        w(&root, "A", "alpha\n");
+        w(&root, "B", "beta\n");
+        let (mut ix, mut ix2) = (Index::build(&root), Index::build(&root));
+        let s0 = snapshot(&root);
+        std::thread::sleep(Duration::from_millis(20));
+        w(&root, "A", "alpha outside\n");
+        w(&root, "B", "beta own\n");
+        ix.upsert("B", "beta own\n"); // our own write
+        ix2.upsert("B", "beta own\n");
+        w(&root, "C", "new\n");
+        let d = diff(&s0, &snapshot(&root));
+        assert!(reconcile(&root, &d, &mut ix2).texts.is_empty(), "not kept unless asked");
+        let c = reconcile_with(&root, &d, &mut ix, true);
+        assert_eq!(c.texts, vec![
+            ("A".to_string(), Some("alpha\n".to_string()), "alpha outside\n".to_string()),
+            ("C".to_string(), None, "new\n".to_string()),
+        ]);
+        assert!(!serde_json::to_string(&c).unwrap().contains("texts"), "not sent to the UI");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -778,6 +1207,83 @@ mod tests {
         // steady state afterwards
         let (c3, _) = tick(&s2, &mut ix);
         assert!(c3.is_empty(), "{c3:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* pf-index: THE WALK GATE. An idle vault is not walked; every kind of
+       outside change (edit, create, delete, chmod, a new folder and a note in
+       it, a folder renamed) asks for exactly the walk the old poller took. */
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gate_walks_only_after_a_vault_event() {
+        let root = tmp("gate");
+        w(&root, "a", "a\n");
+        w(&root, "sub/b", "b\n");
+        let mut g = Gate::default();
+        assert!(g.wants_walk(&root), "the first tick walks (and watches first)");
+        let idle = |g: &mut Gate, why: &str| assert!(!g.wants_walk(&root), "idle tick walked: {why}");
+        idle(&mut g, "nothing happened");
+        idle(&mut g, "nothing happened, twice");
+        let steps: Vec<(&str, Box<dyn Fn()>)> = vec![
+            ("edit", Box::new(|| fs::write(note_file(&root, "a"), "a2\n").unwrap())),
+            ("deep create", Box::new(|| w(&root, "sub/c", "c\n"))),
+            ("delete", Box::new(|| fs::remove_file(note_file(&root, "sub/c")).unwrap())),
+            ("chmod", Box::new(|| {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(note_file(&root, "a"), fs::Permissions::from_mode(0o600)).unwrap()
+            })),
+            ("new folder", Box::new(|| fs::create_dir_all(root.join("new/deeper")).unwrap())),
+            ("note in the new folder", Box::new(|| w(&root, "new/deeper/d", "d\n"))),
+            ("folder renamed", Box::new(|| fs::rename(root.join("new"), root.join("moved")).unwrap())),
+            ("note in the renamed folder", Box::new(|| w(&root, "moved/deeper/e", "e\n"))),
+        ];
+        for (why, act) in &steps {
+            act();
+            assert!(g.wants_walk(&root), "{why}: no walk");
+            idle(&mut g, why);
+        }
+        // a dot entry (.obsidian, an editor's swap file) is not a vault member
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join(".obsidian/workspace.json"), "{}").unwrap();
+        fs::write(root.join(".a.md.swp"), "x").unwrap();
+        idle(&mut g, "dot entries only");
+        // the safety walk: a filesystem without events still converges
+        let walks = (0..SAFETY_TICKS).filter(|_| g.wants_walk(&root)).count();
+        assert_eq!(walks, 1, "one safety walk per {SAFETY_TICKS} idle ticks");
+        // another root: re-watched and walked
+        let other = tmp("gate2");
+        assert!(g.wants_walk(&other), "a new root walks");
+        assert!(!g.wants_walk(&other));
+        let _ = (fs::remove_dir_all(&root), fs::remove_dir_all(&other));
+    }
+
+    /// Bases P2 §4.5: the non-note diff pairs a rename only when unambiguous
+    #[test]
+    fn bases_others_diff_pairs_only_unambiguous_renames() {
+        let o = |v: &[(&str, i64, u64)]| -> Others { v.iter().map(|(p, t, l)| (p.to_string(), (*t, *l))).collect() };
+        let prev = o(&[("a.base", 1, 10), ("keep.png", 2, 5), ("edit.pdf", 3, 9)]);
+        let cur = o(&[("b/a.base", 1, 10), ("keep.png", 2, 5), ("edit.pdf", 4, 9)]);
+        let c = others_diff(&prev, &cur);
+        assert_eq!(c.renamed, vec![("a.base".to_string(), "b/a.base".to_string())]);
+        assert_eq!(c.modified, ["edit.pdf"]);
+        assert!(c.added.is_empty() && c.removed.is_empty());
+        // two candidates with the same fingerprint: delete + create, no guess
+        let prev = o(&[("x.base", 1, 10), ("y.base", 1, 10)]);
+        let cur = o(&[("z.base", 1, 10)]);
+        let c = others_diff(&prev, &cur);
+        assert!(c.renamed.is_empty(), "{c:?}");
+        assert_eq!((c.added.len(), c.removed.len()), (1, 2));
+        // a different extension is never the same file
+        let c = others_diff(&o(&[("x.base", 1, 10)]), &o(&[("x.png", 1, 10)]));
+        assert!(c.renamed.is_empty() && c.added == ["x.png"] && c.removed == ["x.base"]);
+        // notes are not listed at all; a dot folder neither
+        let root = tmp("others");
+        fs::write(root.join("n.md"), "x").unwrap();
+        fs::write(root.join("sub/v.base"), "views: []\n").unwrap();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join(".obsidian/app.json"), "{}").unwrap();
+        let s = others(&root);
+        assert_eq!(s.keys().collect::<Vec<_>>(), ["sub/v.base"]);
         let _ = fs::remove_dir_all(&root);
     }
 }

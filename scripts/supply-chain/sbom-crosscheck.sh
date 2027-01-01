@@ -27,7 +27,8 @@ die() { log "::error::$*"; exit 1; }
 
 cmd_fetch() {
   local tag=${1:?fetch <tag> <dir>} dir=${2:?} repo=${GITHUB_REPOSITORY:-jpzk/opensidian} f
-  case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) die "fetch: bad tag '$tag'" ;; esac
+  # v1.0 is a tag too (X.Y = the label of X.Y.0): same pattern as sbom-merge.sh
+  [[ $tag =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?([-+][0-9A-Za-z.-]+)?$ ]] || die "fetch: bad tag '$tag'"
   [ -n "${SBOMS:-}" ] || die "fetch: SBOMS is empty"
   mkdir -p "$dir"
   for f in $SBOMS; do

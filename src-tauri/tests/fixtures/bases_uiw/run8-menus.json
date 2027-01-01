@@ -1,0 +1,215 @@
+{
+  "nfiles": 244,
+  "steps": [
+    {
+      "name": "W0-open-noop",
+      "r": "noop",
+      "same": true,
+      "menu": null,
+      "pops": [],
+      "tbhtml": null
+    },
+    {
+      "name": "D-views-menu",
+      "r": "clicked",
+      "same": true,
+      "menu": [
+        "T1",
+        "Add view"
+      ],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-views-menu :: T1\nAdd view :: <div class=\"menu bases-toolbar-menu bases-toolbar-views-menu\" style=\"left: 352px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Views</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"search-input-container mod-raised\"><input enterkeyhint=\"search\" type=\"search\" spellcheck=\"false\" placeholder=\"Search...\" class=\"\"><div class=\"search-input-clear-button\"></div></div><div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"views\"><div class=\"suggestion-item bases-toolbar-menu-item mod-active is-selected\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">T1</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div></div><div class=\"suggestion-group\" data-group=\"actions\"><div class=\"suggestion-item bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/",
+        "bases-toolbar-menu-container :: T1\nAdd view :: <div class=\"bases-toolbar-menu-container\"><div class=\"search-input-container mod-raised\"><input enterkeyhint=\"search\" type=\"search\" spellcheck=\"false\" placeholder=\"Search...\" class=\"\"><div class=\"search-input-clear-button\"></div></div><div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"views\"><div class=\"suggestion-item bases-toolbar-menu-item mod-active is-selected\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">T1</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div></div><div class=\"suggestion-group\" data-group=\"actions\"><div class=\"suggestion-item bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Add view</div></div></div></div></div></div>",
+        "bases-toolbar-items :: T1\nAdd view :: <div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"views\"><div class=\"suggestion-item bases-toolbar-menu-item mod-active is-selected\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">T1</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div></div><div class=\"suggestion-group\" data-group=\"actions\"><div class=\"suggestion-item bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Add view</div></div></div></div></div>",
+        "suggestion-item bases-toolbar-menu-item mod-active is-selected :: T1 :: <div class=\"suggestion-item bases-toolbar-menu-item mod-active is-selected\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">T1</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div>",
+        "bases-toolbar-menu-item-info :: T1 :: <div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">T1</div></div>",
+        "bases-toolbar-menu-item-info-icon ::  :: <div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div>"
+      ],
+      "tbhtml": "<div class=\"bases-toolbar-item bases-toolbar-views-menu\"><div class=\"text-icon-button\" tabindex=\"0\"><span class=\"text-button-icon\"><svg/></span><span class=\"text-button-label\">T1</span><span class=\"text-button-icon mod-aux\"><svg/></span></div></div>"
+    },
+    {
+      "name": "D-results-menu",
+      "r": "clicked",
+      "same": true,
+      "menu": [],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-results-menu :: Limit number of results\nShow all\nCopy to clipboard\nExport CSV... :: <div class=\"menu bases-toolbar-menu bases-toolbar-results-menu\" style=\"left: 420.672px; top: 113.344px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">0 results</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Limit number of results</div><div class=\"input-row-content\"><input type=\"number\" spellcheck=\"false\" placeholder=\"e.g. 10\" min=\"1\" step=\"1\"></div></div></div><div class=\"bases-toolbar-menu-actions\"><div class=\"bases-toolbar-menu-item mod-hidden\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div></div><div class=\"bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Copy to clipboard</div></div></div><div class=\"bases-toolbar-menu-item\"><div clas",
+        "bases-toolbar-menu-form :: Limit number of results :: <div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Limit number of results</div><div class=\"input-row-content\"><input type=\"number\" spellcheck=\"false\" placeholder=\"e.g. 10\" min=\"1\" step=\"1\"></div></div></div>",
+        "bases-toolbar-menu-actions :: Show all\nCopy to clipboard\nExport CSV... :: <div class=\"bases-toolbar-menu-actions\"><div class=\"bases-toolbar-menu-item mod-hidden\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div></div><div class=\"bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Copy to clipboard</div></div></div><div class=\"bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Export CSV...</div></div></div></div>",
+        "bases-toolbar-menu-item mod-hidden :: Show all :: <div class=\"bases-toolbar-menu-item mod-hidden\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div></div>",
+        "bases-toolbar-menu-item-info :: Show all :: <div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div>",
+        "bases-toolbar-menu-item-info-icon ::  :: <div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div>"
+      ],
+      "tbhtml": "<div class=\"bases-toolbar-item bases-toolbar-results-menu bases-toolbar-result-count\"><div class=\"text-icon-button\" tabindex=\"0\"><span class=\"text-button-icon\"><svg/></span><span class=\"text-button-label\">11 results</span></div></div>"
+    },
+    {
+      "name": "D-sort-menu",
+      "r": "clicked",
+      "same": true,
+      "menu": [],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-sort-menu :: Group by\nA → Z\nSort by\nA → Z\nAdd sort :: <div class=\"menu bases-toolbar-menu bases-toolbar-sort-menu\" style=\"left: 908.578px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Sort</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-section bases-groupby-container\"><div class=\"bases-toolbar-section-header\">Group by</div><div class=\"bases-toolbar-section-content\"><div class=\"bases-toolbar-items\"><div class=\"base-toolbar-sort-item\"><div class=\"metadata-property bases-sort-property-container\"><div class=\"combobox-button bases-sort-property\" tabindex=\"0\"><div class=\"combobox-button-icon\" aria-label=\"\" style=\"display: none;\"></div><div class=\"combobox-button-label\" placeholder=\"Property\"></div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"combobox-button bases-sort-direction\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"display: none;\"></div><div class=\"combobox-button-label\">A → Z</div><div class=\"combobox-clear-button\"><s",
+        "bases-toolbar-section bases-groupby-container :: Group by\nA → Z :: <div class=\"bases-toolbar-section bases-groupby-container\"><div class=\"bases-toolbar-section-header\">Group by</div><div class=\"bases-toolbar-section-content\"><div class=\"bases-toolbar-items\"><div class=\"base-toolbar-sort-item\"><div class=\"metadata-property bases-sort-property-container\"><div class=\"combobox-button bases-sort-property\" tabindex=\"0\"><div class=\"combobox-button-icon\" aria-label=\"\" style=\"display: none;\"></div><div class=\"combobox-button-label\" placeholder=\"Property\"></div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"combobox-button bases-sort-direction\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"display: none;\"></div><div class=\"combobox-button-label\">A → Z</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div><div class=\"clickable-icon\"><svg/></div></div></div></div></div>",
+        "bases-toolbar-section-header :: Group by :: <div class=\"bases-toolbar-section-header\">Group by</div>",
+        "bases-toolbar-section-content :: A → Z :: <div class=\"bases-toolbar-section-content\"><div class=\"bases-toolbar-items\"><div class=\"base-toolbar-sort-item\"><div class=\"metadata-property bases-sort-property-container\"><div class=\"combobox-button bases-sort-property\" tabindex=\"0\"><div class=\"combobox-button-icon\" aria-label=\"\" style=\"display: none;\"></div><div class=\"combobox-button-label\" placeholder=\"Property\"></div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"combobox-button bases-sort-direction\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"display: none;\"></div><div class=\"combobox-button-label\">A → Z</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div><div class=\"clickable-icon\"><svg/></div></div></div></div>",
+        "bases-toolbar-items :: A → Z :: <div class=\"bases-toolbar-items\"><div class=\"base-toolbar-sort-item\"><div class=\"metadata-property bases-sort-property-container\"><div class=\"combobox-button bases-sort-property\" tabindex=\"0\"><div class=\"combobox-button-icon\" aria-label=\"\" style=\"display: none;\"></div><div class=\"combobox-button-label\" placeholder=\"Property\"></div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"combobox-button bases-sort-direction\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"display: none;\"></div><div class=\"combobox-button-label\">A → Z</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div><div class=\"clickable-icon\"><svg/></div></div></div>",
+        "metadata-property bases-sort-property-container :: A → Z :: <div class=\"metadata-property bases-sort-property-container\"><div class=\"combobox-button bases-sort-property\" tabindex=\"0\"><div class=\"combobox-button-icon\" aria-label=\"\" style=\"display: none;\"></div><div class=\"combobox-button-label\" placeholder=\"Property\"></div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"combobox-button bases-sort-direction\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"display: none;\"></div><div class=\"combobox-button-label\">A → Z</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div>"
+      ],
+      "tbhtml": "<div class=\"bases-toolbar-item bases-toolbar-sort-menu\"><div class=\"text-icon-button\" tabindex=\"0\"><span class=\"text-button-icon\"><svg/></span><span class=\"text-button-label\">Sort</span><span class=\"flair toolbar-badge\" style=\"display: none;\">0</span></div></div>"
+    },
+    {
+      "name": "D-filter-menu",
+      "r": "clicked",
+      "same": true,
+      "menu": [],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-filter-menu :: All views\n1\nThis view\nAll the following are true\nAny of the following are true\nNone of the following are true\nwhere\nfile\nlinks to\nAdd filter\nAdd filter group :: <div class=\"menu bases-toolbar-menu bases-toolbar-filter-menu\" style=\"left: 750px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Filter</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-section\"><div class=\"bases-toolbar-section-header is-collapsed\"><div class=\"tree-item-icon collapse-icon is-collapsed\"><svg/></div><span>All views</span><span class=\"flair\">1</span></div><div class=\"bases-toolbar-section-content\" style=\"display: none;\"><div class=\"bases-query-container\"><div class=\"filter-group\"><div class=\"filter-group-header\"><select class=\"conjunction dropdown\"><option value=\"and\">All the following are true</option><option value=\"or\">Any of the following are true</option><option value=\"not\">None of the following are true</option></select><div class=\"filter-group-header-actions\"></div></div><div class=\"filter-group-statements\">",
+        "bases-toolbar-section :: All views\n1 :: <div class=\"bases-toolbar-section\"><div class=\"bases-toolbar-section-header is-collapsed\"><div class=\"tree-item-icon collapse-icon is-collapsed\"><svg/></div><span>All views</span><span class=\"flair\">1</span></div><div class=\"bases-toolbar-section-content\" style=\"display: none;\"><div class=\"bases-query-container\"><div class=\"filter-group\"><div class=\"filter-group-header\"><select class=\"conjunction dropdown\"><option value=\"and\">All the following are true</option><option value=\"or\">Any of the following are true</option><option value=\"not\">None of the following are true</option></select><div class=\"filter-group-header-actions\"></div></div><div class=\"filter-group-statements\"><div class=\"filter-row\"><span class=\"conjunction\">where</span><div class=\"filter-statement\"><div class=\"filter-expression metadata-property\"><div class=\"filter-lhs-container\"><div class=\"combobox-button filter-property-select\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\" placeholder=\"Property\">file</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"cli",
+        "bases-toolbar-section-header is-collapsed :: All views\n1 :: <div class=\"bases-toolbar-section-header is-collapsed\"><div class=\"tree-item-icon collapse-icon is-collapsed\"><svg/></div><span>All views</span><span class=\"flair\">1</span></div>",
+        "bases-toolbar-section :: This view\nAll the following are true\nAny of the following are true\nNone of the following are true\nwhere\nfile\nlinks to\nAdd filter\nAdd filter group :: <div class=\"bases-toolbar-section\"><div class=\"bases-toolbar-section-header\"><div class=\"tree-item-icon collapse-icon\"><svg/></div><span>This view</span><span class=\"flair\" style=\"display: none;\">0</span></div><div class=\"bases-toolbar-section-content\"><div class=\"bases-query-container\"><div class=\"filter-group\"><div class=\"filter-group-header\"><select class=\"conjunction dropdown\"><option value=\"and\">All the following are true</option><option value=\"or\">Any of the following are true</option><option value=\"not\">None of the following are true</option></select><div class=\"filter-group-header-actions\"></div></div><div class=\"filter-group-statements\"><div class=\"filter-row\"><span class=\"conjunction\">where</span><div class=\"filter-statement\"><div class=\"filter-expression metadata-property\"><div class=\"filter-lhs-container\"><div class=\"combobox-button filter-property-select\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\" placeholder=\"Property\">file</div><div clas",
+        "bases-toolbar-section-header :: This view :: <div class=\"bases-toolbar-section-header\"><div class=\"tree-item-icon collapse-icon\"><svg/></div><span>This view</span><span class=\"flair\" style=\"display: none;\">0</span></div>",
+        "bases-toolbar-section-content :: All the following are true\nAny of the following are true\nNone of the following are true\nwhere\nfile\nlinks to\nAdd filter\nAdd filter group :: <div class=\"bases-toolbar-section-content\"><div class=\"bases-query-container\"><div class=\"filter-group\"><div class=\"filter-group-header\"><select class=\"conjunction dropdown\"><option value=\"and\">All the following are true</option><option value=\"or\">Any of the following are true</option><option value=\"not\">None of the following are true</option></select><div class=\"filter-group-header-actions\"></div></div><div class=\"filter-group-statements\"><div class=\"filter-row\"><span class=\"conjunction\">where</span><div class=\"filter-statement\"><div class=\"filter-expression metadata-property\"><div class=\"filter-lhs-container\"><div class=\"combobox-button filter-property-select\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\" placeholder=\"Property\">file</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"clickable-icon metadata-property-warning-icon\" aria-label=\"Type mismatch\" style=\"display: none;\"><svg/></di"
+      ],
+      "tbhtml": "<div class=\"bases-toolbar-item bases-toolbar-filter-menu\"><div class=\"text-icon-button\" tabindex=\"0\"><span class=\"text-button-icon\"><svg/></span><span class=\"text-button-label\">Filter</span><span class=\"flair toolbar-badge\" style=\"display: none;\">0</span></div></div>"
+    },
+    {
+      "name": "D-properties-menu",
+      "r": "clicked",
+      "same": true,
+      "menu": [
+        "file name",
+        "num",
+        "str",
+        "file backlinks",
+        "file base name",
+        "created time",
+        "file embeds",
+        "file extension",
+        "folder",
+        "file full name",
+        "file links",
+        "modified time",
+        "file path",
+        "file size",
+        "file tags",
+        "dbl",
+        "day",
+        "flt",
+        "lnk",
+        "lst",
+        "obj",
+        "ok",
+        "tags",
+        "ts",
+        "Add formula",
+        "Hide all"
+      ],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-properties-menu :: file name\nnum\nstr\nfile backlinks\nfile base name\ncreated time\nfile embeds\nfile extension\nfolder\nfile full name\nfile links\nmodified time\nfile path\nfile size\nfile tags\ndbl\nday\nflt\nlnk\nlst\nobj\nok\ntags\nts\nAdd formula\nHide all :: <div class=\"menu bases-toolbar-menu bases-toolbar-properties-menu\" style=\"left: 1034px; top: 114.547px; max-height: 675.453px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Properties</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container has-input-focus\"><div class=\"search-input-container mod-raised\"><input enterkeyhint=\"search\" type=\"search\" spellcheck=\"false\" placeholder=\"Find or create...\" class=\"\"><div class=\"search-input-clear-button\"></div></div><div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"properties\"><div class=\"suggestion-item bases-toolbar-menu-item mod-implicit is-selected\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-it",
+        "bases-toolbar-menu-container has-input-focus :: file name\nnum\nstr\nfile backlinks\nfile base name\ncreated time\nfile embeds\nfile extension\nfolder\nfile full name\nfile links\nmodified time\nfile path\nfile size\nfile tags\ndbl\nday\nflt\nlnk\nlst\nobj\nok\ntags\nts\nAdd formula\nHide all :: <div class=\"bases-toolbar-menu-container has-input-focus\"><div class=\"search-input-container mod-raised\"><input enterkeyhint=\"search\" type=\"search\" spellcheck=\"false\" placeholder=\"Find or create...\" class=\"\"><div class=\"search-input-clear-button\"></div></div><div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"properties\"><div class=\"suggestion-item bases-toolbar-menu-item mod-implicit is-selected\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">file name</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div><div class=\"suggestion-item bases-toolbar-menu-item\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">num</div></div><div cla",
+        "bases-toolbar-items :: file name\nnum\nstr\nfile backlinks\nfile base name\ncreated time\nfile embeds\nfile extension\nfolder\nfile full name\nfile links\nmodified time\nfile path\nfile size\nfile tags\ndbl\nday\nflt\nlnk\nlst\nobj\nok\ntags\nts\nAdd formula\nHide all :: <div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"properties\"><div class=\"suggestion-item bases-toolbar-menu-item mod-implicit is-selected\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">file name</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div><div class=\"suggestion-item bases-toolbar-menu-item\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">num</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div><div class=\"suggestion-item bases-toolbar-menu-item\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name",
+        "suggestion-item bases-toolbar-menu-item mod-implicit is-selected :: file name :: <div class=\"suggestion-item bases-toolbar-menu-item mod-implicit is-selected\"><input type=\"checkbox\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">file name</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div>",
+        "bases-toolbar-menu-item-info :: file name :: <div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">file name</div></div>",
+        "bases-toolbar-menu-item-info-icon ::  :: <div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div>"
+      ],
+      "tbhtml": "<div class=\"bases-toolbar-item bases-toolbar-properties-menu\"><div class=\"text-icon-button\" tabindex=\"0\"><span class=\"text-button-icon\"><svg/></span><span class=\"text-button-label\">Properties</span></div></div>"
+    },
+    {
+      "name": "D-new-item-menu",
+      "r": "clicked",
+      "same": true,
+      "menu": [],
+      "pops": [
+        "popover hover-popover is-editing bases-new-item-popover :: Untitled\nProperties\n\n :: <div class=\"popover hover-popover is-editing bases-new-item-popover\" style=\"left: 818px; top: 122.547px;\"><div class=\"markdown-embed is-loaded\"><div class=\"markdown-embed-content node-insert-event\" style=\"display: none;\"><div class=\"markdown-preview-view markdown-rendered node-insert-event show-indentation-guide allow-fold-headings allow-fold-lists show-properties\"><div class=\"markdown-preview-sizer markdown-preview-section\" style=\"padding-bottom: 0px;\"><div class=\"markdown-preview-pusher\" style=\"width: 1px; height: 0.1px; margin-bottom: 0px;\"></div></div></div></div><div class=\"markdown-embed-content node-insert-event\"><div class=\"markdown-source-view cm-s-obsidian mod-cm6 node-insert-event is-live-preview is-folding show-properties\"><div class=\"cm-editor ͼ1 ͼ2 \"><div class=\"cm-announced\" aria-live=\"polite\"></div><div tabindex=\"-1\" class=\"cm-scroller\"><div class=\"cm-sizer\"><div class=\"inline-title\" contenteditable=\"true\" spellcheck=\"true\" autocapitalize=\"on\" tabindex=\"-1\" enterkeyhint=\"done\">Untitled</div><div class=\"metadata-container is-collapsed\" tabindex=\"-1\" data-property-count=\"2\"><div class="
+      ],
+      "tbhtml": "<div class=\"bases-toolbar-item bases-toolbar-new-item-menu\"><div class=\"text-icon-button\" tabindex=\"0\"><span class=\"text-button-icon\"><svg/></span><span class=\"text-button-label\">New</span></div></div>"
+    },
+    {
+      "name": "D-hdr-ctx",
+      "r": "ctx",
+      "same": true,
+      "menu": [
+        "Hide column",
+        "Summarize...",
+        "Group by this property",
+        "---",
+        "Sort A → Z",
+        "Sort Z → A",
+        "---",
+        "Edit property...",
+        "---",
+        "Property type"
+      ],
+      "pops": [],
+      "tbhtml": null
+    },
+    {
+      "name": "D-hdr-click",
+      "r": "click",
+      "same": false,
+      "menu": [],
+      "pops": [
+        "popover hover-popover is-editing bases-new-item-popover :: Untitled\nProperties\n\n :: <div class=\"popover hover-popover is-editing bases-new-item-popover\" style=\"left: 818px; top: 122.547px;\"><div class=\"markdown-embed is-loaded\"><div class=\"markdown-embed-content node-insert-event\" style=\"display: none;\"><div class=\"markdown-preview-view markdown-rendered node-insert-event show-indentation-guide allow-fold-headings allow-fold-lists show-properties\"><div class=\"markdown-preview-sizer markdown-preview-section\" style=\"padding-bottom: 0px;\"><div class=\"markdown-preview-pusher\" style=\"width: 1px; height: 0.1px; margin-bottom: 0px;\"></div></div></div></div><div class=\"markdown-embed-content node-insert-event\"><div class=\"markdown-source-view cm-s-obsidian mod-cm6 node-insert-event is-live-preview is-folding show-properties\"><div class=\"cm-editor ͼ1 ͼ2 \"><div class=\"cm-announced\" aria-live=\"polite\"></div><div tabindex=\"-1\" class=\"cm-scroller\"><div class=\"cm-sizer\"><div class=\"inline-title\" contenteditable=\"true\" spellcheck=\"true\" autocapitalize=\"on\" tabindex=\"-1\" enterkeyhint=\"done\">Untitled</div><div class=\"metadata-container is-collapsed\" tabindex=\"-1\" data-property-count=\"2\"><div class="
+      ],
+      "tbhtml": null
+    },
+    {
+      "name": "W1-hdr-sortasc",
+      "r": "nomatch /sort.*(asc|0.?.?9|a.?.?z)|ascending/i",
+      "same": true,
+      "menu": null,
+      "pops": [],
+      "tbhtml": null
+    },
+    {
+      "name": "W2-hdr-sortdesc",
+      "r": "nomatch /desc|9.?.?0|z.?.?a/i",
+      "same": true,
+      "menu": null,
+      "pops": [],
+      "tbhtml": null
+    },
+    {
+      "name": "W5-hdr-hide",
+      "r": "nomatch /hide|remove/i",
+      "same": true,
+      "menu": null,
+      "pops": [],
+      "tbhtml": null
+    },
+    {
+      "name": "W6-hdr-rename",
+      "r": "nomatch /rename|display/i",
+      "same": true,
+      "menu": null,
+      "pops": [
+        "popover hover-popover is-editing bases-new-item-popover :: Untitled\nProperties\n\n :: <div class=\"popover hover-popover is-editing bases-new-item-popover\" style=\"left: 818px; top: 122.547px;\"><div class=\"markdown-embed is-loaded\"><div class=\"markdown-embed-content node-insert-event\" style=\"display: none;\"><div class=\"markdown-preview-view markdown-rendered node-insert-event show-indentation-guide allow-fold-headings allow-fold-lists show-properties\"><div class=\"markdown-preview-sizer markdown-preview-section\" style=\"padding-bottom: 0px;\"><div class=\"markdown-preview-pusher\" style=\"width: 1px; height: 0.1px; margin-bottom: 0px;\"></div></div></div></div><div class=\"markdown-embed-content node-insert-event\"><div class=\"markdown-source-view cm-s-obsidian mod-cm6 node-insert-event is-live-preview is-folding show-properties\"><div class=\"cm-editor ͼ1 ͼ2 \"><div class=\"cm-announced\" aria-live=\"polite\"></div><div tabindex=\"-1\" class=\"cm-scroller\"><div class=\"cm-sizer\"><div class=\"inline-title\" contenteditable=\"true\" spellcheck=\"true\" autocapitalize=\"on\" tabindex=\"-1\" enterkeyhint=\"done\">Untitled</div><div class=\"metadata-container is-collapsed\" tabindex=\"-1\" data-property-count=\"2\"><div class=",
+        "menu :: Hide column\nSummarize...\nGroup by this property\nSort A → Z\nSort Z → A\nEdit property...\nProperty type :: <div class=\"menu\" style=\"left: 470px; top: 135px;\"><div class=\"menu-grabber\"></div><div class=\"menu-scroll\"><div class=\"menu-group\"><div class=\"menu-item tappable\" data-section=\"action\"><div class=\"menu-item-icon\"><svg/></div><div class=\"menu-item-title\">Hide column</div></div><div class=\"menu-item tappable\" data-section=\"action\"><div class=\"menu-item-icon\"><svg/></div><div class=\"menu-item-title\">Summarize...</div></div><div class=\"menu-item tappable\" data-section=\"action\"><div class=\"menu-item-icon\"><svg/></div><div class=\"menu-item-title\">Group by this property</div></div></div><div class=\"menu-separator\"></div><div class=\"menu-group\"><div class=\"menu-item tappable\" data-section=\"sort\"><div class=\"menu-item-icon\"><svg/></div><div class=\"menu-item-title\">Sort A → Z</div></div><div class=\"menu-item tappable\" data-section=\"sort\"><div class=\"menu-item-icon\"><svg/></div><div class=\"menu-item-title\">Sort Z → A</div></div></div><div class=\"menu-separator\"></div><div class=\"menu-separator\"></div><div class=\"menu-group\"><div class=\"menu-item tappable\" data-section=\"danger\"><div"
+      ],
+      "tbhtml": null
+    },
+    {
+      "name": "W11-resize",
+      "r": "drag",
+      "same": true,
+      "menu": null,
+      "pops": [],
+      "tbhtml": null
+    },
+    {
+      "name": "W7-limit",
+      "r": "lim",
+      "same": false,
+      "menu": [],
+      "pops": [
+        "popover hover-popover is-editing bases-new-item-popover :: Untitled\nProperties\n\n :: <div class=\"popover hover-popover is-editing bases-new-item-popover\" style=\"left: 818px; top: 122.547px;\"><div class=\"markdown-embed is-loaded\"><div class=\"markdown-embed-content node-insert-event\" style=\"display: none;\"><div class=\"markdown-preview-view markdown-rendered node-insert-event show-indentation-guide allow-fold-headings allow-fold-lists show-properties\"><div class=\"markdown-preview-sizer markdown-preview-section\" style=\"padding-bottom: 0px;\"><div class=\"markdown-preview-pusher\" style=\"width: 1px; height: 0.1px; margin-bottom: 0px;\"></div></div></div></div><div class=\"markdown-embed-content node-insert-event\"><div class=\"markdown-source-view cm-s-obsidian mod-cm6 node-insert-event is-live-preview is-folding show-properties\"><div class=\"cm-editor ͼ1 ͼ2 \"><div class=\"cm-announced\" aria-live=\"polite\"></div><div tabindex=\"-1\" class=\"cm-scroller\"><div class=\"cm-sizer\"><div class=\"inline-title\" contenteditable=\"true\" spellcheck=\"true\" autocapitalize=\"on\" tabindex=\"-1\" enterkeyhint=\"done\">Untitled</div><div class=\"metadata-container is-collapsed\" tabindex=\"-1\" data-property-count=\"2\"><div class=",
+        "menu bases-toolbar-menu bases-toolbar-results-menu :: Limit number of results\nShow all\nCopy to clipboard\nExport CSV... :: <div class=\"menu bases-toolbar-menu bases-toolbar-results-menu\" style=\"left: 420.672px; top: 113.344px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">0 results</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Limit number of results</div><div class=\"input-row-content\"><input type=\"number\" spellcheck=\"false\" placeholder=\"e.g. 10\" min=\"1\" step=\"1\"></div></div></div><div class=\"bases-toolbar-menu-actions\"><div class=\"bases-toolbar-menu-item mod-hidden\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div></div><div class=\"bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Copy to clipboard</div></div></div><div class=\"bases-toolbar-menu-item\"><div clas",
+        "bases-toolbar-menu-form :: Limit number of results :: <div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Limit number of results</div><div class=\"input-row-content\"><input type=\"number\" spellcheck=\"false\" placeholder=\"e.g. 10\" min=\"1\" step=\"1\"></div></div></div>",
+        "bases-toolbar-menu-actions :: Show all\nCopy to clipboard\nExport CSV... :: <div class=\"bases-toolbar-menu-actions\"><div class=\"bases-toolbar-menu-item mod-hidden\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div></div><div class=\"bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Copy to clipboard</div></div></div><div class=\"bases-toolbar-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Export CSV...</div></div></div></div>",
+        "bases-toolbar-menu-item mod-hidden :: Show all :: <div class=\"bases-toolbar-menu-item mod-hidden\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div></div>",
+        "bases-toolbar-menu-item-info :: Show all :: <div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Show all</div></div>"
+      ],
+      "tbhtml": null
+    }
+  ]
+}

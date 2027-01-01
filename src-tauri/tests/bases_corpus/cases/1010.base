@@ -1,0 +1,34 @@
+# batch g 0031
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00361: '(("10" || ''x'' * flt.length()) / str - 10)'
+  g00362: '-"0"'
+  g00363: '!nope'
+  g00364: '007 == 0.5 % -2.5 == 0'
+  g00365: '100'
+  g00366: '(max(''x'', "10") / true)'
+  g00367: '"10"'
+  g00368: 'null.isEmpty()'
+  g00369: '(((!null).trim(!(lst)) <= (-(flt)).isTruthy()) >= (-(2.5) > min(false, str)).repeat())'
+  g00370: 'false || 0.25'
+  g00371: '[(max(if("a b", [2, 1]) > 0.25, (("-1").length(7) / min(7, 1.5))) > [1.5 <= "A", (-2.5).unique()][0]), -num]'
+  g00372: '0.5'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00361
+      - formula.g00362
+      - formula.g00363
+      - formula.g00364
+      - formula.g00365
+      - formula.g00366
+      - formula.g00367
+      - formula.g00368
+      - formula.g00369
+      - formula.g00370
+      - formula.g00371
+      - formula.g00372

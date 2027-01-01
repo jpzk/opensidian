@@ -13,7 +13,9 @@
 # podman picks the host platform, amd64 or arm64/v8, from the SAME pinned index; pushed
 # 2026-08-05, > 6 weeks old). apt reads ONLY the frozen snapshot that image was built
 # from (snapshot.debian.org 20260803T000000Z, trixie main); build tools pinned by version.
-# Depends = dpkg-shlibdeps over the binary's DT_NEEDED; nothing hand-guessed.
+# Depends = dpkg-shlibdeps over the binary's DT_NEEDED, plus ONE hand-written entry in
+# control.in: gstreamer1.0-plugins-good (matroskademux + autoaudiosink, audio playback).
+# deb-depends-check.sh then refuses exact pins and a libc6 minimum below what the binary needs (#668).
 # Files/icons exactly as the rpm: bin, desktop, metainfo, hicolor 48..512 png + scalable svg
 # (+ the doc/copyright and changelog Debian policy requires).
 set -euo pipefail
@@ -25,7 +27,7 @@ IMG=docker.io/library/debian@$DIGEST
 SNAP=20260803T000000Z
 # libwebkit2gtk-4.1-0 is installed only so dpkg-shlibdeps can map sonames -> packages.
 TOOLS="dpkg-dev=1.22.22 lintian=2.122.0 libwebkit2gtk-4.1-0=2.52.3-2~deb13u1"
-APPID=dev.koto.opensidian
+APPID=com.madewithtea.opensidian
 ARCH=$(uname -m)
 case "$ARCH" in x86_64) DEBARCH=amd64 ;; aarch64) DEBARCH=arm64 ;; *) die "unsupported arch $ARCH (x86_64|aarch64)";; esac
 BIN=$T/src-tauri/target/release/opensidian; PD=$T/packaging/deb
@@ -108,6 +110,9 @@ NE=$(grep '^E: ' $L/lintian.log | grep -cvxF "$FPFT" || true); NW=$(grep -c '^W:
 say "lintian: $NE errors (E:) beyond the tolerated list, $NW warnings (W:)"
 [ "$NE" = 0 ] || die "lintian reports $NE E: lines ($L/lintian.log)"
 grep -qE '(^|, )libwebkit2gtk-4\.1-0( |,|$)' $L/depends-field.txt || die "Depends lacks libwebkit2gtk-4.1-0"
+grep -qE '(^|, )gstreamer1\.0-plugins-good( |,|$)' $L/depends-field.txt || die "Depends lacks gstreamer1.0-plugins-good (webm/opus playback)"
+# minimum versions only, and a libc6 minimum the binary can start on (#668)
+bash "$T/packaging/ci/deb-depends-check.sh" $L/depends-field.txt "$BIN" || die "Depends (deb-depends-check.sh)"
 for f in usr/bin/opensidian usr/share/applications/$APPID.desktop usr/share/metainfo/$APPID.metainfo.xml \
          usr/share/icons/hicolor/{48x48,64x64,128x128,256x256,512x512}/apps/$APPID.png usr/share/icons/hicolor/scalable/apps/$APPID.svg; do
   grep -qE " \./$f\$" $L/files.txt || die "deb lacks /$f"

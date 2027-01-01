@@ -1,0 +1,13 @@
+# corpus case 179: tab-free odd indentation (4 spaces) + duplicate formula key (YAML dup)
+filters:
+    and:
+        - file.inFolder("Fx")
+formulas:
+    d: 'num + 1'
+    d: 'num + 2'
+views:
+    - type: table
+      name: Case 179
+      order:
+          - file.name
+          - formula.d

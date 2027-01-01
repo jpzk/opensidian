@@ -1,11 +1,23 @@
 {
   "comment": "License policy for the merged release SBOM (license-policy.sh). Allowed everywhere = deny.toml [licenses] allow (read from deny.toml, not copied) + extra_allow. Anything else passes ONLY for the components an exception's match prefixes name (prefix of purl or bom-ref, or root = metadata.component), and every exception carries its reason. Add entries deliberately; the gate fails the release on anything not covered.",
   "extra_allow": ["ISC"],
+  "first_party": [
+    { "name": "opensidian-mcp-core",
+      "reason": "our own MCP core crate (src-tauri/mcp-core, publish = false, #527), declared in src-tauri/Cargo.toml as an exact path dependency; same GPL-3.0-or-later as the app. Gets the root exceptions only together with the opensidian:first-party property rust-sbom.sh emits for it (#549)" }
+  ],
   "exceptions": [
     { "license": "GPL-3.0-or-later", "root": true, "match": ["pkg:cargo/opensidian@"],
       "reason": "opensidian itself (the release root and its app crate) is GPL-3.0-or-later; same exception as deny.toml { crate = \"opensidian\" }, dependencies do not get it" },
     { "license": "GPL-3.0-or-later", "match": ["pkg:npm/elkjs@"],
       "reason": "elkjs (inlined into ui/vendor/mermaid/mermaid.min.js since mermaid 12) is dual-licensed EPL-2.0 OR GPL-3.0-or-later; we take it under GPL-3.0-or-later, the license of the app itself; its EPL-2.0 text ships in ui/vendor/mermaid/LICENSES-bundled.txt" },
+    { "license": "0BSD", "match": ["pkg:npm/tslib@2.9.1"],
+      "reason": "tslib (TypeScript runtime helpers) bundled into ui/vendor/excalidraw/excalidraw.js; 0BSD is a public-domain-equivalent permissive license (no conditions at all), GPL-3.0-compatible; text in ui/vendor/excalidraw/THIRD-PARTY.md" },
+    { "license": "CC0-1.0", "match": ["pkg:npm/fractional-indexing@3.2.0"],
+      "reason": "fractional-indexing (element ordering) bundled into ui/vendor/excalidraw/excalidraw.js; CC0-1.0 public-domain dedication, GPL-3.0-compatible (FSF); code only, no patent clause needed for a pure-JS algorithm; text in ui/vendor/excalidraw/THIRD-PARTY.md" },
+    { "license": "Unlicense", "match": ["pkg:npm/robust-predicates@3.0.3"],
+      "reason": "robust-predicates (geometric predicates, d3-delaunay -> delaunator) bundled into ui/vendor/mermaid/mermaid.min.js; upstream's own mermaid 12.3.0 bundle already contained it but its licence list omitted it, the rebuild's esbuild metafile lists it (estk, GHSA-mc5p-3gj7-h877). Unlicense is a public-domain dedication with a permissive fallback, GPL-3.0-compatible (FSF); text in ui/vendor/mermaid/LICENSES-bundled.txt" },
+    { "license": "Zlib", "match": ["pkg:npm/pako@2.0.3"],
+      "reason": "pako (zlib port: PNG scene embedding) bundled into ui/vendor/excalidraw/excalidraw.js is \"(MIT AND Zlib)\": MIT wrapper code plus ported zlib code under the zlib license; Zlib is permissive and GPL-3.0-compatible (FSF), MIT is already allowed; both texts (zlib notice taken from the verified pako tarball) in ui/vendor/excalidraw/THIRD-PARTY.md" },
     { "license": "LicenseRef-flathub-runtime", "match": ["flatpak-runtime:"],
       "reason": "the Flathub GNOME runtime is not shipped in our artifacts: the flatpak installs it from Flathub; it aggregates many projects whose per-package licenses are in the runtime vendor SBOM (see the component's opensidian:license-note)" },
     { "license": "LicenseRef-deb-copyright-unstructured", "match": ["pkg:deb/"],

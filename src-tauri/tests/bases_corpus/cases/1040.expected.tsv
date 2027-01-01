@@ -1,0 +1,2 @@
+file name	f02377	f02378	f02379	f02380	f02381	f02382	f02383	f02384	f02385	f02386	f02387	f02388
+fx01	10	Cannot call function "floor", too many arguments.	Cannot call function "floor", too many arguments.	Cannot call function "floor", too many arguments.	10	10	Type error in "round", parameter "digits". Expected Number, given String.	Type error in "round", parameter "digits". Expected Number, given String.	-7	-7	Type error in "round", parameter "digits". Expected Number, given RegExp.	-7.5

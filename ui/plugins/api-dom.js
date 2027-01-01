@@ -163,6 +163,11 @@
       def(Number, "isNumber", function (v) { return typeof v === "number"; });
       def(Object, "isEmpty", function (o) { for (const _ in o) return false; return true; });
       def(Object, "each", function (o, cb, ctx) { for (const k in o) if (cb.call(ctx, o[k], k) === false) return false; return true; });
+      // Vibration API: Electron/Chromium has navigator.vibrate, WebKitGTK does not. note-toolbar 1.36.17
+      // contextMenu.render() calls navigator.vibrate(50) right before menu.showAtPosition() -> TypeError,
+      // no context menu (T2 0910-dev plgi18nreal ntb menu=0). A desktop has no vibration motor: no-op that
+      // reports "did not vibrate". An engine that ships its own vibrate keeps it (def skips own props).
+      if (typeof Navigator === "function") def(Navigator.prototype, "vibrate", function () { return false; });
       const g = window;
       def(g, "createEl", (tag, o, cb) => mk(tag, o, cb));
       def(g, "createDiv", (o, cb) => mk("div", o, cb));

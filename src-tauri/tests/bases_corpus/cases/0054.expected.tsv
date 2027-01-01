@@ -1,0 +1,12 @@
+file name	lo	ti	ti2
+fx01	hello world	Hello World	O'neil Mcdonald-smith
+fx02			O'neil Mcdonald-smith
+fx03			O'neil Mcdonald-smith
+fx04	ünïcode 日本語 🚀	Ünïcode 日本語 🚀	O'neil Mcdonald-smith
+fx05	padded	Padded	O'neil Mcdonald-smith
+fx06	a,b,,c	A,b,,c	O'neil Mcdonald-smith
+fx07	mixed case	Mixed Case	O'neil Mcdonald-smith
+fx08	line1 line2	Line1 line2	O'neil Mcdonald-smith
+fx09	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	O'neil Mcdonald-smith
+fx10			O'neil Mcdonald-smith
+fx11	in subfolder	In Subfolder	O'neil Mcdonald-smith

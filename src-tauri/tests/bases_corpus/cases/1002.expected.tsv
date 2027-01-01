@@ -1,0 +1,2 @@
+file name	g00061	g00062	g00063	g00064	g00065	g00066	g00067	g00068	g00069	g00070	g00071	g00072
+fx01	Cannot find function "round" on type Boolean	[x]	Invalid operator between Number and Boolean	Invalid operator between Number and List	Invalid operator between String and String		true	Invalid operator between String and String			Type error in "min", parameter "inputs". Expected Number, given String.	[ ]

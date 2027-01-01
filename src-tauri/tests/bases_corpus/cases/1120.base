@@ -1,0 +1,12 @@
+# filter fe0187
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+        - '!(lst.length > 1)'
+    order:
+      - file.name

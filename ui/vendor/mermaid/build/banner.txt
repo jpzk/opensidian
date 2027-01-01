@@ -1,0 +1,6 @@
+/*! mermaid.min.js — upstream mermaid 12.3.0 (MIT, Copyright (c) 2014 - 2022 Knut Sveidqvist),
+ * rebuilt for Opensidian from the npm package's dist/mermaid.core.mjs with es-toolkit 1.53.1
+ * (generated, do not edit). Recipe: ui/vendor/mermaid/build (package.json + package-lock.json +
+ * build.sh), esbuild 0.28.2. Bundled packages and versions: ui/vendor/vendor.lock.json +
+ * build/bundled.txt. Licenses: ui/vendor/mermaid/LICENSE and LICENSES-bundled.txt.
+ */

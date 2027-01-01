@@ -4,6 +4,8 @@ version = 4
 [[package]]
 name = "glib"
 version = "0.18.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7777777777777777777777777777777777777777777777777777777777777777"
 dependencies = [
  "libc",
 ]

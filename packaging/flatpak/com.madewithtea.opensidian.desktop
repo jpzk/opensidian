@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Opensidian
+Comment=Local-first markdown vault editor
+Exec=opensidian
+Icon=com.madewithtea.opensidian
+Terminal=false
+Categories=Utility;TextEditor;
+StartupWMClass=com.madewithtea.opensidian

@@ -20,6 +20,17 @@ pub fn rel_slash(rel: &std::path::Path) -> String {
     s
 }
 
+/// the i-th name a trashed file is offered: "stem.ext", "stem.1.ext", ... A file without an extension
+/// ("Makefile", #726) keeps none: "Makefile", "Makefile.1", never "Makefile.".
+fn trash_name(stem: &str, ext: &str, i: u32) -> String {
+    match (i, ext) {
+        (0, "") => stem.to_string(),
+        (_, "") => format!("{stem}.{i}"),
+        (0, _) => format!("{stem}.{ext}"),
+        _ => format!("{stem}.{i}.{ext}"),
+    }
+}
+
 /// Fill uf from the OS CSPRNG: /dev/urandom on unix, RtlGenRandom on Windows (no new crate).
 pub fn os_random(buf: &mut [u8]) -> std::io::Result<()> {
     #[cfg(unix)]

@@ -1,0 +1,2 @@
+file name	g00085	g00086	g00087	g00088	g00089	g00090	g00091	g00092	g00093	g00094	g00095	g00096
+fx01	Unable to negate false	Type error in "min", parameter "inputs". Expected Number, given String.			[x]			Cannot find function "endsWith" on type Boolean	Invalid operator between String and Number	Invalid operator between Boolean and Number	Cannot find function "startsWith" on type Number	[ ]

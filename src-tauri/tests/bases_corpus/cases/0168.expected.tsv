@@ -1,0 +1,13 @@
+file name	num	str
+fx01	10	Hello World
+fx02	0	
+fx03		
+fx04	-7	Ünïcode 日本語 🚀
+fx05	42	padded
+fx06	1e+21	a,b,,c
+fx07	9007199254740992	MiXeD CaSe
+fx08	3	line1 line2
+fx09	5	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+fx10		
+fx11	11	in subfolder
+#S Summary	bad\nError: Cannot find function "nosuch" on type List	NoSuchSummary\nEmpty

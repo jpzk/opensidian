@@ -1,0 +1,15 @@
+# filter ft0184
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - and:
+          - or:
+              - '"x".foo()'
+              - 'num == "42"'
+    order:
+      - file.name

@@ -95,7 +95,7 @@ for d in "${decided[@]}"; do
 done
 
 # id sets
-# "resolved" = fixed in what we ship (glib-fix: path-patched crate, invisible to cargo audit/deny), so it
+# "resolved" = fixed in what we ship (e.g. a path-patched backport, invisible to cargo audit/deny), so it
 # is NOT an ignore and must NOT be in deny.toml / audit.toml; every other RustSec entry must be.
 jq -r '.vulnerabilities[] | select((.source.name//"")=="RustSec" or (.id|startswith("RUSTSEC-"))) | select(.analysis.state != "resolved") | .id' "$vex" >"$t/vex.ids"
 jq -r '.vulnerabilities[] | select(.analysis.state == "resolved") | .id' "$vex" >"$t/resolved.ids"

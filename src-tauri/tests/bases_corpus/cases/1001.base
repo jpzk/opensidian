@@ -1,0 +1,34 @@
+# batch g 0002
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00013: '[((if(note.num >= "a", 100 > 0.2, 0.2 || 0.1)).unique()).abs(number((str > [7, 3] <= 007))), ([(list("10") * [[1, 0], 3]), (--2.5).isEmpty()] == (nope.sort(ok) <= if(false, 0.5)))][1]'
+  g00014: 'max(10, day)'
+  g00015: '(((!(-3) >= !nope)).toString((0 - 1234567.891 % if(str, 007)))).length() <= ((''x'' <= false > false) > [number(flt), 1234567.891 / -3][1])'
+  g00016: '!0.5'
+  g00017: '(((true || 42 - null) % ((-2.5).repeat(1234567.891) % 1.5))).reverse()'
+  g00018: '0'
+  g00019: '3'
+  g00020: '(((false % 1.5).filter("abc" == "A")).isType((-2.5 / false))).replace(number(false == "true") % "A".abs(007)) + [([7, 3] == false).toString(3 && true) >= (null.isType(nope) > !([0, 10])), ((0.25 - 1.5 || nope) % 1234567.891 / "Hello")][1]'
+  g00021: '((3 > null < "") == 0.2 >= 0.25 / "" * 10)'
+  g00022: '((!((lst >= 42).map("A" % false)) != number("42" % day)) < true.round(nope) || 0.1 % nope - -(null))'
+  g00023: 'if((number(0.5.map([2, 7])) < 007.length() % [2, 7] || 0.5), min(("abc" >= -3).slice(), [0.25 >= 007, 007.replace()][1])) + min(((true == str % "a b") <= 1234567.891 - [10, 3]), ((1.5 <= 3 + 2.5) < number(10).filter()))'
+  g00024: '!-3'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00013
+      - formula.g00014
+      - formula.g00015
+      - formula.g00016
+      - formula.g00017
+      - formula.g00018
+      - formula.g00019
+      - formula.g00020
+      - formula.g00021
+      - formula.g00022
+      - formula.g00023
+      - formula.g00024

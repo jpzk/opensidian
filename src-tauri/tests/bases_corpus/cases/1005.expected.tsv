@@ -1,0 +1,2 @@
+file name	g00265	g00266	g00267	g00268	g00269	g00270	g00271	g00272	g00273	g00274	g00275	g00276
+fx01		Cannot find function "ceil" on type String			Type error in "min", parameter "inputs". Expected Number, given List.	Invalid operator between Boolean and Boolean	[x]	0.2	Invalid operator between Number and Boolean		Cannot find function "endsWith" on type Number	

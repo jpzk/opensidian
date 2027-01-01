@@ -1,0 +1,11 @@
+filters:
+  and:
+    - tags.containsAny("a")
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+

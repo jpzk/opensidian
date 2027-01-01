@@ -1,0 +1,39 @@
+# filter ft0090
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - or:
+          - and:
+              - and:
+                  - 'str.isEmpty()'
+              - not:
+                  - or:
+                      - 'day > "2024-06-01"'
+                      - 'num + 1 > 5'
+                  - and:
+                      - '"x".foo()'
+                      - 'flt == -2.5'
+                      - 'nope'
+              - 'num < 0'
+          - or:
+              - 'flt == -2.5'
+              - or:
+                  - and:
+                      - 'file.name.startsWith("fx0")'
+                      - 'num > 5'
+                  - and:
+                      - 'file.name > "fx05"'
+                      - 'flt == -2.5'
+              - and:
+                  - not:
+                      - 'tags.contains("a")'
+                  - not:
+                      - 'str.lower() == "hello world"'
+          - 'file.name > "fx05"'
+    order:
+      - file.name

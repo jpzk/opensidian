@@ -1,0 +1,24 @@
+# corpus case 123. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  al: 'file.asLink()'
+  al2: 'file.asLink("go")'
+  hl: 'file.hasLink(file("Fx/fx01.md"))'
+  hp: 'file.hasProperty("lst")'
+  ht: 'file.hasTag("b")'
+  ht2: 'file.hasTag("fx")'
+  inf: 'file.inFolder("Fx/sub")'
+views:
+  - type: table
+    name: Case 123
+    order:
+      - file.name
+      - formula.al
+      - formula.al2
+      - formula.hl
+      - formula.hp
+      - formula.ht
+      - formula.ht2
+      - formula.inf

@@ -1,0 +1,14 @@
+# corpus case 121. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  leq: 'lnk == link("Fx/fx02.md")'
+  lfe: 'lnk == file("Fx/fx02.md")'
+views:
+  - type: table
+    name: Case 121
+    order:
+      - file.name
+      - formula.leq
+      - formula.lfe

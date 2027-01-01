@@ -1,0 +1,34 @@
+# batch f 0008
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00085: 'lnk.isTruthy()'
+  f00086: 'lnk.isTruthy(",")'
+  f00087: 'lnk.isTruthy(null)'
+  f00088: 'lnk.isTruthy("x", "y")'
+  f00089: 'tags.isTruthy()'
+  f00090: 'tags.isTruthy(-1)'
+  f00091: 'tags.isTruthy([])'
+  f00092: 'tags.isTruthy(100)'
+  f00093: 'obj.isTruthy()'
+  f00094: 'obj.isTruthy([])'
+  f00095: 'obj.isTruthy("l")'
+  f00096: 'obj.isTruthy(0)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00085
+      - formula.f00086
+      - formula.f00087
+      - formula.f00088
+      - formula.f00089
+      - formula.f00090
+      - formula.f00091
+      - formula.f00092
+      - formula.f00093
+      - formula.f00094
+      - formula.f00095
+      - formula.f00096

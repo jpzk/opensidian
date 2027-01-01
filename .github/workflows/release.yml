@@ -5,7 +5,7 @@
 # pinned by label (never a moving *-latest label): x86_64 on ubuntu-26.04 (= the image
 # the -latest label resolved to for v0.9.4), aarch64 natively on ubuntu-26.04-arm (no cross-compile).
 # <arch> = x86_64 | aarch64; every job below is a matrix over it, same steps:
-#   opensidian-<ver>-<arch>-slim.AppImage      packaging/ci/build-appimage.sh slim
+#   opensidian-<ver>-<arch>-slim.AppImage      packaging/ci/build-appimage.sh slim  (the binary: Debian 13, glibc 2.41, #668)
 #   opensidian-<ver>-<arch>-portable.AppImage  packaging/ci/build-appimage.sh portable
 #   opensidian-<ver>-<arch>.flatpak            packaging/flatpak/build.sh
 #   opensidian-<ver>-<arch>.rpm                packaging/ci/rpm-build.sh (fedora:44 GA by digest, per arch)
@@ -69,7 +69,7 @@ on:
     tags: ['v*']
     # release branch v<ver>-release: builds and stages the DRAFT for tag v<ver>.
     # The tag itself is created by GitHub only when the operator publishes.
-    branches: ['v0.9.7-release']
+    branches: ['v1.0.1-release']
 
 permissions:
   contents: read
@@ -125,15 +125,18 @@ jobs:
           case "$GITHUB_REF" in refs/tags/v*) TAG=$GITHUB_REF_NAME;; *) TAG=v$V;; esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "tag $TAG"
       # The runner is only a HOST from here on (#189): ubuntu-26.04 floats by design, but nothing it
-      # ships is compiled in or bundled. The build environment is packaging/ci/appimage-build.sh's
-      # digest-pinned Fedora-Container-Base-Generic-44-1.7 OCI archive + the exact rpm set of
+      # ships is compiled in or bundled. packaging/ci/appimage-build.sh uses two pinned environments:
+      # the binary is compiled in the digest-pinned debian:trixie image + frozen snapshot of deb-build.sh
+      # (glibc 2.41, #668), then the AppImages and the SBOM are made in the digest-pinned
+      # Fedora-Container-Base-Generic-44-1.7 OCI archive + the exact rpm set of
       # packaging/ci/fedora-pkgset.lock.tsv (kojipkgs, sha256 + Fedora 44 GPG rpm -K, offline
-      # rpm install, no repo) + sha256-checked Rust (packaging/ci/fedora-env.sh).
+      # rpm install, no repo). Rust is sha256-checked in both. glibc-floor.sh fails the job when the
+      # binary needs more than glibc 2.41.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           workspaces: src-tauri
-          key: ${{ matrix.arch }}-pinned-env
+          key: ${{ matrix.arch }}-trixie-20260803   # = the container cargo runs in (#668): build scripts linked on Fedora 44 do not start there
       - name: appimagetool r13 (sha256-pinned, ${{ matrix.arch }})
         run: |
           eval "SHA=\$APPIMAGETOOL_SHA256_$ARCH"
@@ -156,13 +159,16 @@ jobs:
           APPIMAGETOOL="$RUNNER_TEMP/appimagetool" bash packaging/ci/appimage-build.sh . "$V"
           mkdir -p out/bin
           cp src-tauri/target/release/opensidian out/bin/opensidian
+          # census-rel: the release binary + the ui/ it embedded carry no window-title census (test/dev probe)
+          bash packaging/ci/census-release-check.sh src-tauri/target/release out/bin/opensidian
           ls -l dist/*.AppImage; sha256sum dist/*.AppImage dist/pkgset-*.tsv dist/libset-*.tsv
           ls dist/opensidian-$V-$ARCH-slim.AppImage dist/opensidian-$V-$ARCH-portable.AppImage
           S=dist/sbom/opensidian-$V-$ARCH.cdx.json
           (cd dist/sbom && sha256sum -c opensidian-$V-$ARCH.cdx.json.sha256)
-          jq -e --arg tag "$SBOM_TAG" '(.metadata.properties | map({key: .name, value: .value}) | from_entries) as $p
+          jq -e --arg tag "$SBOM_TAG" --arg bin "$(sha256sum out/bin/opensidian | cut -d" " -f1)" '(.metadata.properties | map({key: .name, value: .value}) | from_entries) as $p
             | $p["opensidian:sbom-local:skipped"] == "" and $p["opensidian:sbom-local:release"] == "true"
-            and .metadata.component.purl == "pkg:github/jpzk/opensidian@\($tag)"' "$S" >/dev/null
+            and .metadata.component.purl == "pkg:github/jpzk/opensidian@\($tag)"
+            and $p["opensidian:binary:sha256"] == $bin and ($p["opensidian:binary:build-base"] | startswith("docker.io/library/debian@sha256:"))' "$S" >/dev/null
           {
             echo "### SBOM $ARCH (in the build container)"
             echo "components $(jq '.components | length' "$S"), without licenses $(jq '[.components[] | select((.licenses // []) | length == 0)] | length' "$S"), sha256 $(cut -d' ' -f1 "$S.sha256")"
@@ -226,6 +232,8 @@ jobs:
             dist/pkgset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
             dist/libset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
             dist/rpm-${{ matrix.arch }}.log
+            dist/binary-pkgset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
+            dist/apt-${{ matrix.arch }}.log
           retention-days: 90
           if-no-files-found: error
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -309,6 +317,8 @@ jobs:
   # rpm with plain `rpm -i` (no dnf, no repo) into the pinned Fedora 44 env (fedora-env.sh, same OCI
   # as rpm-build.sh), each /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X
   # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
+  # debian-13 (#668): `apt-get install ./<deb>` in the pinned Debian 13 container, then the launch.
+  # Then the slim AppImage in a second, fresh one that has only libwebkit2gtk-4.1-0.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
   smoke:
     name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
@@ -324,6 +334,8 @@ jobs:
           - { target: ubuntu-26.04, arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: fedora-44,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
           - { target: fedora-44,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
+          - { target: debian-13,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
+          - { target: debian-13,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false }
           - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false }
           - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false }
@@ -347,9 +359,14 @@ jobs:
           name: internal-release-binary-${{ matrix.arch }}
           path: dist/bin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        if: ${{ matrix.target == 'ubuntu-26.04' || matrix.target == 'debian-13' }}
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}.deb
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ matrix.target == 'debian-13' }}
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}-slim.AppImage
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ matrix.target == 'fedora-44' }}
@@ -360,24 +377,41 @@ jobs:
       # class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3) to the host by policy, so the runner
       # is made a desktop-like host before the PORTABLE launch: every pin below that the runner image
       # lacks is installed at exactly that version (packages the image already has stay untouched; no
-      # unpinned install, no upgrade). Pins = 26.04 release pocket (resolute); mesa = resolute-updates
-      # because the image's mesa-libgallium/libgbm1 are 26.0.8-1ubuntu0.3 and libegl-mesa0 /
-      # libglx-mesa0 depend on that exact version. Every version published >= 6 weeks before
-      # 2026-12-01 (Launchpad source publication date in the comment). smoke-run.sh purges what
+      # unpinned install, no upgrade). Pins = 26.04 release pocket (resolute); mesa = resolute-updates.
+      # libegl-mesa0 / libglx-mesa0 depend on the image's libgbm1/mesa-libgallium at the EXACT same
+      # version, and the runner images move mesa under us (ubuntu-26.04-arm 20261213.214.1 ships
+      # 26.2.4-1ubuntu1~26.04.1 while ubuntu-26.04 20261129.15.1 still ships 26.0.8-1ubuntu0.3, run
+      # 49568907480), so the mesa pins come in one exact set per image mesa build, selected by
+      # "if:libgbm1=<image version>" (ubuntu-host-libs.sh: exactly one set must apply, else FAIL).
+      # Every version published >= 6 weeks before 2026-12-01 (Launchpad source publication date in
+      # the comment), EXCEPT the 26.2.4 set (resolute-updates 2026-12-02): it is the image's own,
+      # already-installed mesa build, and libegl-mesa0 is only installable at that exact version.
+      # apt reads ONLY snapshot.ubuntu.com at HOST_SNAP for this step (archive keyring, private
+      # sources/lists): the archive keeps only the newest -updates version, so the mesa pins vanished
+      # from it at the next SRU (run 47701894781). 20261004T000000Z has 26.0.8-1ubuntu0.3 in
+      # resolute-updates, 20261203T000000Z has 26.2.4-1ubuntu1~26.04.1 (two -updates builds never
+      # share a snapshot); every other pin is in resolute at both, amd64 + arm64 (arm64 is in the
+      # primary archive for resolute). smoke-run.sh purges what
       # this added before the .deb install check, which therefore still runs on the stock runner.
       - name: desktop-like host (pinned host libraries for the portable)
         if: ${{ matrix.target == 'ubuntu-26.04' }}
         shell: bash
         env:
+          HOST_SNAP: 20261004T000000Z 20261203T000000Z   # snapshot.ubuntu.com; resolute-updates mesa 26.0.8-1ubuntu0.3 / 26.2.4-1ubuntu1~26.04.1
           HOST_LIBS: |
             libglvnd0=1.7.0-3                       # resolute 2026-01-05
             libegl1=1.7.0-3                         # resolute 2026-01-05
             libglx0=1.7.0-3                         # resolute 2026-01-05
-            libegl-mesa0=26.0.8-1ubuntu0.3          # resolute-updates 2026-08-19
-            libglx-mesa0=26.0.8-1ubuntu0.3          # resolute-updates 2026-08-19
-            libgbm1=26.0.8-1ubuntu0.3               # resolute-updates 2026-08-19
-            mesa-libgallium=26.0.8-1ubuntu0.3       # resolute-updates 2026-08-19
-            libgl1-mesa-dri=26.0.8-1ubuntu0.3       # resolute-updates 2026-08-19
+            libegl-mesa0=26.0.8-1ubuntu0.3            if:libgbm1=26.0.8-1ubuntu0.3            # resolute-updates 2026-08-19
+            libglx-mesa0=26.0.8-1ubuntu0.3            if:libgbm1=26.0.8-1ubuntu0.3            # resolute-updates 2026-08-19
+            libgbm1=26.0.8-1ubuntu0.3                 if:libgbm1=26.0.8-1ubuntu0.3            # resolute-updates 2026-08-19
+            mesa-libgallium=26.0.8-1ubuntu0.3         if:libgbm1=26.0.8-1ubuntu0.3            # resolute-updates 2026-08-19
+            libgl1-mesa-dri=26.0.8-1ubuntu0.3         if:libgbm1=26.0.8-1ubuntu0.3            # resolute-updates 2026-08-19
+            libegl-mesa0=26.2.4-1ubuntu1~26.04.1      if:libgbm1=26.2.4-1ubuntu1~26.04.1      # resolute-updates 2026-12-02
+            libglx-mesa0=26.2.4-1ubuntu1~26.04.1      if:libgbm1=26.2.4-1ubuntu1~26.04.1      # resolute-updates 2026-12-02
+            libgbm1=26.2.4-1ubuntu1~26.04.1           if:libgbm1=26.2.4-1ubuntu1~26.04.1      # resolute-updates 2026-12-02
+            mesa-libgallium=26.2.4-1ubuntu1~26.04.1   if:libgbm1=26.2.4-1ubuntu1~26.04.1      # resolute-updates 2026-12-02
+            libgl1-mesa-dri=26.2.4-1ubuntu1~26.04.1   if:libgbm1=26.2.4-1ubuntu1~26.04.1      # resolute-updates 2026-12-02
             libdrm2=2.4.131-1                       # resolute 2026-02-05
             libwayland-client0=1.24.0-2             # resolute 2025-11-01
             libwayland-cursor0=1.24.0-2             # resolute 2025-11-01
@@ -420,12 +454,13 @@ jobs:
           P=dist/opensidian-$V-$ARCH-portable.AppImage; B=$(sha256sum dist/bin/opensidian | cut -d' ' -f1)
           chmod +x "$P"; echo "binary sha256 $B"; sha256sum "$P"
           PKG=''
-          [ "$TARGET" = ubuntu-26.04 ] && PKG=dist/opensidian-$V-$ARCH.deb
+          case "$TARGET" in ubuntu-26.04|debian-13) PKG=dist/opensidian-$V-$ARCH.deb;; esac
+          SLIM=''; if [ "$TARGET" = debian-13 ]; then SLIM=dist/opensidian-$V-$ARCH-slim.AppImage; chmod +x "$SLIM"; sha256sum "$SLIM"; fi
           [ "$TARGET" = fedora-44 ] && PKG=dist/opensidian-$V-$ARCH.rpm
-          rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG || rc=$?
+          rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG $SLIM || rc=$?
           {
             echo "### launch smoke $TARGET $ARCH (gate ${{ matrix.gate }})"
-            for f in dist/smoke-portable.log dist/smoke-installed.log; do [ -s "$f" ] || continue
+            for f in dist/smoke-portable.log dist/smoke-installed.log dist/smoke-slim.log; do [ -s "$f" ] || continue
               echo "- ${f#dist/smoke-}: $(grep -m1 PRETTY_NAME "$f" || true) $(grep -m1 'glibc:' "$f" || true) -> $(tail -n1 "$f")"; done
           } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
@@ -464,7 +499,7 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
           # release gate (bin/hz/flatpak-build.sh): a TAG must carry its own metainfo <release>;
           # branch/dispatch test builds only warn (the metainfo moves on the release branch).
-          if ! grep -q "<release version=\"$V" packaging/flatpak/dev.koto.opensidian.metainfo.xml; then
+          if ! grep -q "<release version=\"$V" packaging/flatpak/com.madewithtea.opensidian.metainfo.xml; then
             case "$GITHUB_REF" in
               refs/tags/v*|refs/heads/v*-release) echo "FAIL: metainfo <release> is not $V"; exit 1;;
               *) echo "::warning::metainfo <release> is not $V (ok for a test build, fatal on a tag)";;

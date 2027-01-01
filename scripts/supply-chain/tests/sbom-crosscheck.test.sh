@@ -85,6 +85,8 @@ echo 'not json' >"$t/bad2.json"
 printf 'a\tb\n' >"$t/short.tsv"
 ! "$X" diff "$t/short.tsv" "$t/g.tsv" >/dev/null 2>&1 && ok "short TSV row fails" || bad "short TSV accepted"
 ! SBOMS=x.cdx.json "$X" fetch latest "$t/f" >/dev/null 2>&1 && ok "fetch rejects non-semver tag" || bad "fetch accepted bad tag"
+m=$(SBOMS= "$X" fetch v1.0 "$t/f" 2>&1) || true; [[ $m == *"SBOMS is empty"* ]] && ok "fetch takes the tag v1.0" || bad "fetch refused v1.0: $m"
+m=$(SBOMS= "$X" fetch "v1.0;rm" "$t/f" 2>&1) || true; [[ $m == *"bad tag"* ]] && ok "fetch rejects a tag with junk" || bad "fetch accepted v1.0;rm: $m"
 ! SBOMS='../x.cdx.json' "$X" fetch v0.9.6 "$t/f" >/dev/null 2>&1 && ok "fetch rejects path in asset" || bad "fetch accepted ../"
 ! SBOMS='' "$X" fetch v0.9.6 "$t/f" >/dev/null 2>&1 && ok "fetch rejects empty SBOMS" || bad "fetch accepted empty"
 # fetch-run (head SBOMs of one Release run) against a stub gh: run metadata + artifact list + zip

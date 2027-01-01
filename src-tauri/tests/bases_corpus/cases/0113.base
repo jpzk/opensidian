@@ -1,0 +1,14 @@
+# corpus case 113. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  plst: 'lst'
+  ptags: 'tags'
+views:
+  - type: table
+    name: Case 113
+    order:
+      - file.name
+      - formula.plst
+      - formula.ptags

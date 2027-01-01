@@ -1,0 +1,24 @@
+# corpus case 135: properties.<id>.displayName for note, formula and file properties (header text) + formula uses id, not displayName
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dbl: 'num * 2'
+properties:
+  num:
+    displayName: "Nümber ✓"
+  formula.dbl:
+    displayName: Doubled
+  file.ext:
+    displayName: "Ext 'x'"
+  str:
+    displayName: ""
+views:
+  - type: table
+    name: Case 135
+    order:
+      - file.name
+      - num
+      - formula.dbl
+      - file.ext
+      - str

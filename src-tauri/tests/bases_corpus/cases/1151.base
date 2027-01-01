@@ -1,0 +1,34 @@
+# batch d 0119
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01417: 'date("1582-10-10") + "1d"'
+  d01418: 'date("1582-10-10") - "1d"'
+  d01419: 'date("1582-10-10").format("YYYY-MM-DD dddd")'
+  d01420: 'date("0099-12-31")'
+  d01421: 'date("0099-12-31").year'
+  d01422: 'date("0099-12-31") + "1d"'
+  d01423: 'date("0099-12-31") - "1d"'
+  d01424: 'date("0099-12-31").format("YYYY-MM-DD dddd")'
+  d01425: 'date("10000-01-01")'
+  d01426: 'date("10000-01-01").year'
+  d01427: 'date("10000-01-01") + "1d"'
+  d01428: 'date("10000-01-01") - "1d"'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01417
+      - formula.d01418
+      - formula.d01419
+      - formula.d01420
+      - formula.d01421
+      - formula.d01422
+      - formula.d01423
+      - formula.d01424
+      - formula.d01425
+      - formula.d01426
+      - formula.d01427
+      - formula.d01428

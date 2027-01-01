@@ -1,0 +1,34 @@
+# batch g 0151
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g01801: 'flt % nope'
+  g01802: 'str % date("2024-01-31")'
+  g01803: 'note.num % /a+/i'
+  g01804: 'flt % {"a": 1}'
+  g01805: 'note["str"] % lst'
+  g01806: '-3 == 007'
+  g01807: '-2.5 == "Hello"'
+  g01808: '0.1 == "2.5"'
+  g01809: '0 == false'
+  g01810: '-3 == null'
+  g01811: '2 == ["a", 3]'
+  g01812: '1 == nope'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g01801
+      - formula.g01802
+      - formula.g01803
+      - formula.g01804
+      - formula.g01805
+      - formula.g01806
+      - formula.g01807
+      - formula.g01808
+      - formula.g01809
+      - formula.g01810
+      - formula.g01811
+      - formula.g01812

@@ -1,0 +1,12 @@
+# filter fe0219
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+        - '(!(!str) && (num != 10))'
+    order:
+      - file.name

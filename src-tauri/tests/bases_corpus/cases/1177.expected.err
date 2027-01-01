@@ -1,0 +1,3 @@
+Unable to parse your base file:
+
+Map keys must be unique at line 9, column 5: name: V name: W ^

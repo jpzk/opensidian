@@ -1,0 +1,34 @@
+# batch m 0051
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  m02776_0: '- ( 42() )'
+  m02776_1: '- ( 42'
+  m02781_0: '! "a" )'
+  m02781_1: '! "a" )'
+  m02785_0: '- - ( - "Hello" )'
+  m02785_1: '- - ( - "Hello" )'
+  m02794_0: '- ( true'
+  m02794_1: '- - ( true )'
+  m02795_0: '! ! ! false'
+  m02795_1: '! ! false )'
+  m02801_0: '! !() null'
+  m02801_1: '! ! ! null'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.m02776_0
+      - formula.m02776_1
+      - formula.m02781_0
+      - formula.m02781_1
+      - formula.m02785_0
+      - formula.m02785_1
+      - formula.m02794_0
+      - formula.m02794_1
+      - formula.m02795_0
+      - formula.m02795_1
+      - formula.m02801_0
+      - formula.m02801_1

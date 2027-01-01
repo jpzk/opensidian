@@ -1,0 +1,34 @@
+# batch g 0152
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g01813: '0 == day'
+  g01814: '1.5 == /a+/i'
+  g01815: '2.5 == {"a": 1}'
+  g01816: '1 == note.num'
+  g01817: '"abc" == 2.5'
+  g01818: '"a" == "a"'
+  g01819: '"a" == "10"'
+  g01820: '"a" == true'
+  g01821: '"a" == null'
+  g01822: '"" == ["a", 3]'
+  g01823: '"Hello" == nope'
+  g01824: '"abc" == date("2024-01-31")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g01813
+      - formula.g01814
+      - formula.g01815
+      - formula.g01816
+      - formula.g01817
+      - formula.g01818
+      - formula.g01819
+      - formula.g01820
+      - formula.g01821
+      - formula.g01822
+      - formula.g01823
+      - formula.g01824

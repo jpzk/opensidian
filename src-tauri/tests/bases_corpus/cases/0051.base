@@ -1,0 +1,16 @@
+# corpus case 051. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  c1: 'str.contains("o")'
+  ca: 'str.containsAll("H", "W")'
+  cy: 'str.containsAny("x", "W")'
+views:
+  - type: table
+    name: Case 051
+    order:
+      - file.name
+      - formula.c1
+      - formula.ca
+      - formula.cy

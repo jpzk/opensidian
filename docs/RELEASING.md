@@ -65,8 +65,8 @@ does not run.
 
 The SBOM is generated **in the release build environment**, not on the runner host: the
 `appimage` job of `release.yml` (x86_64 and aarch64) runs `packaging/ci/appimage-build.sh` with
-`SBOM_TAG=<tag>`, and inside that same digest-pinned ubuntu:26.04 container (snapshot.ubuntu.com
-apt pins), right after `cargo build`, it runs
+`SBOM_TAG=<tag>`, and inside its digest-pinned Fedora 44 container (`fedora-pkgset.lock.tsv`), right
+after the AppImages are made from the binary (compiled in Debian 13, #668), it runs
 
     scripts/supply-chain/sbom-local.sh --release --webkit native -v <ver> -t <tag> --arch <arch> \
       --bin src-tauri/target/release/opensidian --pkgset dist/pkgset-<ver>-<arch>.tsv
@@ -169,7 +169,7 @@ sums pair (`MAX_TRIES` in `updates.rs`, a bound on downloads per check). It offe
 the highest one of those that passes, warning about the higher ones that did not.
 If none of those 5 passes, nothing is offered, even when a lower release would
 pass: fix a broken release by publishing a new one. It remembers the highest version that
-passed (`updateSeen` in `~/.opensidian.json`) and offers nothing older than that.
+passed (`updateSeen` in `~/.opensidian-updates.json`, the update state file next to `~/.opensidian.json`) and offers nothing older than that.
 It never downloads or installs a release: it shows the signed sha256 of the user's
 platform file, and the user checks the download against it.
 A sums pair that cannot be downloaded ends the check as an error ("Could not check

@@ -165,6 +165,54 @@ pub fn consent_alert(ns_window: *mut std::ffi::c_void, head: &str, body: &str, n
     }
 }
 
+/* ---------------------------------------------------------------- save panel (NSSavePanel) */
+
+/// The native save dialog as an NSSavePanel sheet on `ns_window` — the macOS twin of the
+/// Linux GtkFileChooserNative in pdfsave.rs. `done` gets the chosen path or None when the
+/// user cancelled. Main thread only.
+pub fn save_panel(ns_window: *mut std::ffi::c_void, title: &str, _accept: &str, dir: &std::path::Path, name: &str, done: impl Fn(Option<String>) + 'static) {
+    // SAFETY: AppKit calls on the main thread (pdfsave.rs -> run_on_main_thread)
+    unsafe {
+        let panel: Retained<AnyObject> = msg_send![class!(NSSavePanel), savePanel];
+        let _: () = msg_send![&*panel, setTitle: &*ns_string(title)];
+        let _: () = msg_send![&*panel, setNameFieldStringValue: &*ns_string(name)];
+        let _: () = msg_send![&*panel, setCanCreateDirectories: true];
+        let _: () = msg_send![&*panel, setExtensionHidden: false];
+        if !dir.as_os_str().is_empty() {
+            if let Some(d) = dir.to_str() {
+                let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*ns_string(d), isDirectory: true];
+                let _: () = msg_send![&*panel, setDirectoryURL: &*url];
+            }
+        }
+        let slot = std::cell::RefCell::new(Some(done));
+        let panel2 = panel.clone();
+        let block = block2::RcBlock::new(move |resp: isize| {
+            // NSModalResponseOK = 1; anything else is Cancel.
+            let picked = if resp == 1 {
+                let url: *mut AnyObject = msg_send![&*panel2, URL];
+                if url.is_null() {
+                    None
+                } else {
+                    let p: *mut AnyObject = msg_send![url, path];
+                    if p.is_null() { None } else { rust_string(Some(&*p)) }
+                }
+            } else {
+                None
+            };
+            if let Some(f) = slot.borrow_mut().take() {
+                f(picked);
+            }
+        });
+        let win = ns_window as *mut AnyObject;
+        if win.is_null() {
+            let r: isize = msg_send![&*panel, runModal];
+            block.call((r,));
+        } else {
+            let _: () = msg_send![&*panel, beginSheetModalForWindow: win, completionHandler: &*block];
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- secrets (Keychain) */
 
 /// app.secretStorage on the login Keychain — the macOS twin of secrets.rs's Secret Service store:

@@ -1,0 +1,2 @@
+file name	g00673	g00674	g00675	g00676	g00677	g00678	g00679	g00680	g00681	g00682	g00683	g00684
+fx01	Invalid operator between Number and String	Cannot find function "round" on type Date	Unable to negate 10, 10, true		Invalid operator between Number and Boolean		Type error in "max", parameter "inputs". Expected Number, given Boolean.		Cannot find function "contains" on type Boolean	Invalid operator between Boolean and String	Cannot find function "toFixed" on type List	Type error in "join", parameter "separator". Expected String, given Number.

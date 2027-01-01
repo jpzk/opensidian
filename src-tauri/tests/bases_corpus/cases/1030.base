@@ -1,0 +1,34 @@
+# batch f 0006
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00061: 'duration("1d").isTruthy()'
+  f00062: 'duration("1d").isTruthy(100)'
+  f00063: 'duration("1d").isTruthy(2.5)'
+  f00064: 'duration("1d").isTruthy("o")'
+  f00065: '(/l+/g).isTruthy()'
+  f00066: '(/l+/g).isTruthy("x", "y")'
+  f00067: '(/l+/g).isTruthy("x", "y")'
+  f00068: '(/l+/g).isTruthy(1)'
+  f00069: '({"k": 1}).isTruthy()'
+  f00070: '({"k": 1}).isTruthy(acc + value, 0)'
+  f00071: '({"k": 1}).isTruthy(1)'
+  f00072: '({"k": 1}).isTruthy(0)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00061
+      - formula.f00062
+      - formula.f00063
+      - formula.f00064
+      - formula.f00065
+      - formula.f00066
+      - formula.f00067
+      - formula.f00068
+      - formula.f00069
+      - formula.f00070
+      - formula.f00071
+      - formula.f00072

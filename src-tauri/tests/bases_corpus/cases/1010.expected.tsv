@@ -1,0 +1,2 @@
+file name	g00361	g00362	g00363	g00364	g00365	g00366	g00367	g00368	g00369	g00370	g00371	g00372
+fx01	Invalid operator between Boolean and String	Unable to negate 0		[x]	100	Type error in "max", parameter "inputs". Expected Number, given String.	10	[x]	Type error in "min", parameter "inputs". Expected Number, given Boolean.	[x]	Type error in "max", parameter "inputs". Expected Number, given Boolean.	0.5

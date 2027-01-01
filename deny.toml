@@ -19,12 +19,6 @@ yanked = "deny"
 # src-tauri/.cargo/audit.toml must hold the same ids (scripts/supply-chain/vex-check.sh fails CI otherwise).
 ignore = [
   # unmaintained, pulled in transitively by the tauri/gtk3 stack; no maintained drop-in upstream. EXPIRES 2027-05-15.
-  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: transitive via gtk3-rs macros; revisit 2027-05-15" },
-  { id = "RUSTSEC-2025-0075", reason = "unic-char-range: transitive via urlpattern (tauri); revisit 2027-05-15" },
-  { id = "RUSTSEC-2025-0080", reason = "unic-common: transitive via urlpattern (tauri); revisit 2027-05-15" },
-  { id = "RUSTSEC-2025-0081", reason = "unic-char-property: transitive via urlpattern (tauri); revisit 2027-05-15" },
-  { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version: transitive via urlpattern (tauri); revisit 2027-05-15" },
-  { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident: transitive via urlpattern (tauri); revisit 2027-05-15" },
   { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained: transitive via serde_with (tauri-utils); revisit 2027-05-15" },
 ]
 

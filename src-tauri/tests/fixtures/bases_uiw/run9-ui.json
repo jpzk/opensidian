@@ -1,0 +1,239 @@
+{
+  "steps": [
+    {
+      "name": "W1-ctx-sortAZ",
+      "r": "ok Sort A → Z",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W2-ctx-sortZA",
+      "r": "ok Sort Z → A",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W2-hdrclick-x2",
+      "r": "2clicks",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W2-multisort",
+      "r": "num then str",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W2-sortmenu-add",
+      "exc": "Cannot read properties of undefined (reading 'replace')",
+      "same": true,
+      "pops": []
+    },
+    {
+      "name": "W3-ctx-group",
+      "cap": "/var/tmp/bases-fmt/stock/boxd-l4/vault/../fmt-uiw2-group.png 1280x800",
+      "r": "ok Group by this property",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W5-ctx-hide",
+      "r": "ok Hide column",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W5-props-toggle",
+      "exc": "Cannot read properties of undefined (reading 'replace')",
+      "same": true,
+      "pops": []
+    },
+    {
+      "name": "W6-ctx-edit",
+      "pops": [
+        "menu bases-toolbar-menu :: Edit num\nDisplay name\nProperty type\nCheckbox\nDate\nDate & time\nList\nNumber\nText :: <div class=\"menu bases-toolbar-menu\" style=\"left: 436px; top: 152.047px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">num</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"menu-title\"><div class=\"menu-title-inner\">Edit num</div></div><div class=\"clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Display name</div><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"num\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Property type</div><div class=\"input-row-content\"><select class=\"dropdown\" style=\"--dropdown-fitted-width: 93px;\"><option value=\"checkbox\">Checkbox</option><option value=\"date\">Date</option><option value=\"datetime\">Date &amp; time</option><option value=\"multitext\">List</option><option value=\"number\">Number</option><option value=\"text\">Text</option></select><select class=\"dropdown is-measuring\" aria-hidden=\"true\" tabindex=\"-1\"><option>Number</option></select></div></div></div></div></div></div>"
+      ],
+      "inputs": [
+        "text:num:num"
+      ],
+      "pops2": [
+        "menu bases-toolbar-menu :: Edit num\nDisplay name\nProperty type\nCheckbox\nDate\nDate & time\nList\nNumber\nText :: <div class=\"menu bases-toolbar-menu\" style=\"left: 436px; top: 152.047px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">num</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"menu-title\"><div class=\"menu-title-inner\">Edit num</div></div><div class=\"clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Display name</div><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"num\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Property type</div><div class=\"input-row-content\"><select class=\"dropdown\" style=\"--dropdown-fitted-width: 93px;\"><option value=\"checkbox\">Checkbox</option><option value=\"date\">Date</option><option value=\"datetime\">Date &amp; time</option><option value=\"multitext\">List</option><option value=\"number\">Number</option><option value=\"text\">Text</option></select><select class=\"dropdown is-measuring\" aria-hidden=\"true\" tabindex=\"-1\"><option>Number</option></select></div></div></div></div></div></div>"
+      ],
+      "r": "ok Edit property... save false",
+      "same": false
+    },
+    {
+      "name": "W10-ctx-summ",
+      "menu": [
+        "Average 90,909,909,745,386,800,000",
+        "Empty 2",
+        "Filled 9",
+        "Max 1,000,000,000,000,000,000,000",
+        "Median 7.5",
+        "Min -7",
+        "Range 1,000,000,000,000,000,000,000",
+        "Stddev 330,718,488,346,050,600,000",
+        "Sum 1,000,009,007,199,254,600,000",
+        "Unique 10",
+        "Add summary"
+      ],
+      "pops": [
+        "menu bases-toolbar-menu :: Average\n90,909,909,745,386,800,000\nEmpty\n2\nFilled\n9\nMax\n1,000,000,000,000,000,000,000\nMedian\n7.5\nMin\n-7\nRange\n1,000,000,000,000,000,000,000\nStddev\n330,718,488,346,050,600,000\nSum\n1,000,009,007,199,254,600,000\nUnique\n10\nAdd summary :: <div class=\"menu bases-toolbar-menu\" style=\"left: 436px; top: 152.047px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">num</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"search-input-container\"><input enterkeyhint=\"search\" type=\"search\" spellcheck=\"false\" placeholder=\"Find or create...\"><div class=\"search-input-clear-button\"></div></div><div class=\"bases-toolbar-items\"><div class=\"suggestion-group\" data-group=\"formulas\"><div class=\"suggestion-item bases-toolbar-menu-item bases-summary-menu-item is-selected\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Average</div><div class=\"bases-toolbar-menu-item-value\">90,909,909,745,386,800,000</div></div><div class=\"clickable-icon bases-toolbar-menu-item-icon\"><svg/></div></div><div class=\"suggestion-item bases-toolbar-menu-item bases-summary-menu-item\"><div class=\"bases-toolbar-menu-item-info\"><div class=\"bases-toolbar-menu-item-info-icon\"><svg/></div><div class=\"bases-toolbar-menu-item-name\">Empty</div><div class=\"bases-tool"
+      ],
+      "tsvh": "T1 11 results Sort Filter Properties Search New file name num str ok fx01 Hello World fx02 fx03 fx04 Ünïcode 日本語 🚀 true fx05 42 padded fx06 a,b,,c fx07 MiXeD CaSe fx08 line1 line2 fx09 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx fx10 fx11 in subfolder",
+      "r": "ok Summarize... / nomatch /^Sum$/",
+      "same": true
+    },
+    {
+      "name": "W8-addview",
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-views-menu :: Configure view\nLayout\nTable\nRow height\nShort\nMedium\nTall\nExtra tall :: <div class=\"menu bases-toolbar-menu bases-toolbar-views-menu\" style=\"left: 352px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Views</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"back-button\"><div class=\"back-icon\"><svg/></div><div class=\"back-label\">Configure view</div></div><div class=\"clickable-icon\"><svg/></div><div class=\"close-icon clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form view-config-menu\"><div class=\"input-row\"><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"View name\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Layout</div><div class=\"input-row-content\"><div class=\"combobox-button\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\">Table</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div></div><div class=\"input-row\"><div class=\"input-row-label\">Row height</div><div class=\"input-row-content\"><select class=\"dropdown\" style=\"--dropdown-fitted-width: 76px;\"><option value=\"\">Short</option><option value=\"medium\">Medium</option>"
+      ],
+      "inputs": [
+        "text:View name:View"
+      ],
+      "btns": [],
+      "r": "ok Add view btn false",
+      "same": false
+    },
+    {
+      "name": "W9-viewmenu-items",
+      "exc": "Cannot read properties of undefined (reading 'replace')",
+      "same": true,
+      "pops": []
+    },
+    {
+      "name": "W28-addformula",
+      "pops": [],
+      "inputs": [],
+      "btns": [],
+      "r": "add false save false",
+      "same": true
+    },
+    {
+      "name": "W17-filter-ui",
+      "rows": [
+        "where file in folder",
+        "",
+        "where num >",
+        "",
+        "or num =",
+        "",
+        "or num ≠",
+        "",
+        "or num ≥",
+        "",
+        "or num ≤",
+        "",
+        "or num <",
+        "",
+        "or str is x",
+        "",
+        "or str is not x",
+        "",
+        "or str contains o",
+        "",
+        "or str does not contain o",
+        "",
+        "or str starts with H",
+        "",
+        "or str ends with d",
+        "",
+        "or str is empty",
+        "",
+        "or str is not empty",
+        "",
+        "or ok is",
+        "",
+        "or ok is",
+        "",
+        "or day > date(\"2024-06-01\")",
+        "",
+        "or day before",
+        "",
+        "or day == date(\"2024-01-31\")",
+        "",
+        "or lst.contains(1)",
+        "",
+        "or lst is empty",
+        "",
+        "or tags contains a",
+        "",
+        "or file has tag a",
+        "",
+        "or file in folder",
+        "",
+        "or file links to",
+        "",
+        "or file name is fx01",
+        "",
+        "or file extension is md",
+        "",
+        "or num + 1 > 2",
+        "",
+        "All the following are true Any of the following are true None of the following are true where num > All the following are true Any of the following are true None of the following are true where ok Add",
+        "where num >",
+        "",
+        "All the following are true Any of the following are true None of the following are true where ok Add filter Add filter group",
+        "where ok",
+        ""
+      ],
+      "groups": [
+        "and",
+        "or",
+        "and",
+        "not"
+      ],
+      "ops": {
+        "file || where file in folder": [
+          "links to",
+          "in folder",
+          "has tag",
+          "has property",
+          "does not link to",
+          "is not in folder",
+          "does not have tag",
+          "does not have property"
+        ],
+        " || ": []
+      },
+      "cap": "/var/tmp/bases-fmt/stock/boxd-l4/vault/../fmt-uiw2-filter.png 1280x800",
+      "r": "rows 64",
+      "same": false,
+      "pops": []
+    },
+    {
+      "name": "W17-filter-add",
+      "exc": "Cannot read properties of undefined (reading 'replace')",
+      "same": true,
+      "pops": []
+    },
+    {
+      "name": "W17-filter-group",
+      "exc": "Cannot read properties of undefined (reading 'replace')",
+      "same": true,
+      "pops": []
+    },
+    {
+      "name": "W16-codeblock",
+      "mode": "source",
+      "has": true,
+      "hdr": [
+        "file name",
+        "num",
+        "me"
+      ],
+      "rows": [
+        "fx01 cb",
+        "fx02 cb",
+        "fx03 cb"
+      ],
+      "cap": "/var/tmp/bases-fmt/stock/boxd-l4/vault/../fmt-uiw2-codeblock.png 1280x800",
+      "r": "hdr true",
+      "same": false,
+      "pops": []
+    }
+  ],
+  "nfiles": 252
+}

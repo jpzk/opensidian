@@ -601,7 +601,7 @@ impl Vault {
         let t = self.dir(tdir, true)?;
         hook("trash:resolved");
         for i in 0..10_000u32 {
-            let name = if i == 0 { format!("{stem}.{ext}") } else { format!("{stem}.{i}.{ext}") };
+            let name = super::trash_name(stem, ext, i);
             let cn = cstr(OsStr::new(&name))?;
             match self.create_new_at(&t, &cn) {
                 Ok(f) => drop(f),
@@ -900,6 +900,17 @@ impl Vault {
 
     pub fn p_stat(&self, rel: &Path) -> io::Result<PStat> {
         pstat_of(rel, &self.p_lstat(rel)?)
+    }
+
+    /// pf-save: an O(1) "is this still the file I wrote" fingerprint of a regular
+    /// file (lstat on the held parent): inode + size + mtime/ctime in ns. An
+    /// atomic replace is a new inode, an in-place write moves ctime.
+    pub fn note_stamp(&self, rel: &Path) -> io::Result<String> {
+        let st = self.p_lstat(rel)?;
+        if !is_reg(&st) {
+            return Err(refused(rel, "not a regular file"));
+        }
+        Ok(format!("{}:{}:{}:{}.{}:{}.{}", st.st_dev, st.st_ino, st.st_size, st.st_mtime, st.st_mtime_nsec, st.st_ctime, st.st_ctime_nsec))
     }
 
     /// open the regular file `rel` (O_NOFOLLOW, non-blocking so a FIFO cannot

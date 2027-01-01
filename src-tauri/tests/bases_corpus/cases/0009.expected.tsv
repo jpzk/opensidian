@@ -1,0 +1,12 @@
+file name	sn	ns	snull	ll	pstr
+fx01	a1	1a	a	1 2	Hello World!
+fx02	a1	1a	a	1 2	!
+fx03	a1	1a	a	1 2	!
+fx04	a1	1a	a	1 2	Ünïcode 日本語 🚀!
+fx05	a1	1a	a	1 2	padded !
+fx06	a1	1a	a	1 2	a,b,,c!
+fx07	a1	1a	a	1 2	MiXeD CaSe!
+fx08	a1	1a	a	1 2	line1 line2!
+fx09	a1	1a	a	1 2	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx!
+fx10	a1	1a	a	1 2	!
+fx11	a1	1a	a	1 2	in subfolder!

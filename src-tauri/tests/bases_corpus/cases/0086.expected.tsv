@@ -1,0 +1,12 @@
+file name	dst1	dst2	dst3
+fx01	2024-02-01T23:30	2024-02-01T23:30	2024-02-01 23:30
+fx02	2024-03-31T12:00	2024-03-31T12:00	2024-03-31 12:00
+fx03	1d	24h	Cannot find function "format" on type String
+fx04	2024-10-27T12:00	2024-10-27T12:00	2024-10-27 12:00
+fx05	2024-03-10T12:00	2024-03-10T12:00	2024-03-10 12:00
+fx06	2024-11-03T12:00	2024-11-03T12:00	2024-11-03 12:00
+fx07	2024-01-02T00:00	2024-01-02T00:00	2024-01-02 00:00
+fx08	2025-06-16T08:05:09	2025-06-16T08:05:09	2025-06-16 08:05
+fx09	1d	24h	Cannot find function "format" on type String
+fx10	1d	24h	Cannot find function "format" on type String
+fx11	1d	24h	Cannot find function "format" on type String

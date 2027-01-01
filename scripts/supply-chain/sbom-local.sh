@@ -13,7 +13,7 @@
 # Parts (the same four the former CI `sbom` job merged), each checked to be CycloneDX 1.6:
 #   rust     rust-sbom.sh src-tauri/Cargo.lock                    (offline)
 #   vendor   vendor-sbom.sh (runs vendor-verify.sh first)        (network: registry.npmjs.org)
-#   flatpak  flatpak-sbom.sh packaging/flatpak/dev.koto.opensidian.yml (offline; the manifest must exist)
+#   flatpak  flatpak-sbom.sh packaging/flatpak/com.madewithtea.opensidian.yml (offline; the manifest must exist)
 #   webkit   webkit-bundle-sbom.sh [--bin ELF]: the WebKitGTK closure of the PORTABLE AppImage, read
 #            from an rpm database that holds EXACTLY this arch's rows of packaging/ci/fedora-pkgset.lock.tsv
 #            (fedport 2026-11-28: the build env is Fedora 44, packaging/ci/fedora-env.sh):
@@ -48,6 +48,8 @@
 #   -t <tag>       passed to sbom-merge.sh (must agree with -v)
 #   --pkgset <tsv> passed to webkit-bundle-sbom.sh
 #   SBOM_COMMIT + SBOM_DIRTY (+ SOURCE_DATE_EPOCH): commit/dirty without git (the build container has none)
+#   SBOM_BINARY_BASE: the image the --bin ELF was compiled in (#668: Debian 13, not the Fedora container of the
+#                  AppImages). Recorded with the sha256 of --bin as opensidian:binary:build-base / :sha256.
 #   CARGO (default cargo); without cargo (local only) the rust part has no licenses/scope.
 #   Also writes <out>/parts/<part>.cdx.json (the scan inputs) and logs/validate.log, license-policy.log.
 # Exit 0 = SBOM written; 1 = a part / the merge failed; 2 = usage.
@@ -80,6 +82,8 @@ done
 case $wk in auto|native|podman) ;; *) usage ;; esac
 [ -z "$bin" ] || [ -f "$bin" ] || die "--bin $bin is not a file"
 [ -z "$pkgset" ] || [ -f "$pkgset" ] || die "--pkgset $pkgset is not a file"
+[ -z "${SBOM_BINARY_BASE:-}" ] || [ -n "$bin" ] || die "SBOM_BINARY_BASE needs --bin"
+binsha=; [ -z "${SBOM_BINARY_BASE:-}" ] || binsha=$(sha256sum "$bin" | cut -d" " -f1)
 case $arch in ""|x86_64|aarch64) ;; *) die "--arch $arch: x86_64 or aarch64" ;; esac
 CARGO=${CARGO:-cargo}
 if [ "$release" = true ]; then
@@ -192,7 +196,7 @@ for p in $ALL; do
   case $p in
     rust)    run_part rust rust_part ;;
     vendor)  run_part vendor bash "$here/vendor-sbom.sh" ;;
-    flatpak) m=packaging/flatpak/dev.koto.opensidian.yml
+    flatpak) m=packaging/flatpak/com.madewithtea.opensidian.yml
              [ -f "$m" ] || die "part flatpak: input $m missing (pass --skip flatpak to leave it out, recorded)"
              run_part flatpak bash "$here/flatpak-sbom.sh" "$m" ;;
     webkit)  run_part webkit webkit_part ;;
@@ -208,7 +212,7 @@ m=$(cat "$t/merged.path"); name=$(basename "$m")
 inc=$(for p in $ALL; do case $skip in *" $p "*) ;; *) printf '%s ' "$p" ;; esac; done)
 sk=$(for p in $ALL; do case $skip in *" $p "*) printf "%s " "$p" ;; esac; done); sk=${sk% }   # canonical part order
 # skipped is "" when every part is in (release builds require that), else the skipped parts
-jq --arg sha "$sha" --arg dirty "$dirty" --arg inc "${inc% }" --arg sk "$sk" --arg arch "$arch" --arg rel "$release" '
+jq --arg sha "$sha" --arg dirty "$dirty" --arg inc "${inc% }" --arg sk "$sk" --arg arch "$arch" --arg rel "$release" --arg base "${SBOM_BINARY_BASE:-}" --arg binsha "$binsha" '
   .metadata.tools.components += [{type: "application", name: "scripts/supply-chain/sbom-local.sh"}]
   | .metadata.properties = ((.metadata.properties // []) + [
       {name: "opensidian:sbom-local:commit", value: $sha},
@@ -216,7 +220,8 @@ jq --arg sha "$sha" --arg dirty "$dirty" --arg inc "${inc% }" --arg sk "$sk" --a
       {name: "opensidian:sbom-local:parts", value: $inc},
       {name: "opensidian:sbom-local:skipped", value: $sk},
       {name: "opensidian:sbom-local:release", value: $rel} ]
-      + (if $arch == "" then [] else [{name: "opensidian:sbom-local:arch", value: $arch}] end))' "$m" >"$t/final"
+      + (if $arch == "" then [] else [{name: "opensidian:sbom-local:arch", value: $arch}] end)
+      + (if $base == "" then [] else [{name: "opensidian:binary:build-base", value: $base}, {name: "opensidian:binary:sha256", value: $binsha}] end))' "$m" >"$t/final"
 bash "$here/sbom-validate.sh" $([ "$release" = true ] && echo --release) "$t/final" 2>"$out/logs/validate.log" \
   || { cat "$out/logs/validate.log" >&2; die "structural validation failed (log $out/logs/validate.log)"; }
 cat "$out/logs/validate.log" >&2

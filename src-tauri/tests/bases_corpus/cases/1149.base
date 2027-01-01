@@ -1,0 +1,34 @@
+# batch d 0117
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01393: 'date("1970-01-01") - "1d"'
+  d01394: 'date("1970-01-01").format("YYYY-MM-DD dddd")'
+  d01395: 'date("1969-12-31")'
+  d01396: 'date("1969-12-31").year'
+  d01397: 'date("1969-12-31") + "1d"'
+  d01398: 'date("1969-12-31") - "1d"'
+  d01399: 'date("1969-12-31").format("YYYY-MM-DD dddd")'
+  d01400: 'date("1900-02-28")'
+  d01401: 'date("1900-02-28").year'
+  d01402: 'date("1900-02-28") + "1d"'
+  d01403: 'date("1900-02-28") - "1d"'
+  d01404: 'date("1900-02-28").format("YYYY-MM-DD dddd")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01393
+      - formula.d01394
+      - formula.d01395
+      - formula.d01396
+      - formula.d01397
+      - formula.d01398
+      - formula.d01399
+      - formula.d01400
+      - formula.d01401
+      - formula.d01402
+      - formula.d01403
+      - formula.d01404

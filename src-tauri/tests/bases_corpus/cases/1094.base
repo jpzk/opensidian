@@ -1,0 +1,33 @@
+# filter ft0014
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - and:
+          - or:
+              - '-num < 0'
+              - and:
+                  - or:
+                      - '!nope'
+                  - and:
+                      - 'ok == true'
+                  - or:
+                      - 'ok'
+                      - 'flt > 0'
+                      - 'lst.contains(3)'
+              - or:
+                  - not:
+                      - 'num * 2 > 10'
+                  - 'num * 2 > 10'
+                  - 'nope == null'
+          - and:
+              - or:
+                  - 'num == "42"'
+              - and:
+                  - 'num >= 10'
+    order:
+      - file.name

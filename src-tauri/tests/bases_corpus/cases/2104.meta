@@ -1,0 +1,2 @@
+notes: Sx/p104/bool.md = "---\nsv: true\n---\n"; Sx/p104/empty.md = "---\nsv: \n---\n" (empty value)
+columns: only file name order captured (sv cell text not recorded)

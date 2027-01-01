@@ -1,0 +1,14 @@
+# corpus case 180: view limit (3) on a sorted table; result count vs rendered rows
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: table
+    name: Case 180
+    limit: 3
+    order:
+      - file.name
+      - num
+    sort:
+      - property: num
+        direction: DESC

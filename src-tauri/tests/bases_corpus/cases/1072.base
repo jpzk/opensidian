@@ -1,0 +1,34 @@
+# batch f 0064
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00757: 'lnk.containsAny()'
+  f00758: 'lnk.containsAny(-2.5)'
+  f00759: 'lnk.containsAny(1.005)'
+  f00760: 'lnk.containsAny(100)'
+  f00761: 'tags.containsAny()'
+  f00762: 'tags.containsAny(0, 2)'
+  f00763: 'tags.containsAny(101)'
+  f00764: 'tags.containsAny(value > 1)'
+  f00765: 'obj.containsAny()'
+  f00766: 'obj.containsAny(0)'
+  f00767: 'obj.containsAny(",")'
+  f00768: 'obj.containsAny(1.005)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00757
+      - formula.f00758
+      - formula.f00759
+      - formula.f00760
+      - formula.f00761
+      - formula.f00762
+      - formula.f00763
+      - formula.f00764
+      - formula.f00765
+      - formula.f00766
+      - formula.f00767
+      - formula.f00768

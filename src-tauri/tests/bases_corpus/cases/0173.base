@@ -1,0 +1,4 @@
+# corpus case 173: filters only, no views key
+filters:
+  and:
+    - file.inFolder("Fx")

@@ -1,0 +1,34 @@
+# batch f 0393
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f04705: 'lnk.asFile()'
+  f04706: 'lnk.asFile("")'
+  f04707: 'lnk.asFile("YYYY")'
+  f04708: 'lnk.asFile("YYYY")'
+  f04709: 'tags.asFile()'
+  f04710: 'tags.asFile("fx02")'
+  f04711: 'tags.asFile(1e21)'
+  f04712: 'tags.asFile(2.5)'
+  f04713: 'obj.asFile()'
+  f04714: 'obj.asFile(1e21)'
+  f04715: 'obj.asFile(-2, -1)'
+  f04716: 'obj.asFile(null)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f04705
+      - formula.f04706
+      - formula.f04707
+      - formula.f04708
+      - formula.f04709
+      - formula.f04710
+      - formula.f04711
+      - formula.f04712
+      - formula.f04713
+      - formula.f04714
+      - formula.f04715
+      - formula.f04716

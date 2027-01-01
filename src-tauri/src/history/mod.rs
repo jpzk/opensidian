@@ -10,6 +10,7 @@
 //! <app_data>/history/<vault_id>/          0700
 //!   store.json                            {"format":1,"vault_id":"…"}
 //!   index.log                             append-only journal (journal.rs)
+//!   origin.log                            who wrote a record, when not the user (origins.rs)
 //!   objects/<aa>/<sha256-hex>             plaintext blobs, 0600 (cas.rs)
 //!   objects/tmp/                          in-flight blob writes
 //! ```
@@ -47,6 +48,7 @@ mod cas;
 mod fsx;
 pub mod idle;
 mod journal;
+mod origins;
 mod vfs;
 #[cfg(test)]
 pub(crate) use vfs::{normalization_insensitive, stored_names};
@@ -127,6 +129,11 @@ pub struct Entry {
     pub path: String,
     /// Previous path (renames only).
     pub from: Option<String>,
+    /// Who wrote these bytes when the app knows it better than `reason`:
+    /// `agent:<name>` for a direct agent write. Kept in `origin.log` next to
+    /// the journal (index.log keeps its version 1 grammar).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// Last journaled state of a path.
@@ -359,7 +366,7 @@ pub fn copy_store(from_app_data: &Path, from_id: &str, to_app_data: &Path, to_id
             if top && name == "store.json" {
                 continue;
             }
-            if top && (name == "store.json.tmp" || name == "index.log.tmp") {
+            if top && (name == "store.json.tmp" || name == "index.log.tmp" || name == "origin.log.tmp") {
                 continue;
             }
             let ft = fs::symlink_metadata(ent.path())?.file_type();
@@ -588,6 +595,20 @@ enum Disk {
     Skip(Skip),
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only counter (#474 S6): journal entries cloned out of the store by
+    /// [`Store::versions`] on this thread.
+    pub(crate) static ENTRY_CLONES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// #474 autosave (harness phase autosave, counter `fh_cloned`): running total of
+/// journal entries cloned out of the store by [`Store::versions`], process-wide.
+/// The save path anchors its interval on `filehist::newest_visible` and clones
+/// nothing, so this stays flat while typing; `write_note` reports it on its span
+/// so the phase can tell "none per save" apart from "not instrumented".
+pub static ENTRIES_CLONED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The history store of one vault.
 pub struct Store {
     root: PathBuf,
@@ -600,6 +621,18 @@ pub struct Store {
     next_seq: u64,
     /// A failed journal append could not be cut back: refuse further appends.
     poisoned: bool,
+    /// `by` of the record the current hook appends (see [`Store::capture_row_by`])
+    author: Option<String>,
+    /// an open group commit ([`Store::begin_batch`]): deferred syncs + journal lines
+    batch: Option<Batch>,
+}
+
+/// A group commit in progress: the paths whose fsync the captures owe and the
+/// journal lines they produced, both held back until [`Store::commit_batch`].
+#[derive(Default)]
+struct Batch {
+    sync: Vec<PathBuf>,
+    lines: String,
 }
 
 impl Store {
@@ -687,8 +720,14 @@ impl Store {
             heads: BTreeMap::new(),
             next_seq: 1,
             poisoned: false,
+            author: None,
+            batch: None,
         };
-        for e in entries {
+        let by = origins::load(&st.root)?;
+        for mut e in entries {
+            // an origin line counts only for the record it was written for (same
+            // seq AND same bytes): a seq reused after a purge never inherits it
+            e.by = by.get(&e.seq).filter(|(sha, _)| e.sha.as_deref() == Some(sha.as_str())).map(|(_, b)| b.clone());
             st.apply(&e);
             st.next_seq = e.seq + 1;
             st.entries.push(e);
@@ -726,7 +765,11 @@ impl Store {
 
     /// Stored versions of `path` (records with bytes), newest first.
     pub fn versions(&self, path: &str) -> Vec<Entry> {
-        self.entries.iter().rev().filter(|e| e.path == path && e.sha.is_some()).cloned().collect()
+        let v: Vec<Entry> = self.entries.iter().rev().filter(|e| e.path == path && e.sha.is_some()).cloned().collect();
+        ENTRIES_CLONED.fetch_add(v.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(test)]
+        ENTRY_CLONES.with(|c| c.set(c.get() + v.len() as u64));
+        v
     }
 
     /// Bytes of a blob, hash-verified.
@@ -762,6 +805,56 @@ impl Store {
         self.capture(path, Reason::OwnSave, now_ms)
     }
 
+    /// [`Store::capture_row`] for bytes `by` wrote (`agent:<name>`): the stored
+    /// record carries it ([`Entry::by`]), also after a reopen.
+    pub fn capture_row_by(&mut self, path: &str, reason: Reason, now_ms: u64, by: &str) -> Result<Outcome, HistoryError> {
+        self.author = Some(by.to_string());
+        let r = self.capture_row(path, reason, now_ms);
+        self.author = None;
+        r
+    }
+
+    /// Open a group commit (#701). Until [`Store::commit_batch`], captures store
+    /// their blobs without fsync and hold their journal lines back, so a bulk
+    /// app rewrite (update_links over hundreds of notes) pays one filesystem
+    /// sync and one journal sync instead of ~4 fsyncs per note. What is
+    /// captured, deduped and listed is unchanged. Idempotent while open.
+    pub fn begin_batch(&mut self) {
+        if self.batch.is_none() {
+            self.batch = Some(Batch::default());
+        }
+    }
+
+    /// Close the group commit: every blob and the directory entries naming it
+    /// are made durable FIRST, then the held-back journal lines are written and
+    /// synced - the order a single capture keeps, so the journal never names a
+    /// blob that was not synced. On failure the in-memory view is ahead of the
+    /// journal: the store is poisoned (appends refused until a reopen re-reads
+    /// the journal) and a partial line is cut back.
+    pub fn commit_batch(&mut self) -> Result<(), HistoryError> {
+        let Some(b) = self.batch.take() else { return Ok(()) };
+        if b.lines.is_empty() && b.sync.is_empty() {
+            return Ok(());
+        }
+        if let Err(err) = sync_paths(&self.root, b.sync) {
+            if !b.lines.is_empty() {
+                self.poisoned = true;
+            }
+            return Err(err.into());
+        }
+        if b.lines.is_empty() {
+            return Ok(());
+        }
+        let before = self.journal.metadata()?.len();
+        let wrote = self.journal.write_all(b.lines.as_bytes()).and_then(|_| self.journal.sync_data());
+        if let Err(err) = wrote {
+            let _ = self.journal.set_len(before).and_then(|_| self.journal.sync_data());
+            self.poisoned = true;
+            return Err(err.into());
+        }
+        Ok(())
+    }
+
     /// File recovery row capture (filehist trigger model): the current bytes
     /// of `path` are stored unless they equal its newest CONTENT record
     /// (not a rename / delete record). The plain head dedup is not enough:
@@ -787,10 +880,10 @@ impl Store {
             .rev()
             .find(|e| e.path == path && e.sha.is_some() && !matches!(e.reason, Reason::Rename | Reason::Delete));
         if newest.and_then(|e| e.sha.as_deref()) == Some(sha.as_str()) {
-            self.cas.put(&b)?;
+            self.cas.put_with(&b, self.batch.as_mut().map(|x| &mut x.sync))?;
             return Ok(Outcome::Unchanged);
         }
-        let put = self.cas.put(&b)?;
+        let put = self.cas.put_with(&b, self.batch.as_mut().map(|x| &mut x.sync))?;
         debug_assert_eq!(put, sha);
         Ok(Outcome::Stored(self.append(reason, path, Some(sha), b.len() as u64, None, now_ms)?))
     }
@@ -836,7 +929,7 @@ impl Store {
         };
         let (sha, size) = match self.read_disk(path)? {
             Disk::Bytes(b) => {
-                let sha = self.cas.put(&b)?;
+                let sha = self.cas.put_with(&b, self.batch.as_mut().map(|x| &mut x.sync))?;
                 (Some(sha), b.len() as u64)
             }
             Disk::Skip(Skip::NotRegularFile) => return Ok(Outcome::Skipped(Skip::NotRegularFile)),
@@ -940,7 +1033,7 @@ impl Store {
             Disk::Missing => Ok(Outcome::Missing),
             Disk::Skip(s) => Ok(Outcome::Skipped(s)),
             Disk::Bytes(b) => {
-                let sha = self.cas.put(&b)?;
+                let sha = self.cas.put_with(&b, self.batch.as_mut().map(|x| &mut x.sync))?;
                 let e = self.append(Reason::Rename, to, Some(sha), b.len() as u64, Some(from.to_string()), now_ms)?;
                 Ok(Outcome::Stored(e))
             }
@@ -1113,7 +1206,7 @@ impl Store {
             }
             Reason::Rename => {
                 let from = e.from.clone().unwrap_or_default();
-                keep[i] = Entry { seq, ts_ms: e.ts_ms, reason: Reason::Delete, sha: None, size: 0, path: from, from: None };
+                keep[i] = Entry { seq, ts_ms: e.ts_ms, reason: Reason::Delete, sha: None, size: 0, path: from, from: None, by: None };
                 1
             }
             _ => {
@@ -1153,6 +1246,9 @@ impl Store {
             self.journal = next;
             self.heads = replay(&keep);
             self.entries = keep;
+            // origin lines of dropped records go too (stale ones are ignored on
+            // open anyway, see origins::load)
+            origins::rewrite(&self.root, &self.entries)?;
         }
         // not durable -> do not collect blobs the old journal still names;
         // synced before EVERY sweep, also on a retry whose rewrite was a no-op
@@ -1244,11 +1340,11 @@ impl Store {
         if let Some(Head::Live { sha: h, .. }) = self.heads.get(path) {
             if *h == sha {
                 // verify (and repair from `b`) the blob before calling it unchanged
-                self.cas.put(b)?;
+                self.cas.put_with(b, self.batch.as_mut().map(|x| &mut x.sync))?;
                 return Ok(Outcome::Unchanged);
             }
         }
-        let put = self.cas.put(b)?;
+        let put = self.cas.put_with(b, self.batch.as_mut().map(|x| &mut x.sync))?;
         debug_assert_eq!(put, sha);
         // delete-then-create order of a move: one rename record
         let creating = !matches!(self.heads.get(path), Some(Head::Live { .. }));
@@ -1293,7 +1389,23 @@ impl Store {
                 "history journal is in an unknown state after a failed write; reopen the store",
             )));
         }
-        let e = Entry { seq: self.next_seq, ts_ms: now_ms, reason, sha, size, path: path.to_string(), from };
+        let by = self.author.take();
+        if let (Some(b), Some(s)) = (by.as_deref(), sha.as_deref()) {
+            // the origin line goes first: a journal line without one reads as the
+            // app's own write, never the other way round
+            origins::append(&self.root, self.next_seq, s, b)?;
+        }
+        let e = Entry { seq: self.next_seq, ts_ms: now_ms, reason, sha, size, path: path.to_string(), from, by };
+        if let Some(b) = self.batch.as_mut() {
+            // group commit: the line is written (after the blobs are synced) by
+            // commit_batch; the in-memory view moves now, so the next capture of
+            // the batch dedups against this record exactly as it would on disk
+            b.lines.push_str(&journal::encode(&e));
+            self.apply(&e);
+            self.next_seq += 1;
+            self.entries.push(e.clone());
+            return Ok(e);
+        }
         let before = self.journal.metadata()?.len();
         let wrote = self
             .journal
@@ -1313,6 +1425,38 @@ impl Store {
         self.entries.push(e.clone());
         Ok(e)
     }
+}
+
+/// The group commit's durability step (#701). Linux: ONE syncfs(2) on the
+/// store's filesystem flushes every deferred blob and directory entry (all of
+/// them live under the store root). Elsewhere, or if syncfs fails: each path
+/// once, files with fsync, directories with [`fsx::sync_dir`].
+fn sync_paths(root: &Path, mut paths: Vec<PathBuf>) -> io::Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let d = File::open(root)?;
+        // SAFETY: syncfs only takes the fd, which `d` keeps open for the call
+        if unsafe { libc::syncfs(d.as_raw_fd()) } == 0 {
+            return Ok(());
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = root;
+    paths.sort();
+    paths.dedup();
+    for p in &paths {
+        if p.is_dir() {
+            fsx::sync_dir(p)?;
+        } else {
+            // FlushFileBuffers (Windows) needs a writable handle
+            fs::OpenOptions::new().write(true).open(p)?.sync_all()?;
+        }
+    }
+    Ok(())
 }
 
 fn apply_head(heads: &mut BTreeMap<String, Head>, e: &Entry) {

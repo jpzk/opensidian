@@ -1,0 +1,14 @@
+# corpus case 101 (Q-SORT-1, pair bool-num, ASC). notes in Sx/p101: bool.md "sv: true", num.md "5"
+filters:
+  and:
+    - file.inFolder("Sx/p101")
+    - file.ext == "md"
+views:
+  - type: table
+    name: S
+    order:
+      - file.name
+      - sv
+    sort:
+      - property: sv
+        direction: ASC

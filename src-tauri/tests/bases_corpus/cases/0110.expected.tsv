@@ -1,0 +1,12 @@
+file name	ls1	ls2
+fx01	1 2 3	9 10 a A b B
+fx02		9 10 a A b B
+fx03		9 10 a A b B
+fx04	3  x y {[x]}	9 10 a A b B
+fx05	Cannot find function "sort" on type String	9 10 a A b B
+fx06	1 2\n3	9 10 a A b B
+fx07	9 10 a A b B	9 10 a A b B
+fx08		9 10 a A b B
+fx09		9 10 a A b B
+fx10		9 10 a A b B
+fx11		9 10 a A b B

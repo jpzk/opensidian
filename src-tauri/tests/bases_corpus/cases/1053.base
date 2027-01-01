@@ -1,0 +1,34 @@
+# batch g 0026
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00301: 'max(0.1 || "-1", list(100)) && if(0.2 / 007, --2.5)'
+  g00302: 'null.upper()'
+  g00303: '(!(min("true", 0.2)) <= ''x'' + "true")'
+  g00304: '100'
+  g00305: '(!("A") - 007).ceil()'
+  g00306: '-2.5'
+  g00307: 'note["str"]'
+  g00308: '((if(file.name, file.name) / file.name != ["42", file.name][0]).ceil()).filter((([0.1 * 42, 3 + note.num] + !"A")).title((list(null / flt)).isTruthy()))'
+  g00309: '((if([0.5, 7][-1], "abc" - "a")).join((0.5 > [7, 7] <= 1))).replace(((false.replace() && -2.5 <= 2.5)).join(number(note.num.title())))'
+  g00310: 'list((list(!("abc")) || [-(day), 1 != [7, 7]]))'
+  g00311: '0.5'
+  g00312: 'number(false == file.name)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00301
+      - formula.g00302
+      - formula.g00303
+      - formula.g00304
+      - formula.g00305
+      - formula.g00306
+      - formula.g00307
+      - formula.g00308
+      - formula.g00309
+      - formula.g00310
+      - formula.g00311
+      - formula.g00312

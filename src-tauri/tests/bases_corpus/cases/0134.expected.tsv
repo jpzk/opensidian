@@ -1,0 +1,12 @@
+file name	fct	fmt	fsz	ftg	fln	fem	fpr	ffi
+fx01	[x]	[x]	[x]	a b/c	fx02		10	fx01
+fx02	[x]	[x]	[x]		alias one		0	fx02
+fx03	[x]	[x]	[x]					fx03
+fx04	[x]	[x]	[x]		missing note		-7	fx04
+fx05	[x]	[x]	[x]				42	fx05
+fx06	[x]	[x]	[x]		fx01 fx02		1e+21	fx06
+fx07	[x]	[x]	[x]				9007199254740992	fx07
+fx08	[x]	[x]	[x]				3	fx08
+fx09	[x]	[x]	[x]				5	fx09
+fx10	[x]	[x]	[x]	fx/tag	fx01			fx10
+fx11	[x]	[x]	[x]				11	fx11

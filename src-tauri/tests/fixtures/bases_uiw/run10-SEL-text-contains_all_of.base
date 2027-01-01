@@ -1,0 +1,11 @@
+filters:
+  and:
+    - str.containsAll("o")
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+

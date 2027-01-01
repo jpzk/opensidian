@@ -4,7 +4,7 @@
     {
       "name": "glib",
       "version": "0.18.5",
-      "id": "path+file:///w/src-tauri#glib@0.18.5",
+      "id": "registry+https://github.com/rust-lang/crates.io-index#glib@0.18.5",
       "license": "MIT",
       "license_file": null,
       "source": null
@@ -58,7 +58,7 @@
         "deps": [
           {
             "name": "x",
-            "pkg": "path+file:///w/src-tauri#glib@0.18.5",
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#glib@0.18.5",
             "dep_kinds": [
               {
                 "kind": null,
@@ -104,7 +104,7 @@
         ]
       },
       {
-        "id": "path+file:///w/src-tauri#glib@0.18.5",
+        "id": "registry+https://github.com/rust-lang/crates.io-index#glib@0.18.5",
         "deps": [
           {
             "name": "x",

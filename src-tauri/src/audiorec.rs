@@ -268,8 +268,41 @@ pub const CAM_MARK: &str = "● Camera — ";
 /// the title with exactly the marks that are on, first, in a fixed order (REC_MARK, then
 /// CAM_MARK); every copy of either mark elsewhere is removed. Some(new) only when it differs.
 pub fn title_with(cur: &str, rec: bool, cam: bool) -> Option<String> {
-    let bare = cur.replace(REC_MARK, "").replace(CAM_MARK, "");
-    let want = format!("{}{}{bare}", if rec { REC_MARK } else { "" }, if cam { CAM_MARK } else { "" });
+    title_marks(cur, rec, cam, agent_on())
+}
+
+/* agent access (MCP, design §3): while an agent session is connected to this process's vault,
+   every app window's NATIVE title starts with AGENT_MARK (after the recording/camera marks) —
+   set from Rust (main.rs agent_indicator, driven by the socket runtime's session table), never
+   by the page. At the start, so a long note name cannot push it out of view. Rebuilt by the same
+   title_marks as those marks, so all three title hooks aim at one title, and a page's copy of the
+   mark is removed. */
+pub const AGENT_MARK: &str = "● Agent connected — ";
+static AGENT_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// the runtime's session table changed: is at least one agent connected now. Returns whether
+/// the state changed (the caller re-applies the window titles only then)
+pub fn agent_set_on(on: bool) -> bool {
+    AGENT_ON.swap(on, std::sync::atomic::Ordering::SeqCst) != on
+}
+
+/// is an agent connected to this process's vault (the title suffix is on)
+pub fn agent_on() -> bool {
+    AGENT_ON.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// the title with exactly the marks that are on, first, in a fixed order (REC_MARK, CAM_MARK,
+/// AGENT_MARK); every other copy of any mark is removed, and so are control, direction and
+/// format characters in the page's part (plain text). Some(new) only when it differs.
+pub fn title_marks(cur: &str, rec: bool, cam: bool, agent: bool) -> Option<String> {
+    let plain: String = cur.chars().filter(|c| !c.is_control() && !opensidian_mcp_core::names::invisible(*c)).collect();
+    let bare = plain.replace(REC_MARK, "").replace(CAM_MARK, "").replace(AGENT_MARK, "");
+    let want = format!(
+        "{}{}{}{bare}",
+        if rec { REC_MARK } else { "" },
+        if cam { CAM_MARK } else { "" },
+        if agent { AGENT_MARK } else { "" }
+    );
     (want != cur).then_some(want)
 }
 
@@ -360,7 +393,7 @@ pub fn install_then<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, done: impl F
     let mock = mock_on(std::env::var(MOCK_ENV).ok().as_deref());
     let r = w.with_webview(move |pw| {
         use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequestExt, WebViewExt};
-        use gtk::glib::{translate::ToGlibPtr, Cast, ObjectExt};
+        use gtk::glib::{prelude::{Cast, ObjectExt}, translate::ToGlibPtr};
         let wv = pw.inner();
         if let Some(st) = WebViewExt::settings(&wv) {
             st.set_enable_media_stream(true);
@@ -423,7 +456,7 @@ pub fn install_then<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, done: impl F
 /// or off set while the question was open still refuses. No row / no place = denied, nothing asked.
 #[cfg(target_os = "linux")]
 fn dev_ask(wv: &webkit2gtk::WebView, label: &str, kind: crate::devperm::Kind, req: webkit2gtk::PermissionRequest) {
-    use gtk::glib::Cast;
+    use gtk::glib::prelude::Cast;
     use gtk::prelude::WidgetExt;
     use webkit2gtk::PermissionRequestExt;
     let Some(field) = crate::devperm::row_field(kind) else {
@@ -471,7 +504,7 @@ thread_local! {
 /// rec_indicator) until the camera is released. Both marks via title_with, one order.
 #[cfg(target_os = "linux")]
 fn cam_mark(wv: &webkit2gtk::WebView, label: &str, on: bool) {
-    use gtk::glib::{Cast, ObjectExt};
+    use gtk::glib::prelude::{Cast, ObjectExt};
     use gtk::prelude::{GtkWindowExt, WidgetExt};
     cam_set(label, on);
     let Some(gw) = wv.toplevel().and_then(|t| t.downcast::<gtk::Window>().ok()) else {
@@ -514,7 +547,7 @@ thread_local! {
 #[cfg(target_os = "linux")]
 fn embed_drop(label: &str) {
     use gtk::prelude::{ContainerExt, WidgetExt, WidgetExtManual};
-    use gtk::glib::Cast;
+    use gtk::glib::prelude::Cast;
     if let Some(w) = EMBED.with(|o| o.borrow_mut().remove(label)) {
         if let Some(p) = w.parent() {
             if let Ok(c) = p.downcast::<gtk::Container>() {
@@ -532,7 +565,7 @@ pub fn rec_offscreen<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, app_win: &t
     let l2 = label.clone();
     let r = w.with_webview(move |pw| {
         use gtk::prelude::{ContainerExt, WidgetExt};
-        use gtk::glib::Cast;
+        use gtk::glib::prelude::Cast;
         let widget: gtk::Widget = pw.inner().upcast();
         if let Some(p) = widget.parent() {
             if let Ok(c) = p.downcast::<gtk::Container>() {
@@ -548,7 +581,7 @@ pub fn rec_offscreen<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, app_win: &t
     }
     let r = app_win.with_webview(move |pw| {
         use gtk::prelude::{BoxExt, ContainerExt, WidgetExt};
-        use gtk::glib::Cast;
+        use gtk::glib::prelude::Cast;
         let Some(widget) = EMBED.with(|o| o.borrow().get(&l2).cloned()) else { return };
         let main: gtk::Widget = pw.inner().upcast();
         let Some(host) = main.parent() else {
@@ -1037,6 +1070,40 @@ mod tests {
         }
         // indicator_title (the recording mark alone) is unchanged
         assert_eq!(indicator_title(t, true).as_deref(), Some(format!("{REC_MARK}{t}").as_str()));
+    }
+
+    /// agent access: the connected-agent marker — at the START of the title, after the
+    /// recording/camera marks, exactly once while on, gone when off (a page's fake copy too), a
+    /// fixed point; a long note name cannot push it out of view and hidden direction or format
+    /// characters in the page title are dropped (they cannot reorder or hide the marker)
+    #[test]
+    fn agent_title_marker_is_first_and_the_title_is_plain_text() {
+        let t = "Note - Vault - Opensidian";
+        assert_eq!(title_marks(t, false, false, true).as_deref(), Some(format!("{AGENT_MARK}{t}").as_str()));
+        let all = format!("{REC_MARK}{CAM_MARK}{AGENT_MARK}{t}");
+        assert_eq!(title_marks(t, true, true, true).as_deref(), Some(all.as_str()));
+        assert_eq!(title_marks(&all, true, true, true), None, "already right: no write");
+        assert_eq!(title_marks(&all, true, true, false).as_deref(), Some(format!("{REC_MARK}{CAM_MARK}{t}").as_str()));
+        let fake = format!("{AGENT_MARK}{t}{AGENT_MARK}");
+        assert_eq!(title_marks(&fake, false, false, false).as_deref(), Some(t), "a page's fake mark is removed");
+        assert_eq!(title_marks(&fake, false, false, true).as_deref(), Some(format!("{AGENT_MARK}{t}").as_str()));
+        for start in [t.to_string(), all.clone(), fake.clone(), String::new()] {
+            for agent in [false, true] {
+                let once = title_marks(&start, false, true, agent).unwrap_or(start.clone());
+                assert_eq!(title_marks(&once, false, true, agent), None, "{start:?} agent={agent}");
+                assert_eq!(once.matches(AGENT_MARK).count(), agent as usize);
+                assert!(!agent || once.starts_with(&format!("{CAM_MARK}{AGENT_MARK}")), "{once:?}");
+            }
+        }
+        // a 240-character note name: the marker is still the first thing in the title
+        let long = format!("{} - Vault - Opensidian", "a".repeat(240));
+        assert!(title_marks(&long, false, false, true).unwrap().starts_with(AGENT_MARK));
+        // direction and format characters in the page's title are dropped, the marker stays first
+        let bidi = "report\u{202e}dm.\u{2066}x\u{200b}\u{feff}\u{061c} - Vault - Opensidian";
+        let got = title_marks(bidi, false, false, true).unwrap();
+        assert_eq!(got, format!("{AGENT_MARK}reportdm.x - Vault - Opensidian"));
+        assert_eq!(title_marks(&got, false, false, true), None);
+        assert_eq!(title_marks(bidi, false, false, false).as_deref(), Some("reportdm.x - Vault - Opensidian"));
     }
 
     /// devaccess: the camera-live state per window

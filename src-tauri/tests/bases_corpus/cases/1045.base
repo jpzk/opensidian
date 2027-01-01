@@ -1,0 +1,34 @@
+# batch f 0476
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05701: '(-1.5).ceil()'
+  f05702: '(-1.5).floor()'
+  f05703: '(-1.5).abs()'
+  f05704: '(-1.5).toString()'
+  f05705: '(2.5)'
+  f05706: '(2.5).round()'
+  f05707: '(2.5).round(0)'
+  f05708: '(2.5).round(1)'
+  f05709: '(2.5).round(2)'
+  f05710: '(2.5).round(-1)'
+  f05711: '(2.5).round(20)'
+  f05712: '(2.5).round(101)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05701
+      - formula.f05702
+      - formula.f05703
+      - formula.f05704
+      - formula.f05705
+      - formula.f05706
+      - formula.f05707
+      - formula.f05708
+      - formula.f05709
+      - formula.f05710
+      - formula.f05711
+      - formula.f05712

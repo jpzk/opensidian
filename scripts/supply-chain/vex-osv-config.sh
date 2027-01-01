@@ -7,8 +7,8 @@
 # becomes one entry for its id AND one per alias in references[].id (osv reports e.g.
 # RUSTSEC-2024-0429 and GHSA-wrw7-89jp-8q8g as two findings): effectiveUntil = its
 # opensidian:expires date (end of that day, UTC; osv-scanner reports the id again after it),
-# reason = analysis.state + detail. "resolved" entries (fixed in what we ship, e.g. the glib-fix
-# pedigree) are ignored for osv too, because osv-scanner does not read CycloneDX pedigree.
+# reason = analysis.state + detail. "resolved" entries (fixed in what we ship, e.g. a vendored
+# backport with a pedigree) are ignored for osv too, because osv-scanner does not read CycloneDX pedigree.
 # "exploitable" entries (VEX status affected, e.g. UBUNTU-CVE-2024-43091) are NOT ignored: they stay
 # visible findings in every scan (the bundle gate lists them as no-fix-yet); the statement lives in the VEX.
 # Usage: vex-osv-config.sh [vex.cdx.json] > osv-scanner.toml   (exit 1, no stdout, on a bad entry)

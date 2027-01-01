@@ -1,0 +1,14 @@
+# corpus case 082. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  fm: 'day.format("YYYY/MM/DD dddd")'
+  fm2: 'ts.format("HH:mm Z")'
+views:
+  - type: table
+    name: Case 082
+    order:
+      - file.name
+      - formula.fm
+      - formula.fm2
