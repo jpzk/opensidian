@@ -228,7 +228,7 @@ Most Obsidian community themes work as they are. Ships with **AnuPpuccin** (defa
 Sixteen more are made for Opensidian, each dark and light: **Azulejo**, **Breathe**, **Colors**, **De Stijl**,
 **Inference**, **Kundalini**, **Lily Pond**, **Pragmatic Curve**, **Pragmatic Edge**, **Sage**, **Seigaiha**, **Swell**,
 **Tide & Clay**, **Zen**, **Zenburn** and **eInk**. A vault that lacks one of the twenty gets it when you open the vault;
-a theme folder that already has the name is left as it is. Zenburn uses the colours of Jani Nurminen's Vim scheme ([THIRD-PARTY.md](THIRD-PARTY.md)).
+a theme file that is already there is never overwritten, even if it is another theme of the same name. Zenburn uses the colours of Jani Nurminen's Vim scheme ([THIRD-PARTY.md](THIRD-PARTY.md)).
 
 To add one, put its `manifest.json` and `theme.css` in `<vault>/.obsidian/themes/<Name>/` (folder name =
 `"name"` in the manifest) and pick it in **Settings ▸ Appearance ▸ Themes**. CSS snippets go in
