@@ -9,7 +9,7 @@
      Cur.bring(id)                                           a dialog of index.html moves to the focused window
      Cur.isEl(x) / Cur.isNode(x)                             instanceof is false for a node of another window
      Cur.rank(w)                                             which window was used last: the higher number
-     Cur.quiet()                                             resolves once no key is on its way any more
+     Cur.quiet(w)                                            resolves once no key is on its way to window w (none given: to any) any more
      Cur.watch(el, fn)                                       el comes on or goes off the screen, in any window
 
    A plugin's own listeners are NOT copied: as in stock, a plugin registers on a new window itself
@@ -20,6 +20,7 @@ const Cur = (() => {
   let cur = null;                                  // null = the main window
   const used = new WeakMap();                      // window -> when it was used last, in steps
   let step = 0, keys = 0, keyAt = -Infinity;       // key presses so far in all windows, and when the last one came
+  const marks = [];                                // {w, end}: quiet() waits for a mark in window w
   const cap = o => o === true || !!(o && o.capture);
   const at = (win, w) => (win ? w : w.document);
   const each = (win, f) => { f(win ? window : document); for (const w of wins) if (!w.closed) f(at(win, w)); };
@@ -92,12 +93,32 @@ const Cur = (() => {
     tell(what, rec) { for (const f of C.seen) { try { f(what, rec); } catch (e) { console.error("[curdoc]", e); } } look(); if (document.hidden) resize(); },
     rank: w => used.get(w) || 0,
     /* The browser process hands us one key at a time, the next one when we are done with the last. A close request
-       does not queue behind them: it can arrive while keys the user pressed BEFORE it still wait there. So a close
-       that follows typing waits until none has come for a moment. At once when nobody was typing. */
-    async quiet() {
+       does not queue behind them: it can arrive while keys the user pressed BEFORE it still wait there, all of them
+       when the page was busy. So a key of our own goes to the end of that queue (mark, ui/popout.js): once it is here,
+       every key before it is too. Where that cannot be done (not Linux, the caret is in a frame), a close that follows
+       typing waits until no key has come for a moment. */
+    async quiet(only) {
       const t0 = performance.now();
+      if (C.mark) {
+        const framed = w => { const a = w.document.activeElement; return !!a && a.nodeName === "IFRAME"; };   // its keys do not pass here
+        const r = await Promise.all((only ? [only] : [window, ...C.wins()]).map(w => framed(w) ? false : new Promise(done => {
+          const end = ok => { clearTimeout(t); const i = marks.findIndex(m => m.end === end); if (i >= 0) marks.splice(i, 1); done(ok); };
+          const t = setTimeout(end, 2500, true);     // main.rs closes the window after 5 s, and the save comes after this
+          marks.push({ w, end });
+          C.mark(w).then(ok => { if (!ok) end(false); }, () => end(false));
+        })));
+        if (r.every(Boolean)) return;
+      }
       if (t0 - keyAt > 2000) return;
       for (let n = -1; n !== keys && performance.now() - t0 < 1500;) { n = keys; await new Promise(r => setTimeout(r, 150)); }
+    },
+    mark: null,                                    // set by ui/popout.js: f(window) -> a promise, true = the mark is on its way
+    marked(e, w) {
+      if (!e.isTrusted || e.key !== "F24" || !e.ctrlKey || !e.altKey || !e.shiftKey) return false;
+      const m = marks.find(x => x.w === w);
+      if (!m) return false;
+      e.preventDefault(); e.stopImmediatePropagation(); m.end(true);
+      return true;
     },
     /* set by ui/popout.js home(): f(event, window) -> true = the key was meant for another window and is done */
     pass: null,
@@ -160,7 +181,7 @@ const Cur = (() => {
       const f = () => C.to(w);
       w.addEventListener("focus", f);
       w.addEventListener("pointerdown", f, true);
-      w.addEventListener("keydown", e => { keys++; keyAt = performance.now(); if (!(C.pass && C.pass(e, w))) f(); }, true);
+      w.addEventListener("keydown", e => { if (C.marked(e, w)) return; keys++; keyAt = performance.now(); if (!(C.pass && C.pass(e, w))) f(); }, true);
     },
     join(w) {
       C.track(w);                                  // first: every other listener finds Cur already right

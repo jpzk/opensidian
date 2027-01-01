@@ -404,3 +404,39 @@ fn a_popout_outlives_neither_its_page_nor_a_protection() {
     }
     assert!(body("fn page_wins(").contains("popouts("), "page_wins without the pop-outs");
 }
+
+/// A close request does not queue behind the keys pressed before it. When the page was busy it comes BEFORE them, and a wait
+/// by the clock saw no key and closed at once (measured: up to 7 of 7 characters lost). quiet() ends with the mark behind them.
+#[test]
+fn a_close_waits_for_the_keys_pressed_before_it() {
+    let c = javascriptcore::Context::new();
+    ev(&c, r#"var later = [], now = 9000, log = [], can = true, asked = 0, console = { error: function () {} }, performance = { now: function () { return now; } };
+      function setTimeout(f, ms, a) { later.push({ f: function () { f(a); }, ms: ms }); return later.length; } function clearTimeout(i) { if (i) later[i - 1] = null; }
+      function fire(ms) { later.forEach(function (t, i) { if (t && t.ms === ms) { later[i] = null; now += ms; t.f(); } }); }
+      function ResizeObserver() {} ResizeObserver.prototype = { observe: function () {}, unobserve: function () {}, disconnect: function () {} }; var IntersectionObserver = ResizeObserver;
+      function win() { var w = { on: [], addEventListener: function (t, f) { if (t === 'keydown') w.on.push(f); } }; w.document = { activeElement: null, defaultView: w, addEventListener: function () {} }; return w; }
+      var window = win(), document = window.document, P = win();
+      window.ResizeObserver = ResizeObserver; window.IntersectionObserver = ResizeObserver;
+      function key(w, k, own) { var e = { key: k, isTrusted: own !== 'page', ctrlKey: !!own, altKey: !!own, shiftKey: !!own, stopped: 0, preventDefault: function () {}, stopImmediatePropagation: function () { e.stopped = 1; } }; w.on.forEach(function (f) { f(e); }); return e.stopped; }"#);
+    ev(&c, &include_str!("../../ui/curdoc.js").replacen("const Cur = ", "var Cur = ", 1));
+    ev(&c, "Cur.track(P); Cur.mark = function (w) { asked++; return Promise.resolve(can); }; function ask() { log = []; Cur.quiet(P).then(function () { log.push('closes'); }); } 0");
+    for (js, want) in [
+        ("ask(); asked", "1"),
+        ("log.join()", ""),                                          // no key was seen yet, and still it waits
+        ("key(P, 'a'); fire(150); log.join()", ""),                  // slow keys: a pause is not the end
+        ("key(P, 'F24', 'page'); log.join()", ""),                   // a plugin cannot forge it
+        ("key(window, 'F24', 'own'); log.join()", ""),               // another window's keys say nothing about this one's
+        ("String(key(P, 'F24', 'own'))", "1"),                       // ours: no other listener gets it
+        ("log.join()", "closes"),
+        ("String(key(P, 'F24', 'own'))", "0"),                       // nobody waits: it is the user's own key
+        ("ask(); 0", "0"),
+        ("fire(2500); 0", "0"),
+        ("log.join()", "closes"),                                    // the mark never came: the window still closes
+        ("can = false; now += 9000; ask(); 0", "0"),
+        ("log.join()", "closes"),                                    // not Linux, nobody typed: at once
+        ("key(P, 'b'); ask(); 0", "0"),
+        ("log.join()", ""),                                          // not Linux, just typed: by the clock
+    ] {
+        assert_eq!(ev(&c, js), want, "{js}");
+    }
+}

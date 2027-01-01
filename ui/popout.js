@@ -428,7 +428,7 @@ const Popout = {
     if (r.closing) return;
     r.closing = true;
     r.t3 = setTimeout(() => { r.over = true; Popout.hush(r); }, 4000);   // a slow save: after 5 s main.rs closes the window without us (popout.rs GRACE)
-    await Cur.quiet();                             // the last keys before the close may still be on their way
+    await Cur.quiet(r.win);                        // the last keys before the close may still be on their way
     // live sync: text typed in ANOTHER window sits in this window's editors too, unsaved for a moment. Its pane saves it first.
     const names = new Set(leaves(r.root).flatMap(g => g.tabs.filter(t => !t.kind).map(t => t.name)));
     for (const h of groups()) if (h.pop !== label && names.has(curOf(h)) && bufDirty(h)) { try { await saveBuf(h); } catch (e) { console.error("[popout] save:", e); } }
@@ -528,5 +528,8 @@ const Popout = {
     location.reload();
   },
 
-  init() { TAURI.event.listen("popout-close", e => Popout.close(String(e.payload))); },
+  init() {
+    Cur.mark = w => { const r = [...Popout.wins.values()].find(q => q.win === w); return w === window || r ? inv("popout_mark", { label: r ? r.label : "main" }) : Promise.resolve(false); };
+    TAURI.event.listen("popout-close", e => Popout.close(String(e.payload)));
+  },
 };

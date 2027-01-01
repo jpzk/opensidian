@@ -7979,6 +7979,47 @@ fn popout_front(app: tauri::AppHandle, label: String) -> Result<(), String> {
     app.get_webview_window(&label).ok_or("no such window")?.set_focus().map_err(|e| e.to_string())
 }
 
+/// A key of our own behind every key the user has pressed in window `label`: WebKit hands the page one key at a time
+/// and holds the others, so once the page sees this one (Ctrl+Alt+Shift+F24, ui/curdoc.js) it has seen them all.
+/// -> false: not on this platform, the page waits by the clock.
+#[tauri::command]
+fn popout_mark(app: tauri::AppHandle, label: String) -> Result<bool, String> {
+    use tauri::Manager;
+    if label != "main" && !popout::is_popout(&label) {
+        return Err("not a window of the app".into());
+    }
+    let w = app.get_webview_window(&label).ok_or("no such window")?;
+    #[cfg(target_os = "linux")]
+    {
+        w.with_webview(|pw| {
+            use gtk::glib::translate::ToGlibPtr;
+            use gtk::prelude::*;
+            let wv: gtk::Widget = pw.inner().upcast();
+            let (Some(win), Some(kb)) = (wv.window(), wv.display().default_seat().and_then(|s| s.keyboard())) else { return };
+            // SAFETY: GTK main thread (with_webview). The event is GDK's own allocation, every field it needs is set
+            // here, it owns the one reference to `win` taken by to_glib_full, and gdk_event_free gives both back.
+            unsafe {
+                let ev = gdk::ffi::gdk_event_new(gdk::ffi::GDK_KEY_PRESS);
+                let k = std::ptr::addr_of_mut!((*ev).key);
+                (*k).window = win.to_glib_full();
+                (*k).state = gdk::ffi::GDK_CONTROL_MASK | gdk::ffi::GDK_MOD1_MASK | gdk::ffi::GDK_SHIFT_MASK;
+                (*k).keyval = gdk::ffi::GDK_KEY_F24 as u32;
+                (*k).hardware_keycode = 202; // F24 on every Linux keyboard map: evdev 194 + 8
+                gdk::ffi::gdk_event_set_device(ev, kb.to_glib_none().0);
+                gtk::ffi::gtk_widget_event(wv.to_glib_none().0, ev);
+                gdk::ffi::gdk_event_free(ev);
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = w; // reason: only Linux has the mark
+        Ok(false)
+    }
+}
+
 /// the UI saved a pop-out's notes and took its panes down: the window may go
 #[tauri::command]
 fn popout_close(app: tauri::AppHandle, label: String) -> Result<(), String> {
@@ -13040,7 +13081,7 @@ fn main() {
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
-            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close, popout_front, popout_win,
+            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close, popout_mark, popout_front, popout_win,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
