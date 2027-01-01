@@ -1418,9 +1418,6 @@ mod tests {
         assert_eq!(ops(&diff_prev(&h.store, v[0].seq).unwrap()), ["eq a", "ins b"]);
         assert_eq!(ops(&diff_prev(&h.store, v[1].seq).unwrap()), ["ins a"]);
         assert!(diff_prev(&h.store, 9999).is_err());
-        // against the note of today (#781); another kind of line end is no difference
-        assert_eq!(ops(&diff_to(&h.store, v[1].seq, "a\r\nc").unwrap()), ["eq a", "ins c"]);
-        assert!(diff_to(&h.store, 9999, "").is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

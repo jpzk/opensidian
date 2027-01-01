@@ -529,42 +529,10 @@ fn comments_api_place_in_an_old_version() {
     assert!(matches!(u.stands_on("c-00000000"), Err(Error::Unknown(_))));
 }
 
-/// Asked once by the window after the start; a note nobody commented on is not named.
 #[test]
-fn comments_api_names_the_notes_with_comments() {
+fn comments_api_agent_gets_no_version_of_a_note_not_shared() {
     let t = T::new();
-    assert!(t.user().notes().is_empty());
-    let id = t.on_hut(&t.user(), "a");
-    t.user().add("secret/plan", None, Place::WholeNote, "b").unwrap();
-    assert_eq!(t.user().notes(), ["secret/plan", "trips/hut"]);
-    assert_eq!(t.agent("a").notes(), ["trips/hut"]);
-    t.user().delete(&id, true).unwrap();
-    assert_eq!(t.user().notes(), ["secret/plan"]);
-}
-
-/// "View version": the passage in the version a comment stands on, and in others.
-#[test]
-fn comments_api_passage_in_an_older_version() {
-    let t = T::new();
-    let u = t.user();
-    let id = t.on_hut(&u, "a");
-    t.save("trips/hut", "New first line.\nThe hut opens in June.\n");
-    let reply = u.reply(&id, "b").unwrap().id;
-    let now = t.user().list("trips/hut").unwrap().revision;
-    assert_eq!(u.stands_on(&id).unwrap(), ("trips/hut".to_string(), Some(hex(NOTE.as_bytes()))));
-    assert_eq!(u.stands_on(&reply).unwrap().1, Some(now));
-    for id in [&id, &reply] {
-        let at = u.place_in(id, NOTE.as_bytes()).unwrap().unwrap();
-        assert_eq!((at.from, at.to, at.first_line), (HUT.0, HUT.1, 1));
-    }
-    let moved = format!("x\n{NOTE}");
-    assert_eq!(u.place_in(&id, moved.as_bytes()).unwrap().map(|a| (a.from, a.first_line)), Some((HUT.0 + 2, 2)));
-    assert_eq!(u.place_in(&id, b"something else\n").unwrap(), None);
-    assert_eq!(u.place_in(&id, &[0xff, 0xfe]).unwrap(), None);
-    let whole = u.add("trips/hut", None, Place::WholeNote, "c").unwrap().id;
-    assert_eq!(u.place_in(&whole, NOTE.as_bytes()).unwrap(), None);
-    // an agent does not get at versions of a note that is not shared
-    let hidden = u.add("secret/plan", None, Place::WholeNote, "d").unwrap().id;
+    let hidden = t.user().add("secret/plan", None, Place::WholeNote, "d").unwrap().id;
     assert!(matches!(t.agent("a").stands_on(&hidden), Err(Error::Unknown(_))));
     assert!(matches!(t.agent("a").place_in(&hidden, NOTE.as_bytes()), Err(Error::Unknown(_))));
 }

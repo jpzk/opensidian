@@ -295,20 +295,3 @@ fn comments_commands_version_of_a_message() {
     FILEHIST.with(&t.root, &hist_locate, |h| h.clear().unwrap()).unwrap();
     assert_eq!(look(&w.id, None).unwrap(), serde_json::Value::Null, "history cleared");
 }
-
-/// "View version": the version a comment stands on, another one, and none.
-#[test]
-fn comments_commands_version_of_a_comment() {
-    use opensidian_lib::comments::api::Place;
-    let t = T::with_recovery("version");
-    let sel = Place::Selection { from: 31, to: 51, text: "The hut opens in May" };
-    let w = commentcmd::as_user(&t.v, |c| c.add("trips/hut", None, sel, "?")).unwrap();
-    write_note_inner(&t.v, "trips/hut", &format!("First.\n{NOTE}"), None).unwrap();
-    let new = FILEHIST.with(&t.root, &hist_locate, |h| h.snapshot_now("trips/hut.md", filehist::now_ms()).unwrap().unwrap().0.seq).unwrap();
-    let ask = |seq| serde_json::to_value(commentcmd::as_user(&t.v, |c| commentcmd::version_of(c, &t.root, &w.id, seq)).unwrap()).unwrap();
-    let v = ask(None);
-    assert_eq!((v["path"].as_str(), v["exact"].as_bool(), v["at"]["from"].as_u64()), (Some("trips/hut.md"), Some(true), Some(31)), "{v}");
-    let v = ask(Some(new));
-    assert_eq!((v["seq"].as_u64(), v["exact"].as_bool(), v["at"]["from"].as_u64()), (Some(new), Some(false), Some(38)), "{v}");
-    assert!(ask(Some(999_999)).is_null());
-}

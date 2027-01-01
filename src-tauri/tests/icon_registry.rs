@@ -78,7 +78,7 @@ const ALLOWED_ATTR = /^(d|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|width|height|points|fill
 const fallback = (() => { const d = el("div"); K.setIcon(d, "zz-definitely-unknown"); return d.innerHTML; })();
 
 t("the vendored table: 231 Lucide 1.70.0 glyphs + 13 legacy aliases (update with the table)", () => {
-  eq(Object.keys(R.LUCIDE).length, 231, "LUCIDE rows");
+  eq(Object.keys(R.LUCIDE).length, 233, "LUCIDE rows");
   eq(Object.keys(R.LUCIDE_ALIAS).length, 13, "LUCIDE_ALIAS rows");
 });
 

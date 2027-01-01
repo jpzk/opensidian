@@ -1036,6 +1036,8 @@
     };
     row(c, "Snapshot interval", "Minimal interval in minutes between two snapshots.", [num("int", "intervalMinutes", 525600, 0)]);
     row(c, "History length", "Number of days the snapshots are kept for.", [num("keep", "keepDays", 36500, 1)]);
+    // #781: shown once the vault has comments: their versions outlive the history length
+    if (typeof CMT !== "undefined" && CMT.any()) { const d = el("div", "sdesc fr-cmtkept", I18N.tk("cmt-kept", "The versions that open comments were written on are kept longer, until the comment is resolved or deleted. Clearing the history removes them too.")); d.style.cssText = "padding:0 0 8px"; c.appendChild(d); }
     const view = el("button", "cpb-btn fr-view", "View"); view.type = "button"; view.dataset.frsp = "view";
     view.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.open(null); };
     row(c, "Snapshots", "View and restore saved snapshots.", [view]);

@@ -141,6 +141,7 @@ pub(crate) struct Version {
     path: String,
     seq: u64,
     ts_ms: u64,
+    size: u64,
     /// the version the message was written on
     exact: bool,
     /// the passage in this version
@@ -168,5 +169,5 @@ pub(crate) fn version_of(c: &Comments<'_>, root: &Path, id: &str, seq: Option<u6
     });
     let Some((bytes, e)) = found else { return Ok(None) };
     let at = c.place_in(id, &bytes)?;
-    Ok(Some(Version { path, seq: e.seq, ts_ms: e.ts_ms, exact: sha.is_some() && e.sha == sha, at }))
+    Ok(Some(Version { path, seq: e.seq, ts_ms: e.ts_ms, size: e.size, exact: sha.is_some() && e.sha == sha, at }))
 }

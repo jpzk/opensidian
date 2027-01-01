@@ -167,7 +167,8 @@ const EdMenu = (() => {
     const out = [...ADD];
     if (sel) out.push(
       searchRow(),
-      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT, "extractSelection"));
+      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT, "extractSelection"),
+      R(I18N.m("Add comment"), go(() => CMT.addSelection()), "selection", undefined, "addComment"));   // #781: a comment on this passage, kept beside the note (Format > Comment writes %% markup into it)
     out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format", icon: "format" }, PAR, INS, "---", ...CLIP);
     return out;
   }
