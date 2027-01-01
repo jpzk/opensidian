@@ -341,19 +341,23 @@ const PAGE_CHECKS: &str = r#"(function () {
     const line = i => ({ i, isConnected: true, get parentNode() { return cm.contentDOM; }, classList: { contains: c => !!o.gap && c === "cm-gap" }, contains: () => true,
       getBoundingClientRect: () => ({ left: 0, top: 50 + sum(i) - sc.scrollTop, bottom: 50 + sum(i + 1) - sc.scrollTop, height: hs[i] }) });
     // one letter per 20 px; letters of the top line below `spacer` px of it
-    let spacer = 0; const text = { nodeType: 3, length: 9999 };
-    document.caretRangeFromPoint = (x, y) => ({ startContainer: text, startOffset: Math.floor((y - 50 + sc.scrollTop - sum(o.tall) - spacer) / 20) });
-    document.createRange = () => ({ setStart(n, p) { this.p = p; }, setEnd() {}, getClientRects() { return [{ top: 50 + sum(o.tall) + spacer + this.p * 20 - sc.scrollTop }]; } });
+    // `hole` = [first letter after it, px]: an empty part inside that line, as CM6 leaves it in a very long one
+    let spacer = 0; const text = { nodeType: 3, length: 9999 }, hole = (o.hole || [1e9, 0]).slice(), at = p => p * 20 + (p >= hole[0] ? hole[1] : 0);
+    document.caretRangeFromPoint = (x, y) => ({ startContainer: text, startOffset: (q => q < hole[0] * 20 ? Math.floor(q / 20) : Math.max(hole[0], Math.floor((q - hole[1]) / 20)))(y - 50 + sc.scrollTop - sum(o.tall) - spacer) });
+    document.createRange = () => ({ setStart(n, p) { this.p = p; }, setEnd() {}, getClientRects() { return [{ top: 50 + sum(o.tall) + spacer + at(this.p) - sc.scrollTop }]; } });
     const vs = { scrollParent: sc, scaleY: 1, scrollTarget: o.target || null, scrollAnchorHeight: o.edit ? 2900 : -1, scrollOffset: o.edit ? 3000 : 0, getScrollOffset: () => sc.scrollTop,
       viewport: o.vp || { from: 0, to: 1e9 }, scrollAnchorAt: () => ({ from: 7, top: 0 }), lineBlockAt: () => ({ top: 0 }) };
-    let n = 0;
+    let n = 0, quiet = false, seen = null;
+    globalThis.ResizeObserver = class { constructor(f) { seen = f; } observe() {} };
     class DV { update() {} }
-    class V { measure() { if (n++) return; hs[0] += o.grow || 0; spacer += o.spacer || 0; if (o.redraw) cm.contentDOM.children = hs.map((h, i) => line(i)); sc.scrollTop += o.wrong || 0; }
+    class V { measure() { if (quiet || n++) return; hs[0] += o.grow || 0; spacer += o.spacer || 0; hole[1] += o.wider || 0; if (o.redraw) cm.contentDOM.children = hs.map((h, i) => line(i)); sc.scrollTop += o.wrong || 0; }
       posAtDOM(node, p) { return node === text ? p : 100000 + node.i; } domAtPos(p) { if (p > vs.viewport.to) return { node: cm.contentDOM, offset: hs.length - 1 }; return p >= 100000 ? { node: cm.contentDOM, offset: p - 100000 } : { node: text, offset: p }; } }
     const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.viewState = vs; cm.measureRequests = o.req ? [{ key: o.req }] : [];
     cm.contentDOM = { children: hs.map((h, i) => line(i)), get childNodes() { return this.children; } };
     Ed.scrollKeep(cm); sc.scrollTop = o.at === undefined ? 3000 : o.at;
     if (o.redraw) for (const k of cm.contentDOM.children) Object.defineProperty(k, "isConnected", { get: () => n === 0 });
+    // `late`: line 0 grows after a measure that saw it small; the frame is shown with or without a scroll and a measure after it
+    if (o.late) { quiet = true; cm.measure(); quiet = false; hs[0] += o.late; if (o.cut) cm.contentDOM.children.forEach(k => Object.defineProperty(k, "isConnected", { value: false })); if (o.wheel) sc.scrollTop += o.wheel; else { seen(); return sc.scrollTop + "/" + n; } }
     cm.measure();
     return sc.scrollTop + "/" + n;
   };
@@ -366,6 +370,12 @@ const PAGE_CHECKS: &str = r#"(function () {
   // CM6 answers a place outside the drawn lines with the last line of the note: the view jumped there
   eq("the line on top is no longer drawn", run({ grow: 115, wrong: 115, redraw: true, vp: { from: 0, to: 100010 } }), "3115/1");
   eq("in a very long line: the letter on top", run({ hs: [1000, 9000, 1000, 1000], tall: 1, spacer: 140 }), "3140/2");
+  eq("in a very long line: nothing but an empty part on the screen", run({ hs: [1000, 9000, 1000, 1000], tall: 1, hole: [75, 2500], wider: 1000 }), "3000/1");
+  eq("in a very long line: text below an empty part", run({ hs: [1000, 9000, 1000, 1000], tall: 1, hole: [75, 1000], wider: 600 }), "3600/2");
+  // a callout above the view gets its text after the measure: put right before the paint, not a frame later
+  eq("grew after the measure", run({ late: 196 }), "3196/0");
+  eq("grew after the measure, the wheel turned too", run({ late: 196, wheel: 50 }), "3246/2");
+  eq("grew after the measure, other lines drawn", run({ late: 196, cut: true }), "3000/0");
   eq("after an edit CM6's anchor counts", run({ grow: 115, wrong: 20, edit: true }), "3020/1");
   eq("a jump to a target", run({ wrong: 500, target: {} }), "3500/1");
   eq("a find reveal scrolls in the measure", run({ wrong: 500, req: "osFindReveal" }), "3500/1");

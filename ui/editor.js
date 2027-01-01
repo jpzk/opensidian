@@ -4129,28 +4129,48 @@ Ed.scrollKeep = function (cm) {
       const q = r.getClientRects()[0]; return q ? q.top : null;
     } catch (_) { return null; }
   };
+  /* What is drawn in the editor later (a callout's text, a picture, a diagram) makes the text under it move AFTER the last
+     measure, and CM6 hears of it a frame later: one frame was painted 196 px off. So the place of each drawn line in the note is
+     kept, and the line that should be on top tells how far it was pushed. */
+  let rec = [], recW = 0;
+  const note = () => {
+    rec = []; recW = sc.clientWidth; if (!sc.clientHeight || !cm.contentDOM || !cm.contentDOM.children) return;
+    const o = sc.scrollTop - sc.getBoundingClientRect().top;
+    for (const k of cm.contentDOM.children) { const r = k.getBoundingClientRect(); if (r.height) rec.push([k, r.top + o, r.height]); }
+  };
+  const pushed = () => {                   // -> [line that should be on top, px it was pushed down since]; null = not known
+    if (!rec.length || sc.clientWidth !== recW) return null;
+    const st = sc.scrollTop, k = rec.find(k => k[1] + k[2] > st + 1);
+    if (!k || k[1] > st + 1 || !k[0].isConnected || k[0].classList.contains("cm-gap")) return null;
+    const r = k[0].getBoundingClientRect(); return r.height ? [k[0], r.top - sc.getBoundingClientRect().top + st - k[1]] : null;
+  };
   const topNow = () => {                   // -> how far (px) the text on top has moved since; null = the page cannot tell
     const vs = cm.viewState, c = cm.contentDOM;
     if (!vs || !c || !c.children || sc.scrollTop < 1 || vs.scrollTarget || vs.scrollParent !== sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return null;
     // an edit: CM6 has noted the anchor of the text BEFORE it, the page shows the text after it. A find reveal scrolls inside the measure
     if (!(vs.scrollAnchorHeight < 0 || Math.abs(vs.getScrollOffset() - vs.scrollOffset) > 1)) return null;
     if ((cm.measureRequests || []).some(r => r.key === "osFindReveal")) return null;
-    const b = sc.getBoundingClientRect(), y = b.top + 1; let el = null, r = null;
-    for (const k of c.children) { r = k.getBoundingClientRect(); if (r.height && r.bottom > y) { el = k; break; } }
+    const b = sc.getBoundingClientRect(), y = b.top + 1, p = pushed(), late = p ? p[1] : 0; let el = p && p[0], r = el && el.getBoundingClientRect();
+    if (!el) for (const k of c.children) { r = k.getBoundingClientRect(); if (r.height && r.bottom > y) { el = k; break; } }
     if (!el || el.classList.contains("cm-gap")) return null;
     let pos = -1, y0 = null, p0 = -1;
     try { p0 = cm.posAtDOM(el, 0); } catch (_) { return null; }
-    if (r.height > b.height && r.top < b.top && document.caretRangeFromPoint) {
-      const q = document.caretRangeFromPoint(r.left + 8, y + 12);
-      if (q && el.contains(q.startContainer)) try { pos = cm.posAtDOM(q.startContainer, q.startOffset); y0 = lineY(pos); } catch (_) {}
+    /* a line higher than the view: the first letter that is really seen. CM6 leaves parts of such a line empty; the letter found in an
+       empty part stands at its edge, screens away, and moves when the empty part gets another size: 2200 px back under a held thumb */
+    if (r.height > b.height && r.top < b.top && document.caretRangeFromPoint) for (let d = 12; d < b.height; d += b.height / 4) {
+      const q = document.caretRangeFromPoint(r.left + 8, b.top + d);
+      if (!q || !el.contains(q.startContainer)) break;
+      try { pos = cm.posAtDOM(q.startContainer, q.startOffset); y0 = lineY(pos); } catch (_) { y0 = null; }
+      if (y0 !== null && Math.abs(y0 - b.top - d) < 80) break;
+      y0 = null;
     }
     return () => {
-      if (y0 !== null) { const q = lineY(pos); if (q !== null) return q - y0; }
+      if (y0 !== null) { const q = lineY(pos); if (q !== null) return q - y0 + late; }
       let e = el;
       // no longer drawn (the view moved on in the same measure): domAtPos answers with the LAST line of the note, 42000 px away. Ask the height map
       if (!e.isConnected) { const w = cm.viewState.viewport; if (!w || p0 < w.from || p0 > w.to) return null;
         try { const d = cm.domAtPos(p0, 1); e = d.node === c ? c.childNodes[d.offset] : d.node; while (e && e.parentNode !== c) e = e.parentNode; } catch (_) { e = null; } }
-      const q = e && e.getBoundingClientRect(); return q && q.height ? q.top - r.top : null;
+      const q = e && e.getBoundingClientRect(); return q && q.height ? q.top - r.top + late : null;
     };
   };
   const keepAnchor = run => {
@@ -4174,8 +4194,14 @@ Ed.scrollKeep = function (cm) {
     }
   };
   cm._osKeep = hook;   // also called by fReveal: a docView that setState just made is not wrapped until the next measure
-  cm.measure = function () { hook(); inM++; try { keepAnchor(i => i ? ms.call(this, false) : ms.apply(this, arguments)); } finally { inM--; } };
+  cm.measure = function () { hook(); inM++; try { keepAnchor(i => i ? ms.call(this, false) : ms.apply(this, arguments)); } finally { if (!--inM) note(); } };
   hook();
+  // after the layout, before the paint. Only scrollTop is written, no measure: a new layout in here would be a "ResizeObserver loop" error
+  if (typeof ResizeObserver === "function" && cm.contentDOM) new ResizeObserver(() => {
+    if (inM || !sc.clientHeight || sc.scrollTop < 1 || !cm.viewState || cm.viewState.scrollTarget) return;
+    const p = pushed(); if (!p || Math.abs(p[1]) <= 1) return;
+    sc.scrollTop += p[1]; note();
+  }).observe(cm.contentDOM);
 };
 /* the editor scroller OWNS its plain vertical wheel. CM6 virtualises: lines it has
    not drawn carry ESTIMATED (or, after the .lp.src restyle, stale) heights, and when
