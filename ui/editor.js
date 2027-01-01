@@ -4240,7 +4240,13 @@ Ed.scrollKeep = function (cm) {
       const vs = cm.viewState; anc = null;
       if (vs && !vs._osKeep && typeof vs.scrollAnchorAt === "function") {
         const f = vs.scrollAnchorAt; vs._osKeep = 1;
-        vs.scrollAnchorAt = function () { const b = f.apply(this, arguments); if (inM) anc = { from: b.from, top: b.top }; return b; };
+        /* A line not drawn yet: CM6 finds it from a height and answers with a GUESS for its top, the height asked for less half the line
+           (HeightMapGap.blockAt). After the measure lineBlockAt(from) tells the real one, and the difference was taken for a move of the text:
+           a paragraph of 8800 px came in 3000 px too far up under a held thumb, and the next px of the thumb took the view 2100 px back */
+        vs.scrollAnchorAt = function () {
+          let b = f.apply(this, arguments); const q = this.lineBlockAt(b.from); if (Math.abs(q.top - b.top) > 1) b = { from: b.from, top: q.top };
+          if (inM) anc = { from: b.from, top: b.top }; return b;
+        };
       }
       run(i);
       /* CM6's loop gives up after five rounds when the drawn range changes in each of them (a theme that styles every n-th line), and a place it

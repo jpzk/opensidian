@@ -200,11 +200,11 @@ const ANCHOR_CHECKS: &str = r#"(function () {
     let grown = 0;                                          // px found above the anchor so far
     const vs = { scrollParent: sc, scaleY: 1, scrollTarget: o.target || null,
       scrollAnchorHeight: o.edit ? 5 : -1, getScrollOffset: () => 0, scrollOffset: 0,
-      scrollAnchorAt(y) { return { from: 7, top: 2900 + grown }; }, lineBlockAt(p) { eq("asked for the anchor", p, 7); return { top: 2900 + grown }; } };
+      scrollAnchorAt(y) { return { from: 7, top: 2900 + grown + (o.guess || 0) }; }, lineBlockAt(p) { eq("asked for the anchor", p, 7); return { top: 2900 + grown }; } };
     class V { measure() {
-      n++; if (!o.stored) this.viewState.scrollAnchorAt(sc.scrollTop);
+      n++; const a = o.stored ? null : this.viewState.scrollAnchorAt(sc.scrollTop);
       const k = n === 1 ? o.grow : 0; grown += k; sc.h += k;
-      if (o.own && k) { sc.scrollTop += k; this.viewState.scrollAnchorAt(sc.scrollTop); }
+      if (o.own && k) { sc.scrollTop += this.viewState.lineBlockAt(7).top - a.top; this.viewState.scrollAnchorAt(sc.scrollTop); }
       return n; } }
     let n = 0;
     const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.viewState = vs;
@@ -216,6 +216,10 @@ const ANCHOR_CHECKS: &str = r#"(function () {
   eq("lines above got shorter", run({ grow: -108 }), "2892/2");
   eq("nothing new", run({ grow: 0 }), "3000/1");
   eq("CM6 corrected it itself", run({ grow: 6057, own: true }), "9057/1");
+  // the line on top is not drawn yet: CM6 answers with a guessed place for it (half its height above the view) and the height map with the real one
+  eq("a line not drawn yet, nothing above it changed", run({ grow: 0, guess: 2950 }), "3000/1");
+  eq("a line not drawn yet, a table above grew", run({ grow: 6057, guess: -2950 }), "9057/2");
+  eq("a line not drawn yet, CM6 corrects by itself", run({ grow: 6057, own: true, guess: 2950 }), "9057/1");
   eq("a jump to a target is under way", run({ grow: 6057, target: {} }), "3000/1");
   eq("CM6's own stored anchor is its business", run({ grow: 50, stored: true }), "3000/1");
   eq("at the very end", run({ grow: -108, at: 99999 }), "19200/1");
