@@ -172,10 +172,10 @@ fn follow_treats_a_crlf_note_as_clean_and_never_saves_it_back_as_lf() {
     assert_eq!(out, r##"{"a":"# C\n\nline\n","b":"# C\n\nline\n","saves":0,"abase":"# C\n\nline\n","bstale":false,"saveT":null,"st":1,"clean":true}"##);
 }
 
-/// #672: a fresh state is drawn from its top. A note that another process writes while the user has scrolled down keeps the
+/// #672: a fresh state is drawn from its top. A note that gets one (a save that first merges what is new on disk) keeps the
 /// line that is on top, also when text was put in above it; a note at its top stays at the top.
 #[test]
-fn an_external_write_keeps_the_scroll_position() {
+fn a_fresh_state_keeps_the_scroll_position() {
     let c = ctx();
     let out = js(&c, r##"(function(){
         globalThis.Ed = {};
@@ -186,13 +186,47 @@ fn an_external_write_keeps_the_scroll_position() {
             const cm = { st: top * 20 - (top ? 5 : 0), measured: 0, state: { doc: mkDoc(old), selection: { map: () => "sel" }, changes: () => 0 },
                 setState(s) { cm.state = s; cm.st = 0; }, measure() { cm.measured++; },
                 dispatch(tr) { cm.st = cm.state.doc.toString().slice(0, tr.effects.pos).split("\n").length * 20 - 20 - tr.effects.ym; } };
-            Ed.scOff = () => 0; Ed.hfRestore = () => {}; Ed.snapFx = (_, pos, ym) => ({ pos, ym });
+            Ed.scOff = () => 0; Ed.snapFx = (_, pos, ym) => ({ pos, ym });
             Ed.snapOf = () => cm.st <= 0 ? { l: 0, c: 0, top: true } : { l: top, c: top * 20 - cm.st };
-            const r = EdSync.fresh({ cm, _ext: [] }, now);
-            return [r, cm.st, cm.measured].join("/");
+            const d = EdSync.diff(old, now); EdSync.keepPlace(cm, d, () => cm.setState(CMs.EditorState.create({ doc: now })));
+            return [cm.st, cm.measured].join("/");
         };
         const t = "a\nb\nc\nd\ne\nf";
-        return [run(t, t + "\nappended", 4), run(t, "new\nnew\n" + t, 4), run(t, "b\nc\nd\ne\nf", 4), run(t, t + "\nappended", 0), run(t, t, 4)].join(" ");
+        return [run(t, t + "\nappended", 4), run(t, "new\nnew\n" + t, 4), run(t, "b\nc\nd\ne\nf", 4), run(t, t + "\nappended", 0)].join(" ");
     })()"##);
-    assert_eq!(out, "true/75/1 true/115/1 true/55/1 true/0/0 false/75/0");
+    assert_eq!(out, "75/1 115/1 55/1 0/0");
+}
+
+/// #672: a note that another process writes changes in the editor it is open in; it does not get a new state. A new state
+/// forgets every measured height, and a scroll bar thumb held down at that moment went dead or stood for another place.
+/// What R17.8 wants of the new state holds: the undo history is empty, for the write and for what was typed before it.
+/// Real CM6 states, no page.
+#[test]
+fn an_external_write_is_a_change_with_an_empty_history() {
+    let c = ctx();
+    let cm6 = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/vendor/codemirror/cm6.js");
+    js(&c, "var window = globalThis; 0");
+    js(&c, &format!("{};0", std::fs::read_to_string(cm6).unwrap()));
+    let out = js(&c, r##"(function(){
+        const S = window.__osModules["@codemirror/state"], C = window.__osModules["@codemirror/commands"];
+        CMs = S; CMc = C; let folds = [], put = [], fresh = 0;
+        globalThis.Ed = { HIST: new S.Compartment(), histExt: () => C.history(), snapOf: () => ({ l: 0, c: 0, top: true }),
+            hfLines: () => folds, hfIO: { put: (n, f) => put.push(n + ":" + f) }, hfRestore: () => put.push("again") };
+        const run = (now, f) => {
+            const v = { name: "A.md", _ext: [Ed.HIST.of(Ed.histExt())], _Ld: 1 }, log = [];
+            const cm = v.cm = { state: S.EditorState.create({ doc: "a\nb\nc", extensions: v._ext }), setState(s) { cm.state = s; fresh++; }, measure() {},
+                dispatch(t) { const tr = t.state ? t : cm.state.update(t); cm.state = tr.state; if (tr.docChanged) { log.push(tr.annotation(S.Transaction.userEvent)); if (f) folds = f; } } };
+            cm.dispatch({ changes: { from: 5, insert: "typed" }, selection: { anchor: 10 }, userEvent: "input.type" });
+            C.undo(cm); C.redo(cm); cm.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" }); C.undo(cm);
+            const was = [C.undoDepth(cm.state), C.redoDepth(cm.state)]; log.length = 0;
+            const r = EdSync.fresh(v, now), a = [C.undoDepth(cm.state), C.redoDepth(cm.state)], at = cm.state.selection.main.head;
+            C.undo(cm); const kept = cm.state.doc.toString() === now.replace(/\r\n/g, "\n");
+            cm.dispatch({ changes: { from: 0, insert: "y" }, userEvent: "input.type" }); const d1 = C.undoDepth(cm.state); C.undo(cm);
+            return JSON.stringify([r, was, a, at, kept, d1, cm.state.doc.toString() === now.replace(/\r\n/g, "\n"), v._Ld, log[0]]);
+        };
+        const out = [run("new\r\na\nb\nctyped"), run("a\nb\nctyped")];
+        folds = [2]; run("q\nz", []); folds = [2]; run("q\nz", [1]);   // every fold lost = the same lines again; one left = nothing
+        return out.join(" ") + " fresh=" + fresh + " " + put.join(",");
+    })()"##);
+    assert_eq!(out, r##"[true,[1,1],[0,0],14,true,1,true,null,"os.sync"] [false,[1,1],[1,1],10,false,1,false,1,"undo"] fresh=0 A.md:2,again"##);
 }

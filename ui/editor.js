@@ -3043,6 +3043,8 @@ Object.assign(Ed, {
      built (mount, setText) and pushed to open views by PX.reconfigure */
   PX: CMs && CMs.Compartment ? new CMs.Compartment() : null,
   pxExt() { return []; },
+  HIST: CMs && CMs.Compartment ? new CMs.Compartment() : null,   // the undo history: taken out and put in again = empty (EdSync.fresh)
+  histExt: () => CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
   /* goal tpl-parity (PARITY 6.3): the Templater core plugin's <% %> highlighting (ui/templates.js TPL.hlExt) in its own
      compartment per view; TPL calls Ed.tplHlSync when the plugin or its "Syntax highlighting" settings change */
   TPLC: CMs && CMs.Compartment ? new CMs.Compartment() : null,
@@ -3435,7 +3437,7 @@ Object.assign(Ed, {
     const G = () => Ed.G(v);
     Ed.lazyValue(v);
     v._ext = [
-      CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
+      Ed.HIST.of(Ed.histExt()),
       // R17.8: only an uninterrupted TYPING burst coalesces; every other edit
       // kind (CM6's own paste/drop/cut included) is its own undo step
       // ED-3: a plugin's Editor-API edit opens its own step, and its follow-up edit within
@@ -3514,7 +3516,7 @@ Object.assign(Ed, {
       Ed.bidiExt(),   // app-i18n phase B: the text direction follows the note, not the UI language
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
-    v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
+    v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText)
     v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
     v._vimI = v._ext.length; v._ext.push(Ed.vimMountExt());   // #657 Vim key bindings: compartment (Prec.highest inside), Ed.setVim swaps it live
     if (Ed.TPLC) { v._tplI = v._ext.length; v._ext.push(Ed.TPLC.of(Ed.tplHlExt())); }   // goal tpl-parity: <% %> highlighting (ui/templates.js), swapped live by Ed.tplHlSync

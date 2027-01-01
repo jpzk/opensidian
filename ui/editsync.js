@@ -65,18 +65,18 @@ const EdSync = {
   fresh(v, text) {
     const cm = v && v.cm;
     if (!cm) return false;
-    const t = EdSync.lf(text), d = EdSync.diff(cm.state.doc.toString(), t);
+    const d = EdSync.diff(cm.state.doc.toString(), EdSync.lf(text));
     if (!d) return false;
-    const sel = cm.state.selection.map(cm.state.changes(d));
-    if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // the fresh state carries the CURRENT plugin extensions (Ed.setText)
-    if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
-    if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
-    if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();       // #657: and the CURRENT Vim key bindings setting
-    EdSync.keepPlace(cm, d, () => {
-      cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
-      v._fresh = null; v._Ld = null; v._snap = null;
-      Ed.hfRestore(v);                     // fold-heading: a fresh state has no folds; the note's record re-applies (R7)
-    });
+    /* #672: as a change of the text, not a new state (setState). A new state is drawn from its top with every measured height forgotten: the scroller fell
+       to 0, and giving the place back afterwards could not save a scroll bar thumb held down at that moment. It went dead when the note had no height for
+       an instant, or stood for another place because the note was 11% shorter. A change keeps the heights and the line on top */
+    const folds = Ed.hfLines(cm.state);
+    cm.dispatch(cm.state.update({ changes: d,
+      annotations: [CMs.Transaction.addToHistory.of(false), CMs.Transaction.userEvent.of("os.sync")] }));
+    cm.dispatch({ effects: Ed.HIST.reconfigure([]) });              // history out and in again = an empty one
+    cm.dispatch({ effects: Ed.HIST.reconfigure(Ed.histExt()) });
+    v._fresh = null; v._Ld = null; v._snap = null;
+    if (folds.length && !Ed.hfLines(cm.state).length) { Ed.hfIO.put(v.name, folds); Ed.hfRestore(v); }   // fold-heading: every line written anew takes the folds along; the same lines again (R7)
     return true;
   },
   /* #672: CM6 draws a fresh state from its top and the scroller falls to 0, so a note that another process wrote while
