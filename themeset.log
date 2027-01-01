@@ -1,0 +1,123 @@
+product 492b81aced90180597281f90d9aae4857cb76a44, harness 5122b10b960492bffb4c31ca2a067a5f3b2cdc93, 2027-01-01 21:06 UTC
+PHASE themeset rc=0
+PHASE themefs rc=0
+T1-RC=0
+[smoke] holding :36 lock (pid 13325)
+[smoke] building...
+[smoke] SKIP_BUILD=1: reused /var/tmp/m101th-pr/tview/debug/opensidian (1798837567), no cargo run
+[smoke] display :36 supervised (1280 800), no own X server
+[smoke] fresh vault on the bundled AnuPpuccin: no strip notice (stripping is quiet for a pinned built-in)
+[smoke] Appearance [svt:] control at (936,301) showing [AnuPpuccin]
+[smoke] criterion 3 (leg 1) + R6 silent normal: boot seeded exactly AnuPpuccin|Azulejo|Breathe|Colors|De Stijl|Inference|Kundalini|Lily Pond|Material Gruvbox|Minimal|Pragmatic Curve|Pragmatic Edge|Sage|Seigaiha|Solarized|Swell|Tide & Clay|Zen|Zenburn|eInk as real theme dirs (bytes identical to the shipped assets), the picker LISTS them all (AnuPpuccin ticked, no (Default) row), the census published [bseed:w20k0f0], and neither the scan nor the settings walk created anything — snippets/ is still absent
+[smoke] criterion 3 (legs 2+3): the second boot on this vault restored ONLY the deleted Solarized (bytes = the shipped asset) and left AnuPpuccin, Material Gruvbox and Minimal untouched to the nanosecond, exactly as the app itself reported in [bseed:w1k19f0]
+[smoke] Appearance [svt:] control at (936,301) showing [Good]
+[smoke] R6 loud: all five case-3 shapes say their own message (banner carried the last, the picker carries all five inert-with-reason), the valid theme and the seeded built-ins are listed, non-candidates are silently absent, and snippets/ was not created
+[smoke] the loader said: [theme Minimal: stripped 24 mask declaration(s) — mask can blank the window (docs]  (textual mask-shaped declarations in the committed theme.css: 24)
+[smoke] R4X.4 on a real theme: Minimal loaded with 24 of its 24 mask-shaped declarations stripped, loudly, in DESIGN §6's exact words
+[smoke] Minimal painting: [vpx:rgb(38,38,38)/rgb(33,33,33)/rgb(33,33,33)/rgb(38,38,38)/rgb(38,38,38)]
+[smoke] Appearance [svt:] control at (936,301) showing [Minimal]
+[smoke] oracle predicts [AnuPpuccin Azulejo Breathe Colors De Stijl Inference Kundalini Lily Pond Material Gruvbox Minimal Pragmatic Curve Pragmatic Edge Sage Seigaiha Solarized Swell Tide & Clay Zen Zenburn eInk]; the app's picker offers [AnuPpuccin Azulejo Breathe Colors De Stijl Inference Kundalini Lily Pond Material Gruvbox Minimal Pragmatic Curve Pragmatic Edge Sage Seigaiha Solarized Swell Tide & Clay Zen Zenburn eInk] (full menu: [AnuPpuccin|Azulejo|Breathe|Colors|De Stijl|Inference|Kundalini|Lily Pond|Material Gruvbox|✓ Minimal|Pragmatic Curve|Pragmatic Edge|Sage|Seigaiha|Solarized|Swell|Tide & Clay|Zen|Zenburn|eInk])
+[smoke] default theme (AnuPpuccin, vbridge 7) painting: [vpx:rgb(30,30,46)/rgb(24,24,37)/rgb(24,24,37)/rgb(17,17,27)/rgb(38,38,38)]
+[smoke] criterion 1: Minimal's COMPUTED chrome beats the built-in default at all three bridged points (body rgb(38,38,38) vs rgb(30,30,46), #side rgb(33,33,33) vs rgb(24,24,37), #wframe rgb(33,33,33) vs rgb(24,24,37)) AND at the INVERTED point no bridge row aliases (#bar button rgb(38,38,38) vs rgb(17,17,27), carried by --bg-surface: var(--background-secondary-alt) on body) — while layer 3 stays ours alone (#mbox rgb(38,38,38) with the theme on and off)
+[smoke] Appearance [svt:] control at (936,301) showing [AnuPpuccin]
+[smoke] the picker round trip (Minimal -> AnuPpuccin -> Minimal) restores the computed chrome exactly, without a restart
+[smoke] Appearance [ssn:] control at (936,457) showing [0 enabled]
+[smoke] criterion 3: the snippet toggled live from the [ssn:] control's own measured rect — [snips:] followed, the control's label followed, #side computes the snippet's colour, and enabledCssSnippets carries it: {  "cssTheme": "Minimal",  "enabledCssSnippets": [    "tfsnip"  ]}
+[smoke] Appearance [ssn:] control at (936,457) showing [1 enabled]
+[smoke] before the edit: appearance.json is 55 B, md5 0be06ccf25449c3e54252163d2810a7f, [creload:0]
+[smoke] HOT RELOAD: 304 ms from write() to the COMPUTED body background moving, in 5 polls.
+[smoke]   stock's measured bar (recon T4): 140-340 ms. Our poller ticks at 100 ms
+[smoke]   (themefs::RELOAD_TICK_MS) and each poll above costs one xdotool title read,
+[smoke]   so this number is detection + repaint + the instrument, never less than the truth.
+[smoke] criterion 4: an edit to the APPLIED theme.css repainted in 304 ms (stock: 140-340 ms), the bridge survived it, and appearance.json is byte-identical across the edit (55 B, md5 0be06ccf25449c3e54252163d2810a7f)
+[smoke] Minimal -> AnuPpuccin (one axis): [vpx:rgb(3,5,7)/rgb(33,33,33)/rgb(33,33,33)/rgb(38,38,38)/rgb(38,38,38)] -> [vpx:rgb(30,30,46)/rgb(24,24,37)/rgb(24,24,37)/rgb(17,17,27)/rgb(3,5,7)]
+[smoke] themefs criterion 7, MIGRATED to one axis: choosing the built-in AnuPpuccin while Minimal painted replaced it at every theme-reachable point (body rgb(3,5,7) -> rgb(30,30,46), #side rgb(33,33,33) -> rgb(24,24,37), #wframe rgb(33,33,33) -> rgb(24,24,37), #bar button rgb(38,38,38) -> rgb(17,17,27)) — there is ONE theme axis and the last choice wins
+[smoke] PASS themefs: the built-ins are SEEDED and listed, snippets/ is silent and uncreated, a second boot restores only what was deleted and rewrites nothing; the five case-3 shapes each say their own message on both loud surfaces; and on the vault stock itself wrote, Minimal 9.0.2 loads with 24 mask declarations stripped loudly, beats the built-in default at every bridged computed point AND at the inverted one while layer 3 stays ours alone, is listed exactly as the oracle predicts, toggles a snippet live from its own control, hot-reloads in 304 ms without touching appearance.json's 55 bytes, and is REPLACED at every theme-reachable point when another theme is chosen — one axis, last choice wins
+[smoke] PASS (fast themefs)
+[smoke] holding :36 lock (pid 15838)
+[smoke] building...
+[smoke] SKIP_BUILD=1: reused /var/tmp/m101th-pr/tview/debug/opensidian (1798837567), no cargo run
+[smoke] display :36 supervised (1280 800), no own X server
+[smoke] themeset TS-1/2: [bseed:w15k5f0], still [vtheme:Minimal]
+[smoke] Appearance [svt:] control at (936,301) showing [Minimal]
+[smoke] themeset light AnuPpuccin: body computed [239 241 245] painted [239 241 245] sidebar computed [230 233 239] painted [230 233 239]
+[smoke] Appearance [svt:] control at (936,301) showing [AnuPpuccin]
+[smoke] themeset light Azulejo: body computed [251 252 254] painted [251 252 254] sidebar computed [] painted [202 214 233]
+[smoke] Appearance [svt:] control at (936,301) showing [Azulejo]
+[smoke] themeset light Breathe: body computed [244 239 229] painted [244 239 229] sidebar computed [] painted [213 199 195]
+[smoke] Appearance [svt:] control at (936,301) showing [Breathe]
+[smoke] themeset light Colors: body computed [253 249 249] painted [214 173 242] sidebar computed [244 236 237] painted [244 236 237]
+[smoke] Appearance [svt:] control at (936,301) showing [Colors]
+[smoke] themeset light De Stijl: body computed [255 255 255] painted [255 255 255] sidebar computed [255 255 255] painted [255 255 255]
+[smoke] Appearance [svt:] control at (936,301) showing [De Stijl]
+[smoke] themeset light Inference: body computed [232 232 232] painted [232 232 232] sidebar computed [217 217 217] painted [217 217 217]
+[smoke] Appearance [svt:] control at (936,301) showing [Inference]
+[smoke] themeset light Kundalini: body computed [248 245 236] painted [248 245 236] sidebar computed [] painted [233 227 211]
+[smoke] Appearance [svt:] control at (936,301) showing [Kundalini]
+[smoke] themeset light Lily Pond: body computed [247 250 243] painted [247 250 243] sidebar computed [] painted [224 232 217]
+[smoke] Appearance [svt:] control at (936,301) showing [Lily Pond]
+[smoke] themeset light Material Gruvbox: body computed [249 245 215] painted [249 245 215] sidebar computed [235 219 178] painted [235 219 178]
+[smoke] Appearance [svt:] control at (936,301) showing [Material Gruvbox]
+[smoke] themeset light Minimal: body computed [255 255 255] painted [255 255 255] sidebar computed [245 245 245] painted [245 245 245]
+[smoke] Appearance [svt:] control at (936,301) showing [Minimal]
+[smoke] themeset light Pragmatic Curve: body computed [253 253 252] painted [253 253 252] sidebar computed [253 253 252] painted [253 253 252]
+[smoke] Appearance [svt:] control at (936,301) showing [Pragmatic Curve]
+[smoke] themeset light Pragmatic Edge: body computed [253 253 252] painted [253 253 252] sidebar computed [253 253 252] painted [253 253 252]
+[smoke] Appearance [svt:] control at (936,301) showing [Pragmatic Edge]
+[smoke] themeset light Sage: body computed [239 241 229] painted [239 241 229] sidebar computed [] painted [190 208 185]
+[smoke] Appearance [svt:] control at (936,301) showing [Sage]
+[smoke] themeset light Seigaiha: body computed [250 254 254] painted [250 254 254] sidebar computed [] painted [190 232 238]
+[smoke] Appearance [svt:] control at (936,301) showing [Seigaiha]
+[smoke] themeset light Solarized: body computed [253 246 227] painted [253 246 227] sidebar computed [239 232 214] painted [239 232 214]
+[smoke] Appearance [svt:] control at (936,301) showing [Solarized]
+[smoke] themeset light Swell: body computed [244 248 249] painted [244 248 249] sidebar computed [] painted [214 227 230]
+[smoke] Appearance [svt:] control at (936,301) showing [Swell]
+[smoke] themeset light Tide & Clay: body computed [245 248 247] painted [245 248 247] sidebar computed [] painted [221 228 228]
+[smoke] Appearance [svt:] control at (936,301) showing [Tide & Clay]
+[smoke] themeset light Zen: body computed [247 247 245] painted [247 247 245] sidebar computed [] painted [220 220 217]
+[smoke] Appearance [svt:] control at (936,301) showing [Zen]
+[smoke] themeset light Zenburn: body computed [90 20 120] painted [90 20 120] sidebar computed [60 10 90] painted [60 10 90]
+[smoke] Appearance [svt:] control at (936,301) showing [Zenburn]
+[smoke] themeset light eInk: body computed [255 255 255] painted [255 255 255] sidebar computed [255 255 255] painted [255 255 255]
+[smoke] Appearance [svt:] control at (936,301) showing [eInk]
+[smoke] themeset dark AnuPpuccin: body computed [30 30 46] painted [30 30 46] sidebar computed [24 24 37] painted [24 24 37]
+[smoke] Appearance [svt:] control at (936,301) showing [AnuPpuccin]
+[smoke] themeset dark Azulejo: body computed [26 42 74] painted [26 42 74] sidebar computed [] painted [22 38 69]
+[smoke] Appearance [svt:] control at (936,301) showing [Azulejo]
+[smoke] themeset dark Breathe: body computed [52 44 36] painted [52 44 36] sidebar computed [] painted [43 34 34]
+[smoke] Appearance [svt:] control at (936,301) showing [Breathe]
+[smoke] themeset dark Colors: body computed [36 36 36] painted [214 173 242] sidebar computed [26 26 26] painted [26 26 26]
+[smoke] Appearance [svt:] control at (936,301) showing [Colors]
+[smoke] themeset dark De Stijl: body computed [0 0 0] painted [0 0 0] sidebar computed [0 0 0] painted [0 0 0]
+[smoke] Appearance [svt:] control at (936,301) showing [De Stijl]
+[smoke] themeset dark Inference: body computed [11 11 11] painted [11 11 11] sidebar computed [4 4 4] painted [4 4 4]
+[smoke] Appearance [svt:] control at (936,301) showing [Inference]
+[smoke] themeset dark Kundalini: body computed [44 35 29] painted [44 35 29] sidebar computed [] painted [34 27 21]
+[smoke] Appearance [svt:] control at (936,301) showing [Kundalini]
+[smoke] themeset dark Lily Pond: body computed [35 47 31] painted [35 47 31] sidebar computed [] painted [26 38 22]
+[smoke] Appearance [svt:] control at (936,301) showing [Lily Pond]
+[smoke] themeset dark Material Gruvbox: body computed [40 40 40] painted [40 40 40] sidebar computed [29 32 33] painted [29 32 33]
+[smoke] Appearance [svt:] control at (936,301) showing [Material Gruvbox]
+[smoke] themeset dark Minimal: body computed [38 38 38] painted [38 38 38] sidebar computed [33 33 33] painted [33 33 33]
+[smoke] Appearance [svt:] control at (936,301) showing [Minimal]
+[smoke] themeset dark Pragmatic Curve: body computed [23 23 23] painted [23 23 23] sidebar computed [23 23 23] painted [23 23 23]
+[smoke] Appearance [svt:] control at (936,301) showing [Pragmatic Curve]
+[smoke] themeset dark Pragmatic Edge: body computed [23 23 23] painted [23 23 23] sidebar computed [23 23 23] painted [23 23 23]
+[smoke] Appearance [svt:] control at (936,301) showing [Pragmatic Edge]
+[smoke] themeset dark Sage: body computed [37 49 39] painted [37 49 39] sidebar computed [] painted [25 43 31]
+[smoke] Appearance [svt:] control at (936,301) showing [Sage]
+[smoke] themeset dark Seigaiha: body computed [16 58 66] painted [16 58 66] sidebar computed [] painted [19 56 63]
+[smoke] Appearance [svt:] control at (936,301) showing [Seigaiha]
+[smoke] themeset dark Solarized: body computed [0 43 54] painted [0 43 54] sidebar computed [0 38 48] painted [0 38 48]
+[smoke] Appearance [svt:] control at (936,301) showing [Solarized]
+[smoke] themeset dark Swell: body computed [24 42 46] painted [24 42 46] sidebar computed [] painted [14 30 33]
+[smoke] Appearance [svt:] control at (936,301) showing [Swell]
+[smoke] themeset dark Tide & Clay: body computed [40 53 55] painted [40 53 55] sidebar computed [] painted [33 47 50]
+[smoke] Appearance [svt:] control at (936,301) showing [Tide & Clay]
+[smoke] themeset dark Zen: body computed [47 47 45] painted [47 47 45] sidebar computed [] painted [35 35 34]
+[smoke] Appearance [svt:] control at (936,301) showing [Zen]
+[smoke] themeset dark Zenburn: body computed [90 20 120] painted [90 20 120] sidebar computed [60 10 90] painted [60 10 90]
+[smoke] Appearance [svt:] control at (936,301) showing [Zenburn]
+[smoke] themeset dark eInk: body computed [0 0 0] painted [0 0 0] sidebar computed [0 0 0] painted [0 0 0]
+[smoke] PASS themeset: a vault of an older release gets the missing themes and keeps its own, all 20 are listed and switch in the palette (live preview) and in settings, light and dark, a foreign Zenburn stays and paints, a deleted one comes back alone
+[smoke] PASS (fast themeset)
