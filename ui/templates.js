@@ -426,8 +426,8 @@ var TPL = null;
     for (let i = 0; i < MAX_ROUNDS; i++) {
       let r;
       try { r = await inv("tpl_render", { req: { template: tpl, target, content, selection, active: active || null, tm, answers, mode } }); }
-      catch (e) { terr("error", L_PARSE(), "-", label(tpl) + ": " + I18N.err(e)); return null; }
-      if (!r || typeof r !== "object") { terr("error", L_PARSE(), "-", label(tpl) + ": " + I18N.t("tpl-no-result")); return null; }
+      catch (e) { terr("error", L_PARSE(), "-", label(tpl) + ": " + errStr(e)); return null; }
+      if (!r || typeof r !== "object") { terr("error", L_PARSE(), "-", label(tpl) + ": no result"); return null; }
       if (r.kind === "done") return r;
       if (r.kind === "refused") { refused(tpl, r); return null; }
       if (r.kind === "error") {
@@ -451,7 +451,7 @@ var TPL = null;
       }
       answers.push(a);
     }
-    terr("limit", L_PARSE(), "limit@0", label(tpl) + ": " + I18N.t("tpl-too-many"));
+    terr("limit", L_PARSE(), "limit@0", label(tpl) + ": too many prompts");
     return null;
   }
   async function confirmAndApply(tpl, ops, phase) {   // phase "ask": dialog only; "apply": run the confirmed ops
@@ -553,7 +553,7 @@ var TPL = null;
   async function pickTemplate() {
     const f = folder();
     let r;
-    try { r = await inv("tpl_list", { folder: f }); } catch (e) { r = { templates: [], missing: true, err: I18N.err(e) }; }
+    try { r = await inv("tpl_list", { folder: f }); } catch (e) { r = { templates: [], missing: true, err: errStr(e) }; }
     const list = (r && r.templates) || [];
     if (r && r.missing) terr("nofolder", [tk("tpl-err-nofolder", "Couldn't retrieve template files from templates folder { $folder }", { folder: f }), tk("tpl-err-console", "Check console for more information")], "-", r.err || ("missing folder " + f));
     const pre = f ? f + "/" : "";
@@ -633,7 +633,7 @@ var TPL = null;
     const aj = tget("auto_jump_to_cursor"), m = markers(r, aj);
     const now = await inv("read_note", { name }).catch(() => null);
     if (now !== content) { terr("stale", [tk("tpl-stale", "The note changed while the template ran: nothing was inserted")]); return; }
-    try { await writeNote(name, m.output); } catch (e) { terr("error", L_PARSE(), "-", label(tpl) + ": " + I18N.err(e)); return; }
+    try { await writeNote(name, m.output); } catch (e) { terr("error", L_PARSE(), "-", label(tpl) + ": " + errStr(e)); return; }
     st.last = "triggered"; st.why = "-"; st.n++;
     pendingCursor = aj && m.sel.length ? { name, sel: m.sel, text: m.output, t: Date.now() } : null;
     if (pendingCursor) setTimeout(noteShown, 150);

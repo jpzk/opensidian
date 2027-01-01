@@ -146,7 +146,7 @@
     try {
       for (const key of Object.keys(OPS)) {
         const op = OPS[key];
-        cm.addCommand({ id: "canvas:" + key, name: I18N.t("cmd-canvas-op", { name: I18N.t(op.name) }), checkCallback: chk => {
+        cm.addCommand({ id: "canvas:" + key, i18nName: () => I18N.t("cmd-canvas-op", { name: I18N.t(op.name) }), checkCallback: chk => {
           const c = boardOf(app);
           if (!c || ro(c) || c.selection.size < op.min) return false;
           if (!chk) run(c, key);

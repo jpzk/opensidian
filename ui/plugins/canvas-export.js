@@ -426,7 +426,7 @@
     const cm = app && app.commands;
     if (!cm || typeof cm.addCommand !== "function") return;
     try {
-      cm.addCommand({ id: "canvas:export-image", name: I18N.t("cmd-canvas-export-image"), checkCallback: chk => {
+      cm.addCommand({ id: "canvas:export-image", i18nName: () => I18N.t("cmd-canvas-export-image"), checkCallback: chk => {
         const c = boardOf();
         if (!c) return false;                     // listed whenever a board is the active view
         if (chk) return true;

@@ -438,6 +438,14 @@ impl Scan<'_> {
     }
 }
 
+/// The value of attribute `a` in a tag: after any white space, in either kind of quotes
+fn attr<'a>(tag: &'a str, a: &str) -> Option<&'a str> {
+    tag.match_indices(a).filter(|(p, _)| tag[..*p].ends_with(char::is_whitespace)).find_map(|(p, _)| {
+        let v = tag[p + a.len()..].strip_prefix('=')?;
+        let q = v.chars().next().filter(|q| ['"', '\''].contains(q))?;
+        v[1..].split(q).next()
+    })
+}
 /// Texts and shown attributes of an HTML source (or a piece of one in a JS string) that carry no data-i18n: (offset, text)
 fn html(s: &str) -> Vec<(usize, String)> {
     let mut out = vec![];
@@ -445,7 +453,7 @@ fn html(s: &str) -> Vec<(usize, String)> {
     // a piece that starts inside a tag: `" class="x">Text<b>`
     if let (Some(g), l) = (s.find('>'), s.find('<')) {
         if l.map_or(true, |l| g < l) {
-            marked = s[..g].contains("data-i18n");
+            marked = s[..g].contains("data-i18n=");
             i = g + 1;
         }
     }
@@ -479,9 +487,8 @@ fn html(s: &str) -> Vec<(usize, String)> {
         let tag = &s[l..e];
         marked = tag.contains("data-i18n=");
         for a in ATTRS {
-            let Some(v) = tag.find(&format!(" {a}=\"")).map(|p| &tag[p + a.len() + 3..]) else { continue };
-            let v = &v[..v.find('"').unwrap_or(v.len())];
-            if has_word(v) && !tag.contains(&format!("data-i18n-{a}=")) {
+            let Some(v) = attr(tag, a) else { continue };
+            if has_word(v) && attr(tag, &format!("data-i18n-{a}")).is_none() {
                 out.push((l, v.to_string()));
             }
         }
@@ -564,6 +571,26 @@ fn every_message_id_the_ui_asks_for_exists() {
     assert!(bad.is_empty(), "message ids that are not in locales/en/main.ftl:\n{}", bad.join("\n"));
 }
 
+/// A command registered at run time must hand over its name as a function (i18nName): a plain `name: I18N.t(…)` is
+/// read once and keeps the old language in the palette and in Hotkeys after a live switch.
+#[test]
+fn command_names_follow_a_language_switch() {
+    let (mut files, mut live, mut bad) = (vec![], 0, vec![]);
+    sources("ui", &mut files);
+    for f in files.iter().filter(|f| f.ends_with(".js")) {
+        let k = lex(&std::fs::read_to_string(root().join(f)).unwrap());
+        for w in k.windows(5) {
+            match w {
+                [(T::P(","), _), (T::Id(a), l), (T::P(":"), _), (T::Id(b), _), (T::P("."), _)] if a == "name" && b == "I18N" && k.iter().any(|(t, n)| n == l && *t == T::Id("addCommand".into())) => bad.push(format!("{f}:{l}")),
+                [(T::P(","), _), (T::Id(a), _), (T::P(":"), _), (T::P("("), _), (T::P(")"), _)] if a == "i18nName" => live += 1,
+                _ => {}
+            }
+        }
+    }
+    assert!(bad.is_empty(), "command names read only once: {bad:?}");
+    assert!(live >= 6, "only {live} live command names found");
+}
+
 /// the scanner itself: what it must see, and what it must leave alone
 #[test]
 fn the_scanner_sees_new_text_and_ignores_translated_text() {
@@ -580,6 +607,9 @@ fn the_scanner_sees_new_text_and_ignores_translated_text() {
         (r#"menu({ title: "Do it", run() {} })"#, "Do it"),
         (r#"d.innerHTML = '<b class="x">Bold words</b>';"#, "Bold words"),
         (r#"d.innerHTML = '<input placeholder="Find">';"#, "Find"),
+        (r#"d.innerHTML = "<input placeholder='Find'>";"#, "Find"),
+        ("d.innerHTML = `<input\n\tplaceholder=\"Find\">`;", "Find"),
+        (r#"d.innerHTML = a + ' data-i18n-placeholder="ok-id">Bold words<b>';"#, "Bold words"),
         (r#"const r = /["']/; b.title = "After a regex";"#, "After a regex"),
         (r#"st.textContent = ".a::after { content: \"Play it\" }";"#, "Play it"),
     ] {

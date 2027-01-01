@@ -47,6 +47,7 @@
   const fmt = n => Number(n || 0).toLocaleString(I18N.lang() === "en" ? "en-US" : I18N.lang());
   const page = () => ctx && ctx.page();
   const title = () => { if (ctx) ctx.title(); };
+  const backArrow = () => (I18N.dir() === "rtl" ? "→ " : "← ");   // points to where the page came from
   function btn(label, cls, onclick) {
     const b = el("button", "cpb-btn" + (cls ? " " + cls : ""), label);
     b.type = "button";
@@ -145,7 +146,7 @@
   }
   function renderList(pg) {
     const bar = el("div", "cpb-bar");
-    const back = btn("← " + I18N.t("cpb-back-list"), "cpb-back", () => ctx.back()); back.id = "cpbback";
+    const back = btn(backArrow() + I18N.t("cpb-back-list"), "cpb-back", () => ctx.back()); back.id = "cpbback";
     bar.appendChild(back);
     bar.appendChild(el("div", "cpb-count"));
     // the list and each repo's latest release are cached for a while (GitHub's anonymous rate limit);
@@ -236,7 +237,7 @@
   });
   function renderDetail(pg) {
     const bar = el("div", "cpb-bar");
-    const back = btn("← " + I18N.t("cpb-back-all"), "cpb-back", () => { sel = null; det = null; ok = ""; err = ""; note = ""; gen++; view = rows ? "L" : "W"; if (rows) render(); else loadList(false); });
+    const back = btn(backArrow() + I18N.t("cpb-back-all"), "cpb-back", () => { sel = null; det = null; ok = ""; err = ""; note = ""; gen++; view = rows ? "L" : "W"; if (rows) render(); else loadList(false); });
     back.id = "cpbback";
     bar.appendChild(back);
     pg.appendChild(bar);
@@ -285,7 +286,7 @@
     else if (view === "L") renderList(pg);
     else {
       const bar = el("div", "cpb-bar");
-      const back = btn("← " + I18N.t("cpb-back-list"), "cpb-back", () => ctx.back()); back.id = "cpbback";
+      const back = btn(backArrow() + I18N.t("cpb-back-list"), "cpb-back", () => ctx.back()); back.id = "cpbback";
       bar.appendChild(back); pg.appendChild(bar);
       if (view === "E") {
         pg.appendChild(el("div", "cpb-err", I18N.t("cpb-err-list", { err: listErr })));

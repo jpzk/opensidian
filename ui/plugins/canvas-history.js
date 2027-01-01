@@ -212,11 +212,11 @@
     if (cmdsDone || !app || !app.commands || typeof app.commands.addCommand !== "function") return;
     cmdsDone = true;
     try {
-      app.commands.addCommand({ id: "canvas:duplicate-selection", name: I18N.t("cmd-canvas-duplicate-selection"),
+      app.commands.addCommand({ id: "canvas:duplicate-selection", i18nName: () => I18N.t("cmd-canvas-duplicate-selection"),
         checkCallback: chk => { const c = active; if (!live(c) || !c.selection.size || c.readonly) return false; if (!chk) duplicate(c); return true; } });
-      app.commands.addCommand({ id: "canvas:undo", name: I18N.t("cmd-canvas-undo"),
+      app.commands.addCommand({ id: "canvas:undo", i18nName: () => I18N.t("cmd-canvas-undo"),
         checkCallback: chk => { const c = active, h = live(c) && H(c); if (!h || !h.undo.length || c.readonly) return false; if (!chk) undo(c); return true; } });
-      app.commands.addCommand({ id: "canvas:redo", name: I18N.t("cmd-canvas-redo"),
+      app.commands.addCommand({ id: "canvas:redo", i18nName: () => I18N.t("cmd-canvas-redo"),
         checkCallback: chk => { const c = active, h = live(c) && H(c); if (!h || !h.redo.length || c.readonly) return false; if (!chk) redo(c); return true; } });
     } catch (e) { cmdsDone = false; console.error("[canvas] history commands:", e); }
   }

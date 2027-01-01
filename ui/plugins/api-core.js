@@ -466,7 +466,8 @@
     function hkChord(h) { try { return typeof fileToChord === "function" ? fileToChord(h) : null; } catch (_) { return null; } }
     function addCmd(owner, cmd) {
       if (typeof CMDS === "undefined" || !cmd || !cmd.id) return cmd;
-      const pid = owner ? owner.manifest.id : "";
+      const pid = owner ? owner.manifest.id : "", i18n = !owner && typeof cmd.i18nName === "function";
+      if (i18n) cmd.name = cmd.i18nName();
       const full = owner && !String(cmd.id).startsWith(pid + ":") ? pid + ":" + cmd.id : String(cmd.id);
       const name = owner && !String(cmd.name).startsWith(owner.manifest.name + ": ") ? owner.manifest.name + ": " + cmd.name : String(cmd.name);
       cmd.id = full; cmd.name = name;
@@ -479,7 +480,14 @@
       else { when = undefined; run = () => cmd.callback && safe(cmd.callback); }
       removeCmd(full);
       const defs = (cmd.hotkeys || []).map(hkChord).filter(Boolean);
-      CMDS.push({ id: full, name, def: defs, run, when, obs: cmd, plugin: pid });
+      const row = { id: full, name, def: defs, run, when, obs: cmd, plugin: pid };
+      // our own rows: the name is a message, read at each use like cmdRow (main.js), so it follows a live language switch
+      if (i18n) {
+        let set = null;
+        Object.defineProperty(cmd, "name", { enumerable: true, configurable: true, get: () => (set == null ? cmd.i18nName() : set), set(v) { set = String(v); } });
+        Object.defineProperty(row, "name", { enumerable: true, configurable: true, get: () => cmd.name, set(v) { cmd.name = v; } });
+      }
+      CMDS.push(row);
       CMDS.sort((a, b) => a.name.localeCompare(b.name));
       K.hkCmdAdded(full, cmd.hotkeys);   // defaultKeys[full] = the hotkeys as given; the registry chords follow
       if (owner) registry.get(pid) && registry.get(pid).cmds.add(full);

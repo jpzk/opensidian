@@ -328,7 +328,7 @@
     if (cmdsDone || !app || !app.commands || typeof app.commands.addCommand !== "function") return;
     cmdsDone = true;
     try {
-      app.commands.addCommand({ id: "canvas:jump-to-group", name: I18N.t("cmd-canvas-jump-to-group"),
+      app.commands.addCommand({ id: "canvas:jump-to-group", i18nName: () => I18N.t("cmd-canvas-jump-to-group"),
         checkCallback: chk => { const c = board(); if (!c) return false; if (!chk) openJump(c); return true; } });
       // CVR-A-007: stock's palette has no zoom / help rows (Shift+1, Shift+2 and the controls cover them)
     } catch (e) { cmdsDone = false; console.error("[canvas] nav commands:", e); }

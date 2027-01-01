@@ -1563,6 +1563,9 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #ul-always { width: 102px }
 #ul-once   { width: 68px }
 #ul-no     { width: 101px }
+/* lang is set for every language but English: a longer label widens its button, and the row wraps */
+html[lang] :is(#ulbtns, #bmebtns) { flex-wrap: wrap }
+html[lang] :is(#ulbtns, #bmebtns) button, html[lang] #wsmsave, html[lang] .graph-controls .gc-animate-btn { width: auto; min-width: 80px; padding: 0 12px; white-space: nowrap }
 #ulbtns button:focus { background: var(--bg-button-default); box-shadow: 0 0 0 2px var(--border-focus-ring) }
 
 /* R24.7 delete confirmation — deliberately the Update-links card's geometry
