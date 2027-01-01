@@ -93,7 +93,8 @@ const REVEAL_CHECKS: &str = r#"(function () {
     eq(tag + ": reveal done", done, 1); eq(tag + ": no reveal in flight", fRvEnd, null);
     const log = fRv;
     for (const n of [1, 2]) { sc.scrollTop = 3000; cm.measure(); eq(tag + ": position kept, redraw " + n, sc.scrollTop, 3000); }
-    eq(tag + ": reveal's own hook is off", fRv, log);
+    // the guard puts the position back INSIDE the reveal's hook, so a hook left on logs nothing: look at the wrapper itself
+    eq(tag + ": reveal's own hook is off", fRv === log && !/fRv/.test(String(cm.docView.update)), true);
   };
   check("open note", false);
   check("note opened a moment ago", true);
