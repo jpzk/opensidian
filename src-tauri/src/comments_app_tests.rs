@@ -262,6 +262,8 @@ fn comments_commands_keep_the_base_version_until_resolved() {
     let w = commentcmd::as_user(&t.v, |c| c.add("trips/hut", None, sel, "?")).unwrap();
     // the passage is written anew: only the kept version still tells where it was
     write_note_inner(&t.v, "trips/hut", "The trail is closed in winter. Opening is in June and it sleeps twelve.\n", None).unwrap();
+    // and it is in history: the newest version of a note is always kept, here that must not be the old one
+    FILEHIST.with(&t.root, &hist_locate, |h| h.snapshot_now("trips/hut.md", filehist::now_ms()).unwrap().unwrap()).unwrap();
     let much_later = filehist::now_ms() + 400 * 86_400_000;
     let prune_and_look = || {
         FILEHIST.with(&t.root, &hist_locate, |h| {
