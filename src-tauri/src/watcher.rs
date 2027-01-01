@@ -742,12 +742,18 @@ static OTHERS_BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, (Others, bool)
 /// is added to `c`, or the UI would not refresh for it. Once per walk; free when there was none.
 pub fn images_follow(root: &Path, index: &std::sync::Mutex<Index>, c: &mut FileChange) {
     let mut b = OTHERS_BASE.lock().unwrap_or_else(|e| e.into_inner());
-    let Some((files, due)) = b.get_mut(root) else { return };
-    if !std::mem::take(due) {
+    if let Some((files, due)) = b.get_mut(root) {
+        follow_walk(root, files, due, index, c);
+    }
+}
+
+fn follow_walk(root: &Path, files: &Others, due: &mut bool, index: &std::sync::Mutex<Index>, c: &mut FileChange) {
+    if !*due {
         return;
     }
-    // the vault could not be opened: the walk says nothing about it
+    // the vault could not be opened: the walk stays due, the next tick tries again
     let Ok(vfs) = crate::vaultfs::Vault::open(root) else { return };
+    *due = false;
     let on_disk = |p: &str| vfs.p_stat(Path::new(p)).is_ok_and(|s| s.kind == "file");
     let (joined, left) = crate::index::follow_files(index, files.keys(), on_disk);
     if joined.is_empty() && left.is_empty() {
@@ -779,6 +785,29 @@ mod tests {
     }
     fn w(root: &Path, n: &str, s: &str) {
         fs::write(note_file(root, n), s).unwrap();
+    }
+
+    /// #775 (review): a walk that could not be followed, because the vault did not open at
+    /// that moment, is followed by a later tick, also when no new walk comes
+    #[test]
+    fn a_walk_stays_due_while_the_vault_does_not_open() {
+        let a = tmp("staysdue");
+        let away = a.with_extension("away");
+        let _ = fs::remove_dir_all(&away);
+        let index = std::sync::Mutex::new(Index::build(&a));
+        let images = || index.lock().unwrap().images().to_vec();
+        fs::write(a.join("new.png"), b"x").unwrap();
+        let (files, mut due, mut c) = (others(&a), true, FileChange::default());
+        fs::rename(&a, &away).unwrap();
+        follow_walk(&a, &files, &mut due, &index, &mut c);
+        assert!(due, "the walk was dropped");
+        assert!(images().is_empty() && c.added.is_empty());
+        fs::rename(&away, &a).unwrap();
+        follow_walk(&a, &files, &mut due, &index, &mut c);
+        assert!(!due);
+        assert_eq!(c.added, ["new.png"]);
+        assert_eq!(images(), ["new.png"]);
+        let _ = fs::remove_dir_all(&a);
     }
 
     #[test]
