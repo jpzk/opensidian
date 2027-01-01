@@ -79,31 +79,33 @@ fn marker(canon: &Path) -> Option<(u64, String)> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => mint(&path)?,
         Err(_) => return None,
     }
-    read(&path)
+    read(canon)
 }
 
 /// a new marker: O_CREAT|O_EXCL (never follows or replaces anything at the path)
 fn mint(path: &Path) -> Option<()> {
     let mut b = [0u8; NONCE_BYTES];
-    fs::File::open("/dev/urandom").ok()?.read_exact(&mut b).ok()?;
+    crate::vaultfs::os_random(&mut b).ok()?;
     let mut f = fs::OpenOptions::new().write(true).create_new(true).open(path).ok()?;
     f.write_all(format!("{}\n", hex(&b)).as_bytes()).ok()?;
     f.sync_all().ok()
 }
 
-fn read(path: &Path) -> Option<(u64, String)> {
-    let l = fs::symlink_metadata(path).ok()?;
+fn read(canon: &Path) -> Option<(u64, String)> {
+    let l = fs::symlink_metadata(canon.join(MARKER)).ok()?;
     if !l.file_type().is_file() {
         return None;
     }
-    let f = fs::File::open(path).ok()?;
+    // #250: opened from the root fd, O_NOFOLLOW per component
+    let f = crate::vaultfs::Vault::open(canon).ok()?.open_read(Path::new(MARKER)).ok()?;
     let m = f.metadata().ok()?;
     // the file opened is the regular file lstat'ed (not a symlink slipped in between)
     if !m.is_file() || m.ino() != l.ino() || m.dev() != l.dev() {
         return None;
     }
-    let mut s = String::new();
-    f.take(2 * NONCE_BYTES as u64 + 2).read_to_string(&mut s).ok()?;
+    let mut b = Vec::new();
+    f.take(2 * NONCE_BYTES as u64 + 2).read_to_end(&mut b).ok()?;
+    let s = String::from_utf8(b).ok()?;
     let n = s.strip_suffix('\n').unwrap_or(&s);
     (n.len() == 2 * NONCE_BYTES && n.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))).then(|| (m.ino(), n.to_string()))
 }

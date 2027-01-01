@@ -3,7 +3,7 @@
    and the backend had no command for (rubric M4.4 M4.5 M7.5 M7.6).
 
    - `stats`: every real file and folder below the root (dot entries such as .obsidian and
-     .trash skipped, symlinks skipped: DirEntry::file_type does not follow them), each with its
+     .trash skipped, symlinks skipped: vaultfs::walk_tree never follows them), each with its
      modified and created time in ms. The drawer's "N files, M folders" line, the Files sort
      orders and the file sheet's "Created at" read this. A platform with no birth time (Android
      bionic: std has no statx there) reports the modified time as the created time.
@@ -22,34 +22,20 @@ fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
 
 pub fn stats(root: &Path) -> Vec<serde_json::Value> {
     let mut out = Vec::new();
-    walk_at(root, root, &mut out, 0);
-    out
-}
-
-fn walk_at(dir: &Path, base: &Path, out: &mut Vec<serde_json::Value>, depth: usize) {
-    if depth >= vaultfs::MAX_WALK_DEPTH {
-        return;
-    }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        if e.file_name().as_bytes().first() == Some(&b'.') {
-            continue;
+    // #250: listed through vaultfs (each directory opened from the root fd, O_NOFOLLOW)
+    vaultfs::walk_tree(root, vaultfs::MAX_WALK_DEPTH, |e, _| {
+        if e.name.as_bytes().first() == Some(&b'.') {
+            return false;
         }
-        let Ok(t) = e.file_type() else { continue };
-        if !(t.is_dir() || t.is_file()) {
-            continue;
-        }
-        let p = e.path();
-        let Ok(md) = std::fs::symlink_metadata(&p) else { continue };
+        let Some(t) = e.ft.filter(|t| t.is_dir() || t.is_file()) else { return false };
+        // times only, of the entry itself (never a symlink's target): std has the birth time, vaultfs has not
+        let Ok(md) = std::fs::symlink_metadata(&e.path) else { return false };
         let mtime = ms(md.modified()).unwrap_or(0);
         let ctime = ms(md.created()).unwrap_or(mtime);
-        if let Ok(rel) = p.strip_prefix(base) {
-            out.push(serde_json::json!({ "path": rel.display().to_string(), "dir": t.is_dir(), "mtime": mtime, "ctime": ctime }));
-        }
-        if t.is_dir() {
-            walk_at(&p, base, out, depth + 1);
-        }
-    }
+        out.push(serde_json::json!({ "path": e.rel.display().to_string(), "dir": t.is_dir(), "mtime": mtime, "ctime": ctime }));
+        t.is_dir()
+    });
+    out
 }
 
 fn is_folder(vfs: &vaultfs::Vault, rel: &Path) -> Result<(), String> {

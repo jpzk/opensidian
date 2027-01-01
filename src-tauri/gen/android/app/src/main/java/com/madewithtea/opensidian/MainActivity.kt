@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.koto.opensidian
+package com.madewithtea.opensidian
 
 import android.content.Intent
 import android.net.Uri

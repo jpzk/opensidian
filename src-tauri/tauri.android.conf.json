@@ -1,3 +1,5 @@
 {
-  "identifier": "dev.koto.opensidian"
+  "app": {
+    "security": { "csp": "default-src 'self'; script-src 'self' opensidian-plugin: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: opensidian-img:; font-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+  }
 }

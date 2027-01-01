@@ -33,8 +33,7 @@ chk "migrate OLD_ID"         "pub const OLD_ID: &str = \"$OLD\";" src-tauri/src/
 # the old id anywhere else in tracked files = an unfinished rename
 if git rev-parse --git-dir >/dev/null 2>&1; then
   left=$(git grep -n 'dev\.koto' -- . ':!src-tauri/src/migrate.rs' ':!docs/app-id-migration.md' ':!packaging/ci/appid-check.sh' \
-         | grep -v -e "^$M:.*<id>$OLD" -e "^$M:.*$OLD (<= 0.9.8)" -e '^packaging/arch/opensidian/TESTED.md:.*0.9.8-1 record' \
-         -e '^src-tauri/gen/android/' -e '^src-tauri/tauri\.android\.conf\.json:' || true)   # android keeps its own app id (tauri.android.conf.json)
+         | grep -v -e "^$M:.*<id>$OLD" -e "^$M:.*$OLD (<= 0.9.8)" -e '^packaging/arch/opensidian/TESTED.md:.*0.9.8-1 record' || true)
   [ -z "$left" ] && ok "no stray dev.koto" || bad "stray dev.koto:"$'\n'"$left"
 fi
 if command -v desktop-file-validate >/dev/null; then
