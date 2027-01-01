@@ -9567,25 +9567,33 @@ function cmdFold(kind) {             // "all" | "none" | "more" | "less"
 Ed.onFoldHeading = () => { for (const g of groups()) if (g.preview && isReading(g)) pvQuiet(g.preview, () => pvFold(g, g.preview, g.editor.value)); };
 /* #672: preview() writes the whole reading DOM anew when another process (or another pane) changed the note. Embeds, math,
    diagrams and pictures come back later, so for a moment the note is much shorter and the scroller falls back: a reader far
-   down was thrown to the top. So: the block on top, its place in px and its source line are noted before the write, the line
-   is followed through the change, and the block is held there while the late parts grow, for 5 s at most. A scroll by the
-   user in that time wins: from then on the block HE has on top is the one that is held. */
-function pvPlace(g, P, src) {
-  const of = P._pvOf, ch = P.children, bl = g.pvLines;
+   down was thrown to the top. So: the block on top and its place in px are noted before the write, the block is found again
+   in the new DOM and held there while the late parts grow, for 5 s at most. A scroll by the user in that time wins: from
+   then on the block HE has on top is the one that is held. No source lines here: the line map of a note with raw HTML or
+   footnotes can be out of step with the DOM. */
+function pvPlace(g, P, html) {
+  const of = P._pvOf, ch = P.children;
   P._pvHold = 0;                                // a hold that still runs belongs to the DOM that goes away now
-  if (!of || of.name !== curOf(g) || P.scrollTop < 1 || !P.clientHeight || !bl || !ch.length || bl.length !== ch.length) return null;
-  const [i] = ssTopOf(P, ch), old = EdSync.lf(of.src), now = EdSync.lf(src), d = EdSync.diff(old, now);
-  let p = 0, nth = 0; for (let n = bl[i] - 1; n > 0; n--) { const q = old.indexOf("\n", p); if (q < 0) break; p = q + 1; }
-  while (i - nth > 0 && bl[i - nth - 1] === bl[i]) nth++;   // blocks that start on the same source line
-  return { line: now.slice(0, EdSync.mapPos(d, p)).split("\n").length, nth, off: P.getBoundingClientRect().top - ch[i].getBoundingClientRect().top };
+  if (!of || of.name !== curOf(g) || P.scrollTop < 1 || !P.clientHeight || !ch.length) return null;
+  const was = pvBlocks(of.html), now = pvBlocks(html);
+  const i = ssTopOf(P, ch)[0], at = pvSame(was, now, Math.min(i - of.lead, was.length - 1));   // min: a plugin can add blocks of its own
+  return { at, off: P.getBoundingClientRect().top - ch[i].getBoundingClientRect().top };
+}
+// the top-level blocks of rendered html as strings; a template is inert: nothing in it loads or runs
+function pvBlocks(html) {
+  const t = document.createElement("template"); t.innerHTML = html;
+  return Array.from(t.content.children, e => e.tagName + e.textContent);
+}
+// block i of `was` in `now`: counted from the front before the change, from the end after it; -1 (Properties) stays
+function pvSame(was, now, i) {
+  const m = Math.min(was.length, now.length); let a = 0, b = 0;
+  while (a < m && was[a] === now[a]) a++;
+  while (b < m - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+  return i < a ? i : was.length - i <= b ? now.length - (was.length - i) : Math.min(i, Math.max(a, now.length - b - 1));
 }
 function pvLand(g, P, at) {
-  const ch = P.children, bl = g.pvLines;
-  if (!bl || !ch.length || bl.length !== ch.length) return;
-  let i = 0; while (i + 1 < bl.length && bl[i + 1] <= at.line) i++;
-  while (i > 0 && bl[i - 1] === bl[i]) i--;
-  for (let n = at.nth; n > 0 && bl[i + 1] === bl[i]; n--) i++;
-  let el = ch[i], off = at.off, last = 0;
+  const lead = P._pvOf.lead; let el = P.children[Math.max(0, at.at + lead)], off = at.off, last = 0;
+  if (!el) return;
   const seq = P._pvHold = (pvLand.n = (pvLand.n || 0) + 1), t0 = performance.now();
   const Y = () => P.getBoundingClientRect().top, R = e => e.getBoundingClientRect();
   // a block that is still shorter than it was (an embed not filled yet): its last line stays on top until it has grown
@@ -9648,9 +9656,9 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   if (hide) P.style.display = "none";
   let [pvHtml, pvL] = await inv("render_view", { content: src });
   mswpMark("render");
-  const place = sw ? null : pvPlace(g, P, src);   // #672: an in-place render keeps the text where it is
+  const place = sw ? null : pvPlace(g, P, pvHtml);   // #672: an in-place render keeps the text where it is
   g.preview.innerHTML = pvHtml;
-  P._pvOf = { name: curOf(g), src };
+  P._pvOf = { name: curOf(g), html: pvHtml, lead: 0 };
   if (hide && g.preview === P && isReading(g)) P.style.display = "";
   // pdfembed: the renderer emits an empty span.pdf-embed (data-* only); the
   // frame is built by the ONE builder live preview uses too (editor.js Ed.pdfFill).
@@ -9668,7 +9676,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   try { bsReadingFill(g.preview, src, curOf(g)); } catch (e) { console.error("[bases] reading:", e); }   // goal bases-p5 UI-32/34: ```base fences + ![[x.base]] -> live bases
   mswpMark("html");
   // #119: the Properties block, read-only, above the body (visible mode); it maps to line 1
-  { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); } }
+  { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); P._pvOf.lead = 1; } }
   g.pvLines = pvL;
   pvFold(g, P, src);                         // fold-heading: arrows + recorded folds (before the observer is armed)
   mswpMark("blines");
