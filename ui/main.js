@@ -3205,10 +3205,12 @@ let saveErr = "";
    the R31 section further down. */
 let dropTok = "", dropT = null, dropAtTok = "";
 let pasteTok = "", pasteN = 0, pasteR = 0;   // gh-paste census (attachPaste), declared before updateTitle can run
+/*#auto-update*/
 /* goal update-check: the automatic update check's state (updAutoStart, further down), declared up here
    for the same reason — updateTitle publishes [updauto:] from load time on. */
 const UPD_AUTO_DELAY = 5000;
 const updAuto = { state: "idle", version: "", on: null };
+/*#/auto-update*/
 /* R24.6 explorer drag-to-move, declared here for the same reason as dropTok:
    updateTitle() reads both and runs from load-time code ABOVE the explorer
    section, where a `let` in its own section would be a temporal-dead-zone
@@ -5194,7 +5196,7 @@ function utBuild() {             // pane/focus census in the window title (headl
     : ($("rnbox") && !$("rnbox").hidden ? " [modal:rn]" : "")  // m5 fuzzy modal / rename prompt
     + ($("anew") && !$("anew").hidden ? " [modal:att]" : "")   // R31.7 Insert attachment prompt
     + (settingsOpen ? " [modal:settings]" + setTok() + hkInfo : "")   // R14 hotkeys + R30 settings probe
-    + (updAuto.state !== "idle" ? " [updauto:" + updAuto.state + ":" + updAuto.version + "]" : "")   // goal update-check: automatic check + toast
+    /*#auto-update*/+ (updAuto.state !== "idle" ? " [updauto:" + updAuto.state + ":" + updAuto.version + "]" : "")/*#/auto-update*/   // goal update-check: automatic check + toast
     + (ulPending ? " [modal:ul]" + ulTok() : "")                // R34.6 Update links prompt
     + (delPending ? " [modal:del]" + delTok() : "")             // R24.7 delete confirmation
     + (bmEdit ? " [modal:bmedit]" + bmEditTok() : "")           // R4X.7 Edit bookmark (the group MOVE route)
@@ -16573,9 +16575,11 @@ async function enterVault() {
   // this call is the backstop when that early call never reached the backend.
   bootDone = true; updateTitle();   // t2fix-boot: [boot:1] = the census now describes the booted workspace
   inv("boot_reveal").catch(() => {});
+/*#auto-update*/
   // goal update-check: the automatic update check, ONLY armed here (a timer; never awaited, nothing
   // below waits on it). The vault is on screen and usable before it is even asked.
   updAutoStart();
+/*#/auto-update*/
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
   // Periodic Notes find instance.options filled)
@@ -17199,8 +17203,9 @@ const sdisTitle = () => I18N.t("set-disabled");
 const sOpenExt = url => inv("open_external", { url }).catch(err => say(I18N.t("err-open", { err: I18N.err(err) })));
 const SACT = {
   help: () => sOpenExt("https://www.opensidian.org"),
-  check_updates: (r, d) => sCheckUpdates(d),
+  /*#auto-update*/check_updates: (r, d) => sCheckUpdates(d),/*#/auto-update*/
 };
+/*#auto-update*/
 /* Check for updates (updates.rs update_check): ONE signed-release check per press,
    (the automatic check after start is updAutoStart below: same command core, toast only). Rust fetches the GitHub release list + SHA256SUMS(.asc),
    verifies the signature against the embedded pinned key(s) AND every release asset
@@ -17246,7 +17251,8 @@ function sCheckUpdates(d) {
     out.dataset.status = "error";
   }).finally(() => { sUpdBusy = false; updateTitle(); });
 }
-const SACT_TEXT = { help: "intro-m-open", check_updates: "set-general-version-action" };
+/*#/auto-update*/
+const SACT_TEXT = { help: "intro-m-open"/*#auto-update*/, check_updates: "set-general-version-action"/*#/auto-update*/ };
 const sactN = {};
 function sactCtl(r) {
   const d = document.createElement("div");
@@ -17326,10 +17332,11 @@ function buiTok() {
 /*#census-fn*/
 function sactTok() {
   const k = Object.keys(sactN);
-  return (k.length ? " [sact:" + k.map(a => a + ":" + sactN[a]).join(",") + "]" : "") +
+  return (k.length ? " [sact:" + k.map(a => a + ":" + sactN[a]).join(",") + "]" : "")/*#auto-update*/ +
          (sUpd ? " [upd:" + sUpd.status + ":" + sUpd.latest + "]" : "") +
-         (updAuto.on === null ? "" : " [updautoset:" + (updAuto.on ? "on" : "off") + "]");
+         (updAuto.on === null ? "" : " [updautoset:" + (updAuto.on ? "on" : "off") + "]")/*#/auto-update*/;
 }
+/*#auto-update*/
 /* goal update-check (operator 2026-12-14: "on app start it should check for updates ASYNC (should not
    block anything) and show a notification toast when there's a new version").
    updAutoStart runs ONCE per window, from enterVault right after the reveal, as a plain call: it only
@@ -17392,6 +17399,7 @@ function updAutoCtl() {
   };
   return d;
 }
+/*#/auto-update*/
 /* THE PALETTE CONTROL IS DELETED (themeone item 7 / C1 / R1). A second live
    dropdown used to be built here for Appearance > Current community themes:
    paletteCtl / renderPaletteCtl / openPaletteMenu, the settings-UI route onto
@@ -18091,7 +18099,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
-  if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
+  /*#auto-update*/if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically/*#/auto-update*/
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
   if (r.key === "theme") return baseSchemeCtl();             // #643: Appearance > Base color scheme, Adapt to system / Light / Dark, live
   if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live

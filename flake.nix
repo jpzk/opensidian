@@ -56,6 +56,9 @@
           cargoLock = ./src-tauri/Cargo.lock;
           strictDeps = true;
 
+          # Nix does the updates: leave the in-app update check out of the build (#793)
+          AUTO_UPDATE_FEATURE = "false";
+
           # Run cargo from src-tauri/ while the repo layout (ui/ for the
           # embedded frontend) stays intact around it.
           postUnpack = ''

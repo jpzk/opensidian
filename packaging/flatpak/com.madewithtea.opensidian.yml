@@ -117,7 +117,9 @@ modules:
   - name: opensidian
     buildsystem: simple
     build-commands:
-      - cargo --offline build --release --manifest-path src-tauri/Cargo.toml
+      # our bundle is a GitHub download, no remote updates it: it carries the update check (#793)
+      - AUTO_UPDATE_FEATURE=true cargo --offline build --release --manifest-path src-tauri/Cargo.toml
+      - bash packaging/ci/auto-update-check.sh on src-tauri/target/release/opensidian
       - install -Dm755 src-tauri/target/release/opensidian /app/bin/opensidian
       # launcher icon = the official logo (packaging/linux/render-icons.sh renders
       # the PNGs from opensidian.svg; the svg itself is the scalable icon)

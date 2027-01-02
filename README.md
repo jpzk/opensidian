@@ -199,6 +199,18 @@ Tested 2026-10-03 on fresh Ubuntu 26.04 LTS and Fedora 44 with Rust 1.98.0
    cargo build --release --locked   # -> target/release/opensidian
    ```
 
+### Packaging for a distribution
+If your package manager does the updates, leave the in-app update check out of the build:
+
+```sh
+AUTO_UPDATE_FEATURE=false cargo build --release --locked
+```
+
+`AUTO_UPDATE_FEATURE` is read at build time only and is `true` when unset. With `false` the
+update check is not compiled in: no request to GitHub for new releases, no "Check for updates"
+button and no switch for it in Settings. An `updateAuto` key in `~/.opensidian.json` is ignored.
+Set it for `cargo test` too if the package runs the tests. Any other value stops the build.
+
 ## Nix
 The repo ships a flake (Nix 2.4+). It pins nixpkgs unstable and builds with
 `--locked` against `src-tauri/Cargo.lock`, so the toolchain and every crate

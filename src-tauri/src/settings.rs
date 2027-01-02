@@ -30,7 +30,7 @@ pub const NAV_TSV: &str = include_str!("../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", #[cfg(auto_update)] "updateAuto"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -106,6 +106,7 @@ const BACKED: &[(&str, &str, &str)] = &[
     // goal update-check: stock's General > "Automatic updates" row, relabelled AUTO_UPDATES_LABEL,
     // is the live toggle of ~/.opensidian.json "updateAuto" (updates::AUTO_KEY, absent = on;
     // update_auto_get / update_auto_set, CONFIG_KEYS above). Its control is ui/main.js updAutoCtl.
+    #[cfg(auto_update)]
     ("general", "Automatic updates", "updateAuto"),
     // issue #439: the Opensidian-only Appearance > Advanced "Window corners" overlay row (Round /
     // Edgy, Linux only — see WC_ROW below), the vault's appearance.json "opensidianWindowCorners"
@@ -182,12 +183,18 @@ pub const REMOVED_TABS: &[&str] = &["coreplugins", "community"];
    (ui/main.js nobTok) walks every model string and refuses that word. */
 /// the General pane's top row: Opensidian's version where stock shows its own
 pub const VERSION_LABEL: &str = concat!("Version ", env!("CARGO_PKG_VERSION"));
+#[cfg(auto_update)]
 const VERSION_DESC: &str = "The Opensidian release you are running. Check for updates looks for a newer signed release on GitHub.";
+/// #793: no update check in this build, so no sentence about one
+#[cfg(not(auto_update))]
+const VERSION_DESC: &str = "-"; // the transcript's "no description": the UI draws none
 /// the plugin API row, inserted right under the version row
 pub const API_LABEL: &str = concat!("Plugin API version ", crate::compat_app_version!());
 const API_DESC: &str = "Plugin API this build implements; plugins requiring a newer minAppVersion are refused.";
 /// goal update-check: stock's "Automatic updates" row, relabelled (the app only checks, it never updates itself)
+#[cfg(auto_update)]
 pub const AUTO_UPDATES_LABEL: &str = "Check for updates automatically";
+#[cfg(auto_update)]
 const AUTO_UPDATES_DESC: &str = "After start, at most once a day, ask GitHub (api.github.com) anonymously for a newer signed release and show a notice. No identifier, no telemetry; nothing is downloaded or installed. Off: no automatic request at all.";
 const HELP_DESC: &str = "Learn how to use Opensidian and get help at www.opensidian.org.";
 /// the Help row's target, opened through open_external (xdg-open)
@@ -220,11 +227,14 @@ const CS_DESC: &str = "Shape of the text cursor in the editor: block, underline 
 pub const REMOVED_ROWS: &[(&str, &str)] = &[
     ("general", "Receive early access versions"),
     ("general", "Commercial license"),
+    // #793: a build without the update check has no switch for it
+    #[cfg(not(auto_update))]
+    ("general", "Automatic updates"),
 ];
 /// (tab, label) -> action: a row whose control runs an app ACTION rather than
 /// writing a config key. Enabled like a backed row; ui/main.js SACT must carry a
 /// handler for every action named here (`actions_are_all_handled_by_the_ui`).
-const ACTIONS: &[(&str, &str, &str)] = &[("general", "Help", "help"), ("general", VERSION_LABEL, "check_updates")];
+const ACTIONS: &[(&str, &str, &str)] = &[("general", "Help", "help"), #[cfg(auto_update)] ("general", VERSION_LABEL, "check_updates")];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -358,11 +368,19 @@ fn parse_rows() -> Vec<Row> {
             // Check for updates: an ACTION row (updates.rs update_check), keyed by the NEW label
             row.action = action_for("general", VERSION_LABEL);
             row.enabled = row.key.is_some() || row.action.is_some();
-        } else if f[0] == "general" && f[2] == "Automatic updates" {
+            #[cfg(not(auto_update))]
+            {
+                row.control = Control::None; // #793: no "Check for updates" button in this build
+                row.default_shown = "";
+            }
+        }
+        #[cfg(auto_update)]
+        if f[0] == "general" && f[2] == "Automatic updates" {
             row.label = AUTO_UPDATES_LABEL;
             row.desc = AUTO_UPDATES_DESC;
             row.default_shown = "on"; // updates::auto_on: absent = on (operator); the live control draws the stored value
-        } else if f[0] == "general" && f[2] == "Help" {
+        }
+        if f[0] == "general" && f[2] == "Help" {
             row.desc = HELP_DESC;
         }
         let icon_row = f[0] == "appearance" && f[2] == "Custom app icon";
@@ -753,7 +771,7 @@ mod tests {
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
         // + the #439 Window corners overlay row (Linux only, WC_ROW) + the #538 Cursor style overlay row
         assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
+        assert_eq!(rows().len(), 70 + AU_ROW + WC_ROW, "row count changed — update R30 and the smoke census");
     }
 
     #[test]
@@ -836,7 +854,8 @@ mod tests {
         // /workspace/goal/i643/progress.md.
         // 21 -> 22 on Linux, 20 -> 21 elsewhere (issue #657): Editor > Advanced "Vim key bindings" is
         // live on app.json vimMode (default off). Recorded in /workspace/goal/vim-657/progress.md.
-        assert_eq!(enabled, 21 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
+        // #793: two of them (the Check for updates button and its toggle) only with AUTO_UPDATE_FEATURE=true
+        assert_eq!(enabled, 19 + 2 * AU_ROW + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #657: Editor > Advanced "Vim key bindings" is live on app.json vimMode (toggle, default
@@ -921,6 +940,7 @@ mod tests {
     #[test]
     fn config_keys_are_all_read_or_written_by_main() {
         let src = concat!(include_str!("main.rs"), include_str!("updates.rs"));
+        #[cfg(auto_update)]
         assert_eq!(crate::updates::AUTO_KEY, "updateAuto");
         for k in CONFIG_KEYS {
             assert!(
@@ -1025,27 +1045,45 @@ mod tests {
         assert_eq!(rows().iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
     }
 
+    /// rows of the update check in this build (#793): its toggle, 0 with AUTO_UPDATE_FEATURE=false
+    const AU_ROW: usize = if cfg!(auto_update) { 1 } else { 0 };
+
+    /// #793: a build without the update check shows the version and nothing that offers a check
+    #[cfg(not(auto_update))]
+    #[test]
+    fn a_build_without_the_update_check_offers_none() {
+        let v = rows().iter().find(|r| r.label == VERSION_LABEL).expect("the version row stays");
+        assert_eq!((v.control, v.action, v.key, v.enabled, v.default_shown, v.desc), (Control::None, None, None, false, "", "-"));
+        assert!(rows().iter().all(|r| r.key != Some("updateAuto") && r.action != Some("check_updates")));
+        assert!(!rows().iter().any(|r| r.label.contains("for updates") || r.label == "Automatic updates"), "a row still offers an update check");
+        assert!(!CONFIG_KEYS.contains(&"updateAuto"));
+    }
+
     /// goal/settings-general: the General pane shows Opensidian, not the stock build
     #[test]
     fn general_shows_opensidian_version_and_plugin_api() {
         let g: Vec<&Row> = rows().iter().filter(|r| r.tab == "general").collect();
         assert_eq!(g[0].label, format!("Version {}", env!("CARGO_PKG_VERSION")), "top row is not the Opensidian version");
         assert!(!g[0].desc.contains("1.13") && !g[0].desc.contains("Installer"), "stock installer version leaked: {}", g[0].desc);
+        #[cfg(auto_update)]
         assert_eq!((g[0].action, g[0].enabled, g[0].default_shown), (Some("check_updates"), true, "Check for updates"));
         assert_eq!(g[1].label, format!("Plugin API version {}", crate::plugin_store::COMPAT_APP_VERSION));
         assert_eq!(g[1].label, "Plugin API version 1.14.4");
         assert!(g[1].desc.contains("minAppVersion") && g[1].control == Control::None && !g[1].enabled);
-        // goal update-check: the automatic check is a live toggle on "updateAuto", default on,
-        // and its description carries the privacy note (anonymous, no telemetry, off = no request)
-        assert!(!g.iter().any(|r| r.label == "Automatic updates"), "the stock label promised self-updating");
-        let au = g.iter().find(|r| r.label == AUTO_UPDATES_LABEL).expect("Check for updates automatically row");
-        assert_eq!((au.control, au.key, au.enabled, au.default_shown), (Control::Toggle, Some("updateAuto"), true, "on"));
-        for w in ["api.github.com", "anonymously", "telemetry", "Off: no automatic request"] {
-            assert!(au.desc.contains(w), "privacy note lacks {w:?}: {}", au.desc);
+        #[cfg(auto_update)]
+        {
+            // goal update-check: the automatic check is a live toggle on "updateAuto", default on,
+            // and its description carries the privacy note (anonymous, no telemetry, off = no request)
+            assert!(!g.iter().any(|r| r.label == "Automatic updates"), "the stock label promised self-updating");
+            let au = g.iter().find(|r| r.label == AUTO_UPDATES_LABEL).expect("Check for updates automatically row");
+            assert_eq!((au.control, au.key, au.enabled, au.default_shown), (Control::Toggle, Some("updateAuto"), true, "on"));
+            for w in ["api.github.com", "anonymously", "telemetry", "Off: no automatic request"] {
+                assert!(au.desc.contains(w), "privacy note lacks {w:?}: {}", au.desc);
+            }
+            assert!(CONFIG_KEYS.contains(&"updateAuto"));
+            let js = include_str!("../../ui/main.js");
+            assert!(js.contains("r.key === \"updateAuto\""), "no live control for the updateAuto row");
         }
-        assert!(CONFIG_KEYS.contains(&"updateAuto"));
-        let js = include_str!("../../ui/main.js");
-        assert!(js.contains("r.key === \"updateAuto\""), "no live control for the updateAuto row");
         for gone in ["Receive early access versions", "Commercial license"] {
             assert!(!g.iter().any(|r| r.label == gone), "{gone} row survived");
         }
@@ -1067,7 +1105,7 @@ mod tests {
     fn actions_are_all_handled_by_the_ui() {
         let js = include_str!("../../ui/main.js");
         for (_, _, a) in ACTIONS {
-            assert!(js.contains(&format!("  {a}: ")), "ui/main.js SACT has no handler for action {a:?}");
+            assert!(js.contains(&format!("{a}: ")), "ui/main.js SACT has no handler for action {a:?}");
         }
         assert_eq!(HELP_URL, "https://www.opensidian.org");
         assert!(js.contains(&format!("help: () => sOpenExt(\"{HELP_URL}\")")), "SACT.help does not open HELP_URL");

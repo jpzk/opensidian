@@ -82,6 +82,7 @@ defaults:
 
 env:
   RUST_TOOLCHAIN: '1.98.0'     # = rust-toolchain.toml; rust-toolchain.sh refuses a mismatch
+  AUTO_UPDATE_FEATURE: 'true'   # what we ship ourselves carries the update check (#793)
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: '5'
 
@@ -130,6 +131,7 @@ jobs:
           file "$B"
           file "$B" | grep -q 'PE32+ executable.*x86-64' || { echo "::error::$B is not an x86-64 PE"; exit 1; }
           sha256sum "$B"
+          bash ../packaging/ci/auto-update-check.sh on "$B"
       - name: the exe contains the UI (every file of ui/, #732)
         run: bash packaging/ci/embedded-ui-check.sh src-tauri/target/release/opensidian.exe ui
       - id: ver
