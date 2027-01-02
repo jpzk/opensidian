@@ -2425,7 +2425,8 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 /* #815: the caret row of an EMPTY item shows the marker's hidden space, pulled back over the marker so that it ends where the text
    starts and moves nothing. Ed.bodyCaret puts the caret at its end: in the marker WebKit paints it at the last glyph, short of the gap */
 .lp:not(.src) :is(.tcr0, .tcr1):not(.tk) .lpre > .mk.lisp:not(.rv) { display: inline-block; width: 1em; margin-inline-start: -1em; text-align: end; white-space: pre }
-.lp:not(.src) .bq + .tcar { display: none }   /* #815: behind the quote box (a block) the anchor opened a second, empty line */
+/* #815: behind the quote box (a block) the anchor and CM6's buffer images beside it opened a second, empty line */
+.lp:not(.src) .bq ~ .tcar, .lp:not(.src) .bq ~ .tcar + .cm-widgetBuffer, .lp:not(.src) .bq + .cm-widgetBuffer:has(+ .tcar) { display: none }
 .lp .li:not(.ord) > .lpre > .mk.lim { text-align: end }   /* gh #635: a blank item keeps its marker folded with the caret at its end; the transparent "-" glyph sits at the END of the bullet box, so that caret is drawn right of the bullet (WebKit paints it at the glyph end) */
 .lp .tk:not(.ord) > .lpre > .mk.lim { display: none }                           /* a task row draws a checkbox, not a bullet */
 .lp .tk > .lpre > .mk.lim::before { content: none }
