@@ -912,7 +912,7 @@ const CMT = (() => {
     const a0 = same && act && cardOf(act), h0 = a0 ? a0.offsetHeight : 0, in0 = a0 && (r => r.bottom > 0 && a0.getBoundingClientRect().bottom <= r.bottom + 2)(old.getBoundingClientRect());
     const all = (v ? v.threads : []).filter(fits), L = all.filter(t => !!t.resolved === showRes), isBad = n && bad.has(n);
 
-    const box = el("div", "cmt-list"); box.dataset.note = String(n); box.setAttribute("role", "list"); box.onmouseover = hover; box.onmouseleave = unpeek;
+    const box = el("div", "cmt-list"); box.dataset.note = String(n); box.setAttribute("role", "list"); box.onmouseover = hover; box.onmouseleave = unpeek; box.addEventListener("scroll", () => { clearTimeout(inT); inT = setTimeout(census, 150); }, { passive: true });
     const cs = L.map(t => card(n, t));
     if (mine) { const i = draft.whole ? 0 : L.findIndex(t => !t.whole_note && (!t.at || t.at.from > draft.from)); cs.splice(i < 0 ? cs.length : i, 0, newCard()); }
     box.append(...cs);
