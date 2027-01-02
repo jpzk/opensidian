@@ -21,7 +21,9 @@
 
    Loaded before main.js: main.js names are used at run time only.
    Census: [cmt:notes=|open=|n=|act=|draft=|err=|hl=<ids marked in the focused editor>] and, while the
-   view is open, [cmtth=<i>:x,y,<id>,<state>,<resolved 0|1>,<messages>] [cmtb=<id>/<what>:x,y]. */
+   view is open, [cmtth=<i>:x,y,<id>,<state>,<resolved 0|1>,<messages>] [cmtb=<id>/<what>:x,y]. The agent:
+   [cmtai=<field>:<sending calls it 0|1>,<button: 1, 0 = disabled, - = hidden>,<model>,<what is missing>]
+   [cmtrun=<thread>:<state>,<message to answer>,<model>,<tool, with ? while it asks>,<text shown>] [cmted=<thread>:<seq>,<state>,<change shown>]. */
 const CMT = (() => {
   const I18 = window.I18N;
   const tr = (id, en, args) => I18.tk(id, en, args);
@@ -492,7 +494,7 @@ const CMT = (() => {
     d._sync = t => {
       if (!c) { d.hidden = !mentions(t.value); return; }
       const w = !!wanted(k, th, false), busyT = !!th && running(th.id), idle = !t.value.trim() && (!th || ofAgent(lastOf(th)));
-      will.hidden = !w || !m; b.hidden = w && !!m; b.disabled = busy || !m || busyT || idle;
+      will.hidden = !w || !m || busyT; b.hidden = w && !!m && !busyT; b.disabled = busy || !m || busyT || idle;
     };
     return d;
   }
@@ -1037,7 +1039,7 @@ const CMT = (() => {
   async function show() {
     if (!on) return;
     const n = rNote(), g = n && viewOfNote(n), cm = g && !isReading(g) && Ed.cm(g);
-    let id = null; const call = wanted("new", null, ask);
+    let id = null;
     if (cm) { const p = cm.state.selection.main.head; for (const [k, [a, b]] of ranges(cm)) if (k !== DRAFT && p >= a && p <= b) id = k; }
     if (id) { act = id; const t = thread(n, id); showRes = !!(t && t.resolved); if (t && !fits(t)) flt = "all"; }
     await showPane();
@@ -1088,6 +1090,14 @@ const CMT = (() => {
     if (sug) t += " [cmtsg:" + sug.items.length + "," + q(sug.items[sug.i]) + "]";
     if (pk) t += " [cmtpk:" + q(pk.firstChild.textContent) + "]";
     const lk = P.querySelector("a.wiki"); if (lk) t += " [cmtlk:" + xy(lk) + "]";
+    // the agent: what a field would do, a run, an edit made for a message
+    const u = s => q(s).replace(/\s+/g, "_"), vis = e => !!e && !e.hidden;
+    for (const x of P.querySelectorAll("textarea")) { const L = x._line; if (!L || L.hidden || !L.isConnected) continue;
+      const b = L.querySelector("[data-do=ask]"), m = L.querySelector("[data-do=model]"), no = L.querySelector(".cmt-note");
+      t += " [cmtai=" + x.dataset.k + ":" + (vis(L.querySelector(".cmt-will")) ? 1 : 0) + "," + (vis(b) ? (b.disabled ? 0 : 1) : "-") + "," + u(m && m.textContent) + "," + u(no && no.textContent) + "]"; }
+    for (const c of cards()) { const r = c.querySelector(".cmt-run"), k = CALLS.get(c.dataset.id), l = LIVE.get(c.dataset.id) || {};
+      if (r && k) t += " [cmtrun=" + k.thread + ":" + r.dataset.state + "," + k.asked + "," + u(k.model) + "," + u(l.card ? "?" + l.card.tool : l.tool) + "," + u(r.querySelector("span:not(.cmt-ic)").textContent) + "]";
+      for (const e of c.querySelectorAll(".cmt-edit")) t += " [cmted=" + c.dataset.id + ":" + e.dataset.seq + "," + e.dataset.state + "," + [...e.querySelectorAll(".cmt-diff > div")].map(x => x.className.slice(3) + "_" + u(x.textContent)).join(";") + "]"; }
     for (const b of [...P.querySelectorAll("[data-do], textarea")].slice(0, 60)) { const m = b.closest("[data-mid]"), c = b.closest("[data-id]"); t += " [cmtb=" + (m ? m.dataset.mid : c ? c.dataset.id : "-") + "/" + (b.dataset.do || "text") + ":" + xy(b) + "]"; }
     return t;
   }
