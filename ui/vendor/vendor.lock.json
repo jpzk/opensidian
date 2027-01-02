@@ -4270,12 +4270,12 @@
       "name": "mermaid",
       "version": "12.3.0",
       "path": "mermaid/mermaid.min.js",
-      "sha256": "0fa3d4d497ecff411c79931e0e25a151024c22fcf8b90cd51bb0521e0b6a9ada",
+      "sha256": "129cea16a4731c42c03995166cb61448547bb174d801a052b0ff28d3182510f4",
       "license": "MIT",
-      "$comment": "esbuild IIFE of upstream mermaid 12.3.0 (MIT) rebuilt from its npm dist/mermaid.core.mjs (unchanged) because upstream dist/mermaid.min.js 12.3.0 bundles es-toolkit 1.45.1 (GHSA-mc5p-3gj7-h877, High). Every dependency is pinned (package.json overrides) to the exact version upstream bundled, except es-toolkit 1.53.1. Components come from build/package-lock.json (bundled:true = in esbuild metafile inputs, build/bundled.txt; bundled:false = resolved by npm, not in the bundle) plus the packages upstream compiled into the mermaid / @mermaid-js/parser dist (scripts/supply-chain/vendor-embedded.tsv, host mermaid 12.3.0). version = the upstream mermaid release, asserted by build.sh (embedded {version:\"12.3.0\"}).",
+      "$comment": "esbuild IIFE of upstream mermaid 12.3.0 (MIT) rebuilt from its npm dist/mermaid.core.mjs because upstream dist/mermaid.min.js 12.3.0 bundles es-toolkit 1.45.1 (GHSA-mc5p-3gj7-h877, High). Every dependency is pinned (package.json overrides) to the exact version upstream bundled, except es-toolkit 1.53.1. One recorded change of the dist: build/js-yaml-seq-key.patch, the js-yaml 4.3.3 fix of GHSA-2xrw-5p2q-h55j for the js-yaml 4.3.2 upstream compiled in (4.3.3 itself is younger than six weeks until 2027-01-17). Components come from build/package-lock.json (bundled:true = in esbuild metafile inputs, build/bundled.txt; bundled:false = resolved by npm, not in the bundle) plus the packages upstream compiled into the mermaid / @mermaid-js/parser dist (scripts/supply-chain/vendor-embedded.tsv, host mermaid 12.3.0). version = the upstream mermaid release, asserted by build.sh (embedded {version:\"12.3.0\"}).",
       "build_dir": "mermaid/build",
       "package_lock": "mermaid/build/package-lock.json",
-      "bytes": 5283186,
+      "bytes": 5283683,
       "added": "2026-12-28",
       "loaded_by": "ui/plugins/api-functions.js loadMermaid -> window.mermaid (engineOff(mermaid) gate first, #144), locked strict configuration (securityLevel strict, htmlLabels false, dompurifyConfig {}, layout dagre, secure keys); the app mermaid fences (ui/mermaid.js, #187) render through the same loader; no network, no eval (lodash return-this Function(...) global fallback, never reached; elkjs Worker path never reached, mermaid passes its in-process FakeWorker); CSP script-src self",
       "built_with": {
@@ -4289,7 +4289,7 @@
         "flags": "--bundle --format=iife --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=none --define:process.env.NODE_ENV=\"production\" + MIT banner; run under unshare -rn (no network)",
         "shipped": false
       },
-      "recipe": "ui/vendor/mermaid/build/ (package.json, package-lock.json, entry.js, banner.txt, build.sh, README.md): lock (npm --before cutoff) | check (publish dates + integrity vs registry, mermaid pinned sha512, es-toolkit 1.53.1 only) | fetch (sha512-verified tarballs + SHA256SUMS) | build (offline npm ci from the verified tarballs, esbuild, embedded version 12.3.0 asserted) | bundled (metafile -> package list); CMP=ui/vendor/mermaid/mermaid.min.js asserts byte identity. Two independent builds (separate npm caches) gave the same sha256.",
+      "recipe": "ui/vendor/mermaid/build/ (package.json, package-lock.json, entry.js, banner.txt, js-yaml-seq-key.patch, build.sh, README.md): lock (npm --before cutoff) | check (publish dates + integrity vs registry, mermaid pinned sha512, es-toolkit 1.53.1 only) | fetch (sha512-verified tarballs + SHA256SUMS) | build (offline npm ci from the verified tarballs, js-yaml-seq-key.patch, esbuild, embedded version 12.3.0 asserted) | bundled (metafile -> package list); CMP=ui/vendor/mermaid/mermaid.min.js asserts byte identity. Two independent builds (separate npm caches) gave the same sha256.",
       "pin_rule": "every package exact, published on or before 2026-11-03T23:59:59Z (end of the mermaid 12.3.0 publish day; >= 6 weeks before added 2026-12-28, newest bundled package es-toolkit 1.53.1 2026-10-30, mermaid 12.3.0 2026-11-03 = 55 days); lockfile generated with npm --before=2026-11-03T23:59:59Z, every entry re-checked against the registry (time + dist.integrity); mermaid pinned to its registry sha512",
       "license_file": "mermaid/LICENSE (mermaid, MIT, = package/LICENSE of the npm tarball) + mermaid/LICENSES-bundled.txt (licence texts of the 78 third-party packages in the bundle, from their npm tarballs)",
       "upstream": {
@@ -4302,7 +4302,7 @@
         "published": "2026-11-03T13:18:31.144Z",
         "taken": "package/dist/mermaid.core.mjs + its chunks (via npm ci, sha512 from build/package-lock.json), package/LICENSE",
         "not_taken": "package/dist/mermaid.min.js (vendored 2026-11-19..2026-12-28, sha256 336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3): bundles es-toolkit 1.45.1 (GHSA-mc5p-3gj7-h877). mermaid 12.4.x / 13.x: younger than six weeks on 2026-12-28",
-        "advisories": "GitHub advisory database 2026-11-19: every mermaid advisory is fixed at or before 11.16.1; 12.3.0 has none open. Bundled katex 0.18.11 (GHSA-238p-pmpm-9mq7 fixed 0.18.2), dompurify 3.4.17 (GHSA-55q2-fjhq-7xh7, GHSA-mrv2-3pqr-j5jr, GHSA-6688-9rhm-gjv2, GHSA-cg2g-xh64-v4q7, GHSA-c6gr-qvv4-5v3f fixed), js-yaml 4.3.2 (GHSA-2883-xcg3-v3hh, GHSA-5p4m-2wfm-xmqj fixed). dompurifyConfig stays in the mermaid secure list (a %%{init}%% directive cannot set it), as do layout and the other sanitizing / styling / font keys",
+        "advisories": "GitHub advisory database 2026-11-19: every mermaid advisory is fixed at or before 11.16.1; 12.3.0 has none open. Bundled katex 0.18.11 (GHSA-238p-pmpm-9mq7 fixed 0.18.2), dompurify 3.4.17 (GHSA-55q2-fjhq-7xh7, GHSA-mrv2-3pqr-j5jr, GHSA-6688-9rhm-gjv2, GHSA-cg2g-xh64-v4q7, GHSA-c6gr-qvv4-5v3f fixed), js-yaml 4.3.2 (GHSA-2883-xcg3-v3hh, GHSA-5p4m-2wfm-xmqj fixed; GHSA-2xrw-5p2q-h55j, published 2026-12-30, fixed by build/js-yaml-seq-key.patch). dompurifyConfig stays in the mermaid secure list (a %%{init}%% directive cannot set it), as do layout and the other sanitizing / styling / font keys",
         "previous_bump": "11.17.2 -> 12.3.0: bundled KaTeX 0.16.47 has GHSA-238p-pmpm-9mq7 (fixed in katex 0.18.2); 12.3.0 bundles katex 0.18.11, dompurify 3.4.17 and js-yaml 4.3.2. No 11.x backport exists (11.17.2 is the last 11.x); 12.0.0-12.2.0 predate dompurify 3.4.17 (2026-10-22). 12.3.0 is the oldest release with all three fixed. Registry sha512 verified; npm SLSA v1 provenance: mermaid-js/mermaid .github/workflows/release.yml refs/heads/master",
         "previous_not_taken": "11.17.2 (bundles katex 0.16.47 GHSA-238p-pmpm-9mq7, dompurify 3.4.12, js-yaml 4.3.0); 12.0.0 (2026-09-10), 12.1.0 (2026-10-02), 12.2.0 (2026-10-13): all bundle a DOMPurify older than the fixed 3.4.17. 12.x defaults to the ELK layout (elkjs 0.12.0 now bundled): loadMermaid pins layout dagre (protected key) so renders stay as in 11.x; ELK only for an explicit flowchart-elk diagram, in-process (no worker, no fetch)"
       },
@@ -4325,7 +4325,7 @@
         },
         {
           "path": "mermaid/SHA256SUMS",
-          "sha256": "51ca6decbe3c2ad031a3318eef73dcb7f5244d47972002cf225573e3ca435c1d",
+          "sha256": "fb96b96f443ce366848e31f8207ff745ac2abdf29549b846bd553a2bf72dad3c",
           "license": "NOASSERTION",
           "provenance": "generated",
           "origin": "sha256sum of mermaid.min.js, LICENSE, LICENSES-bundled.txt (the mermaid.min.js line equals the SHA256SUMS that build.sh build writes)",
@@ -5417,6 +5417,7 @@
     "mermaid/build/entry.js",
     "mermaid/build/banner.txt",
     "mermaid/build/build.sh",
+    "mermaid/build/js-yaml-seq-key.patch",
     "mermaid/build/bundled.txt"
   ],
   "$comment_allowed": "allowed_unlocked: exact paths (no globs) that are documentation, checksums or build inputs, not shipped library bytes",
