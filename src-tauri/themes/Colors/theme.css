@@ -1,0 +1,500 @@
+/* Colors for Opensidian, dark and light.
+   Built on the Inset Panel design system: ribbon < chrome < card, no hairlines, quiet until touched. */
+
+body.theme-dark {
+  --ip-surface-ribbon: #121212;
+  --ip-surface-chrome: #1a1a1a;
+  --ip-surface-card: #242424;
+  --ip-surface-tabstrip: #202020;
+  --ip-ink: #ece6e6;
+  --ip-ink-muted: #afa9a9;
+  --ip-ink-faint: #8f8989;
+  --ip-accent: #d8b2f5;
+  --ip-accent-hover: #e7cafe;
+  --ip-on-accent: #121212;
+  --ip-fill-hover: rgba(236,230,230,0.07);
+  --ip-fill-selected: rgba(236,230,230,0.12);
+  --ip-line: #444343;
+  --ip-node: #a09c9c;
+  --ip-edge: #545353;
+  --ip-code: #2e2e2e;
+  --ip-red: #ed987d;
+  --ip-orange: #e3b667;
+  --ip-yellow: #e7d17a;
+  --ip-green: #63ca84;
+  --ip-cyan: #91d3a8;
+  --ip-blue: #76bafe;
+  --ip-purple: #d8b2f5;
+  --ip-pink: #eda4cc;
+  --accent-h: 274.03;
+  --accent-s: 77.01%;
+  --accent-l: 82.94%;
+}
+
+body.theme-light {
+  --ip-surface-ribbon: #e9e1e1;
+  --ip-surface-chrome: #f4eced;
+  --ip-surface-card: #fdf9f9;
+  --ip-surface-tabstrip: #f9f3f4;
+  --ip-ink: #282626;
+  --ip-ink-muted: #565352;
+  --ip-ink-faint: #686464;
+  --ip-accent: #161616;
+  --ip-accent-hover: #565352;
+  --ip-on-accent: #ffffff;
+  --ip-fill-hover: rgba(40,38,38,0.07);
+  --ip-fill-selected: rgba(40,38,38,0.12);
+  --ip-line: #dbd7d7;
+  --ip-node: #797676;
+  --ip-edge: #cac6c6;
+  --ip-code: #f2eeee;
+  --ip-red: #a34945;
+  --ip-orange: #9c5313;
+  --ip-yellow: #7c6709;
+  --ip-green: #357a3a;
+  --ip-cyan: #02787d;
+  --ip-blue: #286cab;
+  --ip-purple: #7457a3;
+  --ip-pink: #9a4873;
+  --accent-h: 0;
+  --accent-s: 0%;
+  --accent-l: 8.63%;
+}
+
+/* Everything below is the same in every theme of the set. */
+body.theme-dark, body.theme-light {
+  /* Surfaces: one job each */
+  --background-primary: var(--ip-surface-card);
+  --background-primary-alt: var(--ip-code);
+  --background-secondary: var(--ip-surface-chrome);
+  --background-secondary-alt: var(--ip-surface-tabstrip);
+  --ribbon-background: var(--ip-surface-ribbon);
+  --ribbon-background-collapsed: var(--ip-surface-ribbon);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --os-deco-strip: var(--ip-surface-tabstrip);
+  --os-wframe-bg: var(--ip-surface-chrome);
+  /* Opensidian darkens the sidebar by itself when it matches the note surface. Keep ours. */
+  --os-deco-window: var(--ip-surface-chrome);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --modal-background: var(--ip-surface-card);
+  --code-background: var(--ip-code);
+
+  /* Ink */
+  --text-normal: var(--ip-ink);
+  --text-muted: var(--ip-ink-muted);
+  --text-faint: var(--ip-ink-faint);
+  --tab-text-color-active: var(--ip-ink);
+  --tab-text-color-focused-active: var(--ip-ink);
+  --tab-text-color-focused-active-current: var(--ip-ink);
+  --text-on-accent: var(--ip-on-accent);
+  --text-error: var(--ip-red);
+  --text-warning: var(--ip-orange);
+  --text-success: var(--ip-green);
+
+  /* One accent. Settings > Appearance > Accent color replaces it everywhere: links, buttons, tags, checkboxes, graph, hover. */
+  --ip-accent-text: var(--color-accent);
+  --ip-accent-hover: color-mix(in srgb, var(--color-accent) 76%, var(--ip-ink));
+  --checkbox-marker-color: var(--text-on-accent);
+  --text-accent: var(--ip-accent-text);
+  --text-accent-hover: var(--ip-accent-hover);
+  --interactive-accent: var(--color-accent);
+  --interactive-accent-hover: var(--ip-accent-hover);
+  --interactive-normal: var(--ip-fill-selected);
+  --interactive-hover: var(--ip-line);
+  --link-color: var(--ip-accent-text);
+  --link-color-hover: var(--ip-accent-hover);
+  --link-external-color: var(--ip-accent-text);
+  --link-decoration: none;
+  --link-external-decoration: none;
+  --link-unresolved: var(--ip-ink-muted);
+  --caret-color: var(--color-accent);
+
+  /* Washes and the few lines that remain (inputs, tables, dialogs) */
+  --background-modifier-hover: var(--ip-fill-hover);
+  --background-modifier-active-hover: var(--ip-fill-selected);
+  --nav-item-background-hover: var(--ip-fill-hover);
+  --nav-item-background-active: var(--ip-fill-selected);
+  --background-modifier-border: var(--ip-line);
+  --background-modifier-border-hover: var(--ip-edge);
+  --background-modifier-border-focus: var(--ip-ink-faint);
+  --background-modifier-form-field: var(--ip-surface-card);
+  --border-focus-ring: var(--color-accent);
+  --scrollbar-thumb-bg: var(--ip-line);
+  --divider-color: transparent;
+
+  /* Colour ramp: callouts, code, tags, canvas cards */
+  --color-red: var(--ip-red);
+  --color-orange: var(--ip-orange);
+  --color-yellow: var(--ip-yellow);
+  --color-green: var(--ip-green);
+  --color-cyan: var(--ip-cyan);
+  --color-blue: var(--ip-blue);
+  --color-purple: var(--ip-purple);
+  --color-pink: var(--ip-pink);
+  --color-base-00: var(--ip-surface-card);
+  --color-base-05: var(--ip-surface-tabstrip);
+  --color-base-10: var(--ip-code);
+  --color-base-20: var(--ip-surface-tabstrip);
+  --color-base-25: var(--ip-line);
+  --color-base-30: var(--ip-line);
+  --color-base-35: var(--ip-edge);
+  --color-base-40: var(--ip-edge);
+  --color-base-60: var(--ip-ink-muted);
+  --color-base-50: var(--ip-ink-faint);
+  --color-base-70: var(--ip-ink-muted);
+  --color-base-100: var(--ip-ink);
+  --mono-0: var(--ip-surface-card);
+  --mono-100: var(--ip-ink);
+
+  /* Graph: quiet nodes, accent on the current note and on hover */
+  --graph-node: var(--ip-node);
+  --graph-node-unresolved: var(--ip-edge);
+  --graph-node-focused: var(--color-accent);
+  --graph-node-tag: var(--ip-green);
+  --graph-node-attachment: var(--ip-yellow);
+  --graph-line: var(--ip-edge);
+  --graph-text: var(--ip-ink-muted);
+  --accent-green: var(--color-accent);
+
+  /* Tags, highlights and quotes */
+  --tag-color: var(--ip-accent-text);
+  --tag-color-hover: var(--ip-accent-hover);
+  --tag-background: var(--ip-fill-hover);
+  --tag-background-hover: var(--ip-fill-selected);
+  --tag-bg-hover: var(--ip-fill-selected);
+  --text-highlight-bg: color-mix(in srgb, var(--ip-yellow) 26%, transparent);
+  --callout-quote: var(--ip-ink-muted);
+  --indentation-guide-color: var(--ip-line);
+
+  /* Dialogs, notices and dragging */
+  --background-modifier-message: var(--ip-ink);
+  --text-on-message: var(--ip-surface-card);
+  --bg-button-plain: var(--ip-ink);
+  --background-modifier-error: var(--ip-red);
+  --background-modifier-error-hover: var(--ip-red);
+  --background-modifier-success: var(--ip-green);
+  --bg-hover: var(--ip-fill-selected);
+  --bg-button-default: var(--ip-ink);
+  --bg-banner-error: color-mix(in srgb, var(--ip-red) 7%, var(--ip-surface-card));
+  --text-quiet: var(--ip-ink-muted);
+  --text-chrome-alt: var(--ip-ink);
+  --border-strong: var(--ip-ink-faint);
+  --rule-faint: var(--ip-line);
+  --accent-blue-veil: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  --bm-drop-line: var(--color-accent);
+  --bm-drop-into-bg: var(--ip-fill-selected);
+  --bm-drop-into-fg: var(--ip-ink);
+  --nav-item-color-highlighted: var(--ip-ink);
+  --bm-drop-src-bg: color-mix(in srgb, var(--color-accent) 22%, transparent);
+
+  /* Bases */
+  --bases-cards-background: var(--ip-surface-card);
+  --bases-cards-cover-background: var(--ip-code);
+  --bases-cards-shadow: 0 0 0 1px var(--ip-line);
+  --bases-cards-shadow-hover: 0 0 0 1px var(--ip-edge);
+  --bases-embed-border-color: var(--ip-line);
+  --bases-filter-input-background: var(--ip-fill-hover);
+  --bases-group-heading-property-color: var(--ip-ink-muted);
+  --bases-table-border-color: var(--ip-line);
+  --bases-table-cell-background-active: var(--ip-surface-card);
+  --bases-table-cell-background-disabled: var(--ip-code);
+  --bases-table-cell-background-selected: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  --bases-table-cell-shadow-active: 0 0 0 2px var(--ip-ink-faint);
+  --bases-table-cell-shadow-focus: 0 0 0 2px var(--color-accent);
+  --bases-table-group-background: var(--ip-code);
+  --bases-table-header-background: var(--ip-surface-card);
+  --bases-table-header-background-hover: var(--ip-fill-hover);
+  --bases-table-header-color: var(--ip-ink-muted);
+  --bases-table-summary-background: var(--ip-surface-card);
+  --bases-table-summary-background-hover: var(--ip-fill-hover);
+
+  /* File recovery diff and Templater */
+  --os-diff-del: color-mix(in srgb, var(--ip-red) 16%, transparent);
+  --os-diff-ins: color-mix(in srgb, var(--ip-green) 16%, transparent);
+  --os-diff-del-word: color-mix(in srgb, var(--ip-red) 30%, transparent);
+  --os-diff-ins-word: color-mix(in srgb, var(--ip-green) 30%, transparent);
+  --os-tpl-interp: var(--ip-cyan);
+  --os-tpl-interp-dark: var(--ip-cyan);
+  --os-tpl-exec: var(--ip-yellow);
+  --os-tpl-exec-dark: var(--ip-yellow);
+  --os-tpl-string: var(--ip-green);
+  --os-tpl-operator: var(--ip-red);
+
+  /* Shape and type */
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --clickable-icon-radius: 8px;
+  --nav-item-radius: 6px;
+  --h1-size: 2em;
+  --h1-weight: 500;
+  --h2-size: 1.25em;
+  --h2-weight: 500;
+  --h3-weight: 500;
+  --h4-weight: 500;
+  --h5-weight: 500;
+  --h6-weight: 500;
+
+  /* Quiet until touched. Raise both to 0.75 or more for stricter contrast. */
+  --ip-idle: 0.5;
+  --ip-idle-tab: 0.65;
+}
+
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab:not(.active)) {
+  color: var(--ip-ink);
+  opacity: var(--ip-idle);
+  transition: opacity 0.15s;
+}
+:is(.tab:not(.active), .newtabbtn) {
+  opacity: var(--ip-idle-tab);
+  transition: opacity 0.15s;
+}
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn):is(:hover, :focus-visible, :focus-within) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn) { transition: none; }
+}
+/* The app hard-codes white here, which is unreadable on the pale dark-mode red. */
+body .os-plugin-modal .modal-button-container button.mod-warning { color: var(--ip-surface-card); }
+
+/* Any accent stays readable: as text it is lightened in dark mode or darkened in light mode only when it has to be, and the ink on accent buttons turns black or white to suit. */
+@supports (color: oklch(from red l c h)) {
+  body.theme-dark { --ip-accent-text: oklch(from var(--color-accent) max(l, 0.7) c h); }
+  body.theme-light { --ip-accent-text: oklch(from var(--color-accent) min(l, 0.52) c h); }
+  body.theme-dark, body.theme-light { --text-on-accent: oklch(from var(--interactive-accent) clamp(0.16, (0.6 - l) * 1000, 1) 0 0); }
+}
+
+/* Colors only: charcoal around solid pastel note cards. */
+body.theme-dark, body.theme-light {
+  --note-1: #d6adf2; /* lilac */
+  --note-2: #61c985; /* green */
+  --note-3: #e3b866; /* amber */
+  --note-4: #74b9ff; /* blue */
+  --note-5: #ee9a7d; /* coral */
+  --note-6: #8fd4a4; /* mint */
+  --os-deco-radius: 18px;
+  --os-deco-tab-radius: 10px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+  --h1-size: 2.2em;
+  --h1-weight: 600;
+  --h2-weight: 600;
+  --h3-weight: 600;
+  --h1-letter-spacing: -0.03em;
+  --h2-letter-spacing: -0.02em;
+  --link-weight: 500;
+  --link-decoration: underline;
+  --link-external-decoration: underline;
+  --ip-idle-tab: 0.8;
+}
+body.theme-light { --graph-node-focused: var(--ip-purple); --accent-green: var(--ip-purple); }
+
+/* Each split gets its own card colour. Side by side: 1 to 6 in order.
+   Splitting one of those again keeps its colour and gives the new part another one,
+   so grids of 2 x 3 or 3 x 2 never repeat. */
+body { --note: var(--note-1); }
+#main > .split > :nth-child(12n + 1) { --note: var(--note-1); --note-b: var(--note-4); --note-c: var(--note-6); }
+#main > .split > :nth-child(12n + 3) { --note: var(--note-2); --note-b: var(--note-5); --note-c: var(--note-3); }
+#main > .split > :nth-child(12n + 5) { --note: var(--note-3); --note-b: var(--note-6); --note-c: var(--note-1); }
+#main > .split > :nth-child(12n + 7) { --note: var(--note-4); --note-b: var(--note-1); --note-c: var(--note-2); }
+#main > .split > :nth-child(12n + 9) { --note: var(--note-5); --note-b: var(--note-2); --note-c: var(--note-4); }
+#main > .split > :nth-child(12n + 11) { --note: var(--note-6); --note-b: var(--note-3); --note-c: var(--note-5); }
+#main > .split > .split > :nth-child(4n + 3) { --note: var(--note-b); }
+#main > .split > .split > :nth-child(4n + 5) { --note: var(--note-c); }
+#main > .split > .split > .split > :nth-child(4n + 3) { --note: var(--note-c); }
+
+/* The note's active tab is part of the card. */
+.pane:has(> .content > :is(.lp, .preview):not([style*="display: none"])) .tab.active,
+.pane:has(> .content > :is(.lp, .preview):not([style*="display: none"])) .tab.active :is(.t, .x) { color: #161616; }
+.pane:has(> .content > :is(.lp, .preview):not([style*="display: none"])) .tab.active { background: var(--note); }
+
+/* Black ink on the card. Everything else (menus, settings, graph) keeps the normal colours. */
+.pane > .content > :is(.lp, .preview) {
+  --accent-blue: rgba(22, 22, 22, 0.7);
+  --accent-blue-veil: color(srgb 0.09 0.09 0.09 / 0.22);
+  --accent-green: rgb(23, 23, 23);
+  --accent-mauve: rgb(23, 23, 23);
+  --accent-red: rgb(129, 24, 28);
+  --accent-yellow: rgb(23, 23, 23);
+  --background-modifier-active-hover: rgba(22, 22, 22, 0.14);
+  --background-modifier-border: rgba(22, 22, 22, 0.26);
+  --background-modifier-border-focus: rgba(22, 22, 22, 0.71);
+  --background-modifier-border-hover: rgba(22, 22, 22, 0.4);
+  --background-modifier-error: rgb(129, 24, 28);
+  --background-modifier-form-field: var(--note);
+  --background-modifier-hover: rgba(22, 22, 22, 0.08);
+  --background-modifier-success: rgb(5, 77, 18);
+  --background-primary: var(--note);
+  --background-primary-alt: rgba(22, 22, 22, 0.1);
+  --background-secondary: rgba(22, 22, 22, 0.08);
+  --background-secondary-alt: rgba(22, 22, 22, 0.08);
+  --bases-cards-background: var(--note);
+  --bases-cards-cover-background: rgba(22, 22, 22, 0.1);
+  --bases-embed-border-color: rgba(22, 22, 22, 0.26);
+  --bases-filter-input-background: rgba(22, 22, 22, 0.08);
+  --bases-group-heading-property-color: rgba(22, 22, 22, 0.75);
+  --bases-table-border-color: rgba(22, 22, 22, 0.26);
+  --bases-table-cell-background-active: var(--note);
+  --bases-table-cell-background-disabled: rgba(22, 22, 22, 0.1);
+  --bases-table-cell-background-selected: color(srgb 0.09 0.09 0.09 / 0.12);
+  --bases-table-group-background: rgba(22, 22, 22, 0.1);
+  --bases-table-header-background: var(--note);
+  --bases-table-header-background-hover: rgba(22, 22, 22, 0.08);
+  --bases-table-header-color: rgba(22, 22, 22, 0.75);
+  --bases-table-summary-background: var(--note);
+  --bases-table-summary-background-hover: rgba(22, 22, 22, 0.08);
+  --bg-banner-error: color(srgb 0.0390588 0.932941 0.0186274);
+  --bg-base: var(--note);
+  --bg-elevated: var(--note);
+  --bg-hover: rgba(22, 22, 22, 0.14);
+  --bg-ribbon: rgba(22, 22, 22, 0.12);
+  --bg-sidebar: rgba(22, 22, 22, 0.08);
+  --bg-surface: rgba(22, 22, 22, 0.08);
+  --blockquote-border-color: rgb(23, 23, 23);
+  --border: rgba(22, 22, 22, 0.4);
+  --border-focus-ring: rgb(23, 23, 23);
+  --border-strong: rgba(22, 22, 22, 0.71);
+  --callout-bug: rgb(129, 24, 28);
+  --callout-default: rgb(5, 68, 119);
+  --callout-error: rgb(129, 24, 28);
+  --callout-example: rgb(84, 46, 133);
+  --callout-fail: rgb(129, 24, 28);
+  --callout-important: rgb(0, 75, 79);
+  --callout-info: rgb(5, 68, 119);
+  --callout-question: rgb(106, 52, 0);
+  --callout-quote: rgba(22, 22, 22, 0.75);
+  --callout-success: rgb(5, 77, 18);
+  --callout-summary: rgb(0, 75, 79);
+  --callout-tip: rgb(0, 75, 79);
+  --callout-todo: rgb(5, 68, 119);
+  --callout-warning: rgb(106, 52, 0);
+  --caret-color: rgb(23, 23, 23);
+  --checkbox-border-color: rgba(22, 22, 22, 0.75);
+  --checkbox-color: rgb(23, 23, 23);
+  --checkbox-marker-color: var(--note);
+  --checklist-done-color: rgba(22, 22, 22, 0.75);
+  --code-background: rgb(26, 26, 26);
+  --code-comment: rgba(22, 22, 22, 0.71);
+  --code-function: rgb(80, 66, 5);
+  --code-important: rgb(106, 52, 0);
+  --code-keyword: rgb(122, 27, 82);
+  --code-normal: rgb(22, 22, 22);
+  --code-operator: rgb(129, 24, 28);
+  --code-property: rgb(0, 75, 79);
+  --code-punctuation: rgba(22, 22, 22, 0.75);
+  --code-string: rgb(5, 77, 18);
+  --code-tag: rgb(129, 24, 28);
+  --code-value: rgb(84, 46, 133);
+  --collapse-icon-color: rgba(22, 22, 22, 0.71);
+  --color-accent: rgb(23, 23, 23);
+  --color-accent-1: rgb(25, 25, 25);
+  --color-accent-2: rgb(26, 26, 26);
+  --color-base-00: var(--note);
+  --color-base-05: rgba(22, 22, 22, 0.08);
+  --color-base-10: rgba(22, 22, 22, 0.1);
+  --color-base-100: rgb(22, 22, 22);
+  --color-base-30: rgba(22, 22, 22, 0.26);
+  --color-base-35: rgba(22, 22, 22, 0.4);
+  --color-base-40: rgba(22, 22, 22, 0.4);
+  --color-base-50: rgba(22, 22, 22, 0.71);
+  --color-base-70: rgba(22, 22, 22, 0.75);
+  --color-blue: rgb(5, 68, 119);
+  --color-cyan: rgb(0, 75, 79);
+  --color-green: rgb(5, 77, 18);
+  --color-orange: rgb(106, 52, 0);
+  --color-pink: rgb(122, 27, 82);
+  --color-purple: rgb(84, 46, 133);
+  --color-red: rgb(129, 24, 28);
+  --color-yellow: rgb(80, 66, 5);
+  --dropdown-background: rgba(22, 22, 22, 0.14);
+  --highlight-yellow: rgba(255, 255, 255, 0.5);
+  --icon-color: rgba(22, 22, 22, 0.75);
+  --icon-color-hover: rgb(22, 22, 22);
+  --indentation-guide-color: rgba(22, 22, 22, 0.26);
+  --interactive-accent: rgb(23, 23, 23);
+  --interactive-accent-hover: rgba(22, 22, 22, 0.75);
+  --interactive-hover: rgba(22, 22, 22, 0.26);
+  --interactive-normal: rgba(22, 22, 22, 0.14);
+  --link-color: rgb(23, 23, 23);
+  --link-color-hover: rgba(22, 22, 22, 0.75);
+  --link-external-color: rgb(23, 23, 23);
+  --link-unresolved: rgba(22, 22, 22, 0.75);
+  --link-unresolved-color: rgb(23, 23, 23);
+  --link-unresolved-decoration-color: color(srgb 0.0862745 0.0862745 0.0862745 / 0.3);
+  --link-unresolved-underline: color(srgb 0.0862745 0.0862745 0.0862745 / 0.3);
+  --list-marker-color: rgba(22, 22, 22, 0.75);
+  --mono-100: rgb(22, 22, 22);
+  --rule-faint: rgba(22, 22, 22, 0.26);
+  --scrollbar-active-thumb-bg: rgba(22, 22, 22, 0.26);
+  --scrollbar-thumb-bg: rgba(22, 22, 22, 0.26);
+  --search-clear-button-color: rgba(22, 22, 22, 0.75);
+  --slider-track-background: rgba(22, 22, 22, 0.4);
+  --status-bar-background: rgba(22, 22, 22, 0.08);
+  --status-bar-text-color: rgba(22, 22, 22, 0.75);
+  --suggestion-background: var(--note);
+  --tag-background: rgba(22, 22, 22, 0.1);
+  --tag-background-hover: rgba(22, 22, 22, 0.18);
+  --tag-bg: rgba(22, 22, 22, 0.1);
+  --tag-bg-hover: rgba(22, 22, 22, 0.18);
+  --tag-border-color: rgba(22, 22, 22, 0.25);
+  --tag-color: rgb(22, 22, 22);
+  --tag-color-hover: rgb(22, 22, 22);
+  --text-accent: rgb(23, 23, 23);
+  --text-accent-hover: rgba(22, 22, 22, 0.75);
+  --text-banner-error: rgb(129, 24, 28);
+  --text-chrome: rgb(22, 22, 22);
+  --text-chrome-alt: rgb(22, 22, 22);
+  --text-chrome-dim: rgba(22, 22, 22, 0.71);
+  --text-chrome-faint: rgba(22, 22, 22, 0.71);
+  --text-chrome-muted: rgba(22, 22, 22, 0.75);
+  --text-error: rgb(129, 24, 28);
+  --text-faint: rgba(22, 22, 22, 0.71);
+  --text-highlight-bg: rgba(255, 255, 255, 0.5);
+  --text-muted: rgba(22, 22, 22, 0.75);
+  --text-normal: rgb(22, 22, 22);
+  --text-on-accent: var(--note);
+  --text-quiet: rgba(22, 22, 22, 0.75);
+  --text-selection: rgba(22, 22, 22, 0.2);
+  --text-success: rgb(5, 77, 18);
+  --text-warning: rgb(106, 52, 0);
+  --toggle-thumb-color: rgb(22, 22, 22);
+  --callout-blend-mode: normal;
+  --os-tpl-interp: #004b4f;
+  --os-tpl-interp-dark: #004b4f;
+  --os-tpl-exec: #6a3400;
+  --os-tpl-exec-dark: #6a3400;
+  --os-tpl-string: #054d12;
+  --os-tpl-operator: #81181c;
+  --tag-border-width: 1px;
+  --tag-size: 0.75em;
+  --tag-padding-x: 9px;
+  --tag-padding-y: 2px;
+  caret-color: #161616;
+  background-color: var(--note);
+  color: #161616;
+}
+/* Code sits on charcoal and carries the six card colours. */
+.pane > .content > :is(.lp, .preview) :is(pre, .fence, .lprow.HyperMD-codeblock) {
+  --code-normal: #f3efef;
+  --code-comment: #a8a3a3;
+  --code-punctuation: #c9c4c4;
+  --code-keyword: var(--note-1);
+  --code-string: var(--note-6);
+  --code-function: var(--note-4);
+  --code-value: var(--note-3);
+  --code-operator: var(--note-5);
+  --code-property: var(--note-2);
+  --code-tag: var(--note-5);
+  --code-important: var(--note-3);
+  --code-radius: 12px;
+  color: #f3efef;
+  caret-color: #f3efef;
+}
+.pane > .content > :is(.lp, .preview) :not(pre, .fence, .HyperMD-codeblock) > code:not(pre code) {
+  color: #161616;
+  background: rgba(22, 22, 22, 0.12);
+  border-radius: 6px;
+}
+/* Tags are the small capsule labels. */
+.pane > .content > :is(.lp, .preview) a.tag { font-family: var(--font-monospace); letter-spacing: 0.02em; }

@@ -2140,12 +2140,12 @@ mod tests {
 
     #[test]
     fn themefs_derivdef_builtins_drive_the_bridge_and_the_derived_defaults() {
-        // goal themes4: the built-ins are upstream themes now. None of them
+        // goal themes4: the first four are upstream themes. No built-in
         // declares our own --bg-elevated (the old in-house three did, which is
         // what this test used to pin) — what each DOES declare is
-        // --background-primary and NOT --modal-background, so (a) the bridge
+        // --background-primary, so (a) the bridge
         // carries --bg-base, i.e. the theme moves our chrome, and (b) the
-        // derived-default sheet derives --modal-background from it, i.e. the
+        // derived-default sheet derives --modal-background from it (the 16 of issue #800 set it themselves), i.e. the
         // theme reaches our elevated surfaces (palette, switcher, settings).
         // A built-in for which either stops holding is a red test here, not a
         // half-themed window found by a screenshot.
@@ -2158,7 +2158,8 @@ mod tests {
                 t.name
             );
             assert!(
-                derived_defaults_css(&s.css).contains("--modal-background: var(--background-primary);"),
+                declares(&s.css, "--modal-background")
+                    || derived_defaults_css(&s.css).contains("--modal-background: var(--background-primary);"),
                 "{}: elevated surfaces would keep the Default literal",
                 t.name
             );
