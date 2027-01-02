@@ -200,7 +200,20 @@ var CAL = null;
   function activeName() {
     try { const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null; return t && !t.kind && t.name ? t.name : ""; } catch (_) { return ""; }
   }
+  /* census tok() (L670) asks this on every title publish (~2.5/s while a pane changes): the strict moment parse
+     cost 125-628 ms per call in the webview (box P7, pdfsec), which starved the quick switcher. The answer is a
+     function of the name, the daily / weekly settings and the moment locale (a date-less format also of the
+     hour), so it is kept until one of them changes; every caller gets its own clone of the moment */
+  let perMemo = null;
   function periodic(n) {   // a note name -> { kind: "d"|"w", m } when it is a daily / weekly note
+    if (!n || !M) return null;
+    const key = [n, dnDir(), dnFmt(), cfg.showWeeklyNote ? dnPath(cfg.weeklyNoteFolder) + "\u0001" + wfmt() : "",
+      typeof M.locale === "function" ? M.locale() : "", Math.floor(Date.now() / 3600000)].join("\u0000");
+    if (!perMemo || perMemo.key !== key || perMemo.M !== M) perMemo = { key, M, r: periodicNow(n) };
+    const r = perMemo.r;
+    return r ? { kind: r.kind, m: r.m.clone() } : null;
+  }
+  function periodicNow(n) {
     if (!n || !M) return null;
     const pick = (dir, fmt) => {
       const pre = dir ? dir + "/" : "";
