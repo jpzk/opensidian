@@ -550,6 +550,8 @@ function rSchedule() {                     // debounced refresh after edits
    counted one (status bar) keeps its number on the node and stRetr() re-renders it. English stays
    byte-identical (the en messages equal the literals, src-tauri/src/i18n.rs main_window_chrome_*). */
 const chT = (id, en, args) => window.I18N ? I18N.tk(id, en, args) : en;
+/* tooltip + aria-label of an icon button built here; the data-i18n-* marks let a live language switch (I18N.apply) renew both */
+const i18nTip = (b, id) => { b.dataset.i18nTitle = b.dataset.i18nAriaLabel = id; b.title = I18N.t(id); b.setAttribute("aria-label", b.title); };
 // a local graph tab's name: "Graph of <note>" in the UI language (path = the centre note)
 const lgName = path => I18N.t("graph-of", { name: String(path || "").split("/").pop() });
 function chTitle(el, id, en) {
@@ -838,7 +840,7 @@ async function rTags() {
   const names = Object.keys(counts);
   rpInfo = "tags:" + names.length;
   const paint = fill => rpSwap(box, head, JSON.stringify(["tags", counts]), (box, head) => {
-    head.appendChild(document.createTextNode("Tags"));
+    head.appendChild(document.createTextNode(I18N.t("ui-tags")));
     const c = document.createElement("span");
     c.className = "scount"; c.textContent = names.length; head.appendChild(c);
     if (!names.length) return rEmpty(box, "No tags.");
@@ -7288,11 +7290,8 @@ function ulTok() {
    other notes for the purpose of rewriting them, and it does not, but the
    number on screen must still come from the same index everything else reads,
    not from a private walk that can disagree with the pane one panel away. */
-const delSentence = (files, lines) =>
-  files ? "Its links break in " + files + (files === 1 ? " note" : " notes") +
-          " (" + lines + (lines === 1 ? " line" : " lines") +
-          "). Those notes are not edited — their links go faded."
-        : "No other note links to it.";
+const delSentence = (files, lines) =>   // fnum / lnum choose the plural form, files / lines are what is shown
+  files ? I18N.t("del-links-break", { files: String(files), lines: String(lines), fnum: files, lnum: lines }) : I18N.t("del-no-other-note-links");
 
 async function askDelete(nm) {
   let bl = [];
@@ -7303,7 +7302,7 @@ async function askDelete(nm) {
 }
 function openDelete(nm, files, lines, file) {   // file (#726): not a note, so no link count is stated
   delPending = { name: nm, files, lines, file: !!file };
-  $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
+  $("delq").textContent = I18N.t("del-ask", { name: nm });
   $("delsay").textContent = file ? "" : delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
@@ -10754,8 +10753,7 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   if (!rb || !CANVAS) return null;
   const b = document.createElement("button");
   b.id = "cvribbonbtn";
-  b.title = "Create new canvas";
-  b.setAttribute("aria-label", "Create new canvas");
+  i18nTip(b, "ui-ribbon-canvas");
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v4"/></svg>';   // BESPOKE glyph (not Lucide), drawn for this app
   b.hidden = true;
   b.addEventListener("click", () => cmdNewCanvas(cvNewCanvasFolder()));
@@ -10881,8 +10879,7 @@ var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: n
   if (!rb) return null;
   const b = document.createElement("button");
   b.id = "wsmribbonbtn";
-  b.title = "Manage workspace layouts";
-  b.setAttribute("aria-label", "Manage workspace layouts");
+  i18nTip(b, "ws-title");
   b.innerHTML = lucideSvg("panels-top-left");
   b.addEventListener("click", () => wsmOpenModal(false));
   rb.appendChild(b);
@@ -10900,8 +10897,7 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
   if (!rb || !EXCAL) return null;
   const b = document.createElement("button");
   b.id = "exribbonbtn";
-  b.title = "Create new drawing";
-  b.setAttribute("aria-label", "Create new drawing");
+  i18nTip(b, "excal-cmd-create");
   b.innerHTML = lucideSvg("pen-tool");
   b.hidden = true;
   b.addEventListener("click", () => cmdNewExcal());
@@ -11020,16 +11016,15 @@ let AREC = null;
   const btn = rb ? document.createElement("button") : null;
   if (btn) {
     btn.id = "arribbonbtn";
-    btn.title = "Start/stop recording";
-    btn.setAttribute("aria-label", "Start/stop recording");
+    i18nTip(btn, "ui-ribbon-audio");
     btn.innerHTML = lucideSvg("mic");
     btn.hidden = true;
     btn.addEventListener("click", () => { if (st.rec) stop(); else start(); });
     rb.appendChild(btn);
   }
   const ind = document.createElement("div");
-  ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.textContent = "Recording";
-  ind.title = "Stop recording"; ind.addEventListener("click", () => stop());
+  ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.dataset.i18n = "ui-recording"; ind.textContent = I18N.t("ui-recording");
+  ind.dataset.i18nTitle = "ui-recording-stop"; ind.title = I18N.t("ui-recording-stop"); ind.addEventListener("click", () => stop());
   document.body.appendChild(ind);
   const paint = () => {
     if (btn) { btn.hidden = !st.on; btn.classList.toggle("is-active", !!st.rec); }
@@ -11184,8 +11179,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
     if (rb) {
       btn = document.createElement("button");
       btn.id = "dnribbonbtn";
-      btn.title = "Open today's daily note";
-      btn.setAttribute("aria-label", "Open today's daily note");
+      i18nTip(btn, "ui-ribbon-daily");
       btn.innerHTML = lucideSvg("calendar");
       btn.hidden = true;
       btn.addEventListener("click", () => { dnOpenToday("ribbon").catch(e => console.error("[daily-notes] ribbon:", e)); });
@@ -14171,7 +14165,7 @@ $("fecabtn").onclick = () => feCollapseAll();   // collapseall R3/R4: explorer h
 $("bmcabtn").onclick = () => bmCollapseAll();   // collapseall R3/R4: bookmarks header, 3rd of 4
 $("bmaddbtn").onclick = () => openBmAdd(null);  // bmcollbtn: header icon 1 = "Bookmark the active tab...", top level preselected (bmactive modal)
 $("bmgrpbtn").onclick = () => bmGroupNew(null); // bmcollbtn: header icon 2 = "New group" at the end of the top level, as the pane-background menu
-$("bmfltbtn").onclick = () => say("Show search filter: not available yet — the bookmarks pane has no filter");   // bmcollbtn: header icon 4, visible for stock order, stated not silent
+$("bmfltbtn").onclick = () => say(I18N.t("ui-bm-filter-say"));   // bmcollbtn: header icon 4, visible for stock order, stated not silent
 $("newfolderbtn").onclick = () => {
   const box = $("fnew");
   box.hidden = !box.hidden;
@@ -17118,6 +17112,7 @@ const sRowId = r => "set-" + r.tab + "-" + I18N.slug(String(r.label).replace(/ [
 const sVerArg = r => { const v = / ([0-9][0-9.]*)$/.exec(String(r.label)); return v ? { v: v[1] } : null; };
 const sLabelT = r => I18N.tk(sRowId(r), r.label, sVerArg(r));
 const sDescT = r => I18N.tk(sRowId(r) + "-desc", r.desc);
+const sValT = (r, v) => I18N.tk(sRowId(r) + "-o-" + I18N.slug(v), v);   // a value or button of the table: "Ask each time", "Choose"
 const sSecT = s => I18N.tk("ssec-" + I18N.slug(s), s);
 function buildSettingsNav() {
   const nav = $("snav");
@@ -17170,9 +17165,9 @@ function showSettingsPage(id) {
   }
   const bar = document.createElement("div"); bar.id = "hkbar";
   const inp = document.createElement("input");
-  inp.id = "hkfilter"; inp.placeholder = "Filter..."; inp.spellcheck = false; inp.autocomplete = "off";
+  inp.id = "hkfilter"; inp.placeholder = I18N.t("hk-filter"); inp.spellcheck = false; inp.autocomplete = "off";
   inp.oninput = renderHk;
-  const clr = document.createElement("span"); clr.id = "hkclear"; clr.innerHTML = ICON_XCIRC; clr.title = "Clear";
+  const clr = document.createElement("span"); clr.id = "hkclear"; clr.innerHTML = ICON_XCIRC; clr.title = I18N.t("fr-set-clear");
   clr.onclick = () => { inp.value = ""; renderHk(); inp.focus(); };
   bar.append(inp, clr);
   const chips = document.createElement("div"); chips.id = "hkchips";
@@ -17251,13 +17246,14 @@ function sCheckUpdates(d) {
     out.dataset.status = "error";
   }).finally(() => { sUpdBusy = false; updateTitle(); });
 }
+const SACT_TEXT = { help: "intro-m-open", check_updates: "set-general-version-action" };
 const sactN = {};
 function sactCtl(r) {
   const d = document.createElement("div");
   d.className = "sctl button live"; d.dataset.act = r.action;
   const b = document.createElement("span"); b.className = "sbtn"; b.tabIndex = 0;
   b.setAttribute("role", "button");
-  b.textContent = r.default_shown === "-" ? r.action : r.default_shown;
+  b.textContent = SACT_TEXT[r.action] ? I18N.t(SACT_TEXT[r.action]) : r.default_shown;
   const run = ev => {
     ev.preventDefault(); ev.stopPropagation();
     sactN[r.action] = (sactN[r.action] || 0) + 1;
@@ -17414,7 +17410,7 @@ function updAutoCtl() {
    popup. The text is the live count, the shape Obsidian's own row shows
    ("0 enabled"); toggling goes through toggleSnippet(), the same function the
    injection path uses, so the pane and the <head> cannot disagree. */
-const snipCtlLabel = () => vaultSnipsOn.length + " enabled";
+const snipCtlLabel = () => I18N.t("set-appearance-css-snippets-enabled", { count: String(vaultSnipsOn.length), num: vaultSnipsOn.length });
 function snipCtl() {
   const d = document.createElement("div");
   d.className = "sctl dropdown live";
@@ -18060,7 +18056,7 @@ function openSnipMenu(anchor) {
     // absent snippets/ is Obsidian's silent normal (T0): an empty menu entry,
     // deliberately not a notice and not a directory-creating button (yet)
     const it = document.createElement("div");
-    it.textContent = "(no snippets)";
+    it.textContent = I18N.t("set-appearance-css-snippets-none");
     m.appendChild(it);
   }
   for (const label of vaultSnips) {
@@ -18118,7 +18114,7 @@ function sctl(r) {                            // the control cell for one row, o
   const d = document.createElement("div");
   d.className = "sctl " + r.control;
   const parts = (t, cls) => t.split(" / ").forEach(p => {
-    const s = document.createElement("span"); s.className = cls; s.textContent = p; d.appendChild(s);
+    const s = document.createElement("span"); s.className = cls; s.textContent = sValT(r, p); d.appendChild(s);
   });
   switch (r.control) {
     case "none": return null;                 // Obsidian shows label + description and nothing else
@@ -18126,9 +18122,11 @@ function sctl(r) {                            // the control cell for one row, o
       if (/^on\b/.test(v)) d.classList.add("on");       // "on", "on + gear + plus", ...
       d.appendChild(document.createElement("i"));       // the knob
       break;
-    case "dropdown": case "text": case "list":
-      d.textContent = v.length > 48 ? v.slice(0, 47) + "…" : v;
+    case "dropdown": case "text": case "list": {
+      const t = sValT(r, v);
+      d.textContent = t.length > 48 ? t.slice(0, 47) + "…" : t;
       break;
+    }
     case "color": {
       const sw = document.createElement("span"); sw.className = "sw";
       d.appendChild(sw); d.appendChild(document.createTextNode(v.replace(" + reset", "")));
@@ -18229,7 +18227,7 @@ function buildSettingsRows(pg, rows, pane) {
     card.appendChild(row);
   }
 }
-const HKCHIPS = [["all", "All"], ["assigned", "Assigned"], ["mine", "Assigned by me"], ["unassigned", "Unassigned"]];
+const HKCHIPS = [["all", "hk-all"], ["assigned", "hk-assigned"], ["mine", "hk-mine"], ["unassigned", "hk-unassigned"]];
 function hkRows() {                          // fuzzy filter AND active chip
   const q = ($("hkfilter") ? $("hkfilter").value : "").trim();
   const conf = hkConflicts();
@@ -18256,13 +18254,13 @@ function renderHk() {
   const chips = $("hkchips"); chips.innerHTML = "";
   if (confIds.size) {
     const d = document.createElement("span"); d.className = "hkchip conf" + (hkChip === "conflicts" ? " sel" : "");
-    d.textContent = "Conflicts " + confIds.size;
+    d.textContent = I18N.t("hk-conflicts", { count: String(confIds.size) });
     d.onclick = () => { hkChip = "conflicts"; $("hkfilter").value = ""; renderHk(); };
     chips.appendChild(d);
   }
   for (const [k, l] of HKCHIPS) {
     const d = document.createElement("span"); d.className = "hkchip" + (hkChip === k ? " sel" : "");
-    d.textContent = l;
+    d.textContent = I18N.t(l);
     d.onclick = () => { hkChip = k; renderHk(); };
     chips.appendChild(d);
   }
@@ -18274,23 +18272,23 @@ function renderHk() {
     const nm = document.createElement("span"); nm.className = "hkname"; nm.textContent = c.name;
     const keys = document.createElement("span"); keys.className = "hkkeys";
     if (hkRec === c.id) {
-      const k = document.createElement("span"); k.className = "hkkey rec"; k.textContent = "Press hotkey...";
+      const k = document.createElement("span"); k.className = "hkkey rec"; k.textContent = I18N.t("hk-press");
       keys.appendChild(k);
     } else if (!chs.length) {
-      const k = document.createElement("span"); k.className = "hkkey blank"; k.textContent = "Blank";
+      const k = document.createElement("span"); k.className = "hkkey blank"; k.textContent = I18N.t("hk-blank");
       keys.appendChild(k);
     } else for (const ch of chs) {
       const k = document.createElement("span"); k.className = "hkkey" + (conf[ch] ? " conf" : "");
       k.textContent = chordLabel(ch);
-      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = "Remove";   // BESPOKE glyph (not Lucide), drawn for this app
+      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = I18N.t("menu-remove");   // BESPOKE glyph (not Lucide), drawn for this app
       x.onclick = () => { hkSet(c, chs.filter(y => y !== ch)); renderHk(); };
       k.appendChild(x);
       keys.appendChild(k);
     }
-    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = "Restore default";   // BESPOKE glyph (not Lucide), drawn for this app
+    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = I18N.t("restore-default");   // BESPOKE glyph (not Lucide), drawn for this app
     rs.style.visibility = c.id in hkUser ? "visible" : "hidden";
     rs.onclick = () => { delete hkUser[c.id]; hkSave(); renderHk(); };
-    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = "Customize this command";   // BESPOKE glyph (not Lucide), drawn for this app
+    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = I18N.t("hk-customize");   // BESPOKE glyph (not Lucide), drawn for this app
     add.onclick = () => { hkRec = hkRec === c.id ? null : c.id; renderHk(); };
     row.append(nm, keys, rs, add);
     list.appendChild(row);

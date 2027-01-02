@@ -40,15 +40,9 @@ const ALLOW: &[(&str, &str)] = &[
     ("ui/plugins/canvas-menus.js", "Enter URL"),
 ];
 
-/// Files whose old literals wait for the open translation PR #661: the EXACT number that is left. More = a new
-/// hardcoded text. Fewer = good, lower the number here. The aim is an empty list.
-const PENDING: &[(&str, usize)] = &[
-    ("ui/index.html", 6),
-    ("ui/keychain.js", 21),
-    ("ui/main.js", 25),
-    ("ui/plugins/settings.js", 56),
-    ("ui/props.js", 16),
-];
+/// Files that still have old literals: the EXACT number that is left. More = a new hardcoded text. Fewer = good, lower
+/// the number here. Empty since the labels of the settings pages, keychain and properties are in the locales.
+const PENDING: &[(&str, usize)] = &[];
 
 /// Not part of the window a user reads: plugin API and Node compatibility layers (their texts are errors for plugin
 /// code, plugins match on them), test probes, style sheets for the first paint.

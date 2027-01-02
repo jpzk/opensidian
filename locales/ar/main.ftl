@@ -2010,3 +2010,167 @@ er-ag-url-query = الوكيل: لا يُسمح باستعلام أو جزء (#)
 er-ag-url-plain = الوكيل: يُسمح بـ http غير المشفّر لهذا الجهاز فقط (localhost، 127.0.0.1، ::1)؛ استخدم https
 er-ag-url-scheme = الوكيل: يجب أن يبدأ عنوان URL الأساسي بـ https:// (أو http:// إلى localhost)
 er-ag-url-private = { $name }: رُفض عنوان خاص/محلي (لا يُسمح محليًا إلا بهذا الجهاز: localhost، 127.0.0.1، ::1)
+
+# Settings pages, keychain, properties, hotkeys, delete dialog, ribbon. Translations: PR #661 by Youseffo13.
+core-audio-recorder-name = مسجّل الصوت
+core-audio-recorder-desc = سجّل ملاحظات صوتية واحفظها كمرفقات.
+core-calendar-desc = تقويم شهري لملاحظاتك في الشريط الجانبي الأيمن.
+core-canvas-name = لوحة
+core-canvas-desc = افتح ملفات .canvas وحرّرها (JSON Canvas): بطاقات نص وملاحظة ورابط ومجموعة على اللوحة.
+core-daily-notes-name = الملاحظات اليومية
+core-daily-notes-desc = افتح ملاحظة اليوم أو أنشئها من مجلد وتنسيق تاريخ وقالب.
+core-file-recovery-name = استرداد الملفات
+core-file-recovery-desc = تُحفظ اللقطات لملفات Markdown فقط.
+core-search-ph = البحث في الإضافات...
+core-search-aria = البحث في الإضافات
+cp-restricted = الوضع المقيّد
+cp-restricted-on = مفعّل: لا يُشغَّل أي رمز لإضافة مجتمعية في هذه الخزنة.
+cp-restricted-off = معطّل: تُشغَّل الإضافات المجتمعية المفعّلة بوصول هذا التطبيق إلى خزنتك.
+cp-restricted-warn = الإضافات رمز من طرف ثالث. عطّل الوضع المقيّد فقط للإضافات التي تثق بها.
+cp-browse = تصفّح
+cp-community-list = قائمة إضافات المجتمع
+cp-community-list-desc = اعثر على إضافات في قائمة المجتمع العامة، ثم ثبّتها أو حدّثها أو أزلها هنا.
+cp-installed = الإضافات المثبّتة
+cp-no-installed = لا توجد إضافات مجتمعية مثبّتة
+cp-no-installed-desc = انسخ مجلد إضافة (main.js + manifest.json) إلى .obsidian/plugins/ في هذه الخزنة.
+cp-review-allow = راجع واسمح
+cp-pin-changed = تغيّر على القرص بعد أن سمحت به ({ $list }). لا يعمل: راجع واسمح.
+cp-pin-damaged = لا يعمل: سجل الإضافات المسموح بها تالف. راجع واسمح مجددًا.
+cp-pin-damaged-err = لا يعمل: سجل الإضافات المسموح بها تالف ({ $error }). راجع واسمح مجددًا.
+cp-pin-new = جديد في هذه الخزنة ولم يُسمح به بعد. لا يعمل: راجع واسمح.
+cp-version-by = الإصدار { $v } · بواسطة { $author }
+cp-load-failed = فشل التحميل: { $error }
+cp-enabled-restricted = مفعّل ولا يعمل: الوضع المقيّد مفعّل.
+cp-allowed = البرامج المسموح بها
+cp-allowed-note = «السماح دائمًا» يتيح لهذه الإضافة تشغيل هذا البرنامج مجددًا بأي وسائط دون سؤال. قد تكون الوسائط خبيثة (مثل خيارات تجعل البرنامج يشغّل أوامر أخرى، أو نص برمجي يقرؤه مفسّر) ولا تُفحص مجددًا. يُفحص ملف البرنامج وملفا main.js / manifest.json للإضافة فقط: إذا تغيّر أي منهما فستُسأل مرة أخرى.
+cp-allowed-none = لا توجد برامج مسموح بها دائمًا
+cp-allowed-none-desc = اختر «السماح دائمًا لهذا البرنامج» في مربع حوار تشغيل الإضافة لإضافة برنامج هنا.
+cp-outdated = قديم: تغيّرت الإضافة أو البرنامج، لذا لا يُستخدم هذا الإذن
+cp-unknown = لا يمكن التحقق منه من هذه النافذة
+cp-grant-plugin = الإضافة { $plugin } · الخزنة { $vault }
+cp-grant-plugin-version = الإضافة { $plugin } (الإصدار { $version }) · الخزنة { $vault }
+cp-grant-allowed = سُمح { $date }
+cp-allowed-error = البرامج المسموح بها: { $error }
+canvas-set-loc = الموقع الافتراضي لملفات اللوحة الجديدة
+canvas-set-loc-desc = أين توضع اللوحة الجديدة عند إنشائها من لوحة الأوامر أو الشريط.
+canvas-set-loc-same = المجلد نفسه للملف الحالي
+canvas-set-loc-root = مجلد الخزنة
+canvas-set-loc-folder = في المجلد المحدد أدناه
+canvas-set-ph = مثال: مجلد/مجلد فرعي
+canvas-set-folder = مجلد ملفات اللوحة الجديدة
+canvas-set-folder-desc = تُنشأ ملفات اللوحة الجديدة في هذا المجلد.
+canvas-set-wheel = سلوك عجلة الماوس الافتراضي
+canvas-set-wheel-desc = ما تفعله عجلة الماوس العادية على اللوحة. اضغط Ctrl للسلوك الآخر.
+canvas-set-wheel-zoom = تكبير/تصغير اللوحة
+canvas-set-cdrag = سلوك Ctrl + السحب الافتراضي
+canvas-set-cdrag-desc = ما يفعله Ctrl + السحب في جزء فارغ من اللوحة.
+canvas-set-cdrag-menu = إظهار قائمة الإضافة
+canvas-set-cdrag-text = إضافة بطاقة نص
+canvas-set-cdrag-note = إضافة ملاحظة من الخزنة
+canvas-set-cdrag-media = إضافة وسائط من الخزنة
+canvas-set-cdrag-web = إضافة صفحة ويب
+canvas-set-cdrag-group = إنشاء مجموعة
+canvas-set-names = إظهار أسماء البطاقات
+canvas-set-names-desc = متى يُعرض اسم الملف فوق بطاقة الملف.
+canvas-set-names-hover = عند المرور
+canvas-set-grid-desc = تُحاذى البطاقات المنقولة والمُعاد تحجيمها إلى شبكة اللوحة.
+canvas-set-obj-desc = تُحاذى البطاقات المنقولة والمُعاد تحجيمها إلى حواف ومراكز البطاقات القريبة.
+canvas-set-zth = عتبة التكبير لإخفاء محتوى البطاقات
+canvas-set-zth-desc = تحت مستوى التكبير هذا تُخفي بطاقات النصوص والملاحظات محتواها (حدّ خارجي في اللوحات التي تقل عن 200 بطاقة، ولا شيء في الأكبر)؛ تبقى الصور ظاهرة (100% هو الافتراضي).
+daily-set-fmt-desc = لمزيد من الصيغة راجع مرجع تنسيق moment.js. صيغتك الحالية تبدو هكذا:
+daily-set-loc = موقع الملف الجديد
+daily-set-loc-desc = ستُوضع الملاحظات اليومية الجديدة هنا.
+daily-set-tpl = موقع ملف القالب
+daily-set-tpl-desc = اختر الملف الذي يُستخدم كقالب.
+daily-set-autorun = فتح الملاحظة اليومية عند بدء التشغيل
+daily-set-autorun-desc = افتح ملاحظتك اليومية تلقائيًا عند فتح هذه الخزنة.
+fr-set-interval = الفاصل بين اللقطات
+fr-set-interval-desc = أقل فاصل بالدقائق بين لقطتين.
+fr-set-keep = مدة السجل
+fr-set-keep-desc = عدد الأيام التي تُحفظ فيها اللقطات.
+fr-set-snaps = اللقطات
+fr-set-snaps-desc = اعرض اللقطات المحفوظة واستعدها.
+fr-set-view = عرض
+fr-set-clear-hist-desc = حذف كل اللقطات.
+fr-set-clear = مسح
+keychain-restricted-title = مخزن الأسرار معطّل في الوضع المقيّد
+keychain-unsupported-title = مخزن الأسرار غير متاح
+keychain-error-title = فشل مخزن الأسرار
+keychain-restricted-body = هذه الخزنة في الوضع المقيّد، لذا لا يمكن قراءة أي سر أو حفظه هنا. عطّل الوضع المقيّد في إضافات المجتمع لاستخدام سلسلة المفاتيح.
+keychain-unsupported-body = تُحفظ الأسرار فقط في مخزن أسرار نظام التشغيل (خدمة Secret Service مثل GNOME Keyring أو KWallet). لا يمكن الوصول إلى أي منها، لذا لا يمكن حفظ الأسرار. لا يوفّر Opensidian بديلًا غير مشفّر.
+keychain-error-body = أعاد مخزن الأسرار خطأ، لذا قد تكون القائمة أدناه غير مكتملة.
+keychain-learn = اعرف المزيد
+keychain-empty = لا توجد أسرار بعد. استخدم + لإضافة سر.
+keychain-no-match = لا يوجد سر يطابق «{ $text }».
+keychain-edit-title = استبدال قيمة { $name }
+keychain-delete-title = حذف { $name }
+keychain-title = الأسرار
+keychain-add = إضافة سر
+keychain-find-ph = البحث عن سر...
+keychain-err-invalid = معرّف غير صالح: استخدم من 1 إلى 64 حرفًا صغيرًا أو رقمًا أو شرطة.
+keychain-err-dup = يوجد سر بهذا المعرّف بالفعل. استخدم تعديل لاستبدال قيمته.
+keychain-err-empty = قيمة السر فارغة.
+keychain-delete-modal = حذف سر
+keychain-delete-body = حذف «{ $name }» من مخزن أسرار نظام التشغيل؟ لن تجده الإضافات التي تستخدمه بعد الآن. لا يمكن التراجع عن ذلك.
+keychain-edit-modal = تعديل سر
+keychain-edit-body = استبدل قيمة «{ $name }». لا تُعرض القيمة الحالية.
+keychain-value-ph = قيمة السر
+props-add = + إضافة خاصية
+props-name-ph = اسم الخاصية
+props-no-props = لم تُعثر على خصائص.
+props-frequency = التكرار
+props-sort-title = فرز حسب الاسم / التكرار
+props-readonly = للقراءة فقط: { $text }. عدّلها في وضع المصدر.
+set-general-version-action = التحقق من التحديثات
+set-general-your-account-o-log-in = تسجيل الدخول
+set-general-your-account-o-sign-up = إنشاء حساب
+set-appearance-custom-app-icon-o-choose = اختيار
+set-appearance-css-snippets-enabled = { $count } { $num ->
+    [one] مفعّل
+    [two] مفعّلان
+    [few] مفعّلة
+    [many] مفعّلًا
+   *[other] مفعّل
+  }
+set-appearance-css-snippets-none = (لا توجد مقتطفات)
+set-interface-window-frame-style-o-hidden-default = مخفي (افتراضي)
+set-editor-default-view-for-new-tabs-o-editing-view = عرض التحرير
+set-editor-default-editing-mode-o-live-preview = المعاينة المباشرة
+set-fileslinks-default-file-to-open-o-last-opened = آخر ملف مفتوح
+set-fileslinks-default-location-for-new-notes-o-vault-folder = مجلد الخزنة
+set-fileslinks-default-location-for-new-attachments-o-vault-folder = مجلد الخزنة
+set-fileslinks-new-link-format-o-shortest-path-when-possible = أقصر مسار عند الإمكان
+set-fileslinks-delete-attachments-when-deleting-files-o-ask-each-time = اسأل في كل مرة
+set-fileslinks-deleted-files-o-move-to-system-trash = نقل إلى سلة محذوفات النظام
+set-fileslinks-rebuild-vault-cache-o-rebuild = إعادة بناء
+del-ask = هل أنت متأكد أنك تريد حذف { $name }؟ سيُنقل إلى .trash في هذه الخزنة.
+del-links-break = تنكسر روابطه في { $files } { $fnum ->
+    [one] ملاحظة
+    [two] ملاحظتين
+    [few] ملاحظات
+    [many] ملاحظة
+   *[other] ملاحظة
+  } ({ $lines } { $lnum ->
+    [one] سطر
+    [two] سطران
+    [few] أسطر
+    [many] سطرًا
+   *[other] سطر
+  }). لا تُعدَّل هذه الملاحظات — تصبح روابطها باهتة.
+del-no-other-note-links = لا توجد ملاحظة أخرى ترتبط به.
+hk-filter = تصفية...
+hk-all = الكل
+hk-assigned = مُسنَدة
+hk-mine = مُسنَدة بواسطتي
+hk-unassigned = غير مُسنَدة
+hk-conflicts = تعارضات { $count }
+hk-press = اضغط اختصارًا...
+hk-blank = فارغ
+hk-customize = تخصيص هذا الأمر
+ui-ribbon-canvas = إنشاء لوحة جديدة
+ui-ribbon-daily = فتح الملاحظة اليومية لليوم
+ui-ribbon-audio = بدء/إيقاف التسجيل
+ui-recording-stop = إيقاف التسجيل
+ui-recording = جارٍ التسجيل
+ui-bm-filter = إظهار مرشح البحث (غير متاح بعد: لوحة الإشارات المرجعية بلا مرشح)
+ui-bm-filter-say = إظهار مرشح البحث: غير متاح بعد — لوحة الإشارات المرجعية بلا مرشح

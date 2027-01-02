@@ -5,7 +5,9 @@
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 
 pub fn load(ctx: &javascriptcore::Context) {
-    let en: serde_json::Map<String, serde_json::Value> = include_str!("../../../locales/en/main.ftl")
+    // a plural choice stands on several lines in the file; joined: `{ $n -> [one] note *[other] notes }`
+    let ftl = include_str!("../../../locales/en/main.ftl").replace("\n    [", " [").replace("\n   *[", " *[").replace("\n  }", " }");
+    let en: serde_json::Map<String, serde_json::Value> = ftl
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split_once(" = "))
@@ -13,7 +15,7 @@ pub fn load(ctx: &javascriptcore::Context) {
         .collect();
     ctx.evaluate(&format!(
         r#"var I18N = (function (M) {{
-  function t(id, a) {{ return M[id] == null ? id : M[id].replace(/\{{ \$([a-z]+) \}}/g, function (_, k) {{ return String(a[k]); }}); }}
+  function t(id, a) {{ return M[id] == null ? id : M[id].replace(/\{{ \$([a-z]+) -> \[one\] (.*?) \*\[other\] (.*?) \}}/g, function (_, k, one, other) {{ return a[k] === 1 ? one : other; }}).replace(/\{{ \$([a-z]+) \}}/g, function (_, k) {{ return String(a[k]); }}); }}
   return {{ t: t, m: function (s) {{ return s; }}, tk: function (id, en, a) {{ return M[id] == null ? en : t(id, a); }},
             err: function (e) {{ return String((e && e.message) || e); }},
             lang: function () {{ return "en"; }}, dir: function () {{ return "ltr"; }}, apply: function () {{}}, onChange: function () {{}} }};

@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text", "area", "cur", "err", "keys", "links", "max", "mod", "names", "new", "note", "of", "old", "px", "query", "shown", "side", "size", "sub", "total", "type", "when", "where", "why", "num"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text", "area", "cur", "err", "keys", "links", "max", "mod", "names", "new", "note", "of", "old", "px", "query", "shown", "side", "size", "sub", "total", "type", "when", "where", "why", "num", "lines", "fnum", "lnum"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -344,6 +344,59 @@ mod tests {
         }
         assert!(painted > 50, "only {painted} painted rows");
         assert!(bad.is_empty(), "{} settings strings not extracted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The value and button texts of the settings table (ui/main.js sValT): `set-<row>-o-<value>`. Each id must still
+    /// belong to a row whose value is exactly the English text, else the row silently falls back to English.
+    #[test]
+    fn settings_values_are_extracted() {
+        let m = crate::settings::model();
+        let mut want = std::collections::BTreeMap::new();
+        for r in &m.rows {
+            for v in r.default_shown.split(" / ") {
+                want.insert(format!("set-{}-{}-o-{}", r.tab, slug(r.label), slug(v)), v);
+            }
+        }
+        let ids: Vec<_> = keys(ftl("en").unwrap()).unwrap().into_iter().filter(|k| k.starts_with("set-") && k.contains("-o-")).collect();
+        assert!(ids.len() >= 12, "{ids:?}");
+        for id in ids {
+            assert_eq!(en(&id, &[]).as_deref(), want.get(&id).copied(), "{id}");
+        }
+    }
+
+    /// Settings > Community plugins shows the warning of the native "Always allow" question in the user's language
+    #[test]
+    fn allowed_programs_note_is_the_consent_note() {
+        assert_eq!(en("cp-allowed-note", &[]).as_deref(), Some(crate::consent::ALWAYS_NOTE));
+    }
+
+    /// Russian and Arabic need more than one / other: the number picks the form of "note" and "line"
+    #[test]
+    fn delete_dialog_uses_the_plural_forms() {
+        let say = |lang: &str, files: i32, lines: i32| {
+            let mut a = FluentArgs::new();
+            for (k, v) in [("files", files), ("lines", lines)] {
+                a.set(k, FluentValue::from(v.to_string()));
+            }
+            a.set("fnum", FluentValue::from(files));
+            a.set("lnum", FluentValue::from(lines));
+            let b = bundle(lang).unwrap();
+            let mut errs = vec![];
+            let s = b.format_pattern(b.get_message("del-links-break").unwrap().value().unwrap(), Some(&a), &mut errs).into_owned();
+            assert!(errs.is_empty(), "{lang}: {errs:?}");
+            s.replace(['\u{2068}', '\u{2069}'], "")
+        };
+        for (lang, files, lines, part) in [
+            ("en", 1, 2, "in 1 note (2 lines)."),
+            ("ru", 1, 1, "в 1 заметке (1 строка)."),
+            ("ru", 3, 4, "в 3 заметках (4 строки)."),
+            ("ru", 21, 11, "в 21 заметке (11 строк)."),
+            ("ar", 2, 2, "في 2 ملاحظتين (2 سطران)."),
+            ("ar", 3, 11, "في 3 ملاحظات (11 سطرًا)."),
+        ] {
+            let s = say(lang, files, lines);
+            assert!(s.contains(part), "{lang} {files}/{lines}: {s}");
+        }
     }
 
     #[test]
