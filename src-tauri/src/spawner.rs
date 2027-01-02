@@ -64,7 +64,9 @@ pub enum Req {
     ReadCfg,
     /// dev-red3: the update check's bookkeeping file (updates::STATE_FILE). ONLY update-state
     /// Ops (cfgstore::is_update_state); a request carrying any other Op is refused whole.
+    #[cfg(auto_update)]
     UpdState { ops: Vec<Op> },
+    #[cfg(auto_update)]
     ReadUpdState,
     /// the picker's directory listing for a confined window, which has NO
     /// right to list anything outside its vault (crit 5: the other vault's
@@ -89,7 +91,9 @@ pub trait Handler {
     fn create(&self, parent: &str, name: &str) -> Result<PathBuf, String>;
     fn cfg(&self, ops: &[Op]) -> Result<(), String>;
     fn read_cfg(&self) -> Value;
+    #[cfg(auto_update)]
     fn upd_state(&self, ops: &[Op]) -> Result<(), String>;
+    #[cfg(auto_update)]
     fn read_upd_state(&self) -> Value;
     fn list_dirs(&self, path: &str) -> Vec<String>;
 }
@@ -103,10 +107,12 @@ pub fn handle(h: &dyn Handler, req: Req) -> Resp {
         Req::Create { parent, name } => h.create(&parent, &name).map(|p| Resp::Path(p.display().to_string())).unwrap_or_else(Resp::Err),
         Req::Cfg { ops } => h.cfg(&ops).map(|_| Resp::Done).unwrap_or_else(Resp::Err),
         Req::ReadCfg => Resp::Value(h.read_cfg()),
+        #[cfg(auto_update)]
         Req::UpdState { ops } => match ops.iter().find(|o| !crate::cfgstore::is_update_state(o)) {
             Some(o) => Resp::Err(format!("spawner: refused {o:?} for the update state file")),
             None => h.upd_state(&ops).map(|_| Resp::Done).unwrap_or_else(Resp::Err),
         },
+        #[cfg(auto_update)]
         Req::ReadUpdState => Resp::Value(h.read_upd_state()),
         Req::ListDirs { path } => Resp::Names(h.list_dirs(&path)),
     }
@@ -199,6 +205,7 @@ impl Client {
         }
     }
 
+    #[cfg(auto_update)]
     pub fn upd_state(&self, ops: &[Op]) -> Result<(), String> {
         match self.call(&Req::UpdState { ops: ops.to_vec() })? {
             Resp::Done => Ok(()),
@@ -207,6 +214,7 @@ impl Client {
         }
     }
 
+    #[cfg(auto_update)]
     pub fn read_upd_state(&self) -> Result<Value, String> {
         match self.call(&Req::ReadUpdState)? {
             Resp::Value(v) => Ok(v),
@@ -309,10 +317,12 @@ mod tests {
         fn read_cfg(&self) -> Value {
             serde_json::json!({"last": "/v/a"})
         }
+        #[cfg(auto_update)]
         fn upd_state(&self, ops: &[Op]) -> Result<(), String> {
             self.log.borrow_mut().push(format!("upd {ops:?}"));
             Ok(())
         }
+        #[cfg(auto_update)]
         fn read_upd_state(&self) -> Value {
             serde_json::json!({"updateAutoLast": {"t": 1, "id": "1-1"}})
         }
@@ -345,9 +355,13 @@ mod tests {
         assert_eq!(c.read_cfg(), Ok(serde_json::json!({"last": "/v/a"})));
         assert_eq!(c.list_dirs("/v"), Ok(vec!["A".to_string(), "B".into()]));
         // dev-red3: the update state file takes update-state Ops only; a mixed request is refused whole
+        #[cfg(auto_update)]
         assert_eq!(c.upd_state(&[Op::UpdateAutoClaim(7, "1-2".into())]), Ok(()));
+        #[cfg(auto_update)]
         assert!(c.upd_state(&[Op::UpdateSeen("1.0.0".into()), Op::Set("theme".into(), serde_json::json!("x"))]).unwrap_err().contains("refused"));
+        #[cfg(auto_update)]
         assert!(c.upd_state(&[Op::UpdateForget]).unwrap_err().contains("refused"));
+        #[cfg(auto_update)]
         assert_eq!(c.read_upd_state(), Ok(serde_json::json!({"updateAutoLast": {"t": 1, "id": "1-1"}})));
         {
             let mut g = c.io.lock().unwrap();
@@ -359,7 +373,8 @@ mod tests {
         drop(c);
         drop(a); // EOF -> the server returns
         let log = srv.join().unwrap();
-        assert_eq!(log, vec!["open /v/b".to_string(), "open /v/c switch 800x600@5,6 max=false 9-a".into(), "open /v/busy".into(), format!("cfg {:?}", [Op::PushRecent("/v/b".into())]), "ls /v".into(), format!("upd {:?}", [Op::UpdateAutoClaim(7, "1-2".into())])]);
+        let want = ["open /v/b".to_string(), "open /v/c switch 800x600@5,6 max=false 9-a".into(), "open /v/busy".into(), format!("cfg {:?}", [Op::PushRecent("/v/b".into())]), "ls /v".into(), #[cfg(auto_update)] format!("upd {:?}", [Op::UpdateAutoClaim(7, "1-2".into())])];
+        assert_eq!(log, want);
     }
 
     /// a dead helper is an Err for the caller, never a hang or a panic.

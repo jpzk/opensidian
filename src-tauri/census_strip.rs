@@ -31,6 +31,36 @@ pub const OPEN: &str = "/*#census*/";
 pub const CLOSE: &str = "/*#/census*/";
 pub const FN: &str = "/*#census-fn*/";
 
+/// #793: the update check's part of ui/, cut when the build has none (AUTO_UPDATE_FEATURE=false,
+/// build.rs). Plain `OPEN ... CLOSE` regions: what is left without them must be valid JS.
+pub const AU_OPEN: &str = "/*#auto-update*/";
+pub const AU_CLOSE: &str = "/*#/auto-update*/";
+
+/// what the embedded ui/ keeps
+#[derive(Clone, Copy)]
+pub struct Keep {
+    pub census: bool,
+    pub auto_update: bool,
+}
+
+/// cut every `/*#auto-update*/` region
+pub fn cut_auto_update(src: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(a) = rest.find(AU_OPEN) {
+        let after = &rest[a + AU_OPEN.len()..];
+        let b = after.find(AU_CLOSE).ok_or("an unterminated /*#auto-update*/ region")?;
+        out.push_str(&rest[..a]);
+        out.push_str(&after[..b].matches('\n').map(|_| "\n").collect::<String>()); // line numbers stay those of ui/
+        rest = &after[b + AU_CLOSE.len()..];
+    }
+    out.push_str(rest);
+    if out.contains("/*#auto-update") || out.contains("/*#/auto-update") {
+        return Err("an auto-update marker survived the cut (nested, stray or misspelt marker)".into());
+    }
+    Ok(out)
+}
+
 /// stub every `/*#census-fn*/` function, then cut every `/*#census*/` region
 pub fn strip_js(src: &str) -> Result<String, String> {
     let stubbed = stub_fns(src)?;
@@ -140,11 +170,11 @@ fn is_script(p: &Path) -> bool {
 /// copy `src` (ui/) to `dst`, stripping every first-party script; vendor/ is
 /// third-party and copied verbatim (it carries no marker and no census).
 /// Returns the number of files written.
-pub fn strip_tree(src: &Path, dst: &Path) -> Result<usize, String> {
-    strip_dir(src, src, dst)
+pub fn strip_tree(src: &Path, dst: &Path, keep: Keep) -> Result<usize, String> {
+    strip_dir(src, src, dst, keep)
 }
 
-fn strip_dir(root: &Path, dir: &Path, dst: &Path) -> Result<usize, String> {
+fn strip_dir(root: &Path, dir: &Path, dst: &Path, keep: Keep) -> Result<usize, String> {
     std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
     let mut ents: Vec<_> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -157,15 +187,21 @@ fn strip_dir(root: &Path, dir: &Path, dst: &Path) -> Result<usize, String> {
         let to = dst.join(e.file_name());
         let ft = e.file_type().map_err(|e| format!("{}: {e}", p.display()))?;
         if ft.is_dir() {
-            n += strip_dir(root, &p, &to)?;
+            n += strip_dir(root, &p, &to, keep)?;
             continue;
         }
         let rel = p.strip_prefix(root).unwrap_or(&p);
         let vendor = rel.components().next().is_some_and(|c| c.as_os_str() == "vendor");
-        if rel == Path::new("census.js") {
+        if rel == Path::new("census.js") && !keep.census {
             std::fs::write(&to, CENSUS_JS_STUB).map_err(|e| format!("{}: {e}", to.display()))?;
         } else if is_script(&p) && !vendor {
             let s = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let s = if keep.auto_update { s } else { cut_auto_update(&s).map_err(|e| format!("{}: {e}", rel.display()))? };
+            if keep.census {
+                std::fs::write(&to, s).map_err(|e| format!("{}: {e}", to.display()))?;
+                n += 1;
+                continue;
+            }
             let t = strip_js(&s).map_err(|e| format!("{}: {e}", rel.display()))?;
             let js = matches!(p.extension().and_then(|e| e.to_str()), Some("js" | "mjs"));
             let t = if js { strip_comments(&t).map_err(|e| format!("{}: {e}", rel.display()))? } else { t };
@@ -364,7 +400,7 @@ mod tests {
         let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui");
         let out = PathBuf::from(env!("OUT_DIR")).join(format!("census-strip-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
-        let n = strip_tree(&src, &out).unwrap_or_else(|e| panic!("release strip of ui/ fails: {e}"));
+        let n = strip_tree(&src, &out, Keep { census: false, auto_update: true }).unwrap_or_else(|e| panic!("release strip of ui/ fails: {e}"));
         let (mut files, mut before, mut after) = (0usize, String::new(), String::new());
         fn walk(d: &Path, f: &mut dyn FnMut(&Path)) {
             for e in std::fs::read_dir(d).unwrap() {
@@ -382,6 +418,35 @@ mod tests {
             assert!(!after.contains(tok), "{tok} survived the release strip");
         }
         assert!(token_hits(&after).is_empty());
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// #793: both builds of a region are valid, a broken marker stops the build
+    #[test]
+    fn auto_update_cut_takes_the_region_and_refuses_a_broken_one() {
+        assert_eq!(cut_auto_update("a = (b) /*#auto-update*/ + c /*#/auto-update*/;").unwrap(), "a = (b) ;");
+        assert_eq!(cut_auto_update("x();\n/*#auto-update*/\nupd();\n/*#/auto-update*/\ny();\n").unwrap(), "x();\n\n\n\ny();\n", "line numbers stay");
+        for bad in ["/*#auto-update*/ x", "x /*#/auto-update*/", "/*#auto-update*/ a /*#auto-update*/ b /*#/auto-update*/ c /*#/auto-update*/", "/*#auto-updates*/ x"] {
+            assert!(cut_auto_update(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// #793: the REAL ui/ without the update check: no command of src/updates.rs is called and none
+    /// of its functions or state is left (nor used by what stays), while the full ui/ carries them
+    #[test]
+    fn auto_update_off_leaves_no_update_check_in_the_ui() {
+        let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui");
+        let out = PathBuf::from(env!("OUT_DIR")).join(format!("auto-update-cut-test-{}", std::process::id()));
+        for census in [false, true] {
+            let _ = std::fs::remove_dir_all(&out);
+            strip_tree(&ui, &out, Keep { census, auto_update: false }).unwrap_or_else(|e| panic!("the cut of ui/ fails: {e}"));
+            let (before, after) = (std::fs::read_to_string(ui.join("main.js")).unwrap(), std::fs::read_to_string(out.join("main.js")).unwrap());
+            for w in ["update_check", "update_auto", "update_dismiss", "updAuto", "updToast", "sUpd", "sCheckUpdates", "UPD_AUTO_DELAY", "updateAuto"] {
+                assert!(before.contains(w), "{w} must be in ui/main.js (else this check proves nothing)");
+                assert!(!after.contains(w), "{w} survived the cut (census {census})");
+            }
+            assert!(after.contains("help: () => sOpenExt(") && after.contains("async function enterVault()"));
+        }
         let _ = std::fs::remove_dir_all(&out);
     }
 }

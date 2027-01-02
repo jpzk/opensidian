@@ -36,6 +36,8 @@ build() {
   cd "$pkgname-$pkgver/src-tauri"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
+  # pacman does the updates: leave the in-app update check out of the build (#793)
+  export AUTO_UPDATE_FEATURE=false
   cargo build --frozen --release
 }
 
@@ -43,6 +45,8 @@ check() {
   cd "$pkgname-$pkgver/src-tauri"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
+  # pacman does the updates: leave the in-app update check out of the build (#793)
+  export AUTO_UPDATE_FEATURE=false
   cargo test --frozen --no-fail-fast
 }
 

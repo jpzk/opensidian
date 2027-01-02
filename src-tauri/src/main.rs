@@ -93,7 +93,8 @@ mod vaultlock;
 mod srcmode;
 mod themefs;
 mod oscolor; // #643: Adapt to system follows the OS live (Linux: xdg portal color-scheme -> GTK + UI event)
-mod updates;
+#[cfg(auto_update)]
+mod updates; // #793: only with AUTO_UPDATE_FEATURE=true, the default (build.rs)
 use opensidian_lib::vaultfs;
 mod watcher;
 mod winsize;
@@ -3729,10 +3730,12 @@ pub(crate) fn cfg_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
    the config. Same shape as cfg_value / cfg_update: a confined window asks the spawner (it has no
    rule on $HOME), an unconfined one does the locked RMW itself (cfgstore::update_state_in: only
    the update-state Ops, atomic rename, 0600). */
+#[cfg(auto_update)]
 fn upd_state_path() -> PathBuf {
     cfg_path().with_file_name(updates::STATE_FILE)
 }
 
+#[cfg(auto_update)]
 pub(crate) fn upd_state_value() -> serde_json::Value {
     if let Some(c) = spawner::client() {
         return c.read_upd_state().unwrap_or_else(|e| {
@@ -3743,6 +3746,7 @@ pub(crate) fn upd_state_value() -> serde_json::Value {
     cfgstore::read_value_in(&vaultlock::env_lock_dir(), &upd_state_path())
 }
 
+#[cfg(auto_update)]
 pub(crate) fn upd_state_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
     match spawner::client() {
         Some(c) => c.upd_state(ops),
@@ -3750,6 +3754,7 @@ pub(crate) fn upd_state_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
     }
 }
 
+#[cfg(auto_update)]
 pub(crate) fn upd_state_update(ops: &[cfgstore::Op]) {
     if let Err(e) = upd_state_try_update(ops) {
         eprintln!("update state write failed: {e}");
@@ -4762,9 +4767,11 @@ impl spawner::Handler for LiveSpawner {
     fn read_cfg(&self) -> serde_json::Value {
         cfgstore::read_value_in(&vaultlock::env_lock_dir(), &cfg_path())
     }
+    #[cfg(auto_update)]
     fn upd_state(&self, ops: &[cfgstore::Op]) -> Result<(), String> {
         cfgstore::update_state_in(&vaultlock::env_lock_dir(), &upd_state_path(), ops).map(|_| ())
     }
+    #[cfg(auto_update)]
     fn read_upd_state(&self) -> serde_json::Value {
         cfgstore::read_value_in(&vaultlock::env_lock_dir(), &upd_state_path())
     }
@@ -12834,7 +12841,11 @@ fn main() {
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,
-            updates::update_check, updates::update_auto, updates::update_dismiss, updates::update_auto_get, updates::update_auto_set,
+            #[cfg(auto_update)] updates::update_check,
+            #[cfg(auto_update)] updates::update_auto,
+            #[cfg(auto_update)] updates::update_dismiss,
+            #[cfg(auto_update)] updates::update_auto_get,
+            #[cfg(auto_update)] updates::update_auto_set,
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,

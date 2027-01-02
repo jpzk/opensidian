@@ -107,6 +107,13 @@ podman run --rm --network=host -e ARCH="$ARCH" -e TGT="$TGT" -e RUST="$RUST" -e 
   brc=0; cargo build --locked --profile devfast > /out/cargo-build.log 2>&1 || brc=$?
   echo "$brc" > /out/build.rc; say "cargo build rc=$brc"; tail -3 /out/cargo-build.log
   [ "$brc" = 0 ] && ls -l /out/target/devfast/opensidian && sha256sum /out/target/devfast/opensidian || true
+  # #793: the distribution build (no update check): it compiles, and the binary carries none of it
+  if [ "$brc" = 0 ]; then
+    say "AUTO_UPDATE_FEATURE=false cargo build --locked --profile devfast"
+    cp /out/target/devfast/opensidian /tmp/opensidian-default
+    { AUTO_UPDATE_FEATURE=false cargo build --locked --profile devfast && bash ../packaging/ci/auto-update-off-check.sh /tmp/opensidian-default /out/target/devfast/opensidian; } > /out/auto-update-off.log 2>&1 || brc=$?
+    echo "$brc" > /out/build.rc; say "auto-update-off rc=$brc"; tail -8 /out/auto-update-off.log
+  fi
   rm -rf /out/target /out/cargo-home   # nothing of this run survives it
 ' || rc=$?
 [ "$rc" = 0 ] || die "container stage rc=$rc"
@@ -149,7 +156,7 @@ ok=1
 [ "$LIB" -ge "$LIB_MIN" ] || { say "FAIL: unit (src/main.rs) $LIB passed < floor $LIB_MIN"; ok=0; }
 [ "$MRC" = 0 ] || { say "FAIL: mcp-core cargo test rc=$MRC ($MFAILED failed)"; ok=0; }
 [ "$MCORE" -ge "$MCORE_MIN" ] || { say "FAIL: mcp-core $MCORE tests passed < floor $MCORE_MIN"; ok=0; }
-[ "$BRC" = 0 ] || { say "FAIL: cargo build --profile devfast rc=$BRC"; tail -40 "$OUT/cargo-build.log"; ok=0; }
+[ "$BRC" = 0 ] || { say "FAIL: cargo build --profile devfast rc=$BRC (default or AUTO_UPDATE_FEATURE=false)"; tail -40 "$OUT/cargo-build.log"; [ ! -f "$OUT/auto-update-off.log" ] || tail -40 "$OUT/auto-update-off.log"; ok=0; }
 # Bases D-1..D-7 (SPEC §3): every deviation's named tests must have run and passed in this log
 bash "$HERE/bases-dchecks.sh" "$L" | tee "$OUT/bases-dchecks.txt"; [ "${PIPESTATUS[0]}" = 0 ] || { say "FAIL: Bases D-1..D-7 checks (bases-dchecks.txt)"; ok=0; }
 [ "$ok" = 1 ] || exit 1

@@ -814,9 +814,11 @@ mod tests {
         fn read_cfg(&self) -> serde_json::Value {
             crate::cfgstore::read_value_in(&self.locks, &self.cfg)
         }
+        #[cfg(auto_update)]
         fn upd_state(&self, ops: &[crate::cfgstore::Op]) -> Result<(), String> {
             crate::cfgstore::update_state_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE), ops).map(|_| ())
         }
+        #[cfg(auto_update)]
         fn read_upd_state(&self) -> serde_json::Value {
             crate::cfgstore::read_value_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE))
         }
