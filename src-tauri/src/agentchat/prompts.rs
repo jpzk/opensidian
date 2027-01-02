@@ -71,15 +71,17 @@ pub(crate) fn read(root: &Path, rel: &str) -> Result<String, String> {
 pub(crate) fn agentchat_prompts(v: tauri::State<'_, Vault>) -> Result<Vec<Value>, String> {
     let (p, _) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
-    let index = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
-    Ok(names(&index)
-        .into_iter()
-        .take(LIST_MAX)
-        .map(|n| {
-            let hint = read(&p, &format!("{DIR}/{n}.md")).map(|t| md::title_of(body(&t))).unwrap_or_default();
-            json!({"name": n, "hint": hint})
-        })
-        .collect())
+    Ok(crate::span_timed!("agentchat_prompts", {
+        let index = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
+        names(&index)
+            .into_iter()
+            .take(LIST_MAX)
+            .map(|n| {
+                let hint = read(&p, &format!("{DIR}/{n}.md")).map(|t| md::title_of(body(&t))).unwrap_or_default();
+                json!({"name": n, "hint": hint})
+            })
+            .collect()
+    }))
 }
 
 #[cfg(test)]
