@@ -33,8 +33,9 @@ const ALLOW: &[(&str, &str)] = &[
     ("ui/main.js", "Enter"),
     ("ui/main.js", "CANVAS"),
     ("ui/plugins/canvas-cards.js", "OK"),
-    // never painted: a font warm-up off screen, inputs of the editor's self-test, a title only the test census reads
+    // never painted: a font warm-up and a line to measure off screen, inputs of the editor's self-test, a title only the test census reads
     ("ui/editor.js", "Warm up the quick fox 0123456789 *_-[]()"),
+    ("ui/editor.js", "abc def ghi jkl mno pqr stu"),
     ("ui/editor.js", "text with"),
     ("ui/editor.js", "[!note]"),
     ("ui/plugins/canvas-menus.js", "Enter URL"),

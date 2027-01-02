@@ -175,8 +175,9 @@ fn fold_heading_editor_is_wired() {
     ] {
         assert!(ed.contains(needle), "ui/editor.js lacks: {needle}");
     }
-    assert!(sy.contains("if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();") && sy.contains("Ed.hfRestore(v);"),
-        "EdSync.fresh must keep the fold compartment and re-apply the record");
+    // #672: a foreign write is a change of the open state, the compartment stays (tests/editsync.rs: a_foreign_write_keeps_what_the_settings_put_in)
+    assert!(!sy.contains(".setState(") && !sy.contains("EditorState.create") && sy.contains("Ed.hfRestore(v);"),
+        "EdSync.fresh must keep the state with its fold compartment, and re-apply the record");
     assert!(m.contains("if (n) Ed.hfRestore(v);") && m.contains("Ed.hfIO = {"), "main.js must restore folds on load and wire Ed.hfIO");
     let a = ed.find("/* ---------- fold-heading: the CM6 wiring").expect("fold wiring block");
     let b = a + ed[a..].find("Ed.setFoldHeading = function").expect("Ed.setFoldHeading");
@@ -207,7 +208,7 @@ fn fold_heading_reading_view_is_wired() {
     assert!(css.contains(".preview > .hf-hid { display: none !important }")
         && css.contains("@media print { .preview > .hf-hid { display: revert !important }"), "reading fold CSS + print shows all");
     let a = m.find("/* fold-heading in Reading view").expect("reading fold block");
-    let b = a + m[a..].find("async function preview(g, sw)").expect("preview()");
+    let b = a + m[a..].find("\nEd.onFoldHeading = () =>").expect("the end of the reading fold block");
     let blk = &m[a..b];
     assert!(!blk.contains("innerHTML") && !blk.contains("textContent") && !blk.contains("insertAdjacentHTML"),
         "reading fold code must not touch markup or note text");

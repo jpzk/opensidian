@@ -50,12 +50,19 @@ const EdSync = {
       return { text: base.slice(0, t.from) + t.insert + base.slice(t.to, m.from) + m.insert + base.slice(m.to), conflict: false };
     return { text: mine, conflict: true };
   },
+  /* a selection that lies whole in the replaced part (text came in above AND below it) is mapped by CM6 inside out, from > to, over all of that part, and the
+     next key typed replaced everything in it. It becomes a caret at the start of the part; any other selection is left to CM6 */
+  selIn(cm, d) {
+    const s = cm.state.selection, m = s && s.ranges && s.map(cm.state.changes(d));
+    if (!m || !m.ranges.some(r => r.from > r.to)) return {};
+    return { selection: CMs.EditorSelection.create(m.ranges.map(r => r.from > r.to ? CMs.EditorSelection.cursor(r.to) : r), m.mainIndex) };
+  },
   /* replace a CM6 view's doc with `text` as ONE undoable change; true if it changed */
   apply(cm, text) {
     if (!cm) return false;
     const cur = cm.state.doc.toString(), d = EdSync.diff(cur, EdSync.lf(text));
     if (!d) return false;
-    cm.dispatch(cm.state.update({ changes: d,
+    cm.dispatch(cm.state.update({ changes: d, ...EdSync.selIn(cm, d),
       annotations: [CMc.isolateHistory.of("full"), CMs.Transaction.userEvent.of("os.sync")] }));
     return true;
   },
@@ -65,18 +72,33 @@ const EdSync = {
   fresh(v, text) {
     const cm = v && v.cm;
     if (!cm) return false;
-    const t = EdSync.lf(text), d = EdSync.diff(cm.state.doc.toString(), t);
+    const d = EdSync.diff(cm.state.doc.toString(), EdSync.lf(text));
     if (!d) return false;
-    const sel = cm.state.selection.map(cm.state.changes(d));
-    if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // the fresh state carries the CURRENT plugin extensions (Ed.setText)
-    if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
-    if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
-    if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();       // #657: and the CURRENT Vim key bindings setting
-    cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
+    /* #672: as a change of the text, not a new state (setState). A new state is drawn from its top with every measured height forgotten: the scroller fell
+       to 0, and giving the place back afterwards could not save a scroll bar thumb held down at that moment. It went dead when the note had no height for
+       an instant, or stood for another place because the note was 11% shorter. A change keeps the heights and the line on top */
+    const folds = Ed.hfLines(cm.state);
+    cm.dispatch(cm.state.update({ changes: d, ...EdSync.selIn(cm, d),
+      annotations: [CMs.Transaction.addToHistory.of(false), CMs.Transaction.userEvent.of("os.sync")] }));
+    cm.dispatch({ effects: Ed.HIST.reconfigure([]) });              // history out and in again = an empty one
+    cm.dispatch({ effects: Ed.HIST.reconfigure(Ed.histExt()) });
     v._fresh = null; v._Ld = null; v._snap = null;
-    Ed.hfRestore(v);                       // fold-heading: a fresh state has no folds; the note's record re-applies (R7)
+    if (folds.length && !Ed.hfLines(cm.state).length) { Ed.hfIO.put(v.name, folds); Ed.hfRestore(v); }   // fold-heading: every line written anew takes the folds along; the same lines again (R7)
     return true;
   },
+  /* #672: CM6 draws a fresh state from its top and the scroller falls to 0, so a note that another process wrote while
+     it was read or scrolled jumped to its first line. Run `set` (the setState) and give the line on top back, at the same
+     px; `d` = the change old -> new text (EdSync.diff), null when equal. No Ed.holdLand: it would pull against a scroll
+     bar thumb that is held down right now. */
+  keepPlace(cm, d, set) {
+    const at = Ed.snapOf(cm), p = at && !at.top ? EdSync.mapPos(d, cm.state.doc.line(at.l + 1).from) : -1;
+    set();
+    if (p < 0) return;
+    cm.dispatch({ effects: Ed.snapFx(cm, p, at.c - Ed.scOff(cm)) });
+    cm.measure();                          // now, not in the next frame: nobody sees the top in between
+  },
+  /* where a position of the old text is in the new one (`d` as in diff); a place inside the replaced part -> its start */
+  mapPos: (d, p) => !d || p < d.from ? p : p >= d.to ? p + d.insert.length - (d.to - d.from) : d.from,
   MERGE_MSG: n => I18N.t("sync-merged", { name: String(n).replace(/\.md$/, "") }),
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose

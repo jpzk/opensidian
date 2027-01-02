@@ -9574,6 +9574,107 @@ function cmdFold(kind) {             // "all" | "none" | "more" | "less"
   if (all) Ed.hfAll(cm, kind === "all"); else Ed.hfStep(cm, kind === "more");
 }
 Ed.onFoldHeading = () => { for (const g of groups()) if (g.preview && isReading(g)) pvQuiet(g.preview, () => pvFold(g, g.preview, g.editor.value)); };
+/* #672: preview() writes the whole reading DOM anew when another process (or another pane) changed the note. Embeds, math,
+   diagrams and pictures come back later, so for a moment the note is much shorter and the scroller falls back: a reader far
+   down was thrown to the top. So the block on top and its place in px are noted before the write, the block is found again
+   in the new DOM and held there while the late parts grow, for 5 s at most. A scroll by the user in that time wins: from
+   then on the block HE has on top is the one that is held. And a block that did not change but is shorter than it was keeps
+   its old height until its late parts are in (2.5 s), or the thumb jumps with the height of the note. No source lines here:
+   the line map of a note with raw HTML or footnotes can be out of step with the DOM. */
+function pvPlace(g, P, html) {
+  const of = P._pvOf, ch = P.children;
+  P._pvHold = 0;                                // a hold that still runs belongs to the DOM that goes away now
+  if (!of || of.name !== curOf(g) || P.scrollTop < 1 || !P.clientHeight || !ch.length) return null;
+  const was = pvBlocks(of.html), now = pvBlocks(html), to = pvSame(was, now), els = of.els;   // els: the blocks as they came, a plugin can wrap them or add its own
+  const t = ch[ssTopOf(P, ch)[0]]; let u = t, i = -1; while (u && i < 0) { i = els.findIndex(e => u === e || u.contains(e)); u = u.previousElementSibling; }
+  const hs = [];                                // new block -> the height it had
+  was.forEach((s, n) => { const j = to(n); if (now[j] === s && els[n] && els[n].isConnected) hs[j] = els[n].getBoundingClientRect().height; });
+  return { at: i < 0 ? -1 : to(i), hs, off: P.getBoundingClientRect().top - (i < 0 ? t : els[i]).getBoundingClientRect().top };   // -1: the Properties above the text
+}
+/* #672: the new html goes into a pane that is scrolled, or whose thumb is held down. The style of what is below a container query (.notepane) is only known after
+   a layout, so a write of innerHTML is laid out once with the old blocks gone and the new ones not there yet: the note was shorter than the pane, its scroll bar
+   went away, and a thumb held down was dead from then on. So a gap as high as the note stands in the pane, laid out, while the blocks are changed, and the
+   padding keeps the room until the embeds have their places, at the end of preview(): a microtask, before any paint. */
+function pvWrite(P, html) {
+  const h = P.scrollHeight, was = P.style.paddingBottom;
+  if (!P.firstChild || h <= P.clientHeight) { P.innerHTML = html; return; }
+  const gap = document.createElement("div");
+  gap.style.height = P.style.paddingBottom = h + "px";
+  P.appendChild(gap); void P.scrollHeight;
+  while (P.firstChild !== gap) P.firstChild.remove();
+  gap.insertAdjacentHTML("beforebegin", html);
+  void P.scrollHeight; gap.remove();
+  queueMicrotask(() => pvQuiet(P, () => { P.style.paddingBottom = was; }));
+}
+// the top-level blocks of rendered html as strings; a template is inert: nothing in it loads or runs
+function pvBlocks(html) {
+  const t = document.createElement("template"); t.innerHTML = html;
+  return Array.from(t.content.children, e => e.tagName + e.textContent);
+}
+// block i of `was` in `now`: counted from the front before the change, from the end after it; -1 (Properties) stays
+function pvSame(was, now) {
+  const m = Math.min(was.length, now.length); let a = 0, b = 0;
+  while (a < m && was[a] === now[a]) a++;
+  while (b < m - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+  return i => i < a ? i : was.length - i <= b ? now.length - (was.length - i) : Math.min(i, Math.max(a, now.length - b - 1));
+}
+function pvLand(g, P, at) {
+  const els = P._pvOf.els; let el = at.at < 0 ? P.children[0] : els[at.at], off = at.off, last = 0;
+  if (!el || !el.isConnected) return;
+  const seq = P._pvHold = (pvLand.n = (pvLand.n || 0) + 1), t0 = performance.now();
+  const Y = () => P.getBoundingClientRect().top, R = e => e.getBoundingClientRect();
+  let low = at.hs.map((h, j) => [els[j], h]).filter(([e, h]) => e && e.getClientRects().length && R(e).height < h - 1);   // no rect = folded away. An embed not filled yet is 0 px high
+  // box-sizing: the height noted is that of the whole box
+  pvQuiet(P, () => { for (const [e, h] of low) { e.style.boxSizing = "border-box"; e.style.minHeight = h + "px"; } });
+  const free = () => { const l = low; low = []; if (l.length) pvQuiet(P, () => { for (const [e] of l) e.style.minHeight = e.style.boxSizing = ""; }); };
+  // a block that is still shorter than it was (an embed not filled yet): its last line stays on top until it has grown
+  const put = () => { const r = R(el), k = Math.min(off, Math.max(0, r.height - 24)) - (Y() - r.top); if (Math.abs(k) >= 1) P.scrollTop += k; last = P.scrollTop; };
+  const his = () => {
+    const y = Y() + 1, up = e => e.previousElementSibling, dn = e => e.nextElementSibling;
+    while (dn(el) && R(el).bottom <= y) el = dn(el);
+    while (up(el) && R(up(el)).bottom > y) el = up(el);
+    off = Y() - R(el).top; last = P.scrollTop;
+  };
+  const tick = () => {
+    const t = performance.now() - t0;
+    if (P._pvHold !== seq || t > 5000 || g.preview !== P || !isReading(g) || !P.clientHeight || !el.isConnected) { free(); return; }
+    const st = P.scrollTop, cut = st < last && st + P.clientHeight >= P.scrollHeight - 1;   // cut: the note got shorter, nobody scrolled
+    if (Math.abs(st - last) >= 1 && !cut) his(); else put();
+    if (t > 2500 && low.length) { free(); put(); }
+    requestAnimationFrame(tick);
+  };
+  put(); requestAnimationFrame(tick);
+}
+/* #672: another width of the pane (a sidebar, the window, a split) wraps every paragraph of the reading view anew. scrollTop
+   stayed, the text under it did not: 78 blocks back in a note of 1250 when the right sidebar opened under a held thumb. So
+   the block on top is noted after each scroll, and when the width changes its same part is put on top again before the
+   paint. A width that comes in steps (an animated sidebar) keeps the block noted first: our own write is not a scroll. */
+function pvWide(P) {
+  if (P._pvWide || typeof ResizeObserver !== "function") return;
+  P._pvWide = true;
+  let el = null, px = 0, fr = 0, w = P.clientWidth, own = -1, raf = 0;
+  const R = e => e.getBoundingClientRect();
+  const see = () => {
+    raf = 0;
+    if (P.clientWidth !== w) return;                       // laid out anew already: the observer below comes first
+    if (!w || !P.clientHeight || P.scrollTop < 1) { el = null; return; }
+    const y = R(P).top + 1;
+    if (!el || el.parentNode !== P) el = P.firstElementChild;
+    if (!el) return;
+    while (el.nextElementSibling && R(el).bottom <= y) el = el.nextElementSibling;
+    for (let p = el; (p = p.previousElementSibling);) { const r = R(p); if (!r.height) continue; if (r.bottom <= y) break; el = p; }   // a folded block has no height
+    const r = R(el); px = y - 1 - r.top; fr = px > 0 && r.height > 0 ? px / r.height : 0;
+  };
+  P.addEventListener("scroll", () => { if (!raf && Math.abs(P.scrollTop - own) >= 1) raf = requestAnimationFrame(see); }, { passive: true });
+  new ResizeObserver(() => {
+    const was = w; w = P.clientWidth;
+    if (w === was) return;
+    if (!w || !was || !el || el.parentNode !== P) { el = null; see(); own = -1; return; }   // hidden or shown: whoever shows it puts it in its place
+    const r = R(el), k = r.top + (fr ? fr * r.height : px) - R(P).top;
+    if (r.height && Math.abs(k) >= 1) P.scrollTop += k;
+    own = P.scrollTop;
+  }).observe(P);
+}
 async function preview(g, sw) {   // sw: called by setMode (the edit -> reading switch)
   const src = g.editor.value, P = g.preview;
   // modeswitch opt2: the reading DOM is RETAINED while the pane shows the edit
@@ -9618,7 +9719,9 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   if (hide) P.style.display = "none";
   let [pvHtml, pvL] = await inv("render_view", { content: src });
   mswpMark("render");
-  g.preview.innerHTML = pvHtml;
+  const place = sw ? null : pvPlace(g, P, pvHtml);   // #672: an in-place render keeps the text where it is
+  if (!sw && g.preview === P && P._pvOf && P._pvOf.name === curOf(g)) pvWrite(P, pvHtml); else g.preview.innerHTML = pvHtml;   // the same note again: its scroll bar stays
+  P._pvOf = { name: curOf(g), html: pvHtml, els: Array.from(g.preview.children) };
   if (hide && g.preview === P && isReading(g)) P.style.display = "";
   // pdfembed: the renderer emits an empty span.pdf-embed (data-* only); the
   // frame is built by the ONE builder live preview uses too (editor.js Ed.pdfFill).
@@ -9672,6 +9775,8 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
     P._pvObs.observe(P, { subtree: true, childList: true, attributes: true, characterData: true });
   }
   P._pvObs.takeRecords(); P._pvDirty = false;
+  if (place) pvLand(g, P, place);
+  pvWide(P);
   if (g.preview === P && g.editor.value === src)
     P._pvk = { src, notes: notesCache, imgs: imgsCache, slb: slbOn, lines: pvL, pp: PPOST ? PPOST.gen : 0, pg: window.Props ? Props.gen : 0 };
   mswpMark("wire");
@@ -19096,11 +19201,16 @@ function fReveal(g, done) {   // done(): called once the reveal has finished (sy
     hookP(Element.prototype, "scrollIntoView", "SIV");
   } catch (_) {}
   // and every CM6 DOM redraw that moved the scroller (U<before>><after>)
-  const dv = cm.docView, dvU = dv && dv.update;
+  // (#672: Ed.scrollKeep's wrapper is an OWN property of this docView: unhook puts it back, a plain delete dropped it
+  //  and the note jumped again on every later scroll)
+  // a note opened a moment ago has a docView without that wrapper: put it on first, or the next measure would wrap
+  //  OUR hook and unhook would delete both (the wrapper is never put on twice)
+  if (typeof cm._osKeep === "function") cm._osKeep();
+  const dv = cm.docView, dvU = dv && dv.update, dvOwn = !!dv && Object.prototype.hasOwnProperty.call(dv, "update");
   if (dvU) dv.update = function () { const b0 = Math.round(P.get.call(sc)); const r = dvU.apply(this, arguments);
     const b1 = Math.round(P.get.call(sc)); if (b1 !== b0) fRv += "|U" + b0 + ">" + b1 + "/" + Math.round(sc.scrollHeight); return r; };
   let live = true;                     // #165: unhook runs once; a superseded reveal schedules nothing more
-  const unhook = () => { if (!live) return; live = false; if (fRvEnd === stop) fRvEnd = null; sc.removeEventListener("scroll", onS); if (dvU) delete dv.update; for (const [p, m, o] of saved) p[m] = o; try { delete sc.scrollTop; delete sc.scrollTo; delete sc.scrollBy; } catch (_) {} };
+  const unhook = () => { if (!live) return; live = false; if (fRvEnd === stop) fRvEnd = null; sc.removeEventListener("scroll", onS); if (dvU) { if (dvOwn) dv.update = dvU; else delete dv.update; } for (const [p, m, o] of saved) p[m] = o; try { delete sc.scrollTop; delete sc.scrollTo; delete sc.scrollBy; } catch (_) {} };
   let n = 0, lastTop = -1;
   const stop = () => { if (live) { unhook(); fin(); } };   // superseded: end it AND still call done (fGo's census release)
   fRvEnd = stop;

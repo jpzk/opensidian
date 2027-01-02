@@ -2874,6 +2874,30 @@ Ed.flexMove = function (cm, down, extend) {
   Ed._flexGoal = { cm, head: cm.state.selection.main.head, x };
   return true;
 };
+/* #672: Up / Down where the row above / below is no text line but a block of its own (a folded callout, a
+   diagram, a table): the webview's own caret move finds no place there, leaves the caret and scrolls the page
+   instead. The view ran away from a held arrow key and jumped back to the caret later. The same move is asked
+   for here first; a caret that stays goes to the next place on the other side of the line end, by CM6's own
+   step (which also skips blocks no caret may enter). -> true when the key is done. */
+Ed.edgeMove = function (cm, down, extend) {
+  const st = cm.state, sel = st.selection.main; if (st.selection.ranges.length > 1) return false;
+  const ln = st.doc.lineAt(sel.head), d = cm.domAtPos(sel.head);
+  let row = d.node === cm.contentDOM ? d.node.childNodes[d.offset] : d.node;   // a caret at a line start: CM6 answers with the place between two rows
+  if (row && row.nodeType !== 1) row = row.parentElement;
+  row = row && row.closest(".cm-line"); const by = row && (down ? row.nextElementSibling : row.previousElementSibling);
+  if (!by || by.classList.contains("cm-line")) return false;
+  const S = cm.root.getSelection(); if (!S || !S.modify || !S.focusNode) return false;
+  S.modify(extend ? "extend" : "move", down ? "forward" : "backward", "line");
+  const to = cm.moveByChar(CMs.EditorSelection.cursor(down ? ln.to : ln.from), down).head, no = p => st.doc.lineAt(p).number;
+  let at = sel.head, f = S.focusNode; try { at = cm.posAtDOM(f, S.focusOffset); } catch (_) {}
+  f = f && f.nodeType !== 1 ? f.parentElement : f;
+  // moved into text of this line or next to the block: CM6 reads the selection of the page, as after the key itself. A place INSIDE the
+  // block is none CM6 takes, and from a line start Up was seen going to the very top of the note
+  if (at !== sel.head && f && f.closest(".cm-line") && (no(at) === ln.number || Math.abs(no(at) - no(to)) <= 2)) return true;
+  if (at !== sel.head || (down ? to > sel.head : to < sel.head))
+    cm.dispatch({ selection: extend ? CMs.EditorSelection.range(sel.anchor, to) : CMs.EditorSelection.cursor(to), scrollIntoView: true, userEvent: "select" });
+  return true;
+};
 /* The FIRST client rect of selectNodeContents(row).getClientRects(), without
    asking for all the others. A range's rects come in document order — a
    top-level child element's border boxes, then the text rects inside it — so
@@ -3062,6 +3086,8 @@ Object.assign(Ed, {
      built (mount, setText) and pushed to open views by PX.reconfigure */
   PX: CMs && CMs.Compartment ? new CMs.Compartment() : null,
   pxExt() { return []; },
+  HIST: CMs && CMs.Compartment ? new CMs.Compartment() : null,   // the undo history: taken out and put in again = empty (EdSync.fresh)
+  histExt: () => CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
   /* goal tpl-parity (PARITY 6.3): the Templater core plugin's <% %> highlighting (ui/templates.js TPL.hlExt) in its own
      compartment per view; TPL calls Ed.tplHlSync when the plugin or its "Syntax highlighting" settings change */
   TPLC: CMs && CMs.Compartment ? new CMs.Compartment() : null,
@@ -3141,7 +3167,9 @@ Object.assign(Ed, {
     if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
     if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();       // #657: and the CURRENT Vim key bindings setting
     if (v._tplI != null) v._ext[v._tplI] = Ed.TPLC.of(Ed.tplHlExt());   // goal tpl-parity: and the CURRENT Templater highlighting
-    v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
+    const set = () => v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
+    if (load) set();
+    else EdSync.keepPlace(v.cm, EdSync.diff(v.cm.state.doc.toString(), EdSync.lf(s)), set);   // #672: a merge with the disk keeps the place
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
     Ed.sync(g);
@@ -3452,7 +3480,7 @@ Object.assign(Ed, {
     const G = () => Ed.G(v);
     Ed.lazyValue(v);
     v._ext = [
-      CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
+      Ed.HIST.of(Ed.histExt()),
       // R17.8: only an uninterrupted TYPING burst coalesces; every other edit
       // kind (CM6's own paste/drop/cut included) is its own undo step
       // ED-3: a plugin's Editor-API edit opens its own step, and its follow-up edit within
@@ -3532,7 +3560,7 @@ Object.assign(Ed, {
       Ed.bidiExt(),   // app-i18n phase B: the text direction follows the note, not the UI language
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
-    v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
+    v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText)
     v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
     v._vimI = v._ext.length; v._ext.push(Ed.vimMountExt());   // #657 Vim key bindings: compartment (Prec.highest inside), Ed.setVim swaps it live
     if (Ed.TPLC) { v._tplI = v._ext.length; v._ext.push(Ed.TPLC.of(Ed.tplHlExt())); }   // goal tpl-parity: <% %> highlighting (ui/templates.js), swapped live by Ed.tplHlSync
@@ -3747,6 +3775,12 @@ Object.assign(Ed, {
     if (Ed.superStay(e, Ed.isMac(), Ed.superHeld)) { e.preventDefault(); Ed.cmT0 = -1; return; }
     const nav = Ed.navKey(e, Ed.isMac());
     if (nav) { e.preventDefault(); Ed.cmStart(); Ed.navRun(g, nav); return Ed.cmEnd(g); }
+    // #672: the caret on the hidden Properties block (a note just opened): CM6 finds no row below a block taller than the view and
+    // lets the webview scroll instead, past the caret, and the view jumped back to it later. Down = the first line of the text.
+    if (e.key === "ArrowDown" && !mod && !e.altKey && !e.shiftKey) {
+      const f = Ed.focusPos(g) || s.b, top = Ed.navBodyStart(g);
+      if (f.l < top) { e.preventDefault(); Ed.cmStart(); Ed.place(g, top, 0, true, true); return Ed.cmEnd(g); }
+    }
     // fix/097-fixlist: Up/Down (+Shift) leaving / entering a #272 split list row -> Ed.flexMove
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !mod && !e.altKey) {
       const cm = Ed.cm(g), down = e.key === "ArrowDown";
@@ -3755,6 +3789,7 @@ Object.assign(Ed, {
         Ed.cmStart();
         if (Ed.flexMove(cm, down, e.shiftKey)) { e.preventDefault(); return Ed.cmEnd(g); }
       }
+      if (cm && Ed.edgeMove(cm, down, e.shiftKey)) { e.preventDefault(); return; }
     }
     if (e.key === "Home" || e.key === "End" || e.key === "ArrowLeft" || e.key === "ArrowRight") Ed.cmStart();
     if (e.key === "Home" || e.key === "End") {
@@ -4107,28 +4142,198 @@ Ed.scrollToLine = function (g, line) {
    DOM height) and no script write or layout read in between (box scrollsync
    SSDIAG U-718h7854, L0 n0): every wheel burst lost most of its way down and edit
    mode never reached the end (clamp L272 vs read L293). Undo exactly that: inside
-   measure, if docView.update moved scrollTop while scrollHeight stayed the same,
-   put it back. A redraw that changes the height is left to CM6's correction. The
-   live docView is re-wrapped when setState replaces it. */
+   measure, if docView.update moved scrollTop, put it back. #672: also when the redraw
+   CHANGED scrollHeight, the usual case on the first way down a big note (estimated
+   line heights become measured ones). CM6's correction cannot repair that jump: it is
+   RELATIVE (scrollTop += how far the anchor line moved in the height map) and starts
+   from the scrollTop the redraw left behind. A note that got shorter clamps the
+   write itself. The live docView is re-wrapped when setState replaces it. */
 Ed.scrollKeep = function (cm) {
   if (!cm || cm._osKeep || typeof cm.measure !== "function") return;
   const sc = cm.scrollDOM, ms = cm.measure;
-  let inM = 0;
+  let inM = 0, anc = null;
   const hook = () => {
     const dv = cm.docView;
     if (!dv || dv._osKeep || typeof dv.update !== "function") return;
     const up = dv.update; dv._osKeep = 1;
+    /* #672: CM6 takes its BASE line height from the first short line it has drawn: here a text line, there a heading,
+       a code or a list line. Each time that value changes by more than 0.3 px it throws the whole height map away,
+       measured lines too (viewState.measure: heightOracle.refresh -> an empty map), so in a note with uneven lines the
+       height of the note swung by thousands of px while it was scrolled and the scroller was clamped far up. One plain
+       line of our own gives the same answer wherever the view is. */
+    dv.measureTextSize = function () {
+      // alone in a box of its own: a theme that styles every n-th .cm-line must not see another n with other lines drawn
+      const o = document.createElement("div"), d = document.createElement("div"); let h = 0, w = 0, t = 0;
+      o.style.cssText = "position:absolute;visibility:hidden";
+      d.className = "cm-line"; d.style.cssText = "width:99999px"; d.textContent = "abc def ghi jkl mno pqr stu"; o.appendChild(d);
+      cm.observer.ignore(() => {
+        cm.contentDOM.appendChild(o);
+        const r = document.createRange(); r.selectNodeContents(d); const b = r.getBoundingClientRect();
+        h = d.getBoundingClientRect().height; w = b.width / 27; t = b.height; o.remove();
+      });
+      /* The pane got another width (window, sidebar, split): CM6 notes the new line length but throws the old heights away only
+         when the base line height is another one too (HeightOracle.refresh). That flip is gone, so the heights of the old width
+         stayed, the note grew to three times its height while it was scrolled and the thumb ran back. Base 0 = measure anew. */
+      const or = cm.viewState && cm.viewState.heightOracle;
+      if (h && or && or.lineWrapping && Math.abs(Math.max(5, cm.contentDOM.getBoundingClientRect().width / (w || 7)) - or.lineLength) > 1) or.lineHeight = 0;
+      return { lineHeight: h, charWidth: w || 7, textHeight: t || h };
+    };
+    /* #672: a page key can put the caret into text live preview does not show (the address of a link). That has no box, CM6 got the rectangle
+       0/0/0/0 for it and scrolled the corner of the WINDOW to the caret's old height: PageDown took the view 130 px up. The next letter that
+       is seen answers for it, else the line. */
+    const co = dv.coordsAt;
+    if (typeof co === "function") dv.coordsAt = function (pos, side) {
+      const none = q => !q || !(q.top || q.bottom || q.left || q.right), r = co.apply(this, arguments);
+      if (!r || !none(r)) return r;
+      const ln = cm.state.doc.lineAt(pos);
+      for (let d = 1; d <= 300 && (pos - d >= ln.from || pos + d <= ln.to); d++) for (const p of [pos + d, pos - d]) {
+        const q = p >= ln.from && p <= ln.to ? co.call(this, p, p > pos ? 1 : -1) : null; if (!none(q)) return q;
+      }
+      return r;
+    };
     dv.update = function () {
       if (!inM) return up.apply(this, arguments);
-      const st = sc.scrollTop, h = sc.scrollHeight;
+      const st = sc.scrollTop;
       const r = up.apply(this, arguments);
-      if (sc.scrollHeight === h && Math.abs(sc.scrollTop - st) > 1) sc.scrollTop = st;
+      if (Math.abs(sc.scrollTop - st) > 1) sc.scrollTop = st;
       return r;
     };
   };
-  cm._osKeep = 1;
-  cm.measure = function () { hook(); inM++; try { return ms.apply(this, arguments); } finally { inM--; } };
+  /* #672: CM6 corrects scrollTop when lines above the view turn out taller or shorter than estimated, but from its height
+     map, and that map can be a pass behind the page. A long paragraph above the view that is drawn only in part got new
+     spacers, the correction was made twice (200 px up under a wheel turning up) or with the wrong sign (330 px back under a
+     thumb going down). And it is made at the end of the measure loop only: a pass that finds new heights AND moves the
+     viewport goes round once more, and when that round finds nothing new the loop ends without it (a table of 6000 px drawn
+     above the view took its place on the screen). So the page itself is asked: the drawn line on top of the view has the
+     same place on the screen after the measure as before. In a line higher than the view it is the letter on top. */
+  const lineY = pos => {                   // screen y of the letter at pos; null = not drawn
+    try {
+      const { node: n, offset: o } = cm.domAtPos(pos, 1); if (n.nodeType !== 3 || o >= n.length) return null;
+      const r = document.createRange(); r.setStart(n, o); r.setEnd(n, o + 1);
+      const q = r.getClientRects()[0]; return q ? q.top : null;
+    } catch (_) { return null; }
+  };
+  /* What is drawn in the editor later (a callout's text, a picture, a diagram) makes the text under it move AFTER the last
+     measure, and CM6 hears of it a frame later: one frame was painted 196 px off. So the place of each drawn line in the note is
+     kept, and the line that should be on top tells how far it was pushed. */
+  let rec = [], recW = 0, recT = 0, recEnd = false;
+  /* A press on the scroller itself = on its bar (or the margin beside the text): the thumb is held until the pointer is let go */
+  let held = false;
+  if (typeof sc.addEventListener === "function") sc.addEventListener("pointerdown", e => {
+    if (e.target !== sc || held) return;
+    const ends = ["pointerup", "pointercancel", "blur"], off = x => { if (x.type === "blur" && x.target !== window) return; held = false; for (const t of ends) window.removeEventListener(t, off, true); };
+    held = true; for (const t of ends) window.addEventListener(t, off, true);
+  }, true);
+  const note = () => {
+    rec = []; recW = sc.clientWidth; recT = sc.scrollTop; recEnd = bottom(); if (!sc.clientHeight || !cm.contentDOM || !cm.contentDOM.children) return;
+    const o = sc.scrollTop - sc.getBoundingClientRect().top;
+    for (const k of cm.contentDOM.children) { const r = k.getBoundingClientRect(); if (r.height) rec.push([k, r.top + o, r.height]); }
+  };
+  const pushed = () => {                   // -> [line that should be on top, px it was pushed down since]; null = not known
+    if (!rec.length || sc.clientWidth !== recW) return null;
+    const st = sc.scrollTop, k = rec.find(k => k[1] + k[2] > st + 1);
+    if (!k || k[1] > st + 1 || !k[0].isConnected || k[0].classList.contains("cm-gap")) return null;
+    const r = k[0].getBoundingClientRect(); return r.height ? [k[0], r.top - sc.getBoundingClientRect().top + st - k[1]] : null;
+  };
+  /* The pane got another width (sidebar, split, window): every line wraps anew and CM6 throws its heights away. Near the end of a note the new
+     estimate was 1300 px shorter, the redraw clamped the scroller and CM6 kept its anchor for THAT place: line 124 on top, then line 101. The
+     place noted at the old width answers instead: the same part of the same line goes to the top again. Not at the very end, that is kept to. */
+  const rewrapped = () => {                // -> as topNow
+    const vs = cm.viewState, w = sc.clientWidth;
+    if (!vs || !rec.length || !w || !recW || w === recW || recEnd || recT < 1 || vs.scrollTarget || vs.scrollParent !== sc) return null;
+    const st = sc.scrollTop < 1 || bottom() ? Math.max(recT, sc.scrollTop) : sc.scrollTop, k = rec.find(k => k[1] + k[2] > st + 1);   // a clamp is no movement of the user
+    if (!k || !k[0].isConnected || k[0].classList.contains("cm-gap")) return null;
+    let p = -1; try { p = cm.posAtDOM(k[0], 0); } catch (_) { return null; }
+    const part = (st - k[1]) / k[2];
+    return () => {
+      const y = sc.getBoundingClientRect().top, q = k[0].isConnected && k[0].getBoundingClientRect();
+      if (q && q.height) return q.top + part * q.height - y;
+      if (cm.viewState !== vs) return null;
+      const b = vs.lineBlockAt(p); return cm.documentTop + (b.top + part * b.height) * (vs.scaleY || 1) - y;
+    };
+  };
+  const topNow = () => {                   // -> how far (px) the text on top has moved since; null = the page cannot tell
+    const vs = cm.viewState, c = cm.contentDOM;
+    if (!vs || !c || !c.children || sc.scrollTop < 1 || vs.scrollTarget || vs.scrollParent !== sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return null;
+    // an edit: CM6 has noted the anchor of the text BEFORE it, the page shows the text after it. A find reveal scrolls inside the measure
+    if (!(vs.scrollAnchorHeight < 0 || Math.abs(vs.getScrollOffset() - vs.scrollOffset) > 1)) return null;
+    if ((cm.measureRequests || []).some(r => r.key === "osFindReveal")) return null;
+    const b = sc.getBoundingClientRect(), y = b.top + 1, p = pushed(), late = p ? p[1] : 0; let el = p && p[0], r = el && el.getBoundingClientRect();
+    if (!el) for (const k of c.children) { r = k.getBoundingClientRect(); if (r.height && r.bottom > y) { el = k; break; } }
+    if (!el || el.classList.contains("cm-gap")) return null;
+    let pos = -1, y0 = null, p0 = -1;
+    try { p0 = cm.posAtDOM(el, 0); } catch (_) { return null; }
+    /* a line higher than the view: the first letter that is really seen. CM6 leaves parts of such a line empty; the letter found in an
+       empty part stands at its edge, screens away, and moves when the empty part gets another size: 2200 px back under a held thumb */
+    if (r.height > b.height && r.top < b.top && document.caretRangeFromPoint) for (let d = 12; d < b.height; d += b.height / 4) {
+      const q = document.caretRangeFromPoint(r.left + 8, b.top + d);
+      if (!q || !el.contains(q.startContainer)) break;
+      try { pos = cm.posAtDOM(q.startContainer, q.startOffset); y0 = lineY(pos); } catch (_) { y0 = null; }
+      if (y0 !== null && Math.abs(y0 - b.top - d) < 80) break;
+      y0 = null;
+    }
+    return () => {
+      if (y0 !== null) { const q = lineY(pos); if (q !== null) return q - y0 + late; }
+      let e = el;
+      // no longer drawn (the view moved on in the same measure): domAtPos answers with the LAST line of the note, 42000 px away. Ask the height map
+      if (!e.isConnected) { const w = cm.viewState.viewport; if (!w || p0 < w.from || p0 > w.to) return null;
+        try { const d = cm.domAtPos(p0, 1); e = d.node === c ? c.childNodes[d.offset] : d.node; while (e && e.parentNode !== c) e = e.parentNode; } catch (_) { e = null; } }
+      const q = e && e.getBoundingClientRect(); return q && q.height ? q.top - r.top + late : null;
+    };
+  };
+  const bottom = () => sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+  const keepAnchor = run => {
+    /* at the very end CM6 keeps to the end, by its height map, and its loop can stop before it does: a callout above the view was drawn,
+       the note was 226 px longer and the text 11 lines further down for one frame. An edit at the end is left to CM6, as in topNow */
+    const wide = inM === 1 ? rewrapped() : null;
+    const v0 = cm.viewState, t0 = sc.scrollTop, end = !wide && inM === 1 && v0 && t0 >= 1 && bottom() && !v0.scrollTarget && (v0.scrollAnchorHeight < 0 || Math.abs(v0.getScrollOffset() - v0.scrollOffset) > 1)
+      && !(cm.measureRequests || []).some(r => r.key === "osFindReveal");
+    const at = wide || (inM === 1 ? topNow() : null);
+    /* A held thumb was pulled further than a pane: nothing that was on the screen is still there, so there is no text to hold in place, and the
+       place is the pointer's. A correction (lines between the old place and the new one turned out taller) took the view 1560 px further down and
+       the next px of the pointer took it back: line 300, 306, 302 */
+    const far = held && inM === 1 && !wide && !end && v0 && !v0.scrollTarget && t0 >= 1 && !bottom() && recW === sc.clientWidth && Math.abs(t0 - recT) >= sc.clientHeight;
+    for (let i = 0; i < 4; i++) {
+      const vs = cm.viewState; anc = null;
+      if (vs && !vs._osKeep && typeof vs.scrollAnchorAt === "function") {
+        const f = vs.scrollAnchorAt; vs._osKeep = 1;
+        /* A line not drawn yet: CM6 finds it from a height and answers with a GUESS for its top, the height asked for less half the line
+           (HeightMapGap.blockAt). After the measure lineBlockAt(from) tells the real one, and the difference was taken for a move of the text:
+           a paragraph of 8800 px came in 3000 px too far up under a held thumb, and the next px of the thumb took the view 2100 px back */
+        vs.scrollAnchorAt = function () {
+          let b = f.apply(this, arguments); const q = this.lineBlockAt(b.from); if (Math.abs(q.top - b.top) > 1) b = { from: b.from, top: q.top };
+          if (inM) anc = { from: b.from, top: b.top }; return b;
+        };
+      }
+      run(i);
+      /* CM6's loop gives up after five rounds when the drawn range changes in each of them (a theme that styles every n-th line), and a place it
+         was to scroll to stays undone: after another process wrote the note the scroller stood at 0, the lines were drawn 9000 px further down and
+         the pane was EMPTY until the next key. So the place is taken here */
+      const to = inM === 1 && vs && cm.viewState === vs && vs.editorHeight && vs.scrollTarget;
+      if (to && i < 3 && (to.isSnapshot || to.range.head >= vs.viewport.from && to.range.head <= vs.viewport.to)) { vs.scrollTarget = null; cm.docView.scrollIntoView(to); continue; }
+      if (!vs || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc) return;
+      if (end) { const t = sc.scrollTop; if (bottom() || t < t0 - 1) return; sc.scrollTop = sc.scrollHeight; if (sc.scrollTop - t < 1) return; continue; }
+      if (far) { const t = sc.scrollTop; if (Math.abs(t - t0) <= 1) return; sc.scrollTop = t0; if (Math.abs(sc.scrollTop - t) < 1) return; continue; }
+      let k = at ? at() : null;
+      if (k === null) {                    // nothing drawn on top before (a far jump): the anchor CM6 itself took last; at the very end CM6 keeps to the bottom
+        if (!anc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return;
+        k = vs.lineBlockAt(anc.from).top - anc.top;
+      }
+      if (Math.abs(k) <= 1) return;
+      const st = sc.scrollTop; sc.scrollTop += k / (vs.scaleY || 1);
+      if (Math.abs(sc.scrollTop - st) < 1) return;   // at an edge. Else once more round: the lines there may not be drawn yet
+    }
+  };
+  cm._osKeep = hook;   // also called by fReveal: a docView that setState just made is not wrapped until the next measure
+  // a pane squeezed to no width at all (both sidebars open in a small window): one letter per row, nothing to keep in place
+  cm.measure = function () { hook(); inM++; try { if (sc.clientWidth === 0) ms.apply(this, arguments); else keepAnchor(i => i ? ms.call(this, false) : ms.apply(this, arguments)); } finally { if (!--inM) note(); } };
   hook();
+  // after the layout, before the paint. Only scrollTop is written, no measure: a new layout in here would be a "ResizeObserver loop" error
+  if (typeof ResizeObserver === "function" && cm.contentDOM) new ResizeObserver(() => {
+    if (inM || !sc.clientHeight || sc.scrollTop < 1 || !cm.viewState || cm.viewState.scrollTarget) return;
+    const p = pushed(); if (!p || Math.abs(p[1]) <= 1) return;
+    sc.scrollTop += p[1]; note();
+  }).observe(cm.contentDOM);
 };
 /* the editor scroller OWNS its plain vertical wheel. CM6 virtualises: lines it has
    not drawn carry ESTIMATED (or, after the .lp.src restyle, stale) heights, and when
@@ -4415,6 +4620,7 @@ Ed.lpExt = function (v, G) {
         im.addEventListener("load", m, { once: true });
         im.addEventListener("error", m, { once: true });
       }
+      for (const im of ims) Ed.late(im, "img\n" + im.getAttribute("src"), view, im.complete ? 0 : done => { im.addEventListener("load", done, { once: true }); im.addEventListener("error", done, { once: true }); });
       const cb = c.matches && c.matches("input.tbox") ? c : (c.querySelector ? c.querySelector("input.tbox") : null);
       if (cb) Ed.taskBox(cb);
       return c;
@@ -4814,6 +5020,7 @@ Ed.cbField = function (v, G, bust) {
   class CB extends WidgetType {
     constructor(lang, src, path, gen, nth) { super(); this.lang = lang; this.src = src; this.path = path; this.gen = gen; this.nth = nth; }
     eq(o) { return o.lang === this.lang && o.src === this.src && o.path === this.path && o.gen === this.gen && o.nth === this.nth; }
+    get estimatedHeight() { return Ed.lateH(this.lang + "\n" + this.src, v.cm) || -1; }
     toDOM(view) {
       const w = Ed.el("div", "cm-preview-code-block cm-embed-block markdown-rendered cm-lang-" + this.lang);
       // goal bases-p5 BASES-UI-32/33, FMT-43: a ```base fence = a live base (bases.js embeds); its edits write back
@@ -4827,7 +5034,7 @@ Ed.cbField = function (v, G, bust) {
       }
       // #187: the app's own mermaid renderer (ui/mermaid.js) when no plugin processes the language:
       // the stock shape is div.cm-preview-code-block > div.mermaid-wrapper (guard or diagram)
-      if (Ed.cbOwn(this.lang)) { try { w.appendChild(Merm.block(this.src)); } catch (e) { console.error("[mermaid]", e); } return w; }
+      if (Ed.cbOwn(this.lang)) { try { w.appendChild(Merm.block(this.src)); } catch (e) { console.error("[mermaid]", e); } return Ed.late(w, this.lang + "\n" + this.src, view, 1); }
       const el = Ed.el("div", "block-language-" + this.lang);
       w.appendChild(el);
       // the widget ignores editor events (ignoreEvent): its wiki links follow here (dataview file links)
@@ -4837,7 +5044,7 @@ Ed.cbField = function (v, G, bust) {
       });
       const h = Ed.cbHook;
       if (h) try { w._cbOff = h.render(this.lang, this.src, el, this.path); } catch (e) { console.error("[plugin] code block " + this.lang + ":", e); }
-      return w;
+      return Ed.late(w, this.lang + "\n" + this.src, view, 1);
     }
     destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }
     ignoreEvent() { return true; }
@@ -4952,7 +5159,7 @@ Ed.coField = function (v, G, bust) {
   class CO extends WidgetType {
     constructor(src, gen) { super(); this.src = src; this.gen = gen; }
     eq(o) { return o.src === this.src && o.gen === this.gen; }
-    get estimatedHeight() { return 24 * Math.max(1, this.src.split("\n").length); }
+    get estimatedHeight() { return Ed.lateH("co\n" + this.src, v.cm) || Ed.coEst(this.src, v); }
     toDOM(view) {
       const w = Ed.el("div", "cm-embed-block markdown-rendered cm-callout");
       const src = this.src;
@@ -4964,11 +5171,14 @@ Ed.coField = function (v, G, bust) {
         if (e.defaultPrevented || (e.target.closest && (e.target.closest(".callout-title") || e.target.closest("a")))) return;
         try { const p = view.posAtDOM(w, 0); view.dispatch({ selection: { anchor: p } }); view.focus(); } catch (_) {}
       });
-      if (typeof inv === "function") inv("render", { content: src }).then(html => {
-        w.innerHTML = html;
-        view.requestMeasure();
-      }).catch(e => console.error("callout render:", e));
-      return w;
+      // #672: drawn before = the same html at once; the first time the box has about its height until the text comes
+      const key = this.gen + "\n" + src, was = Ed._coHtml.get(key);
+      if (was !== undefined) { w.innerHTML = was; return Ed.late(w, "co\n" + src, view, 0); }
+      if (typeof inv !== "function") return w;
+      return Ed.late(w, "co\n" + src, view, done => inv("render", { content: src }).then(html => {
+        w.innerHTML = html; Ed.capSet(Ed._coHtml, key, html);
+        done(); view.requestMeasure();
+      }).catch(e => { done(); console.error("callout render:", e); }), this.estimatedHeight);
     }
     ignoreEvent() { return true; }
   }
@@ -5106,11 +5316,102 @@ Ed.tblBlocks = function (doc) {
   Ed._tbDoc = doc; Ed._tbOut = out;
   return out;
 };
+/* #672: a part that gets its content AFTER it is drawn (a callout's text, a picture, a diagram, a plugin's block) is made anew
+   each time it comes back into view: 0 px high, then its real height. Beside the view that is a jump of the text and of the
+   note's height each time, 2600 px to and fro in a narrow pane with the thumb held. So the height it had last in a pane of this
+   width is kept, and the new part has it from the start, until its content is in.
+   Ed.late(el, key, view, wait, est): wait = 0 the content is in; a function(done); else 2.5 s. -> el */
+Ed._lateH = new Map(); Ed._coHtml = new Map();
+Ed.capSet = (m, k, x) => { m.delete(k); m.set(k, x); if (m.size > 400) m.delete(m.keys().next().value); };
+// the width as CM6 measured it last: no layout is asked for while the editor is being built
+Ed.lateH = (key, cm) => { const e = Ed._lateH.get(key), vs = cm && cm.viewState; return e && vs && Math.abs(e[1] - vs.contentDOMWidth) <= 1 ? e[0] : 0; };
+Ed.late = function (el, key, cm, wait, est) {
+  const h = Ed.lateH(key, cm) || est || 0;
+  let held = !!wait && h > 0;
+  const done = () => { if (held) { held = false; el.style.minHeight = el.style.boxSizing = ""; } };
+  if (held) { el.style.boxSizing = "border-box"; el.style.minHeight = h + "px"; }
+  if (typeof wait === "function") wait(done); else if (held) setTimeout(done, 2500);
+  if (typeof ResizeObserver === "function") {
+    Ed._lateRO = Ed._lateRO || new ResizeObserver(es => { for (const e of es) { const f = e.target._osLate; if (f) f(); } });
+    el._osLate = () => { const n = el.offsetHeight, w = cm && cm.contentDOM ? cm.contentDOM.getBoundingClientRect().width : 0; if (n > 0 && w > 0 && !held && el.isConnected) Ed.capSet(Ed._lateH, key, [n, w]); };
+    Ed._lateRO.observe(el);
+  }
+  return el;
+};
+/* #672: a block CM6 has not drawn yet counts with its widget's estimatedHeight, without one as ONE text line. A table of
+   4000 px in a narrow pane counted as 36 px: the note grew by a fifth when it was drawn, the scroll bar thumb ran away from the
+   pointer that held it and the next px of the drag took the view back. So: rows and wraps counted from the source. */
+// the rows text `s` wraps to in a box of `w` letters, word by word; a longer word is broken
+Ed.wrapRows = (s, w) => {
+  let n = 1, x = 0;
+  for (const t of s.split(/\s+/)) {
+    if (!t) continue;
+    const k = t.length;
+    if (x && x + 1 + k <= w) { x += 1 + k; continue; }
+    if (x) n++;
+    const r = Math.ceil(k / w); n += r - 1; x = k - (r - 1) * w;
+  }
+  return n;
+};
+// the same with the real width of each word, `w` and len in px; a space is `sp` wide, a longer word sticks out (.cm-callout)
+Ed.wrapPx = (s, w, len, sp) => {
+  let n = 1, x = 0;
+  for (const t of s.split(/\s+/)) {
+    if (!t) continue;
+    const k = len(t);
+    if (x && x + sp + k <= w) { x += sp + k; continue; }
+    if (x) n++;
+    x = k;
+  }
+  return n;
+};
+/* #672: the width of a word in the font of this editor, from a canvas: no layout. CM6's own letter width is that of "abc def ghi ...",
+   a callout in a narrow pane counted a third too high with it, and the text above the view got shorter as soon as it was drawn.
+   -> { len(word), sp, h: heights counted so far }, null without a canvas. Made anew when the font changes */
+Ed.txtPx = function (cm) {
+  const o = cm && cm.viewState && cm.viewState.heightOracle; if (!o || !cm.contentDOM || typeof getComputedStyle !== "function") return null;
+  const key = o.charWidth + "/" + o.lineHeight; if (cm._osTx && cm._osTx.key === key) return cm._osTx.t;
+  let t = null;
+  try {
+    const c = Ed._txCv = Ed._txCv || document.createElement("canvas").getContext("2d"), s = getComputedStyle(cm.contentDOM), font = s.fontStyle + " " + s.fontWeight + " " + s.fontSize + " " + s.fontFamily, m = new Map();
+    const len = w => { let x = m.get(w); if (x === undefined) { c.font = font; x = c.measureText(w).width; if (m.size > 20000) m.clear(); m.set(w, x); } return x; };
+    if (len("mm") > 0) t = { len, sp: len("a a") - len("aa"), h: new Map() };
+  } catch (_) {}
+  cm._osTx = { key, t };
+  return t;
+};
+// a callout: its title, and each source line wrapped in the box without its padding (16 px); closed ("[!note]-") = the title alone
+Ed.coEst = function (src, v) {
+  const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, lh = o && o.lineHeight > 14 ? o.lineHeight : 24, cw = o && o.charWidth || 7, W = (o && o.lineLength || 80) * cw - 16, L = src.split("\n");
+  if (/^[\s>]*\[![^\]]*\]-/.test(L[0])) return Math.round(24 + lh);
+  const t = Ed.txtPx(v.cm), key = Math.round(W) + "\n" + src; let h = t && t.h.get(key);
+  if (h) return h;
+  h = Math.round(28 + lh * L.reduce((a, s, i) => { s = s.replace(/^[\s>]+/, ""); if (!i) s = s.replace(/^\[![^\]]*\]\+?\s*/, "");
+    return a + (t ? Ed.wrapPx(s, Math.max(3 * cw, W), t.len, t.sp) : Ed.wrapRows(s, Math.max(5, Math.floor(W / cw)))); }, 0));
+  if (t) Ed.capSet(t.h, key, h);
+  return h;
+};
+Ed.tblEst = function (t, v) {
+  const o = v.cm && v.cm.viewState && v.cm.viewState.heightOracle, cw = o && o.charWidth || 7, W = (o && o.lineLength || 80) * cw;
+  if (t._estW === W) return t._estH;
+  const tb = t.tb, L = t.src.split("\n"), n = tb.cols, PAD = 25, MIN = 3 * cw;   // ui/tables.css: 12 px left and right, 3ch at least
+  const cells = tb.rows.map((r, i) => r.map(c => c ? L[i ? i + 1 : 0].slice(c.s, c.e) : ""));
+  const nat = []; for (let c = 0; c < n; c++) nat.push(Math.max(MIN, ...cells.map(r => (r[c] || "").length * cw)));
+  // the width of the columns: what they ask for, or their share of the pane, never under the minimum
+  let room = W - n * PAD, ask = nat.reduce((a, b) => a + b, 0); const w = nat.slice();
+  if (ask > room) for (const c of nat.map((x, i) => i).sort((a, b) => nat[a] - nat[b])) {
+    w[c] = Math.max(MIN, Math.min(nat[c], room * nat[c] / ask)); room -= w[c]; ask -= nat[c];
+  }
+  let h = 8;
+  for (const r of cells) h += 9 + 2.7 * cw * Math.max(1, ...w.map((x, c) => r[c] ? Ed.wrapRows(r[c], Math.max(1, Math.floor(x / cw + 0.01))) : 1));
+  t._estW = W; return t._estH = Math.round(h);
+};
 Ed.tblField = function (v, G, bust) {
   const { Decoration, WidgetType, EditorView } = CMv;
   class TB extends WidgetType {
     constructor(src, tb) { super(); this.src = src; this.tb = tb; }
     eq(o) { return o.src === this.src; }
+    get estimatedHeight() { return Ed.tblEst(this, v); }
     toDOM(view) {
       const g = G(), tb = this.tb, src = this.src, L = src.split("\n");
       const w = Ed.el("div", "cm-embed-block cm-table-widget markdown-rendered");
