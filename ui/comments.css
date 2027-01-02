@@ -81,13 +81,13 @@
 #rpane-cmt .cmt-ask { display: flex; flex-direction: column; gap: 6px; font-size: 12px; padding: 8px; border-radius: 5px; background: var(--cmt-fill); margin-top: 4px }
 /* the agent: the line under a text field, its run, its question, and what it changed in the note */
 #rpane-cmt .cmt-agentline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px }
-#rpane-cmt .cmt-agentline [hidden], #rpane-cmt .cmt-agentline[hidden] { display: none }
 #rpane-cmt .cmt-agentline .cmt-flat, #rpane-cmt .cmt-will { display: flex; align-items: center; gap: 5px; padding: 3px 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 #rpane-cmt .cmt-agentline .cmt-flat:hover:not(:disabled) { background: var(--cmt-press) }
 #rpane-cmt .cmt-agentline .cmt-flat:disabled { color: var(--text-muted) }
 #rpane-cmt .cmt-will .cmt-ic, #rpane-cmt .cmt-run[data-state="running"] > .cmt-ic { color: var(--cmt-agent) }
 #rpane-cmt .cmt-agentline .cmt-pick { margin-inline-start: auto; color: var(--text-muted) }
 #rpane-cmt .cmt-agentline [data-do="settings"] { padding: 3px 8px; background: var(--cmt-press) }
+#rpane-cmt .cmt-agentline [hidden], #rpane-cmt .cmt-agentline[hidden] { display: none }      /* after the two above: as strong as they are */
 #rpane-cmt .cmt-run { overflow-wrap: anywhere }
 #rpane-cmt .cmt-perm { flex: 1 1 100%; box-sizing: border-box; min-width: 0; color: var(--text-normal) }
 #rpane-cmt .cmt-pre { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-monospace); font-size: 11px; background: none; border: 0; padding: 0 }

@@ -488,7 +488,7 @@ const CMT = (() => {
       if (!m) d.append(el("span", "cmt-note", noModel(c.commentModelWhy)), settingsB());
       if (c.models.length) {
         const p = button("model", m ? m.name : tr("cmt-agent-pick", "Choose a model"), e => modelMenu(e, k), "cmt-flat cmt-pick");
-        p.title = tr("cmt-agent-model", "Model for this request"); p.setAttribute("aria-haspopup", "menu"); p.appendChild(icon("chevron-down")); d.appendChild(p);
+        p.setAttribute("aria-label", tr("cmt-agent-model", "Model for this request") + (m ? ": " + m.name : "")); p.setAttribute("aria-haspopup", "menu"); p.appendChild(icon("chevron-down")); d.appendChild(p);      // no title: its tooltip would lie on the open menu
       }
     }
     d._sync = t => {
@@ -908,6 +908,7 @@ const CMT = (() => {
     const a = document.activeElement, inP = a && P.contains(a);
     const keep = inP ? { k: a.dataset.k, id: a.closest("[data-id]") && a.closest("[data-id]").dataset.id, mid: a.closest("[data-mid]") && a.closest("[data-mid]").dataset.mid, what: a.dataset.do } : null;
     const old = list(), same = old && old.dataset.note === String(n), top = same ? old.scrollTop : 0;
+    const a0 = same && act && cardOf(act), h0 = a0 ? a0.offsetHeight : 0, in0 = a0 && (r => r.bottom > 0 && a0.getBoundingClientRect().bottom <= r.bottom + 2)(old.getBoundingClientRect());
     const all = (v ? v.threads : []).filter(fits), L = all.filter(t => !!t.resolved === showRes), isBad = n && bad.has(n);
 
     const box = el("div", "cmt-list"); box.dataset.note = String(n); box.setAttribute("role", "list"); box.onmouseover = hover; box.onmouseleave = unpeek;
@@ -930,6 +931,7 @@ const CMT = (() => {
     for (const t of box.querySelectorAll("textarea")) fit(t);
     const g = n && viewOfNote(n); watch(g ? (isReading(g) ? g.preview : Ed.sc(g)) : null, box);
     layout(); box.scrollTop = same ? top : beside(sc0) ? sc0.scrollTop : 0;
+    if (in0) { const c = cardOf(act); if (c && c.offsetHeight > h0) scrollTo(act); }      // the active thread grew (a run, an answer): what was whole in view stays so
     if (keep) {
       const q = x => CSS.escape(x), c = keep.id ? cardOf(keep.id) : null, sc = keep.mid && c ? c.querySelector('[data-mid="' + q(keep.mid) + '"]') || c : c || P;
       const f = keep.k ? boxes.get(keep.k) : keep.what ? sc.querySelector('[data-do="' + q(keep.what) + '"]') : c;
@@ -1091,7 +1093,7 @@ const CMT = (() => {
     if (pk) t += " [cmtpk:" + q(pk.firstChild.textContent) + "]";
     const lk = P.querySelector("a.wiki"); if (lk) t += " [cmtlk:" + xy(lk) + "]";
     // the agent: what a field would do, a run, an edit made for a message
-    const u = s => q(s).replace(/\s+/g, "_"), vis = e => !!e && !e.hidden;
+    const u = s => q(s).replace(/\s+/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
     for (const x of P.querySelectorAll("textarea")) { const L = x._line; if (!L || L.hidden || !L.isConnected) continue;
       const b = L.querySelector("[data-do=ask]"), m = L.querySelector("[data-do=model]"), no = L.querySelector(".cmt-note");
       t += " [cmtai=" + x.dataset.k + ":" + (vis(L.querySelector(".cmt-will")) ? 1 : 0) + "," + (vis(b) ? (b.disabled ? 0 : 1) : "-") + "," + u(m && m.textContent) + "," + u(no && no.textContent) + "]"; }
