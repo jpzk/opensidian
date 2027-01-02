@@ -3116,7 +3116,12 @@ body.is-mobile .app-container { flex-direction: column;
 body.is-mobile #wframe, body.is-mobile #wrz, body.is-mobile #ribbon, body.is-mobile #ldiv,
 body.is-mobile #rdiv, body.is-mobile:not(.m-rdrawer) #rside { display: none !important }
 body.is-mobile #main { order: 1; flex: 1 1 0; min-height: 0; width: 100%; box-sizing: border-box;
-  padding-left: var(--safe-left, 0px); padding-right: var(--safe-right, 0px); touch-action: pan-y pinch-zoom }
+  padding-left: calc(var(--safe-left, 0px) + var(--os-deco-gap)); padding-right: calc(var(--safe-right, 0px) + var(--os-deco-gap));
+  touch-action: pan-y pinch-zoom }
+/* the #641 card on a phone: ONE frame colour around it (the system-bar and cutout insets and the header row included),
+   the same gap on every side, and no line under the header (the card's edge separates the two) */
+body.is-mobile .app-container { background: var(--os-deco-window) }
+body.is-mobile.is-phone #mhdr { background: var(--transparent); border-bottom: 0 }
 /* one pane at a time: the focused one; its header is #mhdr, so the pane's own tab strip goes */
 body.is-mobile #main .pane:not(.focused) { display: none }
 body.is-mobile #main .pane > .tabbar { display: none }
@@ -3205,7 +3210,7 @@ body.is-mobile .m-pillitem.checked { font-weight: 600; background: var(--bg-surf
    lines can scroll clear of them. Portrait keeps the P0 bars. */
 @media (orientation: landscape) {
   body.is-mobile .app-container { position: relative }
-  body.is-mobile #mhdr { position: absolute; z-index: 30; top: var(--safe-top, 0px); left: 0; right: 0;
+  body.is-mobile #mhdr { position: absolute; z-index: 30; top: calc(var(--safe-top, 0px) + var(--os-deco-gap)); left: var(--os-deco-gap); right: var(--os-deco-gap);   /* inside the card: the button chips never stick out of it */
     background: var(--transparent); border-bottom: 0; pointer-events: none }
   body.is-mobile #mhdr > * { pointer-events: auto }
   body.is-mobile #mhdr button:not([hidden]) { background: var(--m-hdr-glass) }
