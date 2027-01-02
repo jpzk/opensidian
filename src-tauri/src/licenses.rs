@@ -34,12 +34,12 @@ pub fn text(id: usize) -> Option<Value> {
 path and touch no vault, config, process or network (the same in restricted mode and lockdown). */
 #[tauri::command]
 pub async fn licenses_list() -> Value {
-    list()
+    crate::span_timed!("licenses_list", list())
 }
 
 #[tauri::command]
 pub async fn licenses_text(id: usize) -> Result<Value, String> {
-    text(id).ok_or_else(|| "no such entry".into())
+    crate::span_timed!("licenses_text", text(id)).ok_or_else(|| "no such entry".into())
 }
 
 #[cfg(test)]
@@ -101,6 +101,7 @@ mod tests {
             ("Lucide", "Lucide Icons and Contributors"),
             ("Source Code Pro", "Reserved Font Name 'Source'"),
             ("AnuPpuccin", "GNU GENERAL PUBLIC LICENSE"),
+            ("Zenburn", "Jani Nurminen"),
             ("serde", "Apache License"),
             ("objc2", "Permission is hereby granted"),
         ] {
@@ -115,6 +116,35 @@ mod tests {
         let bumped = format!("{LOCK}\n[[package]]\nname = \"zz-new\"\nversion = \"1.0.0\"\nsource = \"registry+x\"\nchecksum = \"00\"\n");
         let e = lg::crates(&bumped, CRATES).err().expect("an unlisted crate must fail");
         assert!(e.contains("zz-new 1.0.0") && e.contains("crate-licenses.sh"), "{e}");
+    }
+
+    /// the repository in a scratch directory, with one MIT crate that has no text any more: the
+    /// standard MIT terms must not stand in for it
+    #[cfg(unix)]
+    #[test]
+    fn an_mit_crate_without_a_text_stops_the_build() {
+        use std::os::unix::fs::symlink;
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
+        let tmp = std::env::temp_dir().join(format!("opensidian-lic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src-tauri/data/licenses")).unwrap();
+        for p in ["ui", "scripts", "THIRD-PARTY.md", "src-tauri/Cargo.lock"] {
+            symlink(repo.join(p), tmp.join(p)).unwrap();
+        }
+        let run = |data: &str| {
+            std::fs::write(tmp.join("src-tauri/data/licenses/crates.json"), data).unwrap();
+            lg::collect(&tmp).map(|(items, _)| items.len())
+        };
+        let whole = run(CRATES);
+        let mut d: Value = serde_json::from_str(CRATES).unwrap();
+        let c = d["crates"].as_array_mut().unwrap().iter_mut().find(|c| c["license"] == "MIT").expect("an MIT crate");
+        c["texts"] = json!([]);
+        let id = format!("{} {}", c["name"].as_str().unwrap(), c["version"].as_str().unwrap());
+        let bare = run(&d.to_string());
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert!(whole.is_ok(), "the unchanged data must pass: {whole:?}");
+        let e = bare.expect_err("an MIT crate without a text must stop the build");
+        assert!(e.contains(&id), "{e} does not name {id}");
     }
 
     #[test]

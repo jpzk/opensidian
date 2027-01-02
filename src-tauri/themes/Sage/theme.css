@@ -1,0 +1,316 @@
+/* Sage for Opensidian, dark and light.
+   Built on the Inset Panel design system: ribbon < chrome < card, no hairlines, quiet until touched. */
+
+body.theme-dark {
+  --ip-surface-ribbon: #0b110c;
+  --ip-surface-chrome: #101812;
+  --ip-surface-card: #253127;
+  --ip-surface-tabstrip: #1c261e;
+  --ip-ink: #e7eadb;
+  --ip-ink-muted: #b9bcab;
+  --ip-ink-faint: #949786;
+  --ip-accent: #9fd8a6;
+  --ip-accent-hover: #bbe9c0;
+  --ip-on-accent: #0b110c;
+  --ip-fill-hover: rgba(231,234,219,0.07);
+  --ip-fill-selected: rgba(231,234,219,0.12);
+  --ip-line: #444f44;
+  --ip-node: #9da497;
+  --ip-edge: #545d52;
+  --ip-code: #2f3a30;
+  --ip-red: #e6a49e;
+  --ip-orange: #e0aa86;
+  --ip-yellow: #c7b77c;
+  --ip-green: #98c598;
+  --ip-cyan: #76c7cc;
+  --ip-blue: #90bce9;
+  --ip-purple: #bface4;
+  --ip-pink: #dfa3bf;
+  --accent-h: 127.37;
+  --accent-s: 42.22%;
+  --accent-l: 73.53%;
+}
+
+body.theme-light {
+  --ip-surface-ribbon: #cad2bd;
+  --ip-surface-chrome: #d8decb;
+  --ip-surface-card: #eff1e5;
+  --ip-surface-tabstrip: #e5e8d9;
+  --ip-ink: #222920;
+  --ip-ink-muted: #333c31;
+  --ip-ink-faint: #495247;
+  --ip-accent: #124d25;
+  --ip-accent-hover: #214c2c;
+  --ip-on-accent: #ffffff;
+  --ip-fill-hover: rgba(34,41,32,0.07);
+  --ip-fill-selected: rgba(34,41,32,0.12);
+  --ip-line: #ced1c5;
+  --ip-node: #70756b;
+  --ip-edge: #bec1b6;
+  --ip-code: #e5e7db;
+  --ip-red: #904d49;
+  --ip-orange: #89532c;
+  --ip-yellow: #705f17;
+  --ip-green: #3a6b3d;
+  --ip-cyan: #0e6b6f;
+  --ip-blue: #356391;
+  --ip-purple: #6a568e;
+  --ip-pink: #894d6a;
+  --accent-h: 139.32;
+  --accent-s: 62.11%;
+  --accent-l: 18.63%;
+}
+
+/* Everything below is the same in every theme of the set. */
+body.theme-dark, body.theme-light {
+  /* Surfaces: one job each */
+  --background-primary: var(--ip-surface-card);
+  --background-primary-alt: var(--ip-code);
+  --background-secondary: var(--ip-surface-chrome);
+  --background-secondary-alt: var(--ip-surface-tabstrip);
+  --ribbon-background: var(--ip-surface-ribbon);
+  --ribbon-background-collapsed: var(--ip-surface-ribbon);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --os-deco-strip: var(--ip-surface-tabstrip);
+  --os-wframe-bg: var(--ip-surface-chrome);
+  /* Opensidian darkens the sidebar by itself when it matches the note surface. Keep ours. */
+  --os-deco-window: var(--ip-surface-chrome);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --modal-background: var(--ip-surface-card);
+  --code-background: var(--ip-code);
+
+  /* Ink */
+  --text-normal: var(--ip-ink);
+  --text-muted: var(--ip-ink-muted);
+  --text-faint: var(--ip-ink-faint);
+  --tab-text-color-active: var(--ip-ink);
+  --tab-text-color-focused-active: var(--ip-ink);
+  --tab-text-color-focused-active-current: var(--ip-ink);
+  --text-on-accent: var(--ip-on-accent);
+  --text-error: var(--ip-red);
+  --text-warning: var(--ip-orange);
+  --text-success: var(--ip-green);
+
+  /* One accent. Settings > Appearance > Accent color replaces it everywhere: links, buttons, tags, checkboxes, graph, hover. */
+  --ip-accent-text: var(--color-accent);
+  --ip-accent-hover: color-mix(in srgb, var(--color-accent) 76%, var(--ip-ink));
+  --checkbox-marker-color: var(--text-on-accent);
+  --text-accent: var(--ip-accent-text);
+  --text-accent-hover: var(--ip-accent-hover);
+  --interactive-accent: var(--color-accent);
+  --interactive-accent-hover: var(--ip-accent-hover);
+  --interactive-normal: var(--ip-fill-selected);
+  --interactive-hover: var(--ip-line);
+  --link-color: var(--ip-accent-text);
+  --link-color-hover: var(--ip-accent-hover);
+  --link-external-color: var(--ip-accent-text);
+  --link-decoration: none;
+  --link-external-decoration: none;
+  --link-unresolved: var(--ip-ink-muted);
+  --caret-color: var(--color-accent);
+
+  /* Washes and the few lines that remain (inputs, tables, dialogs) */
+  --background-modifier-hover: var(--ip-fill-hover);
+  --background-modifier-active-hover: var(--ip-fill-selected);
+  --nav-item-background-hover: var(--ip-fill-hover);
+  --nav-item-background-active: var(--ip-fill-selected);
+  --background-modifier-border: var(--ip-line);
+  --background-modifier-border-hover: var(--ip-edge);
+  --background-modifier-border-focus: var(--ip-ink-faint);
+  --background-modifier-form-field: var(--ip-surface-card);
+  --border-focus-ring: var(--color-accent);
+  --scrollbar-thumb-bg: var(--ip-line);
+  --divider-color: transparent;
+
+  /* Colour ramp: callouts, code, tags, canvas cards */
+  --color-red: var(--ip-red);
+  --color-orange: var(--ip-orange);
+  --color-yellow: var(--ip-yellow);
+  --color-green: var(--ip-green);
+  --color-cyan: var(--ip-cyan);
+  --color-blue: var(--ip-blue);
+  --color-purple: var(--ip-purple);
+  --color-pink: var(--ip-pink);
+  --color-base-00: var(--ip-surface-card);
+  --color-base-05: var(--ip-surface-tabstrip);
+  --color-base-10: var(--ip-code);
+  --color-base-20: var(--ip-surface-tabstrip);
+  --color-base-25: var(--ip-line);
+  --color-base-30: var(--ip-line);
+  --color-base-35: var(--ip-edge);
+  --color-base-40: var(--ip-edge);
+  --color-base-60: var(--ip-ink-muted);
+  --color-base-50: var(--ip-ink-faint);
+  --color-base-70: var(--ip-ink-muted);
+  --color-base-100: var(--ip-ink);
+  --mono-0: var(--ip-surface-card);
+  --mono-100: var(--ip-ink);
+
+  /* Graph: quiet nodes, accent on the current note and on hover */
+  --graph-node: var(--ip-node);
+  --graph-node-unresolved: var(--ip-edge);
+  --graph-node-focused: var(--color-accent);
+  --graph-node-tag: var(--ip-green);
+  --graph-node-attachment: var(--ip-yellow);
+  --graph-line: var(--ip-edge);
+  --graph-text: var(--ip-ink-muted);
+  --accent-green: var(--color-accent);
+
+  /* Tags, highlights and quotes */
+  --tag-color: var(--ip-accent-text);
+  --tag-color-hover: var(--ip-accent-hover);
+  --tag-background: var(--ip-fill-hover);
+  --tag-background-hover: var(--ip-fill-selected);
+  --tag-bg-hover: var(--ip-fill-selected);
+  --text-highlight-bg: color-mix(in srgb, var(--ip-yellow) 26%, transparent);
+  --callout-quote: var(--ip-ink-muted);
+  --indentation-guide-color: var(--ip-line);
+
+  /* Dialogs, notices and dragging */
+  --background-modifier-message: var(--ip-ink);
+  --text-on-message: var(--ip-surface-card);
+  --bg-button-plain: var(--ip-ink);
+  --background-modifier-error: var(--ip-red);
+  --background-modifier-error-hover: var(--ip-red);
+  --background-modifier-success: var(--ip-green);
+  --bg-hover: var(--ip-fill-selected);
+  --bg-button-default: var(--ip-ink);
+  --bg-banner-error: color-mix(in srgb, var(--ip-red) 7%, var(--ip-surface-card));
+  --text-quiet: var(--ip-ink-muted);
+  --text-chrome-alt: var(--ip-ink);
+  --border-strong: var(--ip-ink-faint);
+  --rule-faint: var(--ip-line);
+  --accent-blue-veil: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  --bm-drop-line: var(--color-accent);
+  --bm-drop-into-bg: var(--ip-fill-selected);
+  --bm-drop-into-fg: var(--ip-ink);
+  --nav-item-color-highlighted: var(--ip-ink);
+  --bm-drop-src-bg: color-mix(in srgb, var(--color-accent) 22%, transparent);
+
+  /* Bases */
+  --bases-cards-background: var(--ip-surface-card);
+  --bases-cards-cover-background: var(--ip-code);
+  --bases-cards-shadow: 0 0 0 1px var(--ip-line);
+  --bases-cards-shadow-hover: 0 0 0 1px var(--ip-edge);
+  --bases-embed-border-color: var(--ip-line);
+  --bases-filter-input-background: var(--ip-fill-hover);
+  --bases-group-heading-property-color: var(--ip-ink-muted);
+  --bases-table-border-color: var(--ip-line);
+  --bases-table-cell-background-active: var(--ip-surface-card);
+  --bases-table-cell-background-disabled: var(--ip-code);
+  --bases-table-cell-background-selected: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  --bases-table-cell-shadow-active: 0 0 0 2px var(--ip-ink-faint);
+  --bases-table-cell-shadow-focus: 0 0 0 2px var(--color-accent);
+  --bases-table-group-background: var(--ip-code);
+  --bases-table-header-background: var(--ip-surface-card);
+  --bases-table-header-background-hover: var(--ip-fill-hover);
+  --bases-table-header-color: var(--ip-ink-muted);
+  --bases-table-summary-background: var(--ip-surface-card);
+  --bases-table-summary-background-hover: var(--ip-fill-hover);
+
+  /* File recovery diff and Templater */
+  --os-diff-del: color-mix(in srgb, var(--ip-red) 16%, transparent);
+  --os-diff-ins: color-mix(in srgb, var(--ip-green) 16%, transparent);
+  --os-diff-del-word: color-mix(in srgb, var(--ip-red) 30%, transparent);
+  --os-diff-ins-word: color-mix(in srgb, var(--ip-green) 30%, transparent);
+  --os-tpl-interp: var(--ip-cyan);
+  --os-tpl-interp-dark: var(--ip-cyan);
+  --os-tpl-exec: var(--ip-yellow);
+  --os-tpl-exec-dark: var(--ip-yellow);
+  --os-tpl-string: var(--ip-green);
+  --os-tpl-operator: var(--ip-red);
+
+  /* Shape and type */
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --clickable-icon-radius: 8px;
+  --nav-item-radius: 6px;
+  --h1-size: 2em;
+  --h1-weight: 500;
+  --h2-size: 1.25em;
+  --h2-weight: 500;
+  --h3-weight: 500;
+  --h4-weight: 500;
+  --h5-weight: 500;
+  --h6-weight: 500;
+
+  /* Quiet until touched. Raise both to 0.75 or more for stricter contrast. */
+  --ip-idle: 0.5;
+  --ip-idle-tab: 0.65;
+}
+
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab:not(.active)) {
+  color: var(--ip-ink);
+  opacity: var(--ip-idle);
+  transition: opacity 0.15s;
+}
+:is(.tab:not(.active), .newtabbtn) {
+  opacity: var(--ip-idle-tab);
+  transition: opacity 0.15s;
+}
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn):is(:hover, :focus-visible, :focus-within) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn) { transition: none; }
+}
+/* The app hard-codes white here, which is unreadable on the pale dark-mode red. */
+body .os-plugin-modal .modal-button-container button.mod-warning { color: var(--ip-surface-card); }
+
+/* Any accent stays readable: as text it is lightened in dark mode or darkened in light mode only when it has to be, and the ink on accent buttons turns black or white to suit. */
+@supports (color: oklch(from red l c h)) {
+  body.theme-dark { --ip-accent-text: oklch(from var(--color-accent) max(l, 0.7) c h); }
+  body.theme-light { --ip-accent-text: oklch(from var(--color-accent) min(l, 0.52) c h); }
+  body.theme-dark, body.theme-light { --text-on-accent: oklch(from var(--interactive-accent) clamp(0.16, (0.6 - l) * 1000, 1) 0 0); }
+}
+
+/* Sage only: calm green strands weaving through each other behind the window. */
+body.theme-dark, body.theme-light {
+  --os-deco-radius: 18px;
+  --radius-m: 12px;
+  --radius-l: 18px;
+  --h1-weight: 400;
+  --h2-weight: 400;
+  --h3-weight: 500;
+  --line-height-normal: 1.75;
+  --graph-node-focused: var(--color-accent);
+}
+body.theme-dark { --strands-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='900' viewBox='0 0 420 900' preserveAspectRatio='none'%3E%3Cg fill='none'%3E%3Cdefs%3E%3Cpath id='s0' d='M-397 -225C-406 -188 -406 -150 -392 -112C-377 -75 -349 -38 -319 0C-290 38 -261 75 -247 112C-232 150 -232 188 -241 225C-250 262 -267 300 -281 338C-296 375 -308 412 -319 450C-331 488 -343 525 -357 562C-372 600 -388 638 -397 675C-406 712 -406 750 -392 788C-377 825 -349 862 -319 900C-290 938 -261 975 -247 1012C-232 1050 -232 1088 -241 1125M23 -225C14 -188 14 -150 28 -112C43 -75 71 -38 101 0C130 38 159 75 173 112C188 150 188 188 179 225C170 262 153 300 139 338C124 375 112 412 101 450C89 488 77 525 63 562C48 600 32 638 23 675C14 712 14 750 28 788C43 825 71 862 101 900C130 938 159 975 173 1012C188 1050 188 1088 179 1125M443 -225C434 -188 434 -150 448 -112C463 -75 491 -38 521 0C550 38 579 75 593 112C608 150 608 188 599 225C590 262 573 300 559 338C544 375 532 412 521 450C509 488 497 525 483 562C468 600 452 638 443 675C434 712 434 750 448 788C463 825 491 862 521 900C550 938 579 975 593 1012C608 1050 608 1088 599 1125'/%3E%3C/defs%3E%3Cg stroke='%237fa655'%3E%3Cuse href='%23s0' stroke-width='171' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='159' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='146' stroke-opacity='0.011'/%3E%3Cuse href='%23s0' stroke-width='134' stroke-opacity='0.018'/%3E%3Cuse href='%23s0' stroke-width='122' stroke-opacity='0.029'/%3E%3Cuse href='%23s0' stroke-width='110' stroke-opacity='0.042'/%3E%3Cuse href='%23s0' stroke-width='98' stroke-opacity='0.059'/%3E%3Cuse href='%23s0' stroke-width='85' stroke-opacity='0.079'/%3E%3Cuse href='%23s0' stroke-width='73' stroke-opacity='0.100'/%3E%3Cuse href='%23s0' stroke-width='61' stroke-opacity='0.120'/%3E%3Cuse href='%23s0' stroke-width='49' stroke-opacity='0.134'/%3E%3Cuse href='%23s0' stroke-width='37' stroke-opacity='0.136'/%3E%3Cuse href='%23s0' stroke-width='24' stroke-opacity='0.118'/%3E%3Cuse href='%23s0' stroke-width='12' stroke-opacity='0.071'/%3E%3C/g%3E%3Cdefs%3E%3Cpath id='s1' d='M-136 -225C-108 -188 -92 -150 -94 -112C-96 -75 -116 -38 -139 0C-162 38 -186 75 -204 112C-222 150 -234 188 -244 225C-255 262 -266 300 -276 338C-285 375 -293 412 -287 450C-282 488 -262 525 -233 562C-203 600 -164 638 -136 675C-108 712 -92 750 -94 788C-96 825 -116 862 -139 900C-162 938 -186 975 -204 1012C-222 1050 -234 1088 -244 1125M284 -225C312 -188 328 -150 326 -112C324 -75 304 -38 281 0C258 38 234 75 216 112C198 150 186 188 176 225C165 262 154 300 144 338C135 375 127 412 133 450C138 488 158 525 187 562C217 600 256 638 284 675C312 712 328 750 326 788C324 825 304 862 281 900C258 938 234 975 216 1012C198 1050 186 1088 176 1125M704 -225C732 -188 748 -150 746 -112C744 -75 724 -38 701 0C678 38 654 75 636 112C618 150 606 188 596 225C585 262 574 300 564 338C555 375 547 412 553 450C558 488 578 525 607 562C637 600 676 638 704 675C732 712 748 750 746 788C744 825 724 862 701 900C678 938 654 975 636 1012C618 1050 606 1088 596 1125'/%3E%3C/defs%3E%3Cg stroke='%234f9a66'%3E%3Cuse href='%23s1' stroke-width='154' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='143' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='132' stroke-opacity='0.011'/%3E%3Cuse href='%23s1' stroke-width='121' stroke-opacity='0.018'/%3E%3Cuse href='%23s1' stroke-width='110' stroke-opacity='0.027'/%3E%3Cuse href='%23s1' stroke-width='99' stroke-opacity='0.040'/%3E%3Cuse href='%23s1' stroke-width='88' stroke-opacity='0.057'/%3E%3Cuse href='%23s1' stroke-width='77' stroke-opacity='0.075'/%3E%3Cuse href='%23s1' stroke-width='66' stroke-opacity='0.095'/%3E%3Cuse href='%23s1' stroke-width='55' stroke-opacity='0.113'/%3E%3Cuse href='%23s1' stroke-width='44' stroke-opacity='0.126'/%3E%3Cuse href='%23s1' stroke-width='33' stroke-opacity='0.127'/%3E%3Cuse href='%23s1' stroke-width='22' stroke-opacity='0.109'/%3E%3Cuse href='%23s1' stroke-width='11' stroke-opacity='0.065'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"); --strands-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='1200' viewBox='0 0 560 1200' preserveAspectRatio='none'%3E%3Cg fill='none'%3E%3Cdefs%3E%3Cpath id='s0' d='M-510 -300C-480 -250 -435 -200 -396 -150C-356 -100 -325 -50 -316 0C-306 50 -318 100 -339 150C-360 200 -388 250 -410 300C-432 350 -448 400 -464 450C-479 500 -495 550 -512 600C-529 650 -545 700 -549 750C-552 800 -539 850 -510 900C-480 950 -435 1000 -396 1050C-356 1100 -325 1150 -316 1200C-306 1250 -318 1300 -339 1350C-360 1400 -388 1450 -410 1500M50 -300C80 -250 125 -200 164 -150C204 -100 235 -50 244 0C254 50 242 100 221 150C200 200 172 250 150 300C128 350 112 400 96 450C81 500 65 550 48 600C31 650 15 700 11 750C8 800 21 850 50 900C80 950 125 1000 164 1050C204 1100 235 1150 244 1200C254 1250 242 1300 221 1350C200 1400 172 1450 150 1500M610 -300C640 -250 685 -200 724 -150C764 -100 795 -50 804 0C814 50 802 100 781 150C760 200 732 250 710 300C688 350 672 400 656 450C641 500 625 550 608 600C591 650 575 700 571 750C568 800 581 850 610 900C640 950 685 1000 724 1050C764 1100 795 1150 804 1200C814 1250 802 1300 781 1350C760 1400 732 1450 710 1500'/%3E%3C/defs%3E%3Cg stroke='%234fa58e'%3E%3Cuse href='%23s0' stroke-width='200' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='185' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='171' stroke-opacity='0.011'/%3E%3Cuse href='%23s0' stroke-width='157' stroke-opacity='0.018'/%3E%3Cuse href='%23s0' stroke-width='143' stroke-opacity='0.029'/%3E%3Cuse href='%23s0' stroke-width='128' stroke-opacity='0.043'/%3E%3Cuse href='%23s0' stroke-width='114' stroke-opacity='0.060'/%3E%3Cuse href='%23s0' stroke-width='100' stroke-opacity='0.080'/%3E%3Cuse href='%23s0' stroke-width='86' stroke-opacity='0.101'/%3E%3Cuse href='%23s0' stroke-width='71' stroke-opacity='0.121'/%3E%3Cuse href='%23s0' stroke-width='57' stroke-opacity='0.135'/%3E%3Cuse href='%23s0' stroke-width='43' stroke-opacity='0.138'/%3E%3Cuse href='%23s0' stroke-width='29' stroke-opacity='0.119'/%3E%3Cuse href='%23s0' stroke-width='14' stroke-opacity='0.072'/%3E%3C/g%3E%3Cdefs%3E%3Cpath id='s1' d='M-162 -300C-185 -250 -216 -200 -242 -150C-268 -100 -286 -50 -298 0C-310 50 -316 100 -322 150C-328 200 -335 250 -335 300C-334 350 -326 400 -304 450C-282 500 -246 550 -213 600C-179 650 -150 700 -140 750C-130 800 -140 850 -162 900C-185 950 -216 1000 -242 1050C-268 1100 -286 1150 -298 1200C-310 1250 -316 1300 -322 1350C-328 1400 -335 1450 -335 1500M398 -300C375 -250 344 -200 318 -150C292 -100 274 -50 262 0C250 50 244 100 238 150C232 200 225 250 225 300C226 350 234 400 256 450C278 500 314 550 347 600C381 650 410 700 420 750C430 800 420 850 398 900C375 950 344 1000 318 1050C292 1100 274 1150 262 1200C250 1250 244 1300 238 1350C232 1400 225 1450 225 1500M958 -300C935 -250 904 -200 878 -150C852 -100 834 -50 822 0C810 50 804 100 798 150C792 200 785 250 785 300C786 350 794 400 816 450C838 500 874 550 907 600C941 650 970 700 980 750C990 800 980 850 958 900C935 950 904 1000 878 1050C852 1100 834 1150 822 1200C810 1250 804 1300 798 1350C792 1400 785 1450 785 1500'/%3E%3C/defs%3E%3Cg stroke='%23b0a548'%3E%3Cuse href='%23s1' stroke-width='165' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='153' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='141' stroke-opacity='0.010'/%3E%3Cuse href='%23s1' stroke-width='129' stroke-opacity='0.016'/%3E%3Cuse href='%23s1' stroke-width='118' stroke-opacity='0.024'/%3E%3Cuse href='%23s1' stroke-width='106' stroke-opacity='0.036'/%3E%3Cuse href='%23s1' stroke-width='94' stroke-opacity='0.049'/%3E%3Cuse href='%23s1' stroke-width='82' stroke-opacity='0.065'/%3E%3Cuse href='%23s1' stroke-width='71' stroke-opacity='0.081'/%3E%3Cuse href='%23s1' stroke-width='59' stroke-opacity='0.095'/%3E%3Cuse href='%23s1' stroke-width='47' stroke-opacity='0.104'/%3E%3Cuse href='%23s1' stroke-width='35' stroke-opacity='0.103'/%3E%3Cuse href='%23s1' stroke-width='24' stroke-opacity='0.086'/%3E%3Cuse href='%23s1' stroke-width='12' stroke-opacity='0.050'/%3E%3C/g%3E%3Cdefs%3E%3Cpath id='s2' d='M-151 -300C-165 -250 -169 -200 -170 -150C-171 -100 -172 -50 -169 0C-166 50 -159 100 -139 150C-120 200 -88 250 -54 300C-19 350 14 400 29 450C44 500 38 550 15 600C-8 650 -46 700 -78 750C-111 800 -137 850 -151 900C-165 950 -169 1000 -170 1050C-171 1100 -172 1150 -169 1200C-166 1250 -159 1300 -139 1350C-120 1400 -88 1450 -54 1500M409 -300C395 -250 391 -200 390 -150C389 -100 388 -50 391 0C394 50 401 100 421 150C440 200 472 250 506 300C541 350 574 400 589 450C604 500 598 550 575 600C552 650 514 700 482 750C449 800 423 850 409 900C395 950 391 1000 390 1050C389 1100 388 1150 391 1200C394 1250 401 1300 421 1350C440 1400 472 1450 506 1500M969 -300C955 -250 951 -200 950 -150C949 -100 948 -50 951 0C954 50 961 100 981 150C1000 200 1032 250 1066 300C1101 350 1134 400 1149 450C1164 500 1158 550 1135 600C1112 650 1074 700 1042 750C1009 800 983 850 969 900C955 950 951 1000 950 1050C949 1100 948 1150 951 1200C954 1250 961 1300 981 1350C1000 1400 1032 1450 1066 1500'/%3E%3C/defs%3E%3Cg stroke='%234a93a0'%3E%3Cuse href='%23s2' stroke-width='185' stroke-opacity='0.006'/%3E%3Cuse href='%23s2' stroke-width='172' stroke-opacity='0.006'/%3E%3Cuse href='%23s2' stroke-width='159' stroke-opacity='0.011'/%3E%3Cuse href='%23s2' stroke-width='146' stroke-opacity='0.018'/%3E%3Cuse href='%23s2' stroke-width='132' stroke-opacity='0.029'/%3E%3Cuse href='%23s2' stroke-width='119' stroke-opacity='0.042'/%3E%3Cuse href='%23s2' stroke-width='106' stroke-opacity='0.060'/%3E%3Cuse href='%23s2' stroke-width='93' stroke-opacity='0.079'/%3E%3Cuse href='%23s2' stroke-width='79' stroke-opacity='0.101'/%3E%3Cuse href='%23s2' stroke-width='66' stroke-opacity='0.120'/%3E%3Cuse href='%23s2' stroke-width='53' stroke-opacity='0.135'/%3E%3Cuse href='%23s2' stroke-width='40' stroke-opacity='0.137'/%3E%3Cuse href='%23s2' stroke-width='26' stroke-opacity='0.118'/%3E%3Cuse href='%23s2' stroke-width='13' stroke-opacity='0.072'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"); --strands-strength: 0.17; }
+body.theme-light { --strands-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='900' viewBox='0 0 420 900' preserveAspectRatio='none'%3E%3Cg fill='none'%3E%3Cdefs%3E%3Cpath id='s0' d='M-397 -225C-406 -188 -406 -150 -392 -112C-377 -75 -349 -38 -319 0C-290 38 -261 75 -247 112C-232 150 -232 188 -241 225C-250 262 -267 300 -281 338C-296 375 -308 412 -319 450C-331 488 -343 525 -357 562C-372 600 -388 638 -397 675C-406 712 -406 750 -392 788C-377 825 -349 862 -319 900C-290 938 -261 975 -247 1012C-232 1050 -232 1088 -241 1125M23 -225C14 -188 14 -150 28 -112C43 -75 71 -38 101 0C130 38 159 75 173 112C188 150 188 188 179 225C170 262 153 300 139 338C124 375 112 412 101 450C89 488 77 525 63 562C48 600 32 638 23 675C14 712 14 750 28 788C43 825 71 862 101 900C130 938 159 975 173 1012C188 1050 188 1088 179 1125M443 -225C434 -188 434 -150 448 -112C463 -75 491 -38 521 0C550 38 579 75 593 112C608 150 608 188 599 225C590 262 573 300 559 338C544 375 532 412 521 450C509 488 497 525 483 562C468 600 452 638 443 675C434 712 434 750 448 788C463 825 491 862 521 900C550 938 579 975 593 1012C608 1050 608 1088 599 1125'/%3E%3C/defs%3E%3Cg stroke='%23a8c08d'%3E%3Cuse href='%23s0' stroke-width='171' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='159' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='146' stroke-opacity='0.011'/%3E%3Cuse href='%23s0' stroke-width='134' stroke-opacity='0.018'/%3E%3Cuse href='%23s0' stroke-width='122' stroke-opacity='0.029'/%3E%3Cuse href='%23s0' stroke-width='110' stroke-opacity='0.042'/%3E%3Cuse href='%23s0' stroke-width='98' stroke-opacity='0.059'/%3E%3Cuse href='%23s0' stroke-width='85' stroke-opacity='0.079'/%3E%3Cuse href='%23s0' stroke-width='73' stroke-opacity='0.100'/%3E%3Cuse href='%23s0' stroke-width='61' stroke-opacity='0.120'/%3E%3Cuse href='%23s0' stroke-width='49' stroke-opacity='0.134'/%3E%3Cuse href='%23s0' stroke-width='37' stroke-opacity='0.136'/%3E%3Cuse href='%23s0' stroke-width='24' stroke-opacity='0.118'/%3E%3Cuse href='%23s0' stroke-width='12' stroke-opacity='0.071'/%3E%3C/g%3E%3Cdefs%3E%3Cpath id='s1' d='M-136 -225C-108 -188 -92 -150 -94 -112C-96 -75 -116 -38 -139 0C-162 38 -186 75 -204 112C-222 150 -234 188 -244 225C-255 262 -266 300 -276 338C-285 375 -293 412 -287 450C-282 488 -262 525 -233 562C-203 600 -164 638 -136 675C-108 712 -92 750 -94 788C-96 825 -116 862 -139 900C-162 938 -186 975 -204 1012C-222 1050 -234 1088 -244 1125M284 -225C312 -188 328 -150 326 -112C324 -75 304 -38 281 0C258 38 234 75 216 112C198 150 186 188 176 225C165 262 154 300 144 338C135 375 127 412 133 450C138 488 158 525 187 562C217 600 256 638 284 675C312 712 328 750 326 788C324 825 304 862 281 900C258 938 234 975 216 1012C198 1050 186 1088 176 1125M704 -225C732 -188 748 -150 746 -112C744 -75 724 -38 701 0C678 38 654 75 636 112C618 150 606 188 596 225C585 262 574 300 564 338C555 375 547 412 553 450C558 488 578 525 607 562C637 600 676 638 704 675C732 712 748 750 746 788C744 825 724 862 701 900C678 938 654 975 636 1012C618 1050 606 1088 596 1125'/%3E%3C/defs%3E%3Cg stroke='%2386ad8c'%3E%3Cuse href='%23s1' stroke-width='154' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='143' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='132' stroke-opacity='0.011'/%3E%3Cuse href='%23s1' stroke-width='121' stroke-opacity='0.018'/%3E%3Cuse href='%23s1' stroke-width='110' stroke-opacity='0.027'/%3E%3Cuse href='%23s1' stroke-width='99' stroke-opacity='0.040'/%3E%3Cuse href='%23s1' stroke-width='88' stroke-opacity='0.057'/%3E%3Cuse href='%23s1' stroke-width='77' stroke-opacity='0.075'/%3E%3Cuse href='%23s1' stroke-width='66' stroke-opacity='0.095'/%3E%3Cuse href='%23s1' stroke-width='55' stroke-opacity='0.113'/%3E%3Cuse href='%23s1' stroke-width='44' stroke-opacity='0.126'/%3E%3Cuse href='%23s1' stroke-width='33' stroke-opacity='0.127'/%3E%3Cuse href='%23s1' stroke-width='22' stroke-opacity='0.109'/%3E%3Cuse href='%23s1' stroke-width='11' stroke-opacity='0.065'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"); --strands-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='1200' viewBox='0 0 560 1200' preserveAspectRatio='none'%3E%3Cg fill='none'%3E%3Cdefs%3E%3Cpath id='s0' d='M-510 -300C-480 -250 -435 -200 -396 -150C-356 -100 -325 -50 -316 0C-306 50 -318 100 -339 150C-360 200 -388 250 -410 300C-432 350 -448 400 -464 450C-479 500 -495 550 -512 600C-529 650 -545 700 -549 750C-552 800 -539 850 -510 900C-480 950 -435 1000 -396 1050C-356 1100 -325 1150 -316 1200C-306 1250 -318 1300 -339 1350C-360 1400 -388 1450 -410 1500M50 -300C80 -250 125 -200 164 -150C204 -100 235 -50 244 0C254 50 242 100 221 150C200 200 172 250 150 300C128 350 112 400 96 450C81 500 65 550 48 600C31 650 15 700 11 750C8 800 21 850 50 900C80 950 125 1000 164 1050C204 1100 235 1150 244 1200C254 1250 242 1300 221 1350C200 1400 172 1450 150 1500M610 -300C640 -250 685 -200 724 -150C764 -100 795 -50 804 0C814 50 802 100 781 150C760 200 732 250 710 300C688 350 672 400 656 450C641 500 625 550 608 600C591 650 575 700 571 750C568 800 581 850 610 900C640 950 685 1000 724 1050C764 1100 795 1150 804 1200C814 1250 802 1300 781 1350C760 1400 732 1450 710 1500'/%3E%3C/defs%3E%3Cg stroke='%239dc4b4'%3E%3Cuse href='%23s0' stroke-width='200' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='185' stroke-opacity='0.006'/%3E%3Cuse href='%23s0' stroke-width='171' stroke-opacity='0.011'/%3E%3Cuse href='%23s0' stroke-width='157' stroke-opacity='0.018'/%3E%3Cuse href='%23s0' stroke-width='143' stroke-opacity='0.029'/%3E%3Cuse href='%23s0' stroke-width='128' stroke-opacity='0.043'/%3E%3Cuse href='%23s0' stroke-width='114' stroke-opacity='0.060'/%3E%3Cuse href='%23s0' stroke-width='100' stroke-opacity='0.080'/%3E%3Cuse href='%23s0' stroke-width='86' stroke-opacity='0.101'/%3E%3Cuse href='%23s0' stroke-width='71' stroke-opacity='0.121'/%3E%3Cuse href='%23s0' stroke-width='57' stroke-opacity='0.135'/%3E%3Cuse href='%23s0' stroke-width='43' stroke-opacity='0.138'/%3E%3Cuse href='%23s0' stroke-width='29' stroke-opacity='0.119'/%3E%3Cuse href='%23s0' stroke-width='14' stroke-opacity='0.072'/%3E%3C/g%3E%3Cdefs%3E%3Cpath id='s1' d='M-162 -300C-185 -250 -216 -200 -242 -150C-268 -100 -286 -50 -298 0C-310 50 -316 100 -322 150C-328 200 -335 250 -335 300C-334 350 -326 400 -304 450C-282 500 -246 550 -213 600C-179 650 -150 700 -140 750C-130 800 -140 850 -162 900C-185 950 -216 1000 -242 1050C-268 1100 -286 1150 -298 1200C-310 1250 -316 1300 -322 1350C-328 1400 -335 1450 -335 1500M398 -300C375 -250 344 -200 318 -150C292 -100 274 -50 262 0C250 50 244 100 238 150C232 200 225 250 225 300C226 350 234 400 256 450C278 500 314 550 347 600C381 650 410 700 420 750C430 800 420 850 398 900C375 950 344 1000 318 1050C292 1100 274 1150 262 1200C250 1250 244 1300 238 1350C232 1400 225 1450 225 1500M958 -300C935 -250 904 -200 878 -150C852 -100 834 -50 822 0C810 50 804 100 798 150C792 200 785 250 785 300C786 350 794 400 816 450C838 500 874 550 907 600C941 650 970 700 980 750C990 800 980 850 958 900C935 950 904 1000 878 1050C852 1100 834 1150 822 1200C810 1250 804 1300 798 1350C792 1400 785 1450 785 1500'/%3E%3C/defs%3E%3Cg stroke='%23d6cf96'%3E%3Cuse href='%23s1' stroke-width='165' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='153' stroke-opacity='0.006'/%3E%3Cuse href='%23s1' stroke-width='141' stroke-opacity='0.010'/%3E%3Cuse href='%23s1' stroke-width='129' stroke-opacity='0.016'/%3E%3Cuse href='%23s1' stroke-width='118' stroke-opacity='0.024'/%3E%3Cuse href='%23s1' stroke-width='106' stroke-opacity='0.036'/%3E%3Cuse href='%23s1' stroke-width='94' stroke-opacity='0.049'/%3E%3Cuse href='%23s1' stroke-width='82' stroke-opacity='0.065'/%3E%3Cuse href='%23s1' stroke-width='71' stroke-opacity='0.081'/%3E%3Cuse href='%23s1' stroke-width='59' stroke-opacity='0.095'/%3E%3Cuse href='%23s1' stroke-width='47' stroke-opacity='0.104'/%3E%3Cuse href='%23s1' stroke-width='35' stroke-opacity='0.103'/%3E%3Cuse href='%23s1' stroke-width='24' stroke-opacity='0.086'/%3E%3Cuse href='%23s1' stroke-width='12' stroke-opacity='0.050'/%3E%3C/g%3E%3Cdefs%3E%3Cpath id='s2' d='M-151 -300C-165 -250 -169 -200 -170 -150C-171 -100 -172 -50 -169 0C-166 50 -159 100 -139 150C-120 200 -88 250 -54 300C-19 350 14 400 29 450C44 500 38 550 15 600C-8 650 -46 700 -78 750C-111 800 -137 850 -151 900C-165 950 -169 1000 -170 1050C-171 1100 -172 1150 -169 1200C-166 1250 -159 1300 -139 1350C-120 1400 -88 1450 -54 1500M409 -300C395 -250 391 -200 390 -150C389 -100 388 -50 391 0C394 50 401 100 421 150C440 200 472 250 506 300C541 350 574 400 589 450C604 500 598 550 575 600C552 650 514 700 482 750C449 800 423 850 409 900C395 950 391 1000 390 1050C389 1100 388 1150 391 1200C394 1250 401 1300 421 1350C440 1400 472 1450 506 1500M969 -300C955 -250 951 -200 950 -150C949 -100 948 -50 951 0C954 50 961 100 981 150C1000 200 1032 250 1066 300C1101 350 1134 400 1149 450C1164 500 1158 550 1135 600C1112 650 1074 700 1042 750C1009 800 983 850 969 900C955 950 951 1000 950 1050C949 1100 948 1150 951 1200C954 1250 961 1300 981 1350C1000 1400 1032 1450 1066 1500'/%3E%3C/defs%3E%3Cg stroke='%238fbcc0'%3E%3Cuse href='%23s2' stroke-width='185' stroke-opacity='0.006'/%3E%3Cuse href='%23s2' stroke-width='172' stroke-opacity='0.006'/%3E%3Cuse href='%23s2' stroke-width='159' stroke-opacity='0.011'/%3E%3Cuse href='%23s2' stroke-width='146' stroke-opacity='0.018'/%3E%3Cuse href='%23s2' stroke-width='132' stroke-opacity='0.029'/%3E%3Cuse href='%23s2' stroke-width='119' stroke-opacity='0.042'/%3E%3Cuse href='%23s2' stroke-width='106' stroke-opacity='0.060'/%3E%3Cuse href='%23s2' stroke-width='93' stroke-opacity='0.079'/%3E%3Cuse href='%23s2' stroke-width='79' stroke-opacity='0.101'/%3E%3Cuse href='%23s2' stroke-width='66' stroke-opacity='0.120'/%3E%3Cuse href='%23s2' stroke-width='53' stroke-opacity='0.135'/%3E%3Cuse href='%23s2' stroke-width='40' stroke-opacity='0.137'/%3E%3Cuse href='%23s2' stroke-width='26' stroke-opacity='0.118'/%3E%3Cuse href='%23s2' stroke-width='13' stroke-opacity='0.072'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"); --strands-strength: 0.5; }
+body { --weave-time: 80s; } /* higher is slower */
+/* One layer behind the whole window. Sidebars, gaps and icon bar are see-through; note cards sit on top. */
+.app-container { isolation: isolate; background-color: var(--ip-surface-chrome); }
+body #side, body #rside, body #main, body #wframe { background-color: transparent; }
+body #ribbon, body #ribbon:has(~ #side[hidden]) { background-color: color-mix(in srgb, var(--ip-surface-ribbon) 72%, transparent); }
+.app-container::before, .app-container::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  opacity: var(--strands-strength);
+  will-change: transform, opacity;
+}
+.app-container::before {
+  top: 0;
+  bottom: -900px;
+  background-image: var(--strands-a);
+  background-size: 420px 900px;
+  animation: weave-up var(--weave-time) linear infinite, breathe 11s ease-in-out infinite alternate;
+}
+.app-container::after {
+  top: -1200px;
+  bottom: 0;
+  background-image: var(--strands-b);
+  background-size: 560px 1200px;
+  animation: weave-down calc(var(--weave-time) * 1.7) linear infinite, breathe 14s ease-in-out -5s infinite alternate;
+}
+@keyframes weave-up { to { transform: translateY(-900px); } }
+@keyframes weave-down { to { transform: translateY(1200px); } }
+@keyframes breathe { from { opacity: calc(var(--strands-strength) * 0.65); } to { opacity: var(--strands-strength); } }
+body:not(.window-focused) .app-container::before, body:not(.window-focused) .app-container::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .app-container::before, .app-container::after { animation: none; }
+}

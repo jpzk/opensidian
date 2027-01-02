@@ -16,6 +16,9 @@
 //! JavaScriptCore (as tabbm.rs), plus structure checks on the menu and command wiring.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -58,6 +61,7 @@ fn func(src: &str, name: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     // stubs: splitWith records what it was asked to split; groups / tabs are plain objects
     ctx.evaluate(
         "var SPLITS = [];\

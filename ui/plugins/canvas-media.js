@@ -140,7 +140,7 @@
     node._cc = { kind: "missing" };
     const box = mk("div", "cvm-missing", host);
     const msg = mk("div", "cvm-missing-msg", box);
-    msg.textContent = CV_MISSING_STOCK ? p + " could not be found." : p + " — empty or not found";
+    msg.textContent = CV_MISSING_STOCK ? I18N.t("cv-notfound", { path: p }) : I18N.t("cv-empty-or-missing", { path: p });
     const bs = mk("div", "cvm-missing-btns", box);
     const btn = (kind, text, act) => {
       const b = mk("button", "mod-cta cvm-" + kind, bs);
@@ -150,9 +150,9 @@
       b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); try { act(); } catch (er) { console.error("[canvas] missing card:", er); } });
       return b;
     };
-    if (ext === "md") btn("missing-create", "Create new note", () => create(node, ctx, p));
-    btn("missing-swap", "Swap file...", () => swap(node, ctx));
-    btn("missing-remove", "Remove", () => { if (!node.canvas.readonly) node.canvas.removeNode(node); });
+    if (ext === "md") btn("missing-create", I18N.t("cv-create-note"), () => create(node, ctx, p));
+    btn("missing-swap", I18N.m("Swap file..."), () => swap(node, ctx));
+    btn("missing-remove", I18N.m("Remove"), () => { if (!node.canvas.readonly) node.canvas.removeNode(node); });
     node._cvm = { k: "missing", msg };
     ping(ctx);
     return true;
@@ -205,7 +205,7 @@
       onClose() { if (ST.pick && ST.pick.m === this) ST.pick = null; setTimeout(() => ping(ctx), 0); }
     }
     const m = new Pick(app);
-    m.setPlaceholder("Swap for another file…");
+    m.setPlaceholder(I18N.t("cv-swap-file"));
     ST.pick = { m, input: m.inputEl };
     m.inputEl.addEventListener("input", () => setTimeout(() => ping(ctx), 0));
     m.open();
@@ -271,8 +271,8 @@
     s._cvmDone = true;
     s.classList.add("cvm-pdf");
     const cnt = bar.querySelector(".pdf-counter"), zo = bar.querySelector(".pdf-zoom-out");
-    const ol = mk("button", "cvm-pdf-outline"); ol.type = "button"; ol.setAttribute("aria-label", "Toggle outline");
-    const inp = mk("input", "cvm-pdf-page"); inp.type = "text"; inp.inputMode = "numeric"; inp.setAttribute("aria-label", "Page number");
+    const ol = mk("button", "cvm-pdf-outline"); ol.type = "button"; ol.setAttribute("aria-label", I18N.t("pdf-toggle-outline"));
+    const inp = mk("input", "cvm-pdf-page"); inp.type = "text"; inp.inputMode = "numeric"; inp.setAttribute("aria-label", I18N.t("pdf-page-number"));
     const of = mk("span", "cvm-pdf-of");
     bar.insertBefore(ol, bar.firstChild);
     bar.insertBefore(inp, cnt || zo || null);
@@ -291,10 +291,10 @@
     const sync = () => {
       const n = parseInt(s.dataset.of, 10) || 0;
       if (document.activeElement !== inp) inp.value = s.dataset.cur || "1";
-      of.textContent = "of " + n;
+      of.textContent = I18N.t("pdf-of", { n: String(n) });
       if (list.childElementCount !== n) {
         list.textContent = "";
-        for (let i = 1; i <= n; i++) { const r = mk("div", "", list); r.textContent = "Page " + i; r.addEventListener("click", e => { e.stopPropagation(); go(i); }); }
+        for (let i = 1; i <= n; i++) { const r = mk("div", "", list); r.textContent = I18N.t("pdf-page-n", { n: String(i) }); r.addEventListener("click", e => { e.stopPropagation(); go(i); }); }
       }
       ping(ctx);
     };

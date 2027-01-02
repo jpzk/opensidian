@@ -86,7 +86,6 @@ const EdSync = {
     if (folds.length && !Ed.hfLines(cm.state).length) { Ed.hfIO.put(v.name, folds); Ed.hfRestore(v); }   // fold-heading: every line written anew takes the folds along; the same lines again (R7)
     return true;
   },
-  /* #672: CM6 draws a fresh state from its top and the scroller falls to 0, so a note that another process wrote while
      it was read or scrolled jumped to its first line. Run `set` (the setState) and give the line on top back, at the same
      px; `d` = the change old -> new text (EdSync.diff), null when equal. No Ed.holdLand: it would pull against a scroll
      bar thumb that is held down right now. */
@@ -99,7 +98,8 @@ const EdSync = {
   },
   /* where a position of the old text is in the new one (`d` as in diff); a place inside the replaced part -> its start */
   mapPos: (d, p) => !d || p < d.from ? p : p >= d.to ? p + d.insert.length - (d.to - d.from) : d.from,
-  MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
+  /* #672: CM6 draws a fresh state from its top and the scroller falls to 0, so a note that another process wrote while
+  MERGE_MSG: n => I18N.t("sync-merged", { name: String(n).replace(/\.md$/, "") }),
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose
      ACTIVE editor is dirty after the merge (the caller saves them). */

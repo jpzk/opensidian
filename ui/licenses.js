@@ -18,6 +18,36 @@
   let L = null;       // the list, kept for the session (it cannot change while the app runs)
   let rows = [];      // [{it, row, key, box}] of the pane on screen
   let q = "", count = null, none = null;
+  let cur = null;     // the row that is the Tab stop of the list, null when no row is shown
+  const shown = r => r.row.style.display !== "none";
+
+  /* a load that failed: the error line of the community plugin list (ui/plugins/browser.js) */
+  function failed(e) {
+    const d = el("div", "cpb-err", tr("lic-error", "The licenses could not be read: " + msg(e), { error: msg(e) }));
+    d.setAttribute("role", "alert");
+    return d;
+  }
+
+  /* The list is ONE Tab stop (roving tabindex): ArrowUp, ArrowDown, Home and End move over the rows the
+     search shows, Enter and Space open. Page Up and Page Down still scroll, to read a long text. */
+  function stop(r) {
+    if (cur === r) return;
+    if (cur) cur.row.tabIndex = -1;
+    cur = r;
+    if (cur) cur.row.tabIndex = 0;
+  }
+  /* a row off screen has an estimated height (content-visibility): look again when it is laid out */
+  function reveal(row, again = 2) {
+    row.scrollIntoView({ block: "nearest" });
+    if (again) requestAnimationFrame(() => { if (document.activeElement === row) reveal(row, again - 1); });
+  }
+  function move(r, key) {
+    const vis = rows.filter(shown), last = vis.length - 1, i = vis.indexOf(r);
+    const to = vis[key === "Home" ? 0 : key === "End" ? last : key === "ArrowUp" ? Math.max(i - 1, 0) : Math.min(i + 1, last)];
+    to.row.classList.add("lickey");   // the focus ring, also when the row before was focused by the mouse
+    to.row.focus({ preventScroll: true });   // onfocus makes it the Tab stop
+    reveal(to.row);
+  }
 
   /* every word of the query has to be in "name version license origin" */
   function filter() {
@@ -31,6 +61,7 @@
     }
     count.textContent = tr("lic-count", "Components: " + n, { n: String(n) });
     none.hidden = n > 0;
+    if (!cur || !shown(cur)) stop(rows.find(shown) || null);
     title();
   }
   function flip(r) {
@@ -47,7 +78,7 @@
         if (ts.length > 1) box.appendChild(el("div", "licfile", t.file));
         box.appendChild(el("pre", "lictext", t.text));
       }
-    }, e => box.appendChild(el("div", "sempty", tr("lic-error", "The licenses could not be read: " + msg(e), { error: msg(e) })))).then(title);
+    }, e => box.appendChild(failed(e))).then(title);
   }
   function line(it) {
     const row = el("div", "srow live licrow"), info = el("div", "sinfo"), name = el("div", "slabel");
@@ -59,19 +90,25 @@
     info.append(name, desc);
     const ico = svgIconEl("lucide-chevron-down"); ico.classList.add("licchev");
     row.append(info, ico);
-    row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-expanded", "false");
+    row.tabIndex = -1; row.setAttribute("role", "button"); row.setAttribute("aria-expanded", "false");
     const r = { it, row, key: [it.name, it.version, it.license, it.origin].join(" ").toLowerCase(), box: null };
     row.onclick = () => flip(r);
-    row.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); flip(r); } };
+    row.onfocus = () => { stop(r); if (row.matches(":focus-visible")) reveal(row); };   // not on a mouse press: the row would move away under the click
+    row.onblur = () => { row.classList.remove("lickey"); title(); };   // title(): focus that leaves the page fires no focusin, so the census would keep the row
+    row.onkeydown = ev => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); flip(r); return; }
+      if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+      if (["ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) { ev.preventDefault(); move(r, ev.key); }
+    };
     return r;
   }
   function build(pg) {
     if (!pg) return;
-    pg.textContent = ""; pg.className = "rows"; rows = []; q = ""; count = none = null;
+    pg.textContent = ""; pg.className = "rows"; rows = []; q = ""; count = none = cur = null;
     if (!L) {
       pg.appendChild(el("div", "sempty", tr("sec-loading", "Loading…")));
       inv("licenses_list").then(l => { L = l; if (live()) build(document.getElementById("spage")); },
-        e => { if (live()) { pg.textContent = ""; pg.appendChild(el("div", "sempty", tr("lic-error", "The licenses could not be read: " + msg(e), { error: msg(e) }))); } });
+        e => { if (live()) { pg.textContent = ""; pg.appendChild(failed(e)); } });
       return;
     }
     pg.appendChild(el("div", "sdesc licintro", tr("lic-intro", "Opensidian includes these open-source components. Select one to read its license.")));
@@ -90,15 +127,19 @@
   }
 
   /* census (OPENSIDIAN_CENSUS=1 only) while the pane is open: [lic:<rows>/<shown>|<name of the first row shown>|
-     o<open rows>|t<characters of licence text on screen>|s<x,y of the search field>|r<x,y of the first row shown>] */
+     o<open rows>|t<characters of licence text on screen>|s<x,y of the search field>|r<x,y of the first row shown>|
+     f<place of the focused row among the rows shown, 0 = none>,<1 = all of it is on screen>|k<rows that are a Tab stop>] */
   /*#census-fn*/
   function tok() {
     if (!live() || !count) return "";
     const at = e => { const b = e.getBoundingClientRect(); return Math.round(b.x + b.width / 2) + "," + Math.round(b.y + b.height / 2); };
-    const shown = rows.filter(r => r.row.style.display !== "none"), open = shown.filter(r => r.box);
+    const vis = rows.filter(shown), open = vis.filter(r => r.box);
+    const f = vis.find(r => r.row === document.activeElement), b = f && f.row.getBoundingClientRect(), p = f && document.getElementById("spage").getBoundingClientRect();
+    const place = f ? (vis.indexOf(f) + 1) + "," + (b.top >= p.top - 1 && b.bottom <= p.bottom + 1 ? 1 : 0) : "0,0";
     const len = open.reduce((n, r) => n + [...r.box.querySelectorAll(".lictext")].reduce((m, p) => m + p.textContent.length, 0), 0);
-    return " [lic:" + rows.length + "/" + shown.length + "|" + (shown.length ? shown[0].it.name.replace(/[\[\]|]/g, "") : "-") + "|o" + open.length + "|t" + len +
-      "|s" + at(document.getElementById("licsearch")) + "|r" + (shown.length ? at(shown[0].row) : "-") + "]";
+    return " [lic:" + rows.length + "/" + vis.length + "|" + (vis.length ? vis[0].it.name.replace(/[\[\]|]/g, "") : "-") + "|o" + open.length + "|t" + len +
+      "|s" + at(document.getElementById("licsearch")) + "|r" + (vis.length ? at(vis[0].row) : "-") +
+      "|f" + place + "|k" + rows.filter(r => r.row.tabIndex === 0).length + "]";
   }
 
   Object.defineProperty(window, "__osLicenses", { writable: false, configurable: false, value: Object.freeze({ build, tok }) });

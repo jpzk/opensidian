@@ -325,8 +325,8 @@
         const ph = el("div", "canvas-node-placeholder", this.contentEl);
         if (!f && !modelOn() && /\.md$/i.test(p) && typeof deps.readNote === "function") {   // no vault model (restricted mode): the note's text, read-only
           ph.classList.add("canvas-file-text");
-          deps.readNote(p).then(t => { if (this.data.file === p && !this.child) ph.textContent = t || p + " — empty or not found"; }, () => { ph.textContent = p + " — not found"; });
-        } else ph.textContent = f ? p : p + " — not found";
+          deps.readNote(p).then(t => { if (this.data.file === p && !this.child) ph.textContent = t || I18N.t("cv-empty-or-missing", { path: p }); }, () => { ph.textContent = I18N.t("cv-missing", { path: p }); });
+        } else ph.textContent = f ? p : I18N.t("cv-missing", { path: p });
       }
       editorApi() {
         const em = this.child && this.child.editMode;
@@ -371,7 +371,7 @@
           if (typeof c.loadFile === "function") c.loadFile().catch(e => console.error("[canvas] file node reload:", e));
         };
         if (sv0) sv0.cancel();
-        this.writeBack().catch(e => { console.error("[canvas] file node save:", e); if (deps.notify) deps.notify("Canvas: the note was not saved — " + errText(e)); }).then(done);
+        this.writeBack().catch(e => { console.error("[canvas] file node save:", e); if (deps.notify) deps.notify(I18N.t("cv-note-not-saved", { err: errText(e) })); }).then(done);
       }
     }
 
@@ -422,10 +422,10 @@
           b.addEventListener("click", e => { e.stopPropagation(); fn(); });
           return b;
         };
-        btn("mod-add-text", "Add text node", "+ Text", () => this.addTextAtCenter());
-        btn("mod-zoom-in", "Zoom in", "+", () => this.zoomBy(1.25));
-        btn("mod-zoom-out", "Zoom out", "−", () => this.zoomBy(0.8));
-        btn("mod-zoom-fit", "Zoom to fit", "Fit", () => this.zoomToFit());
+        btn("mod-add-text", I18N.t("cv-add-text"), I18N.t("cv-btn-text"), () => this.addTextAtCenter());
+        btn("mod-zoom-in", I18N.t("cmd-window-zoom-in"), "+", () => this.zoomBy(1.25));
+        btn("mod-zoom-out", I18N.t("cmd-window-zoom-out"), "−", () => this.zoomBy(0.8));
+        btn("mod-zoom-fit", I18N.t("cv-zoom-fit"), I18N.t("cv-btn-fit"), () => this.zoomToFit());
         this._saveSoon = debounced(() => { if (this.view && this.view.save) this.view.save().catch(e => console.error("[canvas] save:", e)); }, 400);
         this.requestSave = () => { if (this.readonly) return; if (this.view) this.view.dirty = this.view.edited = true; this._saveSoon(); changed(); };
         this.wire();
@@ -533,7 +533,7 @@
           const h = this.hintEl = el("div", "canvas-empty-hint", this.wrapperEl);
           h.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;text-align:center;" +
             "color:var(--text-faint,#888);font-size:14px;line-height:1.7;user-select:none";
-          for (const t of ["Double-click the board to add a text card", "Drag notes or media in from the file explorer", "Drag the background to pan, scroll to move around"])
+          for (const t of [I18N.t("cv-hint-text"), I18N.t("cv-hint-drag"), I18N.t("cv-hint-pan")])
             el("div", "canvas-empty-hint-line", h).textContent = t;
         }
         if (this.hintEl) this.hintEl.hidden = !show;
@@ -801,7 +801,7 @@
         this.crumbEl = el("span", "view-header-breadcrumbs", t);
         this.crumbEl.style.cssText = "opacity:.7;overflow:hidden;text-overflow:ellipsis";
         const inp = this.nameEl = el("input", "view-header-title-input", t);
-        inp.type = "text"; inp.spellcheck = false; inp.setAttribute("aria-label", "File name");
+        inp.type = "text"; inp.spellcheck = false; inp.setAttribute("aria-label", I18N.t("cv-file-name"));
         inp.style.cssText = "font:inherit;color:inherit;background:transparent;border:1px solid transparent;border-radius:4px;padding:1px 4px;min-width:2ch;outline:none";
         // the field is as wide as its text: a hidden twin span with the same font measures it (box-sizing is
         // border-box app-wide, so padding + border are added on top)
@@ -893,8 +893,8 @@
         this.path = p; this.file = vaultFile(p) || { path: p, name: p.split("/").pop(), basename: baseName(p), extension: "canvas" };
         this.lastText = null; this.dirty = false; this.edited = false; this.paintHeader();   // cvf-create CVR-A-018
         this.canvas.clear(); this.canvas.unshown = null; this.setError(null);
-        if (rerr) { this.setError("This canvas could not be read: " + errText(rerr)); return; }
-        if (perr) { const e = perr; this.setError("This canvas could not be opened: " + errText(e) + ". The file was left unchanged.");
+        if (rerr) { this.setError(I18N.t("cv-err-read", { err: errText(rerr) })); return; }
+        if (perr) { const e = perr; this.setError(I18N.t("cv-err-open", { err: errText(e) }));
           const cf = window.__osCanvasFiles;   // goal cv-files CV-020: an "Open read-only" button when only dangling edges refused it
           if (cf) try { cf.refused(this, text, { app, X, deps, model, changed }); } catch (er) { console.error("[canvas] read-only offer:", er); }
           return;
@@ -911,7 +911,7 @@
       refuseOpen(p, e) {
         const leaf = this.leaf, par = leaf && typeof leaf.detach === "function" ? leaf.parent : null;
         if (!this.path && !par) return false;
-        const msg = "Failed to open \"" + p.split("/").pop() + "\": " + errText(e);
+        const msg = I18N.t("cv-err-failed", { name: p.split("/").pop(), err: errText(e) });
         if (deps.notify) deps.notify(msg); else console.error("[canvas] " + msg);
         if (this.path) return true;          // a board already showing a file keeps it
         const kids = (par && par.children) || [], i = kids.indexOf(leaf), back = kids[i - 1] || kids[i + 1] || null;
@@ -930,7 +930,7 @@
         this.canvas.wrapperEl.hidden = !!msg;
         if (!msg) return;
         const box = el("div", "canvas-error", this.contentEl);
-        el("div", "canvas-error-title", box).textContent = "Canvas error";
+        el("div", "canvas-error-title", box).textContent = I18N.t("cv-err-title");
         el("div", "canvas-error-message", box).textContent = msg;
         this.errorEl = box;
         changed();
@@ -943,11 +943,11 @@
         this.dirty = false;
         let text;
         try { text = serializeCanvas(this.canvas.diskData()); }
-        catch (e) { console.error("[canvas] not saved:", e); if (deps.notify) deps.notify("Canvas not saved — " + errText(e)); return; }
+        catch (e) { console.error("[canvas] not saved:", e); if (deps.notify) deps.notify(I18N.t("cv-not-saved", { err: errText(e) })); return; }
         if (text === this.lastText) return;
         const f = vaultFile(p);
         try { if (f) await app.vault.modify(f, text); else await io("write", p, text); }
-        catch (e) { this.dirty = true; if (deps.notify) deps.notify("Canvas not saved — " + errText(e)); throw e; }
+        catch (e) { this.dirty = true; if (deps.notify) deps.notify(I18N.t("cv-not-saved", { err: errText(e) })); throw e; }
         this.lastText = text;
         this.saves = (this.saves || 0) + 1;    // a write that reached the file (census: [cv:...|saves=])
         changed();
