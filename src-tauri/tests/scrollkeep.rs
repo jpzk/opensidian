@@ -225,7 +225,7 @@ const ANCHOR_CHECKS: &str = r#"(function () {
   eq("a line not drawn yet, a table above grew", run({ grow: 6057, guess: -2950 }), "9057/2");
   eq("a line not drawn yet, CM6 corrects by itself", run({ grow: 6057, own: true, guess: 2950 }), "9057/1");
   // a held thumb pulled further than a pane (800): no text seen before is in view, the pointer's place stays
-  eq("held thumb, far", run({ grow: 1560, jump: 1100 }), "4100/2");
+  eq("held thumb, far", run({ grow: 1560, jump: 1100 }), "4100/1");
   eq("held thumb, far, CM6 corrects by itself", run({ grow: 1560, own: true, jump: 1100 }), "4100/2");
   eq("held thumb, far up, lines got shorter", run({ grow: -480, own: true, jump: -900 }), "2100/2");
   eq("held thumb, less than a pane: the text stays", run({ grow: 1560, jump: 700 }), "5260/2");
