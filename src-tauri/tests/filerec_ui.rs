@@ -162,6 +162,7 @@ fn the_history_ends_with_its_window_and_lets_the_held_autosaves_go() {
       var document = D(), d2 = D(), w2 = d2.defaultView; document.defaultView = window; window.addEventListener = window.removeEventListener = function () {};
       window.requestAnimationFrame = window.cancelAnimationFrame = function () {}; console = { log: function () {}, error: function (e) { log.push('ERR ' + e); }, warn: function () {} };
       var EdSync = { openFlush: async function () {}, release: function () { log.push('release'); } };
+      var I18N = { t: function (id) { return id; }, m: function (s) { return s; }, err: function (e) { return String((e && e.message) || e); }, lang: function () { return 'en'; } };
       var inv = async function (c) { return c === 'settings_model' ? {} : []; }; var __osPluginHost = { app: { internalPlugins: { plugins: {}, config: {} } } }; 0"#);
     ev(&c, &include_str!("../../ui/curdoc.js").replacen("const Cur = ", "var Cur = ", 1).replacen("Cur.track(window);", "0;", 1));
     ev(&c, &src);
