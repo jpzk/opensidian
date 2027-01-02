@@ -104,10 +104,12 @@ podman run --rm --network=host -e V="$V" -e ARCH="$ARCH" -e TGT="$TGT" -e RUST="
   cd /w/src-tauri
   # ui/ is not a cargo input (release.sh): force our crate to re-embed it.
   cargo clean -p opensidian --release
-  cargo build --release --locked
+  # our own artefacts (GitHub, website: no package manager updates them) carry the update check (#793)
+  AUTO_UPDATE_FEATURE=true cargo build --release --locked
   B=target/release/opensidian; ls -l $B; sha256sum $B
   echo "needed libraries: $(readelf -dW $B | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | LC_ALL=C sort | tr "\n" " ")"
   bash /w/packaging/ci/glibc-floor.sh "$GLIBC_MAX" $B
+  bash /w/packaging/ci/auto-update-check.sh on $B
 '
 BIN_SHA=$(sha256sum "$T/src-tauri/target/release/opensidian" | cut -d' ' -f1)
 say "binary sha256 $BIN_SHA"

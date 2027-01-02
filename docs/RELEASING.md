@@ -146,6 +146,14 @@ the SHA256SUMS block and the run URL.
 Publishing in step 4 also needs `--latest` if it should become the latest
 release (CI creates drafts with `--latest=false`).
 
+## Which builds carry the update check (#793)
+
+Everything we publish on GitHub and the website does: no package manager updates those files. Each
+build sets `AUTO_UPDATE_FEATURE=true` itself, and `packaging/ci/auto-update-check.sh on` fails the
+build if the binary lacks the check: `appimage-build.sh` (AppImages, deb, rpm), the Flatpak manifest,
+`macos.yml`, `windows.yml`. Builds a package manager updates set `false`: the AUR `PKGBUILD` and
+`flake.nix`.
+
 ## What the in-app update check requires of a release (#294)
 
 Settings > General > Check for updates offers a release only when ALL of these hold

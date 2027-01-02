@@ -94,6 +94,7 @@ defaults:
 
 env:
   RUST_TOOLCHAIN: '1.98.0'     # = rust-toolchain.toml; rust-toolchain.sh refuses a mismatch
+  AUTO_UPDATE_FEATURE: 'true'   # what we ship ourselves carries the update check (#793)
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: '5'
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -175,6 +176,7 @@ jobs:
           otool -L "$B"
           otool -L "$B" | grep -q '/System/Library/Frameworks/WebKit.framework/' || { echo "::error::binary does not link the system WebKit.framework"; exit 1; }
           shasum -a 256 "$B"
+          bash ../packaging/ci/auto-update-check.sh on "$B"
       - name: build info (minimum macOS, SDK, Xcode) for the SBOM
         run: |
           B=src-tauri/target/release/opensidian

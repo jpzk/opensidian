@@ -104,14 +104,14 @@ podman run --rm --network=host -e ARCH="$ARCH" -e TGT="$TGT" -e RUST="$RUST" -e 
   echo "$mrc" > /out/mcp-core-test.rc; say "mcp-core cargo test rc=$mrc"
   chown -R 0:0 /w /out
   say "cargo build --locked --profile devfast"
-  brc=0; cargo build --locked --profile devfast > /out/cargo-build.log 2>&1 || brc=$?
+  brc=0; AUTO_UPDATE_FEATURE=true cargo build --locked --profile devfast > /out/cargo-build.log 2>&1 || brc=$?
   echo "$brc" > /out/build.rc; say "cargo build rc=$brc"; tail -3 /out/cargo-build.log
   [ "$brc" = 0 ] && ls -l /out/target/devfast/opensidian && sha256sum /out/target/devfast/opensidian || true
   # #793: the distribution build (no update check): it compiles, and the binary carries none of it
   if [ "$brc" = 0 ]; then
     say "AUTO_UPDATE_FEATURE=false cargo build --locked --profile devfast"
     cp /out/target/devfast/opensidian /tmp/opensidian-default
-    { AUTO_UPDATE_FEATURE=false cargo build --locked --profile devfast && bash ../packaging/ci/auto-update-off-check.sh /tmp/opensidian-default /out/target/devfast/opensidian; } > /out/auto-update-off.log 2>&1 || brc=$?
+    { AUTO_UPDATE_FEATURE=false cargo build --locked --profile devfast && bash ../packaging/ci/auto-update-check.sh on /tmp/opensidian-default && bash ../packaging/ci/auto-update-check.sh off /out/target/devfast/opensidian; } > /out/auto-update-off.log 2>&1 || brc=$?
     echo "$brc" > /out/build.rc; say "auto-update-off rc=$brc"; tail -8 /out/auto-update-off.log
   fi
   rm -rf /out/target /out/cargo-home   # nothing of this run survives it
