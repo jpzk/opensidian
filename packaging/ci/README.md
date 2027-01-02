@@ -77,7 +77,7 @@ binary was compiled: `opensidian:binary:build-base` (Debian image digest + snaps
   binary). Info only: ubuntu-24.04, debian-12 (glibc floor, digest-pinned image).
 - `mcp-smoke.sh [binary]`: agent access end to end on a debug or release binary (Xvfb,
   xdotool, python3; temp HOME). PASS iff the first-connect dialog is answered, tools/list
-  has 20 tools in Suggest mode, note_read works, note_propose_edit leaves the note's bytes
+  has 24 tools in Suggest mode, note_read works, note_propose_edit leaves the note's bytes
   unchanged and note_edit is refused naming Edit mode. See src-tauri/mcp-core/README.md.
 - `mcp-tcp-smoke.sh [binary]`: per-vault access and the optional TCP transport (Xvfb,
   xdotool, curl; temp HOME, two vaults). PASS iff vault A's TCP port answers 401 without

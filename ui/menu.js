@@ -147,14 +147,14 @@ const OMenu = (() => {
     s.classList.add("mod-sub");
     s._from = d; s._parent = m;
     s.style.left = "0px"; s.style.top = "0px";
-    document.body.appendChild(s);
+    Cur.body.appendChild(s);
     m._sub = s;
     d.classList.add("mod-open");
     // beside the row, flipped to the left when it would leave the window (stock behaviour)
     const r = d.getBoundingClientRect(), pr = m.getBoundingClientRect();
     let x = pr.right - 2;
-    if (x + s.offsetWidth > innerWidth) x = Math.max(0, pr.left - s.offsetWidth + 2);
-    const y = Math.max(0, Math.min(r.top - 5, innerHeight - s.offsetHeight));
+    if (x + s.offsetWidth > Cur.win.innerWidth) x = Math.max(0, pr.left - s.offsetWidth + 2);
+    const y = Math.max(0, Math.min(r.top - 5, Cur.win.innerHeight - s.offsetHeight));
     s.style.left = Math.round(x) + "px"; s.style.top = Math.round(y) + "px";
     s.addEventListener("scroll", refresh);
     refresh();
@@ -176,7 +176,7 @@ const OMenu = (() => {
      open a submenu on its first row, Left/Escape close the deepest submenu, Escape
      on the root closes the menu. Window CAPTURE, so neither the editor nor the
      global Escape handler sees a key the menu consumed. */
-  window.addEventListener("keydown", e => {
+  Cur.onWin("keydown", e => {
     const root = typeof menuEl !== "undefined" ? menuEl : null;
     if (!root || !root.dataset.om) return;
     const m = deepest(root);

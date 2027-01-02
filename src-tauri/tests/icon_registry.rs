@@ -77,8 +77,8 @@ const ALLOWED_TAG = /^(path|circle|rect|line|polyline|polygon|ellipse)$/;
 const ALLOWED_ATTR = /^(d|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|width|height|points|fill)$/;   // fill: Lucide's currentColor dots
 const fallback = (() => { const d = el("div"); K.setIcon(d, "zz-definitely-unknown"); return d.innerHTML; })();
 
-t("the vendored table: 231 Lucide 1.70.0 glyphs + 13 legacy aliases (update with the table)", () => {
-  eq(Object.keys(R.LUCIDE).length, 231, "LUCIDE rows");
+t("the vendored table: 233 Lucide 1.70.0 glyphs + 13 legacy aliases (update with the table)", () => {
+  eq(Object.keys(R.LUCIDE).length, 233, "LUCIDE rows");
   eq(Object.keys(R.LUCIDE_ALIAS).length, 13, "LUCIDE_ALIAS rows");
 });
 
@@ -210,6 +210,7 @@ return out.join("\n");
 #[test]
 fn icon_registry_and_plugin_icon_api() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("DOM stub did not load: {}", e.to_str()); }
     ctx.evaluate(&read("ui/icons.js"));

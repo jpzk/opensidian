@@ -132,6 +132,7 @@ const CHECKS: &str = r########"(function () {
 fn fold_heading_sections_and_record() {
     let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // same stubs as tests/edcluster.rs (CENSUS_ON off, as in a shipped build)
     ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
     ctx.evaluate(&ed);

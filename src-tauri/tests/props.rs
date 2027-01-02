@@ -164,6 +164,7 @@ const CHECKS: &str = r##"(function () {
 fn properties_model_round_trip() {
     let src = std::fs::read_to_string(root().join("ui/props-model.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate("var window = {};");
     ctx.evaluate(&src);
@@ -179,6 +180,7 @@ fn properties_model_round_trip() {
 #[test]
 fn properties_ui_loads_and_the_command_block_is_valid() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate("var window = {};");
     ctx.evaluate(&std::fs::read_to_string(root().join("ui/props-model.js")).unwrap());
@@ -206,6 +208,7 @@ fn properties_ui_loads_and_the_command_block_is_valid() {
 fn run_model(js: &str) {
     let src = std::fs::read_to_string(root().join("ui/props-model.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate("var window = {};");
     ctx.evaluate(&src);

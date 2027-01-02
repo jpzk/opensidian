@@ -145,16 +145,19 @@ fn canvas_propose_returns_boxes_without_writing() {
     assert!(e.contains("op 0"), "{e}");
 }
 
+/// #781: a comment is no proposal any more. The app keeps it (the tools are tested on the real
+/// app host in src/mcp/comments_tests.rs); a host without comments says so and files nothing.
 #[test]
-fn note_comment_pins_a_remark() {
+fn note_comment_files_no_proposal() {
     let mut a = suggest();
     let before = a.text("Welcome.md");
     let h = a.hash("Welcome.md");
-    let r = a.ok("note_comment", json!({"path": "Welcome.md", "base_hash": h, "anchor_text": "Todo #work", "text": "Which todo?"}));
-    assert_eq!(r["line"], 7);
+    let e = a.err("note_comment", json!({"path": "Welcome.md", "base_hash": h, "anchor_text": "Todo #work", "text": "Which todo?"}));
+    assert!(e.contains("comments are not available"), "{e}");
     assert_eq!(a.text("Welcome.md"), before);
-    let e = a.err("note_comment", json!({"path": "Welcome.md", "base_hash": h, "anchor_text": "or", "text": "?"}));
-    assert!(e.contains("2 times"), "{e}");
+    assert_eq!(a.ok("proposal_status", json!({}))["proposals"], json!([]));
+    let e = a.err("note_comment", json!({"path": "Welcome.md", "base_hash": h, "before": "x", "text": "?"}));
+    assert!(e.contains("need `anchor_text`"), "{e}");
 }
 
 #[test]

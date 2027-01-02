@@ -100,7 +100,7 @@
     try { sessionStorage.setItem(KEY, String(n + 1)); } catch (_) {}
     console.warn("[sec] reloading the page into the CSP of Load external resources=" + !!R.effective.remoteMedia + " Render media=" + !!R.effective.vaultMedia + " HTML canvas=" + !!R.effective.canvas + (stale.length ? " (unloading " + stale.join(",") + ")" : ""));
     Promise.resolve(inv("save_debounce_ms")).catch(() => 0)
-      .then(ms => setTimeout(() => location.reload(), (+ms || 0) + 300));
+      .then(ms => setTimeout(() => (typeof Popout === "undefined" ? location.reload() : Popout.renew()), (+ms || 0) + 300));   // #763: saves every window first
   }
   /* toggle 12 — Lockdown mode. Turning it ON raises every protection (security_set writes it at
      once), so this page dialog is the issue's confirm: what breaks, "also turn off the clipboard",
@@ -116,10 +116,10 @@
         const lost = await leaveVault();
         if (lost && lost.length) { if (typeof say === "function") say(st("sec-restart-unsaved", { files: lost.join(", ") }, "Not restarting: " + lost.join(", ") + " could not be saved.")); return; }
       }
-      document.body.inert = true;
+      Cur.inert(true);
       await inv("security_restart");
     } catch (e) {
-      document.body.inert = false;
+      Cur.inert(false);
       console.error("[sec] restart:", e);
       if (typeof say === "function") say(st("sec-restart-failed", { error: String(e && e.message || e) }, "Restart: " + String(e && e.message || e)));
     }
@@ -148,8 +148,9 @@
        outside the card is pulled back to Cancel first. */
     const ctl = () => [cb, no, later, now];
     const keys = ev => {
+      if (!Cur.at(ev, box)) return;              // #763: the other windows are not behind this dialog
       if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); close(); return; }
-      const c = ctl(), at = c.indexOf(document.activeElement);
+      const c = ctl(), at = c.indexOf(Cur.active);
       if (ev.key === "Tab") {
         ev.preventDefault(); ev.stopImmediatePropagation();
         c[at < 0 ? 1 : (at + (ev.shiftKey ? c.length - 1 : 1)) % c.length].focus();
@@ -158,7 +159,7 @@
       if (at < 0) { ev.preventDefault(); ev.stopImmediatePropagation(); no.focus(); }
     };
     const close = () => {
-      ldOpen = false; window.removeEventListener("keydown", keys, true); box.remove();
+      ldOpen = false; Cur.offWin("keydown", keys, true); box.remove();
       if (typeof updateTitle === "function") updateTitle();
     };
     const go = async restart => {
@@ -169,8 +170,8 @@
     };
     no.onclick = close; later.onclick = () => go(false); now.onclick = () => go(true);
     box.onmousedown = ev => { if (ev.target === box) ev.preventDefault(); };   // a scrim click keeps focus in the card
-    window.addEventListener("keydown", keys, true);
-    document.body.appendChild(box);
+    Cur.onWin("keydown", keys, true);
+    Cur.body.appendChild(box); Cur.hold(box, close);
     // PR #193 review: the default (Enter) is the SAFE choice — Cancel, never "restart now"
     no.focus();
     if (typeof updateTitle === "function") updateTitle();
@@ -189,7 +190,7 @@
       // the bar it squeezed the name to an ellipsis); body (fixed) only if the bar does not exist.
       const vb = document.getElementById("vbar");
       if (vb && vb.parentNode) vb.parentNode.insertBefore(m, vb);
-      else document.body.appendChild(m);
+      else Cur.body.appendChild(m);
     }
     if (m) m.hidden = !R.lockdown;
     try { if (typeof pushTitle === "function" && tWant) pushTitle(tWant); } catch (_) {}
@@ -223,7 +224,7 @@
   /*#census-fn*/
   function sbTok() {
     if (!R || !R.sandbox || typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "security") return "";
-    const v = document.getElementById("ssecsb");
+    const v = Cur.id("ssecsb");
     return " [secsb:" + R.sandbox.state + "/" + (v ? v.textContent : "-") + "]";
   }
   async function refresh() { R = await inv("security_get"); publish(); return R; }
@@ -232,7 +233,7 @@
     try { R = await inv("security_set", { field: f, on }); publish(); }
     catch (e) { console.error("[sec] set " + f + ":", e); if (typeof say === "function") say(st("sec-error", { error: String(e && e.message || e) }, "Security: " + String(e && e.message || e))); }
     busy = false;
-    if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(document.getElementById("spage"));
+    if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(Cur.id("spage"));
   }
   function toggle(on, onclick, dis) {
     const t = el("div", "sctl toggle" + (dis ? "" : " live") + (on ? " on" : ""));
@@ -250,7 +251,7 @@
     pg.innerHTML = ""; pg.className = "rows";
     if (!R) {
       pg.appendChild(el("div", "sempty", st("sec-loading", null, "Loading…")));
-      refresh().then(() => { if (settingsOpen && sPane === "security") build(document.getElementById("spage")); },
+      refresh().then(() => { if (settingsOpen && sPane === "security") build(Cur.id("spage")); },
                      e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", st("sec-unreadable", { error: String(e && e.message || e) }, "Security settings could not be read: " + String(e && e.message || e)))); });
       return;
     }
@@ -303,7 +304,7 @@
     let ld = " [secl:" + (R.lockdown ? 1 : 0) + "/" + (R.stored.lockdown ? 1 : 0) + "/" + (ldOpen ? 1 : 0) + "]";
     ld += sbTok(); // #293: only while the Security pane is open
     // [secd:<id of the focused control>] while the confirm is up (default focus = ld-no)
-    if (ldOpen) { const a = document.activeElement; ld += " [secd:" + (a && a.id ? a.id : "-") + "]"; }
+    if (ldOpen) { const a = Cur.active; ld += " [secd:" + (a && a.id ? a.id : "-") + "]"; }
     // [secm:<marker rect>|<vault-name rect>] x,y,w,h while the marker shows: the harness intersects them
     const m = document.getElementById("seclock"), vs = document.getElementById("vswitch");
     if (R.lockdown && m && !m.hidden) {
@@ -314,14 +315,14 @@
     const v = Object.keys(R.stored).map(f => f + "=" + (R.stored[f] ? 1 : 0) + (R.effective[f] ? 1 : 0)).join(",");
     // [secf:<field>=<why>/<switch disabled 1|0>,...] every greyed row as drawn (pluginNet=offline/1 while
     // Allow network is off, PR #193 review); [secn:<cx>,<cy>] the centre of the Allow network switch
-    const fr = [...document.querySelectorAll('#spage .srow.dis[data-sec]')].map(r => {
+    const fr = [...Cur.all('#spage .srow.dis[data-sec]')].map(r => {
       const t = r.querySelector(".sctl.toggle");
       return r.dataset.sec + "=" + (R.forced[r.dataset.sec] || "-") + "/" + (t && t.getAttribute("aria-disabled") === "true" && !t.classList.contains("live") && !t.onclick ? 1 : 0);
     }).join(",");
-    const nt = document.querySelector('#spage .srow[data-sec="offline"] .sctl.toggle'), nb = nt && nt.getBoundingClientRect();
+    const nt = Cur.all('#spage .srow[data-sec="offline"] .sctl.toggle')[0], nb = nt && nt.getBoundingClientRect();
     const sn = nb ? " [secn:" + Math.round(nb.x + nb.width / 2) + "," + Math.round(nb.y + nb.height / 2) + "]" : "";
     // #504 [seclv:<stored><effective>@<cx>,<cy>] the Open symlinked or mounted vaults switch (below the fold)
-    const lt = document.querySelector('#spage .srow[data-sec="linkedVaults"] .sctl.toggle'), lb = lt && lt.getBoundingClientRect();
+    const lt = Cur.all('#spage .srow[data-sec="linkedVaults"] .sctl.toggle')[0], lb = lt && lt.getBoundingClientRect();
     const lv = lb ? " [seclv:" + (R.stored.linkedVaults ? 1 : 0) + (R.effective.linkedVaults ? 1 : 0) + "@" + Math.round(lb.x + lb.width / 2) + "," + Math.round(lb.y + lb.height / 2) + "]" : "";
     return " [secp:" + nRows + "/" + nForced + "/" + (R.restartPending || []).length + "] [secv:" + v + "] [secf:" + fr + "]" + sn + lv + geo() + micTok() + devTok() + ld;
   }
@@ -342,7 +343,7 @@
     try { R = await inv("security_mic_set", { value: v }); publish(); }
     catch (e) { console.error("[sec] set microphone:", e); if (typeof say === "function") say(st("sec-error", { error: String(e && e.message || e) }, "Security: " + String(e && e.message || e))); }
     busy = false;
-    if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(document.getElementById("spage"));
+    if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(Cur.id("spage"));
   }
   function micRow(pg) {
     const M = R.microphone;
@@ -395,7 +396,7 @@
     try { R = await inv("security_dev_set", { field: f, value: v }); publish(); }
     catch (e) { console.error("[sec] set " + f + ":", e); if (typeof say === "function") say(st("sec-error", { error: String(e && e.message || e) }, "Security: " + String(e && e.message || e))); }
     busy = false;
-    if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(document.getElementById("spage"));
+    if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(Cur.id("spage"));
   }
   function devRows(card) {
     const D = R.device;
@@ -439,18 +440,18 @@
   /*#census-fn*/
   function devTok() {
     const D = R && R.device;
-    if (!D || !Array.isArray(D.rows) || !document.getElementById("ssecmic")) return "";
+    if (!D || !Array.isArray(D.rows) || !Cur.id("ssecmic")) return "";
     const rows = D.rows.map(M => {
-      const seg = document.getElementById("ssecdev-" + M.field);
+      const seg = Cur.id("ssecdev-" + M.field);
       const c = v => { const b = seg && seg.querySelector('[data-secdevv="' + v + '"]'); if (!b) return "-"; const q = b.getBoundingClientRect(); return Math.round(q.x + q.width / 2) + "," + Math.round(q.y + q.height / 2); };
       return M.field + "=" + M.stored + "/" + M.effective + "/" + (M.forced ? 1 : 0) + "@" + MIC_VALUES.map(([v]) => v + ":" + c(v)).join("|");
     });
-    const na = document.querySelector("#spage [data-secdevna]");
+    const na = Cur.all("#spage [data-secdevna]")[0];
     return " [secdev:" + rows.join(";") + "] [secdevna:" + (na ? na.dataset.secdevna : "-") + "]";
   }
   /*#census-fn*/
   function micTok() {
-    const M = R && R.microphone, seg = document.getElementById("ssecmic");
+    const M = R && R.microphone, seg = Cur.id("ssecmic");
     if (!M || !seg) return "";
     const c = v => { const b = seg.querySelector('[data-secmicv="' + v + '"]'); if (!b) return null; const q = b.getBoundingClientRect(); return Math.round(q.x + q.width / 2) + "," + Math.round(q.y + q.height / 2); };
     const legacy = c(M.stored === "off" ? "ask" : "off");
@@ -463,7 +464,7 @@
      the Security entry paints exactly like Community plugins). Instrument only. */
   /*#census-fn*/
   function geo() {
-    const pg = document.getElementById("spage"), nv = document.getElementById("snav");
+    const pg = Cur.id("spage"), nv = Cur.id("snav");
     if (!pg || !nv) return "";
     const px = v => String(v || "").replace(/px$/, "");
     const items = [...nv.querySelectorAll(".snavi")];

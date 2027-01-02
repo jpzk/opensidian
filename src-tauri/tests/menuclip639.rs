@@ -57,6 +57,7 @@ fn clip_src() -> String {
 fn ctx() -> javascriptcore::Context {
     let f = clip_src();
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     let js = format!(
         "var clipSeg = (function () {{ {f}; return clip; }})();\n\
          var clipCp = (function (Intl) {{ {f}; return clip; }})(undefined);\n\

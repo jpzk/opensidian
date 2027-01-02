@@ -55,7 +55,7 @@ pub(crate) use vfs::{normalization_insensitive, stored_names};
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -225,6 +225,11 @@ impl Default for Retention {
 pub fn is_note(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
     l.ends_with(".md") || l.ends_with(".canvas") || l.ends_with(".base")
+}
+
+/// A record of a version, not of a move or a delete.
+fn is_content(e: &Entry) -> bool {
+    e.sha.is_some() && !matches!(e.reason, Reason::Rename | Reason::Delete)
 }
 
 /// What a journal rewrite (thin / purge) did.
@@ -784,6 +789,16 @@ impl Store {
         self.entries.binary_search_by_key(&seq, |e| e.seq).ok().map(|i| &self.entries[i])
     }
 
+    /// The record with the bytes `sha` that `path` had, also under an earlier
+    /// name (renames are followed). Never a record of another file that happens
+    /// to have, or have had, the same bytes. Newest listed version first, else a
+    /// rename or delete record.
+    pub fn record_of(&self, path: &str, sha: &str) -> Option<&Entry> {
+        let mine = |e: &&Entry| e.sha.as_deref() == Some(sha) && self.current_path(&e.path, e.seq) == path;
+        let mut all = self.entries.iter().rev();
+        all.clone().filter(|e| is_content(e)).find(mine).or_else(|| all.find(mine))
+    }
+
     /// Bytes of the version recorded by journal record `seq`.
     pub fn read_version(&self, seq: u64) -> Result<Vec<u8>, HistoryError> {
         let e = self.entry(seq).ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
@@ -1072,8 +1087,12 @@ impl Store {
     /// Apply `r` (see [`Retention`]) and GC unreferenced blobs. Never
     /// changes the head of a live path; refuses (writes nothing) if it
     /// would.
-    pub fn thin(&mut self, now_ms: u64, r: &Retention) -> Result<Rewrite, HistoryError> {
-        let keep = self.thin_plan(now_ms, r);
+    ///
+    /// `pinned`: content hashes that something outside the store still needs
+    /// (the versions open comment threads stand on, #781). Whatever the age, the
+    /// newest version of each path with these bytes stays.
+    pub fn thin(&mut self, now_ms: u64, r: &Retention, pinned: &BTreeSet<String>) -> Result<Rewrite, HistoryError> {
+        let keep = self.thin_plan(now_ms, r, pinned);
         // guard: live heads unchanged; a deleted path may only vanish
         let new_heads = replay(&keep);
         for (p, h) in &self.heads {
@@ -1089,7 +1108,7 @@ impl Store {
         self.rewrite(keep, 0)
     }
 
-    fn thin_plan(&self, now_ms: u64, r: &Retention) -> Vec<Entry> {
+    fn thin_plan(&self, now_ms: u64, r: &Retention, pinned: &BTreeSet<String>) -> Vec<Entry> {
         let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
         let mut buckets: std::collections::BTreeSet<(&str, u8, u64)> = std::collections::BTreeSet::new();
         let mut kept = vec![false; self.entries.len()];
@@ -1108,6 +1127,19 @@ impl Store {
             } else {
                 buckets.insert((e.path.as_str(), 2, e.ts_ms / DAY_MS))
             };
+        }
+        // pinned bytes: a listed version if there is one, else the rename or
+        // delete record that holds them
+        if !pinned.is_empty() {
+            let mut held: BTreeSet<(&str, &str)> = BTreeSet::new();
+            for listed in [true, false] {
+                for (i, e) in self.entries.iter().enumerate().rev() {
+                    let Some(sha) = e.sha.as_deref().filter(|s| pinned.contains(*s)) else { continue };
+                    if is_content(e) == listed && held.insert((e.path.as_str(), sha)) {
+                        kept[i] = true;
+                    }
+                }
+            }
         }
         // A rename away from a path, or a path's tombstone, is what keeps
         // that path gone on replay. While any earlier record of the path

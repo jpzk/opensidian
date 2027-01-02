@@ -299,7 +299,9 @@
           if (!r) { const st = t.raw && t.raw.state; r = makeView(t, t.utype, st && st.state); if (!r) return false; }
           r.shown = true;                 // sweepShown: this view was its tab's content once
           const ce = r.view.containerEl;
+          const was = ce.ownerDocument;
           if (ce.parentNode !== g.content) g.content.appendChild(ce);
+          if (ce.ownerDocument !== was) Cur.tell("mount", null);   // #763: into another window (onWindowMigrated)
           for (const x of g.content.querySelectorAll(":scope > .os-pv")) x.hidden = x !== ce;
           ce.hidden = false;
           d.touch();
@@ -336,7 +338,7 @@
         if (!recs.size) return;
         const live = new Set();
         for (const g of M().groups()) for (const t of g.tabs) live.add(t);
-        for (const [t, r] of [...recs]) if (!live.has(t) && !r.side) closeRec(r);
+        for (const [t, r] of [...recs]) if (!live.has(t) && !r.side && !r.wait) closeRec(r);
       }
       async function openTabView(g, t, at, active, guard) {   // insert t into g at `at` (no splice: tabclose census)
         if (typeof flushSave === "function") try { await flushSave(g); } catch (_) {}
@@ -431,14 +433,18 @@
          getRoot walks .parent (never calls getRoot again), getContainer is the
          main root for anything outside a container (a sidedock, as in stock). */
       const S = () => { try { return typeof state !== "undefined" && state ? state : null; } catch (_) { return null; } };
-      const parentNodeOf = x => { const s = S(); return s && typeof findParent === "function" ? findParent(s.root, x) : null; };
-      const inLayout = x => { const s = S(); return !!s && (x === s.root || !!parentNodeOf(x)); };
+      const parentNodeOf = x => { const s = S(); return s && typeof parentOf === "function" ? parentOf(x) : null; };   // #763: in any window
+      const inLayout = x => { const s = S(); return !!s && (roots().includes(x) || !!parentNodeOf(x)); };
       class WorkspaceItem extends Events {
         constructor() { super(); hid(this, "_k", null); hid(this, "_n", null); hid(this, "_fp", null); }
         get parent() { return itemParent(this); }
         get containerEl() { return itemEl(this); }
         getRoot() { let x = this; for (let p = x.parent; p; p = p.parent) x = p; return x; }
-        getContainer() { const r = rootOf(this); return r instanceof WorkspaceContainer ? r : mainRoot(); }
+        getContainer() {                 // #763: the window it is in; a leaf on its way to a new window answers with that one
+          if (this._pw) return this._pw;
+          for (let x = this; x; x = x.parent) if (x instanceof WorkspaceContainer) return x;
+          return mainRoot();
+        }
       }
       class WorkspaceParent extends WorkspaceItem { get children() { return itemChildren(this); } }
       class WorkspaceSplit extends WorkspaceParent {
@@ -470,8 +476,8 @@
       /* stock: a workspace container (the main window's WorkspaceRoot, a popout's WorkspaceWindow) carries a
          .component, a loaded Component that lives as long as the window; plugins hang per-window helpers on it
          (ophidian PerWindowComponent, hover-editor 0.11.31 forContainer: f.component.addChild(...), T2 0910-dev
-         plgi18nreal hover=0). Popouts are design-gated, so every container here is the main window: ONE
-         Component, made and loaded on first read, kept across a new root object (changeLayout / newRoot). */
+         plgi18nreal hover=0). The main window: ONE Component, made and loaded on first read, kept across a
+         new root object (changeLayout / newRoot). A pop-out (#763): its own, unloaded when it closes. */
       let mainComp = null;
       class WorkspaceContainer extends WorkspaceSplit {
         get component() { if (!mainComp) { mainComp = new Component(); mainComp.load(); } return mainComp; }
@@ -479,8 +485,58 @@
         get win() { return this.doc.defaultView || window; }
       }
       class WorkspaceRoot extends WorkspaceContainer {}
-      class WorkspaceWindow extends WorkspaceContainer {}      // a popout window's root: never built here (popouts are design-gated)
-      class WorkspaceFloating extends WorkspaceParent {}       // the popout windows' parent: never built here
+      /* #763: a pop-out window. _n = { r: its ui/popout.js record }, null until the OS window is there: the
+         backend grants it first, so openPopoutLeaf / moveLeafToPopout answer before it exists. Until then
+         win and doc are the main window's; workspace "window-open" says when they are the new ones. */
+      class WorkspaceWindow extends WorkspaceContainer {
+        get component() { if (!this._c) { hid(this, "_c", new Component()); this._c.load(); } return this._c; }
+        get win() { const r = this._n.r; return r ? r.win : window; }
+        get doc() { return this.win.document; }
+        get direction() { const r = this._n.r; return r && r.root.dir === "col" ? "horizontal" : "vertical"; }
+      }
+      class WorkspaceFloating extends WorkspaceParent {}       // the popout windows' parent
+      const popRecs = () => (typeof Popout !== "undefined" ? [...Popout.wins.values()] : []);
+      function newWinItem(r) { const it = new WorkspaceWindow(); it._k = "win"; it._n = { r: r || null }; return it; }
+      function winItem(r) { if (!r.item) r.item = newWinItem(r); r.item._n.r = r; return r.item; }
+      /* openPopoutLeaf: a leaf at once, its window as soon as it is granted. Whatever opens in the leaf waits
+         for it (landed); no window = a new tab, and the user was told why. */
+      function popoutLeaf(place, self) {
+        const l = self || new WorkspaceLeaf(d.app()), it = newWinItem(null);
+        l._split = null;
+        l._nt = true; l._pw = it;
+        l._pp = Popout.make(place, null, it).then(r => {
+          l._pw = null; l._pp = null;
+          if (r) { l._nt = false; l._g = r.last; d.bindGroupLeaf(r.last, l); it._n.r = r; }
+          else l._g = M().fg();
+        });
+        l._pp.catch(e => { l._pw = null; l._pp = null; l._g = M().fg(); console.error("[plugin] openPopoutLeaf:", e); });
+        return l;
+      }
+      const landed = async l => { if (l._pp) { try { await l._pp; } catch (_) {} } };
+      /* moveLeafToPopout: the window's item at once, the leaf goes there as soon as the window is granted */
+      function leafToPopout(leaf, place) {
+        const it = newWinItem(null), t = leaf._t, g = t && groupOfTab(t);
+        if (leaf._pw) return leaf._pw;   // on its way already
+        if (!leaf._side && !t) {         // an empty leaf: it IS the leaf of the new window's empty pane, as a moved tab keeps its leaf
+          const old = leaf._nt || leaf._split ? null : leaf._g0, w = popoutLeaf(place, leaf)._pw;
+          if (old) safe("moveLeafToPopout", async () => { await landed(leaf); if (leaf._g0 !== old && !old.tabs.length && inLayout(old) && !lonePane(old)) await collapseGroup(old, "popout"); });
+          return w;
+        }
+        if (leaf._side || !g) {          // a sidebar leaf: its view is built again in the new window
+          const vs = leaf.getViewState(), n = popoutLeaf(place), w = n._pw;
+          safe("moveLeafToPopout", async () => { await landed(n); if (vs.type && vs.type !== "empty") await n.setViewState(Object.assign({ active: true }, vs)); leaf.detach(); });
+          return w;
+        }
+        leaf._pw = it;
+        const done = () => { leaf._pw = null; leaf._pp = null; };
+        const go = async () => {         // another tab is on its way between windows: after it, or this one would stay behind
+          while (Popout.busy) await new Promise(f => setTimeout(f, 15));
+          const h = groupOfTab(t);
+          return h ? Popout.open(h, h.tabs.indexOf(t), true, place, it) : false;
+        };
+        leaf._pp = go().then(done, e => { done(); console.error("[plugin] moveLeafToPopout:", e); });
+        return it;
+      }
       class WorkspaceTabs extends WorkspaceParent {
         get currentTab() { const g = this._k === "tabs" ? this._n : null; return g ? Math.max(0, g.active) : 0; }
       }
@@ -515,6 +571,7 @@
         if (!n) return null;
         const s = S(); if (s && n === s.root) return mainRoot();
         if (!n.children) return tabsOf(n);
+        const r = popRecs().find(x => x.root === n); if (r) return winItem(r);
         let it = splitItems.get(n); if (!it) { it = new WorkspaceSplit(); it._k = "split"; it._n = n; splitItems.set(n, it); }
         return it;
       }
@@ -522,8 +579,8 @@
       function dockTabsOf(side) { if (!dockTabs[side]) { const it = new WorkspaceTabs(); it._k = "docktabs"; it._n = side; dockTabs[side] = it; } return dockTabs[side]; }
       function ribbon(side) { return ribbons[side] || (ribbons[side] = new WorkspaceRibbon(side)); }
       /* workspace.floatingSplit: the parent of the popout windows (stock: a WorkspaceFloating with no parent,
-         getRoot() itself, getContainer() the main root, a detached DIV). Popouts are design-gated, so it never
-         gets a child: one stable item, its children one stable empty array. */
+         getRoot() itself, getContainer() the main root, a detached DIV). One stable item; its children are the
+         open pop-outs (#763), one stable empty array while there is none. */
       let floatItem = null;
       function floating() { if (!floatItem) { floatItem = new WorkspaceFloating(); floatItem._k = "floating"; const el = document.createElement("div"), h = el.appendChild(document.createElement("hr")); h.className = "workspace-leaf-resize-handle"; floatItem._n = { children: [], el }; hid(floatItem, "resizeHandleEl", h); } return floatItem; }
       function itemParent(it) {
@@ -531,6 +588,7 @@
         switch (it._k) {
           case "split": case "tabs": { if (!inLayout(it._n)) return null; const p = parentNodeOf(it._n); return p ? itemOfNode(p) : null; }
           case "docktabs": return dock(it._n);
+          case "win": return floating();
           default: return null;         // the root, a sidedock, an item never placed in the layout
         }
       }
@@ -542,7 +600,8 @@
           case "tabs": { const g = it._n; return g.tabs.length ? g.tabs.map(leafOfTab) : [d.groupLeaf(g)]; }
           case "dock": return [dockTabsOf(it._n)];
           case "docktabs": return sides.filter(r => r.side === it._n).map(r => r.leaf);
-          case "floating": return it._n.children;
+          case "floating": { const p = popRecs(); return p.length ? p.map(winItem) : it._n.children; }
+          case "win": return it._n.r ? it._n.r.root.children.map(itemOfNode) : [];
           case "free": return it._n.children.slice();
           default: return [];
         }
@@ -550,6 +609,7 @@
       function itemEl(it) {
         switch (it._k) {
           case "root": return byId("main");
+          case "win": return it._n.r ? it._n.r.root.el || it._n.r.host : null;
           case "split": return it._n.el || null;
           case "tabs": return it._n.pane || null;
           case "dock": case "docktabs": return byId(it._n === "left" ? "side" : "rside");
@@ -606,7 +666,7 @@
       class WorkspaceLeaf extends WorkspaceItem {
         constructor(app) {
           super(); this.app = app;
-          for (const k of ["_g0", "_v", "_t", "_split", "_side", "_gs"]) hid(this, k, null);
+          for (const k of ["_g0", "_v", "_t", "_split", "_side", "_gs", "_pw", "_pp"]) hid(this, k, null);
           hid(this, "_nt", false); hid(this, "_id", newId());
           this.hoverPopover = null;
         }
@@ -634,6 +694,7 @@
         }
         async setViewState(vs, eState) {
           if (svsProbe && svsProbe.leaf === this) { svsProbe.see(vs); return; }   // PV.openAs: the type the wrappers picked
+          if (this._pp) await landed(this);           // #763: a leaf of openPopoutLeaf: its window first
           const type = vs && vs.type;
           if (type && types.has(type)) return openTyped(this, type, (vs && vs.state) || {}, vs.active);
           if (type === "empty" && !this._side && this._t && this._t.kind === "unk") return emptyTab(this);
@@ -655,7 +716,7 @@
           if (!type) return this._openFileDirect(file, os);
           return this.setViewState({ type, state: Object.assign({}, os.state, { file: file.path }), active: os.active }, os.eState);
         }
-        async _openFileDirect(file, openState) { svsSkip++; try { return await this._openFileDirect0(file, openState); } finally { svsSkip--; } }
+        async _openFileDirect(file, openState) { if (this._pp) await landed(this); svsSkip++; try { return await this._openFileDirect0(file, openState); } finally { svsSkip--; } }
         _openFileDirect0(file, openState) {
           if (this._t && this._t.kind === "unk" && !this._side && pvToNote(this, file)) return d.openFileIn(this, file, openState);   // CVR-B-027: a canvas leaf shows the note in place
           if ((this._t && this._t.kind === "unk") || this._side) {   // a plugin leaf asked to show a note: a new tab in its group (or the focused one)
@@ -688,8 +749,9 @@
           if (this._fp) { this._fp.removeChild(this); return; }
           if (this._side) return sideDetach(this);
           if (this._t) return closeTabOf(this._t);
+          if (this._pp) { landed(this).then(() => this.detach()); return; }
           const g = this._g0;               // an empty group's leaf: the empty pane goes (never the last one)
-          if (g && !this._nt && !this._split && !g.tabs.length && M().groups().length > 1 && inLayout(g) && typeof collapseGroup === "function") return collapseGroup(g, "plugin-detach");
+          if (g && !this._nt && !this._split && !g.tabs.length && !lonePane(g) && inLayout(g) && typeof collapseGroup === "function") return collapseGroup(g, "plugin-detach");
         }
         getEphemeralState() { const v = this.view; try { return (v && v.getEphemeralState && v.getEphemeralState()) || {}; } catch (_) { return {}; } }
         setEphemeralState(s) { const v = this.view; try { if (v && v.setEphemeralState) v.setEphemeralState(s); } catch (_) {} }
@@ -726,6 +788,7 @@
       function emptyView(leaf) { let v = emptyOf.get(leaf); if (!v) { v = new View(leaf); v.getViewType = () => (leaf._t ? leaf._t.utype : "empty"); emptyOf.set(leaf, v); } return v; }
 
       async function openTyped(leaf, type, state, active, inst, keepFocus) {
+        if (leaf._pp) await landed(leaf);
         if (leaf._side) return sideOpenView(leaf, type, state, active, inst);
         const t0 = leaf._t;
         if (t0 && t0.kind === "unk") {  // a plugin-view tab: same type -> new state; other type / a given view -> a new view in the same tab
@@ -753,6 +816,8 @@
         if (t0 && !t0.kind) try { const ls = d.leafState(leaf); if (ls && ls.type === "markdown" && ls.state && typeof ls.state.file === "string") noteFile0 = ls.state.file; } catch (_) {}
         if (t0 || leaf._nt || split || !g.tabs.length) bindLeaf(leaf, t);
         const r = makeView(t, type, state, inst); if (!r) return;
+        r.wait = true;                   // its tab is in no pane yet: a sweep during the saves below must not close it
+        try {
         if (split && typeof splitWith === "function") {
           const prev = keepFocus ? M().fg() : null;   // splitWith focuses the new pane; WorkspaceLeaf.open gives focus back
           await splitWith(g, split, t);
@@ -805,6 +870,7 @@
           if (drop) { const j = g.tabs.indexOf(t0); if (j >= 0 && typeof closeTab === "function") await closeTab(g, j, "plugin-detach", "plugin", true); }
         }
         else await openTabView(g, t, at, true);
+        } finally { r.wait = false; }
         await r.opened;
         d.touch();
       }
@@ -850,8 +916,8 @@
         for (const s of sideRecs()) if (s.type === type) out.push(s.leaf);
         return out;
       }
-      function iterateLeaves(cb, withSide) {
-        for (const l of mainLeaves()) if (cb(l) === true) return true;
+      function iterateLeaves(cb, withSide, rootOnly) {   // rootOnly: the main window's leaves only (#763)
+        for (const l of mainLeaves()) if (!(rootOnly && l._grp && l._grp.pop) && cb(l) === true) return true;
         if (withSide) for (const s of sideRecs().slice()) if (cb(s.leaf) === true) return true;
         return false;
       }
@@ -859,9 +925,10 @@
         const g = M().fg();
         if (!g) return null;
         if (!newLeaf) return null;      // caller (Workspace.getLeaf) answers false with the active leaf
+        if (newLeaf === "window") return popoutLeaf({ w: 680, h: 760 });   // #763
         const n = new WorkspaceLeaf(d.app()); n._g = g;
         if (newLeaf === "split") n._split = dir === "horizontal" ? "col" : "row";   // Obsidian's word is the opposite of ours
-        else n._nt = true;               // true | "tab" | "window" (no windows here: a tab)
+        else n._nt = true;               // true | "tab"
         return n;
       }
       /* app.viewRegistry: the registry of view types and the file extensions they open (an Events:
@@ -1076,11 +1143,11 @@
           super(); installDom();
           const el = mk("div", { cls: "popover hover-popover" });
           const p = { el, state: PopoverState.Showing, parent: parent && typeof parent === "object" ? parent : null,
-                      target: targetEl instanceof Element ? targetEl : null, pos: staticPos && typeof staticPos === "object" ? staticPos : null,
+                      target: Cur.isEl(targetEl) ? targetEl : null, pos: staticPos && typeof staticPos === "object" ? staticPos : null,
                       showT: null, hideT: null, off: [] };
           pops.set(this, p);
           const on = (n, ev, fn) => { n.addEventListener(ev, fn); p.off.push(() => n.removeEventListener(ev, fn)); };
-          const leave = e => { const x = e && e.relatedTarget; if (x instanceof Node && (p.el.contains(x) || (p.target && p.target.contains(x)))) return; popLeave(this); };
+          const leave = e => { const x = e && e.relatedTarget; if (Cur.isNode(x) && (p.el.contains(x) || (p.target && p.target.contains(x)))) return; popLeave(this); };
           const enter = () => popEnter(this);
           if (p.target) { on(p.target, "mouseover", enter); on(p.target, "mouseout", leave); on(p.target, "mouseleave", leave); }
           on(el, "mouseenter", enter); on(el, "mouseleave", leave);
@@ -1093,7 +1160,7 @@
         // works there; here the accessors had no record -> the write was dropped, hoverEl read undefined
         // (J12g [pi18r-err] 'E.addEventListener', hover-editor main.js:14:24379). A write ADOPTS such an instance.
         get hoverEl() { const p = pops.get(this); return p ? p.el : undefined; }
-        set hoverEl(el) { const p = popRec(this); if (el instanceof HTMLElement) p.el = el; }
+        set hoverEl(el) { const p = popRec(this); if (Cur.isEl(el)) p.el = el; }
         get state() { const p = pops.get(this); return p ? p.state : undefined; }
         set state(s) { popRec(this).state = s; }
         onShow() {}
@@ -1119,17 +1186,17 @@
         if (!s.background) s.background = "var(--background-primary, #fff)";
         if (!s.border) s.border = "1px solid var(--background-modifier-border, #ccc)";
         if (!s.borderRadius) s.borderRadius = "8px";
-        document.body.appendChild(el);
+        Cur.body.appendChild(el);
         popPlace(p);
-        const down = e => { if (!(e.target instanceof Node) || !(el.contains(e.target) || (p.target && p.target.contains(e.target)))) popHide(hp); };
-        document.addEventListener("mousedown", down, true);
-        p.off.push(() => document.removeEventListener("mousedown", down, true));
+        const down = e => { if (!(Cur.isNode(e.target)) || !(el.contains(e.target) || (p.target && p.target.contains(e.target)))) popHide(hp); };
+        Cur.on("mousedown", down, true);
+        p.off.push(() => Cur.off("mousedown", down, true));
         if (p.parent) p.parent.hoverPopover = hp;
         safe("hover popover load", () => hp.load());
         safe("hover popover onShow", () => hp.onShow());
       }
       function popPlace(p) {
-        const el = p.el, W = window.innerWidth, H = window.innerHeight;
+        const el = p.el, W = Cur.win.innerWidth, H = Cur.win.innerHeight;
         let x = 0, y = 0, above = 0;
         if (p.pos) { x = Number(p.pos.x) || 0; y = Number(p.pos.y) || 0; above = y; }
         else if (p.target) { const r = p.target.getBoundingClientRect(); x = r.left; y = r.bottom + 6; above = r.top - 6; }
@@ -1175,7 +1242,7 @@
       }
       const host = { PV, sweep, censusTok, registerView, unregisterView, holdRestore, mountHeld, lrKick, viewRegistry, leavesOfType, iterateLeaves, getLeaf, getSideLeaf,
                      reveal, leafOfGroup, leafOfTab, bindLeaf, activeTab, groupOfTab, typeOfTab, isPvTab, recs, types, sideHide, sideShowing,
-                     mainRoot, newRoot() { rootGen++; }, dock, ribbon, floating };
+                     mainRoot, newRoot() { rootGen++; }, dock, ribbon, floating, winItem, popoutLeaf, leafToPopout };
       const layout = { WorkspaceItem, WorkspaceParent, WorkspaceSplit, WorkspaceContainer, WorkspaceRoot, WorkspaceWindow,
                        WorkspaceFloating, WorkspaceTabs, WorkspaceSidedock, WorkspaceRibbon, HoverPopover };
       return { View, ItemView, FileView, EditableFileView, TextFileView, WorkspaceLeaf, layout, PopoverState, host };
@@ -1203,7 +1270,7 @@
       Component, Events, installDom, mk, setIcon, app: () => K.app, touch: () => touch(),
       vault: () => K.vault, TFile: () => K.TFile, debounce: (cb, ms, reset) => K.debounce(cb, ms, reset),
       leafView: l => K.leafView(l), groupFile: g => K.groupFile(g), openFileIn: (l, f, o) => K.openFileIn(l, f, o),
-      groupLeaf: g => K.groupLeaf(g), leafState: l => K.leafState(l), activeLeaf: () => (K.workspace ? K.workspace.activeLeaf : null),
+      groupLeaf: g => K.groupLeaf(g), bindGroupLeaf: (g, l) => K.bindGroupLeaf(g, l), leafState: l => K.leafState(l), activeLeaf: () => (K.workspace ? K.workspace.activeLeaf : null),
     });
     Object.assign(K, { EditableFileView, FileView, ItemView, TextFileView, View, WorkspaceLeaf, views, layout });
     /* app.embedRegistry: file extension -> embed creator(ctx, file, subpath), the component an
@@ -1382,7 +1449,7 @@
     K.exportValues.PopoverState = PopoverState;
   });
   reg("workspace:workspace", function (K) {
-    const { EA, Events, FileView, MarkdownView, Menu, TFile, View, WorkspaceLeaf, bridge, debounce, files, normalizePath, noteOf, parseLinktext, resolveLink, touch, vault, views } = K;
+    const { EA, Events, FileView, MarkdownView, Menu, TFile, View, WorkspaceLeaf, bridge, debounce, files, mk, normalizePath, noteOf, parseLinktext, resolveLink, touch, vault, views } = K;
     /* ------------------------------------------- workspace
        Leaves are the app's tabs (one per tab; an empty group has one), the
        layout tree is main.js's split tree (views.js), all read at call time.
@@ -1393,9 +1460,10 @@
     const groupLeaf = g => {
       if (!g) return null;
       let l = leafOf.get(g);
-      if (!l || l._t || l._nt || l._split) { l = new WorkspaceLeaf(K.app); l._g = g; leafOf.set(g, l); }
+      if (!l || l._t || l._nt || l._split || l._g !== g) { l = new WorkspaceLeaf(K.app); l._g = g; leafOf.set(g, l); }
       return l;
     };
+    const bindGroupLeaf = (g, l) => { leafOf.set(g, l); };   // #763: openPopoutLeaf's leaf is the one of the new window's empty pane
     const leafFor = g => (g ? views.leafOfGroup(g) : null);
     const allGroups = () => { try { return typeof groups === "function" ? groups() : []; } catch (_) { return []; } };
     const focusedGroup = () => { try { return typeof state !== "undefined" && state ? state.focused : null; } catch (_) { return null; } };
@@ -1408,6 +1476,9 @@
         Object.defineProperty(mv, "file", { configurable: true, get: () => noteFile(l._t || views.activeTab(l._grp)) });
         const gv = new View(l); gv.getViewType = () => views.typeOfTab(l._t);
         gv.getDisplayText = () => (l._t && l._t.kind === "lg" ? I18N.t("graph-of", { name: l._t.center || "" }) : I18N.t("graph-view"));
+        // #763: the pane's content while the graph shows there, so a plugin finds its canvas and its window (as stock's view.contentEl)
+        const gc = mk("div", { cls: "view-content" });
+        Object.defineProperty(gv, "contentEl", { configurable: true, get: () => { const h = l._grp; return h && h.content && l._t && views.activeTab(h) === l._t ? h.content : gc; } });
         const ev = new View(l); ev.getViewType = () => "empty"; ev.navigation = true;   // a main-area view, as stock's empty view
         Object.defineProperty(l, "_v", { value: { mv, gv, ev }, writable: true, configurable: true });
       }
@@ -1446,7 +1517,8 @@
         const n = views.activeTab(g || focusedGroup()); if (n) views.bindLeaf(leaf, n);
       } else if (typeof openInTab === "function") {
         const empty = g && !g.tabs.length;
-        await openInTab(name);
+        if (empty && g.pop && typeof navigate === "function") await navigate(g, name);   // #763: here, also when another window shows the note
+        else await openInTab(name);
         const n = views.activeTab(g || focusedGroup()); if (empty && n && leaf) views.bindLeaf(leaf, n);
       }
       // view state mode (stock: setViewState({type:"markdown", state:{file, mode:"preview"|"source", source}})):
@@ -1474,7 +1546,7 @@
       if (l !== lastLeaf) { lastLeaf = l; stampLeaf(l); queueMicrotask(() => workspace.trigger("active-leaf-change", l)); }
       if (f !== lastFile) { lastFile = f; queueMicrotask(() => { workspace.trigger("file-open", f); if (l) workspace.trigger("layout-change"); }); }
     }
-    const unsupported = what => { throw new Error("unsupported in opensidian: " + what); };
+
     /* workspace.editorSuggest: a plain object (not Events) owning {currentSuggest, suggests}. Built over
        editor-api's one live list (SEAM S1): suggests IS that array, so plugin.registerEditorSuggest and
        addSuggest land in the same place and the editor consults it in order; currentSuggest is the suggest
@@ -1583,7 +1655,7 @@
       }
       onLayoutReady(cb) { if (K.st.layoutReady) queueMicrotask(() => { try { cb(); } catch (e) { console.error(e); } }); else { views.lrKick(); this.on("layout-ready", cb); } }
       iterateAllLeaves(cb) { views.iterateLeaves(cb, true); }
-      iterateRootLeaves(cb) { views.iterateLeaves(cb, false); }
+      iterateRootLeaves(cb) { views.iterateLeaves(cb, false, true); }
       getLeavesOfType(t) { return views.leavesOfType(String(t)); }
       detachLeavesOfType(t) { for (const l of views.leavesOfType(String(t))) l.detach(); }
       getRightLeaf() { return views.getSideLeaf("right"); }
@@ -1670,14 +1742,26 @@
         if (f instanceof TFile) this.trigger("file-menu", menu, f, "link-context-menu", null);
         return true;
       }
-      /* top5-func: one window per vault, so a popout leaf is what getLeaf("window") already is here — a new
-         tab in the focused pane, a real leaf (setViewState/openFile show there, detach closes it). The size and
-         position in `data` describe an OS window that does not exist and are not used. A leaf never given a
-         view leaves no tab behind (it is pending, like getLeaf("tab")'s). */
-      openPopoutLeaf(data) { return this.getLeaf("window"); }
-      moveLeafToPopout() { unsupported("popout windows (Workspace.moveLeafToPopout): one window per vault"); }
+      /* #763: pop-out windows. data = {size: {width, height}, x, y}; stock gives a window at least 600x600, 1024x800 when no size is asked */
+      openPopoutLeaf(data) { return views.popoutLeaf(popPlace(data, 1024, 800)); }
+      moveLeafToPopout(leaf, data) {
+        if (!(leaf instanceof WorkspaceLeaf)) throw new TypeError("moveLeafToPopout: not a workspace leaf");
+        return views.leafToPopout(leaf, popPlace(data));
+      }
+    }
+    function popPlace(o, w, h) {
+      o = o || {};
+      const s = o.size || {}, n = (v, def) => (typeof v === "number" && Number.isFinite(v) ? Math.max(600, v) : def);
+      const p = { w: n(s.width, w || 680), h: n(s.height, h || 760) };
+      if (Number.isFinite(o.x) && Number.isFinite(o.y)) { p.x = o.x; p.y = o.y; }
+      return p;
     }
     const workspace = new Workspace();
+    Cur.seen.push((what, r) => {        // stock's events: (the window's container, its Window)
+      if (what === "open") workspace.trigger("window-open", views.winItem(r), r.win);
+      if (what === "close") { const it = views.winItem(r); workspace.trigger("window-close", it, r.win); if (it._c) it._c.unload(); }
+      if (what !== "tabs" || r) touch();
+    });
     /* workspace "file-menu" / "editor-menu". main.js builds its own .ctxmenu
        (noteMenu: the explorer row) and asks PMENU before placing it; a plugin's
        handler gets a Menu whose rows land in THAT menu after a rule, so they
@@ -1780,6 +1864,6 @@
     };
     if (EA) bridge.editor = () => { const mv = K.st.modelOn ? EA.activeEditor() : null; return mv && mv.editor ? { editor: mv.editor, view: mv } : null; };
     K.exportClasses.Workspace = Workspace;
-    Object.assign(K, { allGroups, focusTick, focusedGroup, groupFile, groupLeaf, leafFor, leafState, leafView, openFileIn, workspace });
+    Object.assign(K, { allGroups, bindGroupLeaf, focusTick, focusedGroup, groupFile, groupLeaf, leafFor, leafState, leafView, openFileIn, workspace });
   });
 })();

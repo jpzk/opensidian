@@ -16,6 +16,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let ed = std::fs::read_to_string(root.join("ui/editor.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
     ctx.evaluate(&ed);
     if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }

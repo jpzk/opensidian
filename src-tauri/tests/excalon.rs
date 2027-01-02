@@ -19,6 +19,7 @@ fn src(rel: &str) -> String {
 
 fn ctx() -> javascriptcore::Context {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // no __osPluginHost: settings.js defines the pure helpers, then returns before touching the app
     ctx.evaluate("var window = {}; var document = { readyState: 'complete', addEventListener() {} };");
     ctx.evaluate(&src("ui/plugins/settings.js"));
@@ -77,6 +78,26 @@ fn boot_read_uses_the_default_on_rule() {
     assert!(t.contains(r#"plugin.enabled = typeof c === "boolean" ? c : true;"#), "templates.js boot read: no key => on, a boolean wins");
     assert!(s.contains("bOn = CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, true)"), "settings.js boot read: no os-bases key => Bases on");
     assert!(src("ui/plugins/bases.js").contains(r#"(read-only).", defaultOn: true }"#), "Bases instance.defaultOn = true");
+}
+
+/* #781: Comments is a core plugin like the others: our own key, no key = on, a false = off; a row in Core plugins
+   without a gear (no options page); its commands are gone while it is off. The running app: harness phase comments. */
+#[test]
+fn comments_is_on_without_a_key_and_has_no_options_page() {
+    let c = ctx();
+    let on = |core: &str| ev(&c, &format!("String(window.__osCoreSplit.vaultOn({core}, 'os-comments', true))"));
+    for core in ["null", "{}", "{canvas: false}", "{comments: false}", "{'os-comments': 'no'}", "{'os-comments': true}"] {
+        assert_eq!(on(core), "true", "{core}");
+    }
+    assert_eq!(on("{'os-comments': false}"), "false");
+    let s = src("ui/plugins/settings.js");
+    assert!(s.contains(r#"cOn = CORE_SPLIT.vaultOn(cvc.core, "os-comments", true)"#), "the boot read: no key => on");
+    assert!(s.contains(r#"cid === "os-comments" || cid === "excalidraw" ? setCoreOn(cid, !on)"#), "the switch goes through setCoreOn");
+    let pane = s.split("const CORE_PANE = {").nth(1).unwrap().split("};").next().unwrap();
+    assert!(!pane.contains("comments"), "no options page: {pane}");
+    let u = src("ui/comments.js");
+    assert!(u.contains(r#"id: "os-comments", name: "Comments""#) && u.contains("defaultOn: true"));
+    assert!(src("ui/main.js").contains(r#"if (c.id.startsWith("comments:")) c.coreOff = () => !CMT.on();"#));
 }
 
 /* goal dfon: the rule itself, run in the page's CORE_SPLIT: Bases' "os-bases" and Templater's "templates" keys —

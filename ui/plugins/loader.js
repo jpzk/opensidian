@@ -524,7 +524,7 @@
     try { sessionStorage.setItem(KEY, String(n + 1)); } catch (_) {}
     console.warn("[plugins] reloading the page into the CSP of the vault's trust state");
     Promise.resolve(invoke ? invoke("save_debounce_ms") : 0).catch(() => 0)
-      .then(ms => setTimeout(() => location.reload(), (+ms || 0) + 300));
+      .then(ms => setTimeout(() => (typeof Popout === "undefined" ? location.reload() : Popout.renew()), (+ms || 0) + 300));   // #763: saves every window first
   }
   const evalRefused = e => e instanceof EvalError
     || /unsafe-eval|Content Security Policy|Refused to evaluate/i.test(String(e && e.message));

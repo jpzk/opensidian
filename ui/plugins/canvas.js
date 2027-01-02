@@ -834,9 +834,9 @@
       editTitle(n = 0) {   // the board may still be loading (no path yet) or take focus on its first paint: retry a few frames
         const inp = this.nameEl; if (!inp) return;
         if (!this.path) { if (n < 20) setTimeout(() => this.editTitle(n + 1), 50); return; }
-        if (document.activeElement !== inp) { this.paintHeader(); inp.focus(); inp.select(); }
+        if (Cur.active !== inp) { this.paintHeader(); inp.focus(); inp.select(); }
         if (n < 3) setTimeout(() => {
-          if (document.activeElement !== inp && !this._renaming && inp.value === baseName(this.path || "")) this.editTitle(n + 1);
+          if (Cur.active !== inp && !this._renaming && inp.value === baseName(this.path || "")) this.editTitle(n + 1);
         }, 120);
       }
       async commitTitle() {
@@ -844,7 +844,7 @@
         if (!inp || !old || this._renaming) return;
         const nn = inp.value.trim().replace(/\.canvas$/i, "");
         this._renaming = true;                         // the blur below re-enters commitTitle: it must see this one in flight
-        if (document.activeElement === inp) inp.blur();
+        if (Cur.active === inp) inp.blur();
         if (!nn || /[\\/:]/.test(nn) || nn === baseName(old)) { this._renaming = false; this.paintHeader(); return; }
         const dir = old.includes("/") ? old.slice(0, old.lastIndexOf("/") + 1) : "";
         const rn = window.__osCvRetarget;

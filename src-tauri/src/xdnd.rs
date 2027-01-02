@@ -170,10 +170,16 @@ pub(crate) struct Offer {
     pub names: Vec<String>,
 }
 
+/// #763: the window whose code may use a ticket for a drop on window `win`. A pop-out runs no code of its own and
+/// every command from it is refused; the app page imports for it, so the ticket is the app window's.
+pub(crate) fn holder(win: &str) -> &str {
+    if crate::popout::is_popout(win) { "main" } else { win }
+}
+
 /// register a claimed drop for window `win`: Some(offer) to emit, None = not delivered
 /// (no randomness: fail closed, nothing the page could import)
 pub(crate) fn offer(win: &str, paths: &[PathBuf]) -> Option<Offer> {
-    match crate::dropticket::mint(win, paths) {
+    match crate::dropticket::mint(holder(win), paths) {
         Ok(ticket) => Some(Offer { ticket, names: crate::dropticket::display_names(paths) }),
         Err(e) => {
             eprintln!("[osdrop] drop not delivered: {}", e.say());
@@ -197,9 +203,9 @@ struct Ctl {
 /// wire the app window's webview: call once, after build, with Tauri's own handler disabled
 /// (page_window: disable_drag_drop_handler). The emitted payload is the one the old
 /// WindowEvent::DragDrop pass-through emitted, except that #280 replaced the paths with an
-/// Offer (a one-shot ticket + display names): (offer, x, y), x/y the GTK drop point.
+/// Offer (a one-shot ticket + display names): (offer, x, y, label), x/y the GTK drop point in window `label`.
 /// macOS: the same rule on AppKit's drop (macos::file_drop_hook): local files -> drop-files with
-/// (offer, x, y); anything else is WebKit's DOM drop
+/// (offer, x, y, label); anything else is WebKit's DOM drop
 #[cfg(target_os = "macos")]
 pub(crate) fn attach(w: &tauri::WebviewWindow) {
     let win = w.clone();
@@ -207,7 +213,7 @@ pub(crate) fn attach(w: &tauri::WebviewWindow) {
         crate::macos::file_drop_hook(pw.inner(), move |paths, x, y| {
             use tauri::Emitter;
             let Some(o) = offer(win.label(), &paths) else { return };
-            let _ = win.emit(crate::DROP_EVENT, (o, x, y));
+            let _ = win.emit(crate::DROP_EVENT, (o, x, y, win.label()));
         });
     });
     if let Err(e) = r {
@@ -281,7 +287,7 @@ pub(crate) fn attach(w: &tauri::WebviewWindow) {
             };
             ctx.drop_finish(true, time);
             use tauri::Emitter;
-            let _ = win.emit(crate::DROP_EVENT, (o, x as f64, y as f64));
+            let _ = win.emit(crate::DROP_EVENT, (o, x as f64, y as f64, win.label()));
             true // claimed: WebKit never performs a file drop (R31: the DOM never sees the files)
         });
     });
@@ -328,6 +334,14 @@ mod tests {
         let j = serde_json::to_string(&o).unwrap();
         assert!(!j.contains("/home") && !j.contains("Pictures") && !j.contains("/x/y"), "{j}");
         assert_eq!(crate::dropticket::take("main", &o.ticket).unwrap().len(), 2);
+    }
+
+    /// #763: a drop on a pop-out is imported by the app page, and by nothing in another window
+    #[test]
+    fn a_drop_on_a_popout_is_the_app_windows_to_import() {
+        let o = offer("popout-3", &[PathBuf::from("/x/a.png")]).expect("urandom");
+        assert!(crate::dropticket::take("main", &o.ticket).is_ok());
+        assert_eq!((holder("main"), holder("recorder"), holder("popout-3")), ("main", "recorder", "main"));
     }
 
     /// #51: a browser link drag (only remote URIs) is NOT a file drop — WebKit gets it, so

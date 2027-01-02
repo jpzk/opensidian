@@ -280,7 +280,7 @@
 
   function render() {
     const pg = page(); if (!pg) return;
-    const keep = pg.querySelector("#cpbq"), had = keep && document.activeElement === keep;
+    const keep = pg.querySelector("#cpbq"), had = keep && Cur.active === keep;
     pg.innerHTML = ""; pg.classList.add("cpb");
     if (view === "D") renderDetail(pg);
     else if (view === "L") renderList(pg);

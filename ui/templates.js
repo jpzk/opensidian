@@ -208,7 +208,7 @@ var TPL = null;
   function close(v) {
     if (!modal) return;
     const m = modal; modal = null;
-    document.removeEventListener("keydown", m.key, true);
+    Cur.off("keydown", m.key, true);
     m.bg.remove();
     // PR #620 review: give focus back to where it was before the dialog opened
     try { if (m.prev && m.prev.isConnected && typeof m.prev.focus === "function") m.prev.focus(); } catch (_) {}
@@ -220,7 +220,7 @@ var TPL = null;
     const f = [...card.querySelectorAll("input, textarea, button, select, [tabindex]:not([tabindex='-1'])")].filter(e => !e.disabled && e.offsetParent !== null);
     ev.preventDefault(); ev.stopPropagation();
     if (!f.length) return true;
-    const i = f.indexOf(document.activeElement);
+    const i = f.indexOf(Cur.active);
     const n = i < 0 ? 0 : (i + (ev.shiftKey ? f.length - 1 : 1)) % f.length;
     f[n].focus();
     return true;
@@ -242,15 +242,15 @@ var TPL = null;
     bg.addEventListener("mousedown", ev => { if (ev.target === bg) { ev.preventDefault(); close(null); } });
     return { bg, card };
   }
-  function open(kind, bg, key0, extra) {
+  function openDlg(kind, bg, key0, extra) {
     return new Promise(res => {
       const card = bg.firstElementChild;
-      const key = ev => { if (!trapTab(card, ev)) key0(ev); };
+      const key = ev => { if (Cur.at(ev, bg) && !trapTab(card, ev)) key0(ev); };   // #763: a key of another window is not for this dialog
       // census title falls back to the rendered .modal-title (trigger / ops / import dialogs pass none)
       const ht = card.querySelector(".modal-title");
-      modal = Object.assign({ kind, bg, key, done: res, prev: document.activeElement, title: ht ? ht.textContent : "" }, extra || {});
-      document.addEventListener("keydown", key, true);
-      document.body.appendChild(bg);
+      modal = Object.assign({ kind, bg, key, done: res, prev: Cur.active, title: ht ? ht.textContent : "" }, extra || {});
+      Cur.on("keydown", key, true);
+      Cur.body.appendChild(bg); Cur.hold(bg, () => close(null));
       ut();
     });
   }
@@ -307,7 +307,7 @@ var TPL = null;
       else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { stop(ev); if (shown.length) { sel = (sel + (ev.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length; paint(); } }
     };
     inp.addEventListener("input", () => { sel = 0; paint(); });
-    const p = open(kind, bg, key, { title: placeholder || "", rows: [], sel: 0 });
+    const p = openDlg(kind, bg, key, { title: placeholder || "", rows: [], sel: 0 });
     paint(); inp.focus();
     return p;
   }
@@ -354,12 +354,12 @@ var TPL = null;
     bs.append(btn("mod-cta ostpl-done", tk("tpl-save", "Save"), () => close(picked.slice())), btn("ostpl-cancel", tk("tpl-cancel", "Cancel"), () => close(null)));
     card.append(rows, inp, list, bs);
     const key = ev => {
-      if (ev.key === "Escape") { stop(ev); if (document.activeElement !== inp) close(null); }
-      else if (ev.key === "Enter" && document.activeElement === inp) { stop(ev); add(); }
-      else if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && document.activeElement === inp) { stop(ev); if (shown.length) { sel = (sel + (ev.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length; paint(); } }
+      if (ev.key === "Escape") { stop(ev); if (Cur.active !== inp) close(null); }
+      else if (ev.key === "Enter" && Cur.active === inp) { stop(ev); add(); }
+      else if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && Cur.active === inp) { stop(ev); if (shown.length) { sel = (sel + (ev.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length; paint(); } }
     };
     inp.addEventListener("input", () => { sel = 0; paint(); });
-    const p = open("multi", bg, key, { title: title || "", rows: [], sel: 0, picked: [] });
+    const p = openDlg("multi", bg, key, { title: title || "", rows: [], sel: 0, picked: [] });
     paint(); inp.focus();
     return p;
   }
@@ -381,7 +381,7 @@ var TPL = null;
       if (ev.key === "Escape") { stop(ev); close(null); }
       else if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { stop(ev); close(inp.value); }
     };
-    const p = open("prompt", bg, key, { title: text || "", input: inp });
+    const p = openDlg("prompt", bg, key, { title: text || "", input: inp });
     inp.focus(); if (inp.select) inp.select();
     return p;
   }
@@ -400,10 +400,10 @@ var TPL = null;
     bs.append(no, yes); card.append(p0, ul, bs);
     const key = ev => {
       if (ev.key === "Escape") { stop(ev); close(false); }
-      else if (ev.key === "Enter") { stop(ev); close(document.activeElement === yes); }
-      else if (ev.key === "Tab") { stop(ev); (document.activeElement === yes ? no : yes).focus(); }
+      else if (ev.key === "Enter") { stop(ev); close(Cur.active === yes); }
+      else if (ev.key === "Tab") { stop(ev); (Cur.active === yes ? no : yes).focus(); }
     };
-    const p = open("ops", bg, key, { lines });
+    const p = openDlg("ops", bg, key, { lines });
     no.focus();   // the safe default: Enter on the opened dialog cancels
     return p.then(v => v === true);
   }
@@ -897,8 +897,8 @@ var TPL = null;
     const bs = document.createElement("div"); bs.className = "modal-button-container";
     bs.append(btn("mod-cta ostpl-done", tk("tpl-done", "Done"), submit), btn("ostpl-cancel", tk("tpl-cancel", "Cancel"), () => close(null)));
     card.appendChild(bs);
-    const key = ev => { if (ev.key === "Escape") { stop(ev); close(null); } else if (ev.key === "Enter" && document.activeElement && document.activeElement.tagName === "INPUT") { stop(ev); submit(); } };
-    const p = open("row", bg, key, { title: T, lines: fields.map(f => f[0]) });
+    const key = ev => { if (ev.key === "Escape") { stop(ev); close(null); } else if (ev.key === "Enter" && Cur.active && Cur.active.tagName === "INPUT") { stop(ev); submit(); } };
+    const p = openDlg("row", bg, key, { title: T, lines: fields.map(f => f[0]) });
     if (fields[0]) fields[0][1].focus();
     return p;
   }
@@ -936,9 +936,9 @@ var TPL = null;
     bs.append(no, yes); card.append(ul, bs);
     const key = ev => {
       if (ev.key === "Escape") { stop(ev); close(false); }
-      else if (ev.key === "Enter") { stop(ev); close(document.activeElement === yes); }
+      else if (ev.key === "Enter") { stop(ev); close(Cur.active === yes); }
     };
-    const p = open("import", bg, key, { lines });
+    const p = openDlg("import", bg, key, { lines });
     no.focus();
     return p.then(x => x === true);
   }
@@ -962,7 +962,7 @@ var TPL = null;
     foot.append(lab, yes, no);
     card.append(c, foot);
     const key = ev => { if (ev.key === "Escape") { stop(ev); close(false); } };
-    const p = open("trigger", bg, key, { lines: [p1.textContent.slice(0, 40)] });
+    const p = openDlg("trigger", bg, key, { lines: [p1.textContent.slice(0, 40)] });
     cb.focus();
     return p.then(v => v === true);
   }

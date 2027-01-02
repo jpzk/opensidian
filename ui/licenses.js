@@ -39,7 +39,7 @@
   /* a row off screen has an estimated height (content-visibility): look again when it is laid out */
   function reveal(row, again = 2) {
     row.scrollIntoView({ block: "nearest" });
-    if (again) requestAnimationFrame(() => { if (document.activeElement === row) reveal(row, again - 1); });
+    if (again) requestAnimationFrame(() => { if (Cur.active === row) reveal(row, again - 1); });
   }
   function move(r, key) {
     const vis = rows.filter(shown), last = vis.length - 1, i = vis.indexOf(r);
@@ -107,7 +107,7 @@
     pg.textContent = ""; pg.className = "rows"; rows = []; q = ""; count = none = cur = null;
     if (!L) {
       pg.appendChild(el("div", "sempty", tr("sec-loading", "Loading…")));
-      inv("licenses_list").then(l => { L = l; if (live()) build(document.getElementById("spage")); },
+      inv("licenses_list").then(l => { L = l; if (live()) build(Cur.id("spage")); },
         e => { if (live()) { pg.textContent = ""; pg.appendChild(failed(e)); } });
       return;
     }
@@ -134,11 +134,11 @@
     if (!live() || !count) return "";
     const at = e => { const b = e.getBoundingClientRect(); return Math.round(b.x + b.width / 2) + "," + Math.round(b.y + b.height / 2); };
     const vis = rows.filter(shown), open = vis.filter(r => r.box);
-    const f = vis.find(r => r.row === document.activeElement), b = f && f.row.getBoundingClientRect(), p = f && document.getElementById("spage").getBoundingClientRect();
+    const f = vis.find(r => r.row === Cur.active), b = f && f.row.getBoundingClientRect(), p = f && Cur.id("spage").getBoundingClientRect();
     const place = f ? (vis.indexOf(f) + 1) + "," + (b.top >= p.top - 1 && b.bottom <= p.bottom + 1 ? 1 : 0) : "0,0";
     const len = open.reduce((n, r) => n + [...r.box.querySelectorAll(".lictext")].reduce((m, p) => m + p.textContent.length, 0), 0);
     return " [lic:" + rows.length + "/" + vis.length + "|" + (vis.length ? vis[0].it.name.replace(/[\[\]|]/g, "") : "-") + "|o" + open.length + "|t" + len +
-      "|s" + at(document.getElementById("licsearch")) + "|r" + (vis.length ? at(vis[0].row) : "-") +
+      "|s" + at(Cur.id("licsearch")) + "|r" + (vis.length ? at(vis[0].row) : "-") +
       "|f" + place + "|k" + rows.filter(r => r.row.tabIndex === 0).length + "]";
   }
 

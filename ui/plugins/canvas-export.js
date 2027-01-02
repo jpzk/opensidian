@@ -412,8 +412,8 @@
       freePath(c).then(p => { if (dlg === D) { D.to = p; update(); } }).catch(() => {});
     };
     const esc = e => { if (e.key === "Escape" && dlg === D) { e.preventDefault(); e.stopPropagation(); m.close(); } };
-    m.onClose = function () { document.removeEventListener("keydown", esc, true); if (dlg === D) dlg = null; ping(c); };
-    document.addEventListener("keydown", esc, true);
+    m.onClose = function () { Cur.off("keydown", esc, true); if (dlg === D) dlg = null; ping(c); };
+    Cur.on("keydown", esc, true);
     m.open();
   }
 
@@ -439,7 +439,7 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", register, { once: true });
   else setTimeout(register, 0);
-  document.addEventListener("pointerdown", e => { if (!done && e.target && e.target.closest && e.target.closest(".canvas-wrapper")) register(); }, true);
+  Cur.on("pointerdown", e => { if (!done && e.target && e.target.closest && e.target.closest(".canvas-wrapper")) register(); }, true);
 
   /* ---------------------------------------------- census (main.js canvasTok) */
   const ctr = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };

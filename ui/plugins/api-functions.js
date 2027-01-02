@@ -181,7 +181,7 @@
     }
     const htmlToMarkdown = h => {
       if (h == null || h === "") return "";
-      const root = typeof Node !== "undefined" && h instanceof Node ? h : inertParse(h);
+      const root = typeof Node !== "undefined" && Cur.isNode(h) ? h : inertParse(h);
       return mdNode(root).split("\n").map(l => l.replace(/\s+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
     };
     /* sanitizeHTMLToDom: an inert fragment with no active content left in it. Dropped elements:
@@ -587,7 +587,7 @@
     }
     function hoverInstall() {
       if (hoverOn) return; hoverOn = true;
-      document.addEventListener("mouseover", e => {
+      Cur.on("mouseover", e => {
         let el = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
         while (el && !tipped.has(el)) el = el.parentElement;
         if (!el || el === tipFor) return;

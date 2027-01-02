@@ -16,8 +16,9 @@
 //! a mass delete are the same Diff.
 //! Frontend receives one tauri event `vault-changed` per tick with changes.
 use crate::index::{notes_of, Index};
+use opensidian_lib::comments::index::is_comment_file;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
@@ -47,6 +48,11 @@ pub struct Change {
     /// `reconcile_with(.., feed: true)` within FEED_MAX_*; never sent to the UI
     #[serde(skip)]
     pub texts: Vec<Fed>,
+    /// #781: index names of the notes whose comments another program changed, sorted. A
+    /// comment file is never in the lists above. Sent as an event of its own
+    /// (`comments-changed`), so the UI does not redraw the file tree for it
+    #[serde(skip)]
+    pub comments: Vec<String>,
     /// Bases P2 (§4.5): non-note files (`.base`, attachments), vault paths
     /// WITH the extension — kept out of the note lists above on purpose
     pub files: FileChange,
@@ -231,6 +237,45 @@ pub fn diff(prev: &Snapshot, cur: &Snapshot) -> Diff {
     d
 }
 
+/// #781: comment files one tick changed, and the notes they were on before
+#[derive(Default)]
+struct Touched {
+    files: Vec<String>,
+    notes: BTreeSet<String>,
+}
+
+impl Touched {
+    /// the notes, asked after the whole tick is in the index: a note may arrive with its comments
+    fn notes(mut self, ix: &Index) -> Vec<String> {
+        self.notes.extend(self.files.iter().filter_map(|n| ix.comment_note(n)).map(str::to_string));
+        self.notes.into_iter().collect()
+    }
+}
+
+/// #781: `n` is a comment file, or was one: put `now` (None = it is gone) into the index.
+/// False = it is a note, nothing done. In `c` a comment file only shows when a note
+/// became one or the other way round.
+fn comment_file(ix: &mut Index, n: &str, now: Option<&str>, t: &mut Touched, c: &mut Change) -> bool {
+    let was = ix.comments().text(n).is_some();
+    let is = now.is_some_and(|s| is_comment_file(n, s));
+    if !was && !is {
+        return false;
+    }
+    t.notes.extend(ix.comment_note(n).map(str::to_string));
+    t.files.push(n.to_string());
+    if is && ix.content(n).is_some() {
+        c.removed.push(n.to_string());
+    }
+    match now {
+        Some(s) => ix.upsert(n, s),
+        None => ix.remove(n),
+    }
+    if !is && now.is_some() {
+        c.added.push(n.to_string());
+    }
+    true
+}
+
 /// disk -> index: apply the fingerprint diff by content. Caller holds the
 /// index lock for the whole call, so a concurrent write_note (which writes +
 /// upserts under that same lock) is either fully before or fully after us.
@@ -261,10 +306,14 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
     // symlink after snapshot() is refused and skipped, like an unreadable one
     let vfs = crate::vaultfs::Vault::open(root).ok();
     let read = |n: &str| vfs.as_ref()?.read_string(Path::new(&format!("{n}.md")), crate::index::MAX_NOTE_BYTES).ok();
+    let mut touched = Touched::default();
     for n in &d.modified {
         let Some(s) = read(n) else { continue };
-        if ix.content(n) == Some(s.as_str()) {
+        if ix.text(n) == Some(s.as_str()) {
             continue; // own write (or a touch): index already has these bytes
+        }
+        if comment_file(ix, n, Some(s.as_str()), &mut touched, &mut c) {
+            continue;
         }
         keep(&mut c, n, ix.content(n), &s);
         ix.upsert(n, &s);
@@ -280,8 +329,11 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
         .filter_map(|n| read(n).map(|s| (n.clone(), s)))
         .collect();
     for (n, s) in &adds {
-        if ix.content(n) == Some(s.as_str()) {
+        if ix.text(n) == Some(s.as_str()) {
             continue; // our own create/rename target
+        }
+        if comment_file(ix, n, Some(s.as_str()), &mut touched, &mut c) {
+            continue;
         }
         /* RENAME PAIRING MUST BE UNAMBIGUOUS (S2). Content is the only link we
            have between a vanished name and a new one, so it must actually
@@ -307,10 +359,14 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
         ix.upsert(n, s);
         c.added.push(n.clone());
     }
+    for n in &d.removed {
+        comment_file(ix, n, None, &mut touched, &mut c);
+    }
     for n in &removed {
         ix.remove(n);
     }
-    c.removed = removed;
+    c.removed.append(&mut removed);
+    c.comments = touched.notes(ix);
     c
 }
 
@@ -322,7 +378,7 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
 /// is taken out of `cur`: the next tick sees it as added and reads it again.
 /// Caller holds the index lock (the same one reconcile ran under).
 pub fn forget_unread(d: &Diff, ix: &Index, cur: &mut Snapshot) -> Vec<String> {
-    let gone: Vec<String> = d.added.iter().filter(|n| ix.content(n).is_none()).cloned().collect();
+    let gone: Vec<String> = d.added.iter().filter(|n| ix.text(n).is_none()).cloned().collect();
     for n in &gone {
         cur.remove(n);
     }
@@ -347,21 +403,33 @@ pub fn forget_unread(d: &Diff, ix: &Index, cur: &mut Snapshot) -> Vec<String> {
    outside add whose read failed in reconcile), so equal counts do not mean
    equal sets and a ghost hid behind it for good. */
 pub fn sweep_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> {
-    // gone = lstat says it does not exist; any other error (a folder made unreadable) keeps the note, whose
-    // removal would close its tab while the file is still there
-    let gone = |p: &Path| {
-        matches!(fs::symlink_metadata(p), Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))
-    };
     let ghosts: Vec<String> = ix
         .names()
         .iter()
-        .filter(|n| !cur.contains_key(n.as_str()) && gone(&note_file(root, n)))
+        .filter(|n| !cur.contains_key(n.as_str()) && is_gone(&note_file(root, n)))
         .cloned()
         .collect();
     for g in &ghosts {
         ix.remove(g);
     }
     ghosts
+}
+
+/// #781: the same for comment files. Returns the notes they were on.
+pub fn sweep_comment_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> {
+    let ghosts: Vec<String> = ix.comments().names().filter(|n| !cur.contains_key(*n) && is_gone(&note_file(root, n))).map(str::to_string).collect();
+    let mut notes = BTreeSet::new();
+    for g in &ghosts {
+        notes.extend(ix.comment_note(g).map(str::to_string));
+        ix.remove(g);
+    }
+    notes.into_iter().collect()
+}
+
+/// lstat says it does not exist. Any other error (a folder made unreadable) is no answer:
+/// removing the note would close its tab while the file is still there.
+fn is_gone(p: &Path) -> bool {
+    matches!(fs::symlink_metadata(p), Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))
 }
 
 /* ---------- THE WALK GATE (pf-index, #474): walk only when the vault moved ----------

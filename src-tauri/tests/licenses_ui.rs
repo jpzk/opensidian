@@ -31,6 +31,7 @@ El.prototype = {
 var page = new El("div"), answers = {};
 var document = { createElement: function (t) { return new El(t); }, createTextNode: function (t) { var e = new El("#text"); e.text = t; return e; },
   getElementById: function () { return page; }, get activeElement() { return focused; } };
+var Cur = { id: function () { return page; }, get active() { return focused; } };   // #763: ui/curdoc.js, one window
 function requestAnimationFrame(f) { frames.push(f); }
 function svgIconEl() { return new El("svg"); }
 window.__TAURI__ = { core: { invoke: function (c) { return c in answers ? Promise.resolve(answers[c]) : Promise.reject("no " + c); } } };

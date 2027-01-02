@@ -89,7 +89,7 @@
   }
   function mediaRevoke(cc) {
     if (cc) clearTimeout(cc.t);
-    if (cc && cc.io) { cc.io.disconnect(); cc.io = null; }
+    if (cc && cc.io) { cc.io(); cc.io = null; }
     if (cc && cc.blob) { URL.revokeObjectURL(cc.blob); MEDIA.live.delete(cc.blob); cc.blob = ""; }
   }
   // af-fix 1a / #196: pageEval says which CSP header THIS page got (fixed at load). Both headers carry
@@ -122,7 +122,7 @@
     const go = play => {
       if (cc.state) return;
       cc.state = "loading";
-      if (cc.io) { cc.io.disconnect(); cc.io = null; }
+      if (cc.io) { cc.io(); cc.io = null; }
       clearTimeout(cc.t);
       mediaBlob(p).then(u => {
         if (node._cc !== cc || !m.isConnected) { URL.revokeObjectURL(u); return; }
@@ -153,13 +153,12 @@
         return;
       }
       if (typeof IntersectionObserver !== "function") return;
-      if (cc.io) cc.io.disconnect();
-      cc.io = new IntersectionObserver(en => {
+      if (cc.io) cc.io();
+      cc.io = Cur.watch(m, en => {
         const e = en[en.length - 1];
         clearTimeout(cc.t);
         if (e.isIntersecting && m.getClientRects().length) cc.t = setTimeout(go, MEDIA_DWELL);
       });
-      cc.io.observe(m);
     }
     mediaTrusted().then(ok => {
       if (node._cc !== cc || !m.isConnected) return;
@@ -246,7 +245,7 @@
     const a = mk("a", "ext");
     a.href = url; a.hidden = true;
     a.addEventListener("click", e => e.preventDefault());
-    document.body.appendChild(a);
+    Cur.body.appendChild(a);
     try { a.click(); } finally { a.remove(); }
     ST.ext = url; ST.extN++;
     ping(ctx);
@@ -269,7 +268,7 @@
       const c = node._ccCtx, s = node._cc || {};
       if (node.isEditing || e.button !== 0) return;
       if (s.kind === "text") {                       // an internal link under the pointer (the blocker sits over it)
-        const hit = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest && x.closest(LINK_SEL)).find(a => a && node.contentEl.contains(a));
+        const hit = box.ownerDocument.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest && x.closest(LINK_SEL)).find(a => a && node.contentEl.contains(a));
         if (hit) {
           e.stopPropagation(); e.preventDefault();
           const lt = (hit.dataset.note || hit.getAttribute("data-href") || hit.textContent || "") + (hit.dataset.anchor ? "#" + hit.dataset.anchor : "");
@@ -428,7 +427,7 @@
     const files = sugFiles(node._ccCtx && node._ccCtx.app, at.q);
     if (!files.length) { sugClose(node); return; }
     if (!g.el) {
-      g.el = mk("div", "canvas-link-suggest", document.body);
+      g.el = mk("div", "canvas-link-suggest", Cur.body);
       g.list = mk("div", "canvas-link-suggest-list", g.el);
       mk("div", "canvas-link-suggest-foot", g.el).textContent = I18N.t("cv-suggest-foot");
       g.el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });

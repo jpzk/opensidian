@@ -39,17 +39,17 @@
      navigator.clipboard as the fallback — the same path as the canvas Copy URL */
   function copyText(t) {
     let ok = false;
-    const back = document.activeElement;
+    const back = Cur.active;
     const ta = el("textarea");
     ta.value = t; ta.setAttribute("readonly", "");
     ta.style.cssText = "position:fixed;left:-10000px;top:0;width:10px;height:10px;opacity:0";
-    document.body.appendChild(ta);
+    Cur.body.appendChild(ta);
     const on = e => { try { e.clipboardData.setData("text/plain", t); e.preventDefault(); ok = true; } catch (_) {} };
-    document.addEventListener("copy", on, true);
-    try { ta.focus(); ta.select(); ok = document.execCommand("copy") || ok; } catch (_) {}
-    document.removeEventListener("copy", on, true);
+    Cur.on("copy", on, true);
+    try { ta.focus(); ta.select(); ok = (ta.ownerDocument || document).execCommand("copy") || ok; } catch (_) {}
+    Cur.off("copy", on, true);
     ta.remove();
-    if (back && back !== document.body && back.isConnected && typeof back.focus === "function") try { back.focus({ preventScroll: true }); } catch (_) {}
+    if (back && back !== Cur.body && back.isConnected && typeof back.focus === "function") try { back.focus({ preventScroll: true }); } catch (_) {}
     if (!ok && navigator.clipboard && typeof navigator.clipboard.writeText === "function") navigator.clipboard.writeText(t).catch(() => {});
     return ok;
   }
@@ -89,17 +89,18 @@
       st.close = () => {
         if (st.closed) return; st.closed = true;
         if (mo) mo.disconnect();
-        document.removeEventListener("keydown", onKey, true); document.removeEventListener("mousedown", onDown, true);
+        Cur.off("keydown", onKey, true); Cur.off("mousedown", onDown, true);
         dom.remove(); anchor.classList.remove("has-active-menu");
         if (open === st) open = null;
         for (const f of flush.splice(0)) try { f(); } catch (e) { console.error("[bases] menu flush:", e); }
         v.changed();
       };
-      document.addEventListener("keydown", onKey, true); document.addEventListener("mousedown", onDown, true);
+      Cur.on("keydown", onKey, true); Cur.on("mousedown", onDown, true);
       anchor.classList.add("has-active-menu");
-      document.body.appendChild(dom);
+      const doc = anchor.ownerDocument || Cur.doc, win = doc.defaultView || Cur.win;   // #763: the button's own window, the user may be in another by now
+      doc.body.appendChild(dom); Cur.hold(dom, st.close);
       st.place = () => {
-        const r = anchor.getBoundingClientRect(), W = window.innerWidth || 1280, H = window.innerHeight || 800;
+        const r = anchor.getBoundingClientRect(), W = win.innerWidth || 1280, H = win.innerHeight || 800;
         dom.style.top = Math.round(r.bottom + 4) + "px";
         dom.style.maxHeight = Math.max(120, Math.round(H - r.bottom - 12)) + "px";
         const w = dom.offsetWidth || 240;

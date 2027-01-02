@@ -472,16 +472,16 @@
       e.preventDefault();
     };
     const up = e => {
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", up, true);
+      Cur.offWin("pointermove", move, true);
+      Cur.offWin("pointerup", up, true);
+      Cur.offWin("pointercancel", up, true);
       S.drag = null; S.previewEl.style.display = "none";
       if (e.type === "pointerup" && d.moved) drop(c, d, pt(c, e));
       refresh(c); ping(c);
     };
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
+    Cur.onWin("pointermove", move, true);
+    Cur.onWin("pointerup", up, true);
+    Cur.onWin("pointercancel", up, true);
   }
   function drop(c, d, p) {
     if (d.kind === "new") {

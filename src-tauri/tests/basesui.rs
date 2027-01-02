@@ -602,6 +602,7 @@ __done = true;
 #[test]
 fn bases_ui_table_view_and_live_updates() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
@@ -791,12 +792,14 @@ fn bases_ui_open_and_create_entry_points() {
     let main = read("ui/main.js");
     let edm = read("ui/edmenu.js");
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     for (f, src) in [("ui/main.js", &main), ("ui/edmenu.js", &edm)] {
         let j = format!("(function () {{ try {{ new Function({}); return 'ok'; }} catch (e) {{ return String(e); }} }})()", serde_json::to_string(src).unwrap());
         assert_eq!(ctx.evaluate(&j).unwrap().to_str().as_str(), "ok", "{f} does not parse");
     }
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate(ENTRY_STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
@@ -1071,6 +1074,7 @@ __done = true;
 #[test]
 fn bases_ui_cell_editing_wiring() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
@@ -1341,6 +1345,7 @@ __done = true;
 #[test]
 fn bases_ui_cards_and_list_views() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
@@ -1526,6 +1531,7 @@ __done = true;
 #[test]
 fn bases_ui_embeds() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
@@ -1772,6 +1778,7 @@ __done = true;
 #[test]
 fn bases_ui_kanban_board() {
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }

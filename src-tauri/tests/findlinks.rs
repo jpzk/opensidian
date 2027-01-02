@@ -40,6 +40,7 @@ fn current_match_in_folded_markup_is_shown() {
     let ctx = javascriptcore::Context::new();
     // same stubs as tests/edcluster.rs (CENSUS_ON off, as in a shipped build)
     ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false;");
+    ctx.evaluate(&ui("curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(&ui("editor.js"));
     if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }
     let r = ctx.evaluate(CHECKS).map(|v| v.to_str().to_string()).unwrap_or_default();

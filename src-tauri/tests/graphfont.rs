@@ -59,6 +59,7 @@ fn ev(c: &javascriptcore::Context, js: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     for k in ["const GF_FONT_RE = ", "const gfFontOk = "] {
         let l = src.lines().find(|l| l.starts_with(k)).unwrap_or_else(|| panic!("{k} not in ui/main.js"));
         ev(&c, &l.replacen("const ", "var ", 1));

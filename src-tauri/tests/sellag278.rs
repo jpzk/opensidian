@@ -99,6 +99,7 @@ const CHECKS: &str = r#"(function () {
 fn sellag278_js() {
     let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // as tests/listtoggle.rs: editor.js only needs these at load (CENSUS_ON off, as in a shipped build)
     ctx.evaluate("var window = {}; var document = { addEventListener() {} }; var CENSUS_ON = false; var NodeFilter = { SHOW_TEXT: 4 };");
     ctx.evaluate(&ed);

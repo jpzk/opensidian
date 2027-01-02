@@ -233,7 +233,7 @@
           if (e.key === "Escape") { e.preventDefault(); done("theirs"); }
         });
         conflictEl = wrap;
-        document.body.appendChild(wrap);
+        Cur.body.appendChild(wrap);
         try { theirs.focus(); } catch (_) {}    // the default is the choice that writes nothing
         changed();
       });

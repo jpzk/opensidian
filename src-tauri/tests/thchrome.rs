@@ -78,6 +78,7 @@ fn ev(ctx: &javascriptcore::Context, js: &str) -> String {
 fn jsc(funcs: &[&str], prelude: &str) -> javascriptcore::Context {
     let src = ui("main.js");
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(prelude);
     if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
     for f in funcs {

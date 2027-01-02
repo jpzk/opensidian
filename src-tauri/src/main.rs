@@ -82,6 +82,7 @@ mod desk_http;
 mod desk_net;
 mod desk_proc;
 mod filemove; // #485: move / rename a non-note file from the explorer + its link rewrite
+mod commentcmd; // #781: comments on notes, the commands of the window (the rules are in comments/api.rs)
 mod filehist; // File recovery core plugin: local snapshots outside the vault (Sync-independent)
 mod history; // the snapshot store behind filehist (CAS + journal), std + sha2 only
 #[cfg(test)]
@@ -99,6 +100,7 @@ mod watcher;
 mod winsize;
 mod reveal; // #281: a vault-boot window is shown ONCE, when the UI is in (bounded fail-open timer)
 mod wsmgr; // #94: named layouts in .obsidian/workspaces.json (Obsidian core Workspaces parity)
+mod popout; // #763: pop-out windows
 mod dropticket; // #280: a native drop is a one-shot ticket; attach_files consumes it
 mod xdnd; // #51: the window's OS drop transport — only a drop naming a local file is ours, a link drag reaches the editor
 use index::{link_parts, links_in, resolve, tag_spans, Graph, Index};
@@ -2851,6 +2853,7 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     let (okey, nkey) = (vaultfs::rel_slash(&orel), vaultfs::rel_slash(&nrel));
     // counted BEFORE the move, off the freshly-resynced index
     let radius = ix.rename_blast(&okey, &nkey);
+    let comments = ix.comments_on(&okey);
     // audit #6: claim (O_EXCL|O_NOFOLLOW) + renameat, both relative to parent
     // dir fds walked no-follow from the vault root; a refused rename unlinks
     // its own claim. No path is re-resolved between the check and the move.
@@ -2871,6 +2874,7 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     // moved file rather than dropping the note
     let fallback = if ix.content(&okey).is_none() { read_capped_in(root, &nfr) } else { None };
     ix.move_key(&okey, &nkey, fallback);
+    move_comments_in(root, ix, &comments, &nkey);
     // R9.8: the note's name changed, so its BOOKMARK follows it — here, after
     // the rename is a fact on disk, and never before: everything above this
     // line can still return Err, and a refused rename must leave
@@ -2881,6 +2885,28 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     // bookmark for free.
     rename_bookmark_in(root, &okey, &nkey);
     Ok(radius)
+}
+
+/* #781: a note was renamed or moved in the app, so `note` in its comment files follows.
+   Not a part of the link rewrite the user is asked about: it is the app's own data, and
+   without it the comments would lose their note. Best effort, after the move is a fact: a
+   file that cannot be changed (written by a newer version, unreadable) keeps the old name
+   and is logged. The index lock is held, so the watcher sees our bytes as ours. */
+fn move_comments_in(root: &Path, ix: &mut Index, comments: &[String], note: &str) {
+    if comments.is_empty() {
+        return;
+    }
+    let store = opensidian_lib::comments::store::Store::new(root, opensidian_lib::comments::folder::Folder::load(root));
+    let path = format!("{note}.md");
+    for name in comments {
+        // only files in the comment folder are the app's to change
+        let file = format!("{name}.md");
+        let Some(id) = store.folder().id_of(&file) else { continue };
+        match store.change(id, |c| c.set_note(&path).map_err(Into::into)).and_then(|_| store.text(id)) {
+            Ok(text) => ix.upsert(name, &text),
+            Err(e) => eprintln!("[comments] {id} keeps the old note name: {e}"),
+        }
+    }
 }
 
 /* R34.3: the CONSENTED half — rewrite every inbound [[old]] to [[new]],
@@ -3607,9 +3633,17 @@ async fn filehist_read(v: State<'_, Vault>, seq: u64, max: Option<usize>) -> Res
 }
 
 /// stock A12 "Show changes": line diff of `seq` vs the next older snapshot.
+/// With `now` (a path in the vault) against that note as it is on disk (#781 "Compare with now").
 #[tauri::command]
-async fn filehist_diff(v: State<'_, Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
-    span_timed!("filehist_diff", hist_bg(cur_vault(&v), move |h| filehist::diff_prev(&h.store, seq)).await)?.map_err(|e| e.to_string())
+async fn filehist_diff(v: State<'_, Vault>, seq: u64, now: Option<String>) -> Result<Vec<filehist::DiffLine>, String> {
+    let root = cur_vault(&v);
+    let Some(path) = now else {
+        return span_timed!("filehist_diff", hist_bg(root, move |h| filehist::diff_prev(&h.store, seq)).await)?.map_err(|e| e.to_string());
+    };
+    let rel = path.strip_suffix(".md").and_then(note_rel).ok_or("not a note")?;
+    let dir = root.clone().ok_or("no vault open")?;
+    let text = tauri::async_runtime::spawn_blocking(move || read_capped_in(&dir, &rel)).await.map_err(|e| e.to_string())?.ok_or("the note cannot be read")?;
+    span_timed!("filehist_diff", hist_bg(root, move |h| filehist::diff_to(&h.store, seq, &text)).await)?.map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -3666,7 +3700,13 @@ fn filehist_clear(v: State<Vault>) -> Result<(), String> {
 pub(crate) fn filehist_cfg_written(root: &Path, file: &str) {
     match file {
         "file-recovery" => FILEHIST.reload_settings(root),
-        "core-plugins" => FILEHIST.plugin_switched(root, &hist_locate),
+        "core-plugins" => {
+            FILEHIST.plugin_switched(root, &hist_locate);
+            // #781: the comment tools of connected MCP clients follow the Comments switch
+            if let Some(rt) = mcp::server::RUNTIME.get() {
+                rt.comments_switched();
+            }
+        }
         _ => {}
     }
 }
@@ -4447,8 +4487,7 @@ async fn await_switch(app: &tauri::AppHandle, p: &Path, pid: u32, sw: &spawn::Sw
             // goal winsize: app.exit fires no CloseRequested — save this vault's rect
             // here (the switch rect is the live one, switch_rect)
             {
-                use tauri::Manager;
-                if let Some(w) = app.webview_windows().values().next() {
+                if let Some(w) = main_win(app) {
                     let r = WinRect { x: sw.x as f64, y: sw.y as f64, w: sw.w as f64, h: sw.h as f64, max: sw.max, dec: false, full: false, tiled: false, comp: false };
                     winsize_save(&w.as_ref().window(), r, "switch");
                 }
@@ -4612,11 +4651,10 @@ fn switch_show(app: tauri::AppHandle) {
     if SWITCH_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    use tauri::Manager;
     // vsfix: the span times the window placement + show (WM round trips the
     // user waits on during a switch); the early returns above are flag reads
     span_timed!("switch_show", {
-        if let Some(w) = app.webview_windows().values().next() {
+        if let Some(w) = main_win(&app) {
             let _ = w.set_position(tauri::LogicalPosition::new(sw.x as f64, sw.y as f64));
             let _ = w.set_size(tauri::LogicalSize::new(sw.w as f64, sw.h as f64));
             if sw.max {
@@ -4650,10 +4688,9 @@ fn switch_ready(app: tauri::AppHandle, v: State<Vault>) {
 /// when the restored record says so, so no resize is ever on screen. The log line carries
 /// wall-clock ms (call / after show) so a startup trace can split boot time from map latency.
 fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
-    use tauri::Manager;
     let ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let t0 = ms();
-    if let Some(w) = app.webview_windows().values().next() {
+    if let Some(w) = main_win(app) {
         if BOOT_MAX.load(std::sync::atomic::Ordering::SeqCst) {
             let _ = w.maximize();
         }
@@ -4710,7 +4747,7 @@ fn raise_watch(app: tauri::AppHandle) {
             eprintln!("[vaultwin] raise: pid={} brings its window forward", std::process::id());
             let h = app.clone();
             let _ = app.run_on_main_thread(move || {
-                if let Some(w) = h.webview_windows().values().next() {
+                if let Some(w) = main_win(&h) {
                     let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -7824,6 +7861,308 @@ fn engine_off_response(why: &str) -> PageResponse {
         .expect("engine off response")
 }
 
+/// #144 toggle 11: an engine's parser bytes never reach a page while its switch is off: the 403 for `path`,
+/// whoever asks. Asked by the resource hook of the app window and of every pop-out (#763).
+fn engine_gate(path: &str) -> Option<PageResponse> {
+    let why = security::engine_of(path).and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), path))?;
+    eprintln!("[sec] refused {path}: {why} (403)");
+    Some(engine_off_response(&why))
+}
+
+/// the app window ("main", tauri.conf.json), never a pop-out or the recorder: `webview_windows()`
+/// is a hash map, so "its first entry" is any of them once a second window exists (#763)
+fn main_win(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    use tauri::Manager;
+    app.get_webview_window("main")
+}
+
+fn popouts(app: &tauri::AppHandle) -> Vec<tauri::WebviewWindow> {
+    use tauri::Manager;
+    app.webview_windows().into_values().filter(|w| popout::is_popout(w.label())).collect()
+}
+
+/// #763: the window behind the app page's own `window.open("about:blank")` (popout.rs has the rules).
+/// `features` ties it to the opener: same web process, same JS context. It gets every native gate the
+/// app window has; the document is filled by ui/popout.js and inherits the app page's CSP.
+fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
+    let b = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External("about:blank".parse().expect("about:blank")))
+        .window_features(features)
+        .title("Opensidian")
+        .inner_size(place.w, place.h)
+        .min_inner_size(popout::MIN.0, popout::MIN.1)
+        // R33 as the app window: ui/popout.js draws the buttons and the resize grips (popout_win below)
+        .decorations(false)
+        .disable_drag_drop_handler()
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        // #144 toggle 11: a pop-out's document can ask for an engine's bytes too
+        .on_web_resource_request(|req, res| {
+            if let Some(no) = engine_gate(req.uri().path()) {
+                *res = no;
+            }
+        })
+        .on_document_title_changed(|w, t| {
+            let _ = w.set_title(&t); // reason: a window being destroyed takes its title with it
+        });
+    // a Wayland client cannot choose its position; there the compositor ignores this
+    let b = match place.visible_at(&screens(app)) {
+        Some((x, y)) => b.position(x, y),
+        None => b,
+    };
+    // both as page_window has them: macOS keeps its traffic lights, Linux is transparent for round corners
+    #[cfg(target_os = "macos")]
+    let b = b.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    #[cfg(target_os = "linux")]
+    let b = b.transparent(true);
+    // 06-W6-3: no download, ever (see page_window)
+    #[cfg(windows)]
+    let b = b.on_download(|_, _| false);
+    let b = if security::effective(&cfg_value()).sec.canvas { b } else { b.initialization_script_for_all_frames(security::canvas_script()) };
+    let w = b.build()?;
+    wframe_own_inset(&w); // first with_webview after build, see there
+    win_state_events(&w);
+    popout_size(&w, place);
+    audiorec::install(&w);
+    #[cfg(windows)]
+    wv2perm::install_then(&w, || {});
+    xdnd::attach(&w); // a file dropped on a note here is attached like one dropped on the app window
+    sec_webgl(&w, security::effective(&cfg_value()).sec.webgl);
+    sec_clip_gate(&w);
+    sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
+    Ok(w)
+}
+
+/// On Wayland tao gives every window a title bar of its own, and GTK adds that bar (37 px), and at times the
+/// shadow, to the size the window was asked for before `decorations(false)` hides both. A pop-out came up
+/// 37 px too high, that height went into workspace.json, and every restart added 37 px more. So the size is
+/// set again once the window is up; what the compositor decides (maximized, fullscreen, tiled) stays.
+#[cfg(target_os = "linux")]
+fn popout_size(w: &tauri::WebviewWindow, place: popout::Place) {
+    use tauri::Manager;
+    if w.try_state::<DragProto>().is_none_or(|p| p.x11) {
+        return;
+    }
+    let w2 = w.clone();
+    let r = w.run_on_main_thread(move || {
+        use gtk::prelude::{GtkWindowExt, WidgetExt};
+        let Ok(gw) = w2.gtk_window() else { return };
+        let want = (place.w as i32, place.h as i32);
+        for ms in [0, 120, 400] {
+            let gw = gw.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+                let fixed = gdk::WindowState::MAXIMIZED | gdk::WindowState::FULLSCREEN | gdk::WindowState::TILED;
+                let Some(st) = gw.window().map(|g| g.state()) else { return };
+                if gw.size() != want && !st.intersects(fixed) {
+                    eprintln!("[popout] size {:?} after {ms} ms, want {want:?}", gw.size());
+                    gw.resize(want.0, want.1);
+                }
+            });
+        }
+    });
+    if let Err(e) = r {
+        eprintln!("[popout] size not checked: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn popout_size(_w: &tauri::WebviewWindow, _place: popout::Place) {}
+
+/// the monitors as x, y, w, h in logical px
+fn screens(app: &tauri::AppHandle) -> Vec<(f64, f64, f64, f64)> {
+    let all = app.available_monitors().unwrap_or_default();
+    all.iter()
+        .map(|m| {
+            let (f, p, s) = (m.scale_factor(), m.position(), m.size());
+            (p.x as f64 / f, p.y as f64 / f, s.width as f64 / f, s.height as f64 / f)
+        })
+        .collect()
+}
+
+/// #763: the grant (popout.rs) decides about a new window, not WebKit's popup blocker: the click that
+/// asked is an IPC round trip old when window.open runs.
+#[cfg(target_os = "linux")]
+fn popout_allow_open(w: &tauri::WebviewWindow) {
+    let r = w.with_webview(|pw| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(st) = WebViewExt::settings(&pw.inner()) {
+            st.set_javascript_can_open_windows_automatically(true);
+        }
+    });
+    if let Err(e) = r {
+        eprintln!("[popout] window.open stays gesture-only: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn popout_allow_open(_: &tauri::WebviewWindow) {}
+
+/// the app page asked for a window: granted, or denied with the reason in the log
+fn popout_open(app: &tauri::AppHandle, url: &tauri::Url, features: tauri::webview::NewWindowFeatures) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    use tauri::webview::NewWindowResponse::{Create, Deny};
+    let (label, place) = {
+        let mut g = popout::GATE.lock().unwrap_or_else(|e| e.into_inner());
+        let l = g.take(url.as_str(), popouts(app).len(), std::time::Instant::now());
+        (l, g.place.take().unwrap_or(popout::Place::new(None, None, None, None)))
+    };
+    let label = match label {
+        Ok(l) => l,
+        Err(why) => {
+            eprintln!("[popout] denied: {why}");
+            return Deny;
+        }
+    };
+    match popout_window(app, &label, place, features) {
+        Ok(window) => {
+            eprintln!("[popout] {label} open");
+            Create { window }
+        }
+        Err(e) => {
+            eprintln!("[popout] {label} failed: {e}");
+            Deny
+        }
+    }
+}
+
+/// one grant for the `window.open` that follows, with the size and place of the window; -> its label
+#[tauri::command]
+fn popout_arm(app: tauri::AppHandle, win: tauri::WebviewWindow, w: Option<f64>, h: Option<f64>, x: Option<f64>, y: Option<f64>) -> Result<String, String> {
+    let mut g = popout::GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let label = g.arm(win.label(), popouts(&app).len(), std::time::Instant::now())?;
+    g.place = Some(popout::Place::new(w, h, x, y));
+    Ok(label)
+}
+
+/// the frame of a pop-out. It may call nothing itself, so the app page asks for it, by label, and only a
+/// pop-out can be named. The same code as the app window's own commands, which act on their caller.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn popout_win(
+    app: tauri::AppHandle,
+    proto: tauri::State<'_, DragProto>,
+    label: String,
+    op: String,
+    dir: Option<String>,
+    x: Option<f64>,
+    y: Option<f64>,
+    w: Option<f64>,
+    h: Option<f64>,
+    dx: Option<f64>,
+    dy: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    let win = Some(&label).filter(|l| popout::is_popout(l)).and_then(|l| app.get_webview_window(l)).ok_or("no such pop-out window")?;
+    let win = win.as_ref().window();
+    match op.as_str() {
+        "rect" => serde_json::to_value(win_rect(win, None)?).map_err(|e| e.to_string()),
+        "min" => win_minimize(win).map(|()| serde_json::Value::Null),
+        "max" => win_toggle_max(win).map(serde_json::Value::from),
+        "drag" => win_drag_start(win, proto, dir.ok_or("no direction")?).map(serde_json::Value::from),
+        "gesture" => {
+            let n = |v: Option<f64>| v.filter(|v| v.is_finite()).ok_or("not a number");
+            win_gesture(win, proto, dir.ok_or("no direction")?, n(x)?, n(y)?, n(w)?, n(h)?, n(dx)?, n(dy)?).map(|()| serde_json::Value::Null)
+        }
+        // stock: each window has a zoom of its own. x = its level now (the page keeps it, workspace.json stores it),
+        // dir = in | out | reset, or set = go to x
+        "zoom" => {
+            let cur = x.filter(|v| v.is_finite()).unwrap_or(0.0).clamp(ZOOM_MIN, ZOOM_MAX);
+            let act = dir.ok_or("no zoom action")?;
+            let want = if act == "set" { cur } else { zoom_next(cur, &act).ok_or("unknown zoom action")? };
+            app.get_webview_window(&label).ok_or("no such pop-out window")?.set_zoom(zoom_factor(want)).map_err(|e| e.to_string())?;
+            serde_json::to_value(ZoomOut { level: want, factor: zoom_factor(want), clamped: want == cur && act != "reset" && act != "set" }).map_err(|e| e.to_string())
+        }
+        _ => Err(format!("unknown window operation: {op}")),
+    }
+}
+
+/// the window the user's action went to gets the keyboard: a note dropped in another window, the search box of
+/// the main window asked for from a pop-out. Only between our own windows (popout::may_front).
+#[tauri::command]
+fn popout_front(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    use tauri::Manager;
+    let ours = app.webview_windows().into_values().any(|w| w.is_focused().unwrap_or(false));
+    if !popout::may_front(&label, ours) {
+        return Err(format!("{label} is not brought forward (one of our windows has the keyboard: {ours})"));
+    }
+    app.get_webview_window(&label).ok_or("no such window")?.set_focus().map_err(|e| e.to_string())
+}
+
+/// A key of our own behind every key the user has pressed in window `label`: WebKit hands the page one key at a time
+/// and holds the others, so once the page sees this one (Ctrl+Alt+Shift+F24, ui/curdoc.js) it has seen them all.
+/// -> false: not on this platform, the page waits by the clock.
+#[tauri::command]
+fn popout_mark(app: tauri::AppHandle, label: String) -> Result<bool, String> {
+    use tauri::Manager;
+    if label != "main" && !popout::is_popout(&label) {
+        return Err("not a window of the app".into());
+    }
+    let w = app.get_webview_window(&label).ok_or("no such window")?;
+    #[cfg(target_os = "linux")]
+    {
+        w.with_webview(|pw| {
+            use gtk::glib::translate::ToGlibPtr;
+            use gtk::prelude::*;
+            let wv: gtk::Widget = pw.inner().upcast();
+            let (Some(win), Some(kb)) = (wv.window(), wv.display().default_seat().and_then(|s| s.keyboard())) else { return };
+            // SAFETY: GTK main thread (with_webview). The event is GDK's own allocation, every field it needs is set
+            // here, it owns the one reference to `win` taken by to_glib_full, and gdk_event_free gives both back.
+            unsafe {
+                let ev = gdk::ffi::gdk_event_new(gdk::ffi::GDK_KEY_PRESS);
+                let k = std::ptr::addr_of_mut!((*ev).key);
+                (*k).window = win.to_glib_full();
+                (*k).state = gdk::ffi::GDK_CONTROL_MASK | gdk::ffi::GDK_MOD1_MASK | gdk::ffi::GDK_SHIFT_MASK;
+                (*k).keyval = gdk::ffi::GDK_KEY_F24 as u32;
+                (*k).hardware_keycode = 202; // F24 on every Linux keyboard map: evdev 194 + 8
+                gdk::ffi::gdk_event_set_device(ev, kb.to_glib_none().0);
+                gtk::ffi::gtk_widget_event(wv.to_glib_none().0, ev);
+                gdk::ffi::gdk_event_free(ev);
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = w; // reason: only Linux has the mark
+        Ok(false)
+    }
+}
+
+/// the UI saved a pop-out's notes and took its panes down: the window may go
+#[tauri::command]
+fn popout_close(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    use tauri::Manager;
+    if !popout::is_popout(&label) {
+        return Err("not a pop-out window".into());
+    }
+    match app.get_webview_window(&label) {
+        Some(w) => w.destroy().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// a pop-out's window events: closing one is not a quit. The close is held until the UI has saved
+/// (popout_close), at most popout::GRACE; one that vanished anyway is reported so no pane is orphaned.
+fn popout_event(w: &tauri::Window, e: &tauri::WindowEvent) {
+    use tauri::{Emitter, Manager};
+    let app = w.app_handle().clone();
+    let label = w.label().to_string();
+    match e {
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = app.emit_to("main", popout::CLOSE_EVENT, &label); // reason: no listener = the grace below closes it
+            std::thread::spawn(move || {
+                std::thread::sleep(popout::GRACE);
+                if let Some(w) = app.get_webview_window(&label) {
+                    eprintln!("[popout] {label}: the UI did not answer within {:?}, closing", popout::GRACE);
+                    let _ = w.destroy();
+                }
+            });
+        }
+        tauri::WindowEvent::Destroyed => {
+            eprintln!("[popout] {label} closed");
+            let _ = app.emit_to("main", popout::CLOSE_EVENT, &label); // reason: the app window may be gone too
+        }
+        _ => {}
+    }
+}
+
 /// the app window, from the config entry, with page_csp on its responses
 fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) -> tauri::Result<()> {
     let h = app.clone();
@@ -7872,18 +8211,17 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         eprintln!("[sec] canvas=off (all-frames user script at window creation)");
         b.initialization_script_for_all_frames(security::canvas_script())
     };
+    // #763: pop-out windows: a window.open without a grant for exactly about:blank is denied (popout.rs)
+    let ph = app.clone();
+    let b = b.on_new_window(move |url, features| popout_open(&ph, &url, features));
     let w = b.on_web_resource_request(move |req, res| {
         if req.uri().path() == VFS_SYNC_PATH {
             *res = vfs_sync(&h, &req);
         } else if req.uri().path() == VFS_FRAME_PATH {
             *res = vfs_frame(&h);
         // (the config is read only for an engine path, not for every asset)
-        } else if let Some(why) = security::engine_of(req.uri().path())
-            .and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), req.uri().path()))
-        {
-            // #144 toggle 11: the engine's parser bytes never reach the page (403, whoever asks)
-            eprintln!("[sec] refused {}: {why} (403)", req.uri().path());
-            *res = engine_off_response(&why);
+        } else if let Some(no) = engine_gate(req.uri().path()) {
+            *res = no;
         } else {
             // #144 toggle 11: an engine's bytes are never cached, so a reload after its switch
             // went off cannot be fed the parser from WebKit's memory cache
@@ -7914,6 +8252,11 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
             audiorec::page_started(w.label());
             use tauri::Manager;
             rec_close(w.app_handle(), w.label());
+            // #763: the code behind a pop-out lived in the page that just ended: the window would still take keys and
+            // save nothing. The new page opens its own from the layout (ui/popout.js renew, restore).
+            for p in popouts(w.app_handle()) {
+                let _ = p.destroy(); // reason: gone already
+            }
             // #144 toggles 8 + 9: a MAIN-FRAME load = a fresh realm, no community code in it
             // yet. Not page_csp: that also runs for an iframe's HTML, which a plugin could load
             // to wash the taint; load-changed is the webview's main frame only.
@@ -7944,6 +8287,7 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // and javascript-can-access-clipboard as the effective value says
     sec_clip_gate(&w);
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
+    popout_allow_open(&w);
     Ok(())
 }
 
@@ -8446,12 +8790,12 @@ fn agent_sync(app: &tauri::AppHandle) {
                 mcp::sock::dir_for(&env)
             }),
             uid: env.uid,
-            ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
+            ask: Arc::new(move |k, q| match main_win(&ha) {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
                 None => false, // no window to ask in: no
             }),
             // a refused call (mcp::denied): the same window, never queued behind another question
-            ask_denied: Arc::new(move |q| match hd.webview_windows().values().next() {
+            ask_denied: Arc::new(move |q| match main_win(&hd) {
                 Some(w) => consent::ask_denied_sync(&w.as_ref().window(), q),
                 None => mcp::denied::Reply::NotShown,
             }),
@@ -8667,6 +9011,17 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     Ok(agent_report(&key, &p))
 }
 
+/// #763: the window a setting was changed in and every pop-out: a protection turned on holds in all of them at once.
+/// A pop-out can call no command, so it is never `win` itself.
+fn page_wins(win: &tauri::Window) -> Vec<tauri::WebviewWindow> {
+    use tauri::Manager;
+    let own = win.app_handle().get_webview_window(win.label());
+    if own.is_none() {
+        eprintln!("[sec] no webview window {}", win.label());
+    }
+    own.into_iter().chain(popouts(win.app_handle())).collect()
+}
+
 #[tauri::command]
 async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<serde_json::Value, String> {
     let (field, on) = security::validate(&field, on)?;
@@ -8689,10 +9044,9 @@ async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<ser
     // toggle 5 live: WebGL itself, HTML canvas (forces it off) — the webview follows at once
     let applied = security::PAGE_WEBGL.load(std::sync::atomic::Ordering::SeqCst);
     if let Some(gl) = security::webgl_change(&security::effective(&cfg_value()), applied) {
-        use tauri::{Emitter, Manager};
-        match win.app_handle().get_webview_window(win.label()) {
-            Some(w) => sec_webgl(&w, gl),
-            None => eprintln!("[sec] webgl={gl}: no webview window {}", win.label()),
+        use tauri::Emitter;
+        for w in page_wins(&win) {
+            sec_webgl(&w, gl);
         }
         // whoever moved it (the pane, or a script calling the command): the page's graphs follow
         let _ = win.emit("security-webgl", gl);
@@ -8710,10 +9064,8 @@ async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<ser
     // toggle 9 live: the native gate + the WebKit setting follow the effective value at once
     let clip = security::effective(&cfg_value()).sec.app_clipboard;
     if clip != security::PAGE_APPCLIP.load(std::sync::atomic::Ordering::SeqCst) {
-        use tauri::Manager;
-        match win.app_handle().get_webview_window(win.label()) {
-            Some(w) => sec_clip(&w, clip),
-            None => eprintln!("[sec] appClipboard={clip}: no webview window {}", win.label()),
+        for w in page_wins(&win) {
+            sec_clip(&w, clip);
         }
     }
     Ok(security::report(&cfg_value()))
@@ -10976,7 +11328,14 @@ fn spawn_watcher(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
             let follow = std::mem::replace(&mut shown, window_shown());
-            let change = watch_tick(&app.state::<Vault>(), &mut prev, follow);
+            let mut change = watch_tick(&app.state::<Vault>(), &mut prev, follow);
+            // #781: once per tick, however many files changed: other programs and agents, not the window itself
+            let comments = commentcmd::with_touched(std::mem::take(&mut change.comments));
+            if !comments.is_empty() {
+                if let Err(e) = app.emit("comments-changed", &comments) {
+                    eprintln!("[watch] comments-changed emit failed: {e:?}");
+                }
+            }
             if !change.is_empty() {
                 if census::on() {
                     // harness probe (baseslive): what each tick told the UI, one line per emit
@@ -11074,10 +11433,15 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>, follow
             };
             // GHOSTS (media CVR-B-063): our own create that an outside delete
             // removed before any walk listed it is in no Diff; ask the Index.
-            let ghosts = {
+            let (ghosts, gone_comments) = {
                 let mut ix = v.index.lock().unwrap();
-                watcher::sweep_ghosts(&root, &cur, &mut ix)
+                (watcher::sweep_ghosts(&root, &cur, &mut ix), watcher::sweep_comment_ghosts(&root, &cur, &mut ix))
             };
+            if !gone_comments.is_empty() {
+                c.comments.extend(gone_comments);
+                c.comments.sort();
+                c.comments.dedup();
+            }
             if !ghosts.is_empty() {
                 eprintln!("[watch] GHOSTS removed={ghosts:?} (created here, deleted outside before a walk)");
                 c.removed.extend(ghosts);
@@ -11878,6 +12242,10 @@ fn drag_release_guard(win: &tauri::Window) {
             c.children().iter().find_map(find)
         }
         let wv = WV.with(|c| {
+            // #763: only the app window lives as long as this cache; a pop-out is looked up each time
+            if popout::is_popout(w2.label()) {
+                return w2.gtk_window().ok().and_then(|g| find(g.upcast_ref::<gtk::Widget>()));
+            }
             let mut c = c.borrow_mut();
             if c.is_none() {
                 *c = w2.gtk_window().ok().and_then(|g| find(g.upcast_ref::<gtk::Widget>()));
@@ -12684,8 +13052,8 @@ fn main() {
                 app.manage(proto);
                 // goal winsize: before the first show (the window was created hidden)
                 if let (None, Some((rec, default))) = (SWITCHED.get(), WIN_REC.get()) {
-                    if let Some(w) = app.webview_windows().values().next() {
-                        winsize_restore(w, rec, *default, wayland);
+                    if let Some(w) = main_win(app.handle()) {
+                        winsize_restore(&w, rec, *default, wayland);
                     }
                 }
             }
@@ -12696,8 +13064,7 @@ fn main() {
             // (recon-zoom), which also confirms one press is half a level.
             let lvl = read_zoom_cfg();
             if lvl != 0.0 {
-                use tauri::Manager;
-                if let Some(w) = app.webview_windows().values().next() {
+                if let Some(w) = main_win(app.handle()) {
                     let _ = w.set_zoom(zoom_factor(lvl));
                 }
             }
@@ -12722,6 +13089,17 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = e {
                 use tauri::Manager;
                 rec_close(w.app_handle(), w.label());
+                if w.label() == "main" {
+                    // the app window is gone: a pop-out never keeps the process alive without it
+                    for p in popouts(w.app_handle()) {
+                        let _ = p.destroy();
+                    }
+                }
+            }
+            // #763: a pop-out has no vault record and closing it is no quit
+            if popout::is_popout(w.label()) {
+                popout_event(w, e);
+                return;
             }
             winsize_event(w, e); // goal winsize: track + save on close (not the drop)
             quit_event(w, e); // tab-dataloss: a close waits (bounded) for the UI flush
@@ -12732,7 +13110,7 @@ fn main() {
         // on_navigation applies to every webview of the app.
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navguard")
-                .on_navigation(|_, u| nav_allowed(u))
+                .on_navigation(|w, u| if popout::is_popout(w.label()) { u.as_str() == "about:blank" } else { nav_allowed(u) })
                 .build(),
         )
         // R29: image bytes reach the webview on our own scheme, so the
@@ -12822,10 +13200,10 @@ fn main() {
             .expect("plugin response")
             .map(std::borrow::Cow::Owned)
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(popout::guard(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, commentcmd::comments_list, commentcmd::comments_add, commentcmd::comments_reply, commentcmd::comments_edit, commentcmd::comments_resolve, commentcmd::comments_delete, commentcmd::comments_reattach, commentcmd::comments_notes, commentcmd::comments_version, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
@@ -12838,7 +13216,7 @@ fn main() {
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
-            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready,
+            win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready, popout_arm, popout_close, popout_mark, popout_front, popout_win,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
@@ -12850,7 +13228,7 @@ fn main() {
             agentchat::prompts::agentchat_prompts,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
-        ])
+        ]))
         .build(ctx)
         .expect("tauri build")
         .run(|_app, _ev| {
@@ -15164,12 +15542,16 @@ mod tests {
     #[test]
     fn wframe_inset_off_before_other_press_handlers() {
         let src = include_str!("main.rs");
-        let b = src.find("audiorec::install(&w);").expect("page window");
-        let head = &src[..b];
-        let built = head.rfind(".build()?;").expect("build");
-        assert!(head[built..].contains("wframe_own_inset(&w);"), "inset not switched off right after build");
-        let tail = &src[b..];
-        assert!(tail[..tail.find("Ok(())").expect("end")].contains("sec_clip_gate(&w);"), "clip gate moved");
+        let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
+        let wins: Vec<usize> = code.match_indices("audiorec::install(&w);").map(|(i, _)| i).collect();
+        assert_eq!(wins.len(), 2, "the app window and a pop-out (#763)");
+        for b in wins {
+            let head = &code[..b];
+            let built = head.rfind(".build()?;").expect("build");
+            assert!(head[built..].contains("wframe_own_inset(&w);"), "inset not switched off right after build");
+            let tail = &code[b..];
+            assert!(tail[..tail.find("\n}\n").expect("end")].contains("sec_clip_gate(&w);"), "clip gate moved");
+        }
         let f = src.find("fn wframe_own_inset(w: &tauri::WebviewWindow) {").expect("fn");
         let body = &src[f..f + src[f..].find("\n}\n").expect("end")];
         for s in ["button-press-event", "motion-notify-event", "g_signal_handler_block", "g_signal_handler_unblock", "max()"] {
@@ -15353,9 +15735,13 @@ mod tests {
         let w = src.find("fn page_window(").expect("page_window");
         let wb = &src[w..w + src[w..].find("\n}\n").expect("end")];
         let hook = wb.find("on_web_resource_request(").expect("resource hook");
-        let gate = wb.find(concat!("security::", "engine_refusal(")).expect("engine gate in the hook");
+        let gate = wb.find("= engine_gate(req.uri().path())").expect("engine gate in the hook");
         assert!(hook < gate && gate < wb.find("page_csp(&h, res)").expect("page_csp"), "gate before the answer leaves");
-        assert!(wb[gate..].find("engine_off_response(").expect("403") < wb[gate..].find("} else {").expect("else"));
+        assert!(wb[gate..].find("*res = no;").expect("403") < wb[gate..].find("} else {").expect("else"));
+        // #763: a pop-out's own resource hook asks the same gate
+        let p = src.find("fn popout_window(").expect("popout_window");
+        let pb = &src[p..p + src[p..].find("\n}\n").expect("end")];
+        assert!(pb.find("on_web_resource_request(").expect("pop-out hook") < pb.find("= engine_gate(req.uri().path())").expect("engine gate in a pop-out"));
         assert_eq!(src.matches(concat!("security::", "engine_refusal(")).count(), 1, "toggle 11 has one reader");
         let js = include_str!("../../ui/plugins/api-functions.js");
         for (load, f, lib) in [("function loadMathJax()", "mathjax", "window.MathJax ="), ("function loadPrism()", "prism", "window.Prism =")] {
@@ -18709,7 +19095,7 @@ mod tests {
         let src = include_str!("main.rs");
         let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
         let builders: Vec<usize> = code.match_indices("tauri::WebviewWindowBuilder::").map(|(i, _)| i).collect();
-        assert_eq!(builders.len(), 2, "a new window builder: give it the download handler and count it here");
+        assert_eq!(builders.len(), 3, "a new window builder: give it the download handler and count it here");
         for at in builders {
             let rest = &code[at..];
             let end = rest.find(".build()").expect("builder without build");
@@ -18725,7 +19111,7 @@ mod tests {
         let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
         assert!(code.contains("audiorec::install(&w);\n    // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request\n    #[cfg(windows)]\n    wv2perm::install_then(&w, || {});"), "page window without the gate");
         assert!(code.contains("#[cfg(windows)]\n    let done = {\n        let rw2 = rw.clone();\n        move || wv2perm::install_then(&rw2, done)\n    };\n    audiorec::install_then(&rw, done);"), "recorder without the gate");
-        assert_eq!(code.matches("wv2perm::install_then(&").count(), 2);
+        assert_eq!(code.matches("wv2perm::install_then(&").count(), 3);
     }
 
     /// 09-F1: the WebView2 kinds map onto devperm kinds; an unknown kind is Unknown (denied), and
@@ -20165,6 +20551,9 @@ mod tests {
         let pw = &lines[i..=j];
         assert!(pw.iter().any(|l| l.contains(".disable_drag_drop_handler()")), "#51: Tauri's drop handler must be off for the app window");
         assert!(pw.iter().any(|l| l.contains("xdnd::attach(&w)")), "the app window must get the xdnd transport");
+        let i = lines.iter().position(|l| l.contains("fn popout_window(")).expect("no pop-out builder");
+        let j = i + lines[i..].iter().position(|l| l == &"}").expect("unterminated popout_window");
+        assert!(lines[i..=j].iter().any(|l| l.contains("xdnd::attach(&w)")), "#763: a pop-out must get it too");
         let i = lines.iter().position(|l| l.contains(".on_window_event(")).expect("no window event handler");
         let j = i + lines[i..].iter().position(|l| l.trim() == "})").expect("unterminated handler");
         assert!(!lines[i..=j].iter().any(|l| l.contains("DragDrop")), "#51: a WindowEvent::DragDrop handler is dead code (Tauri's handler is off)");
@@ -20297,6 +20686,14 @@ mod tests {
             assert!(js.contains(&format!("inv(\"{cmd}\"")), "ui/main.js no longer calls {cmd}");
             assert!(src.contains(&format!("fn {cmd}(")), "{cmd} is called by the UI but not implemented");
         }
+        // #763: a pop-out ships undecorated too and may call nothing, so the app page acts for it, by label
+        let pop = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/popout.js")).unwrap();
+        for s in ["importNode($(\"wframe\"), true)", "importNode($(\"wrz\"), true)", "wfPop(r.label, \"min\")", "wfToggleMax(r.label)", "Popout.close(r.label)"] {
+            assert!(pop.contains(s), "ui/popout.js: a pop-out lost part of its frame: {s}");
+        }
+        for op in ["rect", "min", "max", "drag", "gesture", "zoom"] {
+            assert!(src.contains(&format!("        \"{op}\" => ")), "popout_win lost {op}");
+        }
         // all eight resize handles, or the undecorated window has lost an edge
         for d in ["n", "s", "e", "w", "ne", "nw", "se", "sw"] {
             assert!(html.contains(&format!("data-d=\"{d}\"")), "no resize handle for {d}");
@@ -20404,13 +20801,23 @@ mod tests {
 
         // 3. and nothing else takes a tab out of a group. THREE splices, each
         //    accounted for by name: two destroy the tab (closeTab, dropTab)
-        //    and one MOVES it to another group (tabDragStart) — the moved tab
-        //    still exists, so it is not a removal cause, but the pane it left
-        //    may collapse, and that collapse passes its own `via`.
+        //    and one MOVES it to another group (#763: Popout.take in
+        //    ui/popout.js, for a drag and for a move to another window) — the
+        //    moved tab still exists, so it is not a removal cause, but the pane
+        //    it left may collapse, and that collapse passes its own `via`.
+        let pop = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/popout.js")).unwrap();
+        let method = |header: &str| -> String {
+            let at = pop.find(header).unwrap_or_else(|| panic!("ui/popout.js no longer contains `{header}`"));
+            pop[at..at + pop[at..].find("\n  },").expect("end of the method")].to_string()
+        };
+        assert_eq!(pop.matches(".tabs.splice(").count(), 1, "ui/popout.js takes a tab out of a group outside Popout.take");
+        assert!(method("\n  take(g, t) {").contains("g.tabs.splice("), "Popout.take no longer moves the tab out");
+        // a window that closes takes its tabs with it: the one path there that empties a group
+        assert!(method("\n  drop(r, quiet) {").contains("tabGone("), "Popout.drop removes tabs without recording a cause");
         let splices = ui.matches("g.tabs.splice(").count();
         assert_eq!(
-            splices, 3,
-            "ui/main.js has {splices} `g.tabs.splice(` sites, not the 3 (closeTab, dropTab, tabDragStart) this test knows how to account for — a new one must name a cause before it ships"
+            splices, 2,
+            "ui/main.js has {splices} `g.tabs.splice(` sites, not the 2 (closeTab, dropTab) this test knows how to account for — a new one must name a cause before it ships"
         );
         for header in ["async function closeTab(", "async function dropTab("] {
             assert!(
@@ -20420,8 +20827,8 @@ mod tests {
         }
         let drag = body_of("function tabDragStart(");
         assert!(
-            drag.contains("g.tabs.splice("),
-            "the third splice is no longer the drag — re-derive the census above"
+            drag.contains("Popout.take(g, tab)"),
+            "the drag no longer moves its tab through Popout.take — re-derive the census above"
         );
         for via in ["\"tabdrag-strip\"", "\"tabdrag-edge\""] {
             assert!(
@@ -22051,3 +22458,7 @@ mod agent_recovery_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+#[cfg(test)]
+#[path = "comments_app_tests.rs"]
+mod comments_app_tests; // #781: comment files in the real save, rename and watcher paths

@@ -66,6 +66,7 @@ struct Probe { cls: String, text: String, row: String, pre: Option<String>, flex
 fn ctx() -> javascriptcore::Context {
     let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     ctx.evaluate(DOM);
     ctx.evaluate(&ed);
     if let Some(e) = ctx.exception() { panic!("editor.js did not load: {}", e.to_str()); }

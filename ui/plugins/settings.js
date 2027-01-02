@@ -82,7 +82,7 @@
   }
   const browserCtx = Object.freeze({
     host,
-    page: () => (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "community" && browsing ? document.getElementById("spage") : null),
+    page: () => (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "community" && browsing ? Cur.id("spage") : null),
     back: () => { stopBrowsing(); rebuild(); },
     title: () => updateTitle(),
   });
@@ -90,7 +90,7 @@
   function startBrowsing() {
     if (!browser) return;
     browsing = true;
-    const pg = document.getElementById("spage"); pg.innerHTML = "";
+    const pg = Cur.id("spage"); pg.innerHTML = "";
     browser.open(browserCtx, true);
   }
 
@@ -164,7 +164,7 @@
      removed while on screen was hidden by removeSettingTab (activeTab null); like stock, the page
      stays where it is (the next open() goes to General, a nav click anywhere) */
   function tabsChanged() {
-    const n = document.getElementById("snav");
+    const n = Cur.id("snav");
     if (n && n.dataset.built === "1") nav(n);
   }
 
@@ -173,7 +173,7 @@
   function closeUi() {
     const t = setting.activeTab;
     leaveTab();
-    if (t && t._pane === undefined && t.containerEl && t.containerEl.parentNode === document.getElementById("spage")) t.containerEl.remove();
+    if (t && t._pane === undefined && t.containerEl && t.containerEl.parentNode === Cur.id("spage")) t.containerEl.remove();
   }
 
   /* ---- panes ----
@@ -184,12 +184,12 @@
   let inBuiltin = false;      // main.js is building one of its own panes for a built-in tab
   const builtinOf = pane => setting.settingTabs.find(t => t._pane === pane) || null;
   const paneOf = t => t._pane !== undefined ? t._pane : "plg:" + t.id;
-  function selNav(id) { for (const d of document.getElementById("snav").querySelectorAll(".snavi")) { const on = d.dataset.pane === id; d.classList.toggle("sel", on); d.classList.toggle("is-active", on); } }   /* #328 */
+  function selNav(id) { for (const d of Cur.id("snav").querySelectorAll(".snavi")) { const on = d.dataset.pane === id; d.classList.toggle("sel", on); d.classList.toggle("is-active", on); } }   /* #328 */
   function clearPage(id, cls) {
     stopBrowsing();
     fontPage = null; sPane = id; selNav(id);
     if (id === "core-calendar" && window.CAL) CAL.keep();   // goal cal-core: a re-show of the Calendar pane (core-plugin act, language switch) keeps the field being typed in
-    const pg = document.getElementById("spage"); pg.innerHTML = ""; pg.className = cls;
+    const pg = Cur.id("spage"); pg.innerHTML = ""; pg.className = cls;
     sRowsShown = 0; sEnabledShown = 0;
     return pg;
   }
@@ -243,7 +243,7 @@
     if (!t) { leaveTab(); return false; }
     try { setting.openTab(t); } catch (e) {
       console.error("[plugin] " + t.id + " settings display:", e);
-      const pg = document.getElementById("spage");
+      const pg = Cur.id("spage");
       if (pg && t._pane === undefined) pg.appendChild(el("div", "sempty", I18N.t("set-render-failed", { err: I18N.err(e) })));
     }
     if (t._pane === undefined || t._pane === "community") updateTitle();   // main.js's panes update the census themselves
@@ -275,7 +275,7 @@
     try { showSettingsPage(t._pane); } finally { inBuiltin = false; }
   }
   function rebuild() {
-    const pg = document.getElementById("spage"); if (!pg) return;
+    const pg = Cur.id("spage"); if (!pg) return;
     if (browsing && browser) { browser.open(browserCtx, false); return; }
     pg.innerHTML = ""; pg.className = "rows"; buildCommunity(pg); updateTitle();
   }
@@ -350,7 +350,7 @@
   let coreQ = "";
   function coreFilter() {
     let n = 0;
-    for (const r of document.querySelectorAll("#spage .srow[data-core]")) {
+    for (const r of Cur.all("#spage .srow[data-core]")) {
       const hit = CORE_SPLIT.hit(coreQ, r.dataset.cname || "", r.dataset.cdesc || "");
       r.hidden = !hit; r.style.display = hit ? "" : "none"; if (hit) n++;   // .srow paints display:flex over [hidden]
     }
@@ -369,7 +369,7 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : cid === AGENT_CHAT ? setAgentChatOn(!on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "os-comments" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : cid === AGENT_CHAT ? setAgentChatOn(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
@@ -445,6 +445,7 @@
     bases: ["Bases", "Open .base files as a table of your notes and files (read-only for now). Off by default."],   // goal bases-p2: a-z first; OFF by default (feature flag until P5)
     calendar: ["Calendar", "A month calendar of your notes in the right sidebar."],   // goal cal-core: a-z between Audio recorder and Canvas; ON by default (no stored record), an explicit off is kept
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
+    "os-comments": ["Comments", "Comment on passages and on whole notes, in the right sidebar."],   // #781: ui/comments.js; ON by default, no options page; localized in coreList (ui-comments, cmt-core-desc)
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-on: on by default (no core-plugins.json key)
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
@@ -510,7 +511,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : id === AGENT_CHAT ? agentChatCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || id === AGENT_CHAT || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === AGENT_CHAT && window.I18N ? [I18N.tk("agc-nav", "Agent"), I18N.tk("agc-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : [I18N.tk(CORE_NAME[id] || "core-" + id + "-name", CORE_DESC[id][0]), I18N.tk(id === "excalidraw" ? "excal-core-desc" : "core-" + id + "-desc", CORE_DESC[id][1])])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === AGENT_CHAT && window.I18N ? [I18N.tk("agc-nav", "Agent"), I18N.tk("agc-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "os-comments" && window.I18N ? [I18N.tk("ui-comments", "Comments"), I18N.tk("cmt-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : [I18N.tk(CORE_NAME[id] || "core-" + id + "-name", CORE_DESC[id][0]), I18N.tk(id === "excalidraw" ? "excal-core-desc" : "core-" + id + "-desc", CORE_DESC[id][1])])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -526,7 +527,7 @@
     else if (settingsOpen && sPane === "core-calendar") showCorePane(sPane);   // goal cal-core
     else if (settingsOpen && sPane === "core-templates") showCorePane(sPane);   // goal tpl-ui
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
-    const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
+    const n = Cur.id("snav"); if (n && n.dataset.built === "1") nav(n);
     if (settingsOpen && typeof updateTitle === "function") updateTitle();   // #425: the census repaints the nav just rebuilt (Core plugins group)
   }
   /* ---- goal cvf-board: the Canvas core plugin's vault config + its settings pane ----
@@ -652,6 +653,9 @@
       cvc.core = core && typeof core === "object" ? core : {};
       cvc.loaded = true;
       cvEmit(Object.keys(CV_DEF));
+      // #781: Comments is per vault and ON by default; first, so that its marks do not wait for the other plugins
+      const cp = host.app.internalPlugins && host.app.internalPlugins.plugins && host.app.internalPlugins.plugins["os-comments"], cOn = CORE_SPLIT.vaultOn(cvc.core, "os-comments", true);
+      if (cp && coreGen === g0 && !!cp.enabled !== cOn) await (cOn ? cp.enable() : cp.disable());
       const p = canvasPlugin();
       if (p && typeof cvc.core.canvas === "boolean" && !!p.enabled !== cvc.core.canvas) {
         try { await (cvc.core.canvas ? p.enable() : p.disable()); } catch (e) { console.error("[canvas] core-plugins.json:", e); }
@@ -694,7 +698,7 @@
 
   /* the dropdown: our own small menu under the control (no native popup — the census sees its options) */
   let spMenu = null;
-  function closeSpMenu() { if (spMenu) { spMenu.remove(); spMenu = null; document.removeEventListener("mousedown", spAway, true); } }
+  function closeSpMenu() { if (spMenu) { spMenu.remove(); spMenu = null; Cur.off("mousedown", spAway, true); } }
   function spAway(ev) { if (spMenu && !spMenu.contains(ev.target)) closeSpMenu(); }
   function dropdown(ctl, key, opts, st) {
     // goal excal-settings: st = another options store (get / set / norm / rebuild / ds = the census data key); default Canvas
@@ -728,14 +732,14 @@
         it.onclick = e => { e.stopPropagation(); closeSpMenu(); st.set({ [key]: sv(o) }); st.rebuild(); };
         m.appendChild(it);
       }
-      document.body.appendChild(m); spMenu = m;
+      Cur.body.appendChild(m); spMenu = m;
       // goal excal-settings: a dropdown low in the window opened its list past the bottom edge, so the last options
       // (Pen mode "Always") could not be clicked: open upwards when there is no room below, else keep it on screen
-      const mh = m.getBoundingClientRect().height, vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const mh = m.getBoundingClientRect().height, vh = Cur.win.innerHeight || document.documentElement.clientHeight || 0;
       if (vh && b.bottom + 2 + mh > vh - 4) {
         m.style.top = Math.round(b.top - 2 - mh >= 4 ? b.top - 2 - mh : Math.max(4, vh - 4 - mh)) + "px";
       }
-      document.addEventListener("mousedown", spAway, true);
+      Cur.on("mousedown", spAway, true);
       if (typeof updateTitle === "function") updateTitle();
     };
     d.onmousedown = ev => ev.stopPropagation();
@@ -745,7 +749,7 @@
   }
   function rebuildCanvasPage() {
     if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-canvas") return;
-    const pg = document.getElementById("spage"); if (!pg) return;
+    const pg = Cur.id("spage"); if (!pg) return;
     const st = pg.scrollTop; pg.innerHTML = ""; buildCanvasPage(pg); pg.scrollTop = st;
     if (typeof updateTitle === "function") updateTitle();
   }
@@ -847,7 +851,7 @@
   }
   function rebuildDailyPage() {
     if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-daily-notes") return;
-    const pg = document.getElementById("spage"); if (!pg) return;
+    const pg = Cur.id("spage"); if (!pg) return;
     const st = pg.scrollTop; pg.innerHTML = ""; buildDailyPage(pg); pg.scrollTop = st;
     if (typeof updateTitle === "function") updateTitle();
   }
@@ -855,11 +859,11 @@
   function dailyTok() {
     let t = "";
     const esc = v => String(v).replace(/[\]|]/g, "");
-    for (const d of document.querySelectorAll("#spage [data-dnsp]")) {
+    for (const d of Cur.all("#spage [data-dnsp]")) {
       const k = d.dataset.dnsp;
       t += " [dnsp=" + k + ":" + ctr(d) + "," + esc(k === "autorun" ? (d.classList.contains("on") ? 1 : 0) : d.value) + "]";
     }
-    const pv = document.querySelector("#spage .dnsp-pv");
+    const pv = Cur.all("#spage .dnsp-pv")[0];
     if (pv) t += " [dnspv:" + esc(pv.textContent) + "]";
     return t;
   }
@@ -910,7 +914,7 @@
   const exStore = { get: exGet, set: exSet, norm: (k, v) => v, rebuild: () => rebuildExcalPage(), ds: "exopt" };
   function rebuildExcalPage() {
     if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-excalidraw") return;
-    const pg = document.getElementById("spage"); if (!pg) return;
+    const pg = Cur.id("spage"); if (!pg) return;
     const st = pg.scrollTop; pg.innerHTML = ""; buildExcalPage(pg); pg.scrollTop = st;
     if (typeof updateTitle === "function") updateTitle();
   }
@@ -989,13 +993,13 @@
   function exTok() {
     let t = "";
     const esc = v => String(v).replace(/[\]|]/g, "");
-    for (const d of document.querySelectorAll("#spage [data-exopt]")) {
+    for (const d of Cur.all("#spage [data-exopt]")) {
       const k = d.dataset.exopt;
       const v = d.tagName === "INPUT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? 1 : 0) : d.dataset.val;
       t += " [exopt=" + k + ":" + ctr(d) + "," + esc(v) + "]";
     }
     if (spMenu && spMenu.isConnected) for (const it of spMenu.querySelectorAll(".cvsp-opt")) t += " [exoptopt=" + it.dataset.v + ":" + ctr(it) + "]";
-    const pv = document.querySelector("#spage .exopt-pv");
+    const pv = Cur.all("#spage .exopt-pv")[0];
     if (pv) t += " [exoptpv:" + esc(pv.textContent) + "]";
     return t;
   }
@@ -1036,7 +1040,9 @@
       return f;
     };
     row(c, I18N.t("fr-set-interval"), I18N.t("fr-set-interval-desc"), [num("int", "intervalMinutes", 525600, 0)]);
-    row(c, I18N.t("fr-set-keep"), I18N.t("fr-set-keep-desc"), [num("keep", "keepDays", 36500, 1)]);
+    // #781: the second line once the vault has comments: their versions outlive the history length
+    const kept = typeof CMT !== "undefined" && CMT.any() && I18N.tk("cmt-kept", "The versions that open comments were written on are kept longer, until the comment is resolved or deleted. Clearing the history removes them too.");
+    row(c, I18N.t("fr-set-keep"), [I18N.t("fr-set-keep-desc"), kept], [num("keep", "keepDays", 36500, 1)]);
     const view = el("button", "cpb-btn fr-view", I18N.t("fr-set-view")); view.type = "button"; view.dataset.frsp = "view";
     view.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.open(null); };
     row(c, I18N.t("fr-set-snaps"), I18N.t("fr-set-snaps-desc"), [view]);
@@ -1047,7 +1053,7 @@
   }
   function frTok() {
     let t = "";
-    for (const d of document.querySelectorAll("#spage [data-frsp]")) {
+    for (const d of Cur.all("#spage [data-frsp]")) {
       const k = d.dataset.frsp;
       t += " [frsp=" + k + ":" + ctr(d) + "," + String(d.tagName === "INPUT" ? d.value : "").replace(/[\]|]/g, "") + "]";
     }
@@ -1102,7 +1108,7 @@
   function coreTok() {
     let t = "";
     if (sPane === "core-canvas") {
-      for (const d of document.querySelectorAll("#spage [data-cvsp]")) {
+      for (const d of Cur.all("#spage [data-cvsp]")) {
         const k = d.dataset.cvsp;
         const v = k === "grid" ? (cvGet("snapToGrid") ? 1 : 0) : k === "obj" ? (cvGet("snapToObjects") ? 1 : 0)
           : k === "zth" ? d.value : k === "locf" ? d.value : k === "zthreset" ? "" : d.dataset.val;
@@ -1118,50 +1124,50 @@
   function tok() {
     if (typeof settingsOpen === "undefined" || !settingsOpen) return "";
     let t = "";
-    const n = document.getElementById("snav");
+    const n = Cur.id("snav");
     if (n) for (const d of n.querySelectorAll(".snavi[data-cp]")) t += " [cpn=" + d.dataset.pane + ":" + ctr(d) + "]";
     if (sPane === "community") {
       const s = host.state();
       t += " [cpp:" + (s.trusted ? "T" : "R") + "," + Object.keys(s.installed).length + "," + s.enabled.length + "]";
-      const r = document.getElementById("cprestrict");
+      const r = Cur.id("cprestrict");
       if (r) t += " [cpr:" + ctr(r) + "," + (r.classList.contains("on") ? 1 : 0) + "]";
-      const bb = document.getElementById("cpbrowse");
+      const bb = Cur.id("cpbrowse");
       if (bb) t += " [cpbb:" + ctr(bb) + "]";
       if (browsing && browser) t += browser.tok();
-      const rv = document.querySelector("#cpallow .cpa-revoke");
+      const rv = Cur.all("#cpallow .cpa-revoke")[0];
       if (saList && rv) t += " [cpar:" + ctr(rv) + "]";
-      if (saList && document.getElementById("cpallow")) t += " [cpa:" + saList.length + "," + saList.filter(g => g.status === "outdated").length + "," + saSeq + "]";
-      for (const row of document.querySelectorAll("#spage .srow[data-plugin]")) {
+      if (saList && Cur.id("cpallow")) t += " [cpa:" + saList.length + "," + saList.filter(g => g.status === "outdated").length + "," + saSeq + "]";
+      for (const row of Cur.all("#spage .srow[data-plugin]")) {
         const id = row.dataset.plugin, tg = row.querySelector(".toggle"), g = row.querySelector(".cpgear");
         t += " [cpt=" + id + ":" + ctr(tg) + "," + (tg.classList.contains("on") ? 1 : 0) + "," +
              (s.loaded.includes(id) ? 1 : 0) + "," + (g ? ctr(g).split(",")[0] : 0) + "]";
       }
     } else if (sPane === "core") {   // #425: Options > Core plugins
       const vis = [];
-      for (const tg of document.querySelectorAll("#spage .srow[data-core]:not([hidden]) .toggle[data-core]")) {
+      for (const tg of Cur.all("#spage .srow[data-core]:not([hidden]) .toggle[data-core]")) {
         const p = (host.app.internalPlugins.plugins || {})[tg.dataset.core];
         vis.push(tg.dataset.core);
         t += " [cpc=" + tg.dataset.core + ":" + ctr(tg) + "," + (tg.classList.contains("on") ? 1 : 0) + "," + (p && p._loaded ? 1 : 0) + "]";
         const cg = tg.parentNode && tg.parentNode.querySelector("[data-coregear]");
         if (cg) t += " [cpcg=" + tg.dataset.core + ":" + ctr(cg) + "]";   // the row's Options gear (issue #115)
       }
-      const sb = document.getElementById("cpcsearch");
+      const sb = Cur.id("cpcsearch");
       if (sb) t += " [cpcs:" + ctr(sb) + "]";
       t += " [cpcl:" + vis.join("|") + "]";
     } else if (sPane === "core-excalidraw") {   // goal excal-core: [exset:net=<0|1>@x,y]
-      const xs = document.querySelector("#spage .toggle[data-exset=net]");
+      const xs = Cur.all("#spage .toggle[data-exset=net]")[0];
       if (xs) t += " [exset:net=" + (xs.classList.contains("on") ? 1 : 0) + "@" + ctr(xs) + "]";
       t += exTok();   // goal excal-settings
     } else if (sPane === "core-bases") {   // goal bases-p2: [bsset:net=<0|1>,allowed=<0|1>@x,y]
-      const bs = document.querySelector("#spage .toggle[data-bsset=net]"), bp = basesPlugin();
+      const bs = Cur.all("#spage .toggle[data-bsset=net]")[0], bp = basesPlugin();
       if (bs) t += " [bsset:net=" + (bs.classList.contains("on") ? 1 : 0) + ",allowed=" + (bp && bp.net && bp.net.allowed ? 1 : 0) + "@" + ctr(bs) + "]";
     } else if (sPane === "core-templates") {   // goal tpl-ui: [tplsp=<ctl>:x,y,<value or on/off>]
-      for (const d of document.querySelectorAll("#spage [data-tplsp]")) t += " [tplsp=" + d.dataset.tplsp + ":" + ctr(d) + "," + String(d.tagName === "INPUT" || d.tagName === "SELECT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? "on" : "off") : "").replace(/[\]|[]/g, "") + "]";
+      for (const d of Cur.all("#spage [data-tplsp]")) t += " [tplsp=" + d.dataset.tplsp + ":" + ctr(d) + "," + String(d.tagName === "INPUT" || d.tagName === "SELECT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? "on" : "off") : "").replace(/[\]|[]/g, "") + "]";
       // goal tpl-parity (PARITY 5.1): the painted row labels and section heads in order, the sub-page title, the credit line
       const cl = s => String(s || "").replace(/[\]|[;]/g, "_").slice(0, 60);
-      t += " [tplsl:" + [...document.querySelectorAll("#spage .slabel, #spage .ssec, #spage .ostpl-subtitle")].map(e => (e.classList.contains("ssec") ? "#" : "") + cl(e.textContent)).join(";") + "]";
-      const cr = document.querySelector("#spage .ostpl-credit"), om = document.querySelector("#spage .ostpl-omit .sdesc");
-      t += " [tplsx:credit=" + cl(cr && cr.textContent) + "|omit=" + cl(om && om.textContent) + "|omitn=" + document.querySelectorAll("#spage .ostpl-omit.dis").length + "]";
+      t += " [tplsl:" + [...Cur.all("#spage .slabel, #spage .ssec, #spage .ostpl-subtitle")].map(e => (e.classList.contains("ssec") ? "#" : "") + cl(e.textContent)).join(";") + "]";
+      const cr = Cur.all("#spage .ostpl-credit")[0], om = Cur.all("#spage .ostpl-omit .sdesc")[0];
+      t += " [tplsx:credit=" + cl(cr && cr.textContent) + "|omit=" + cl(om && om.textContent) + "|omitn=" + Cur.all("#spage .ostpl-omit.dis").length + "]";
     } else if (sPane === "core-calendar") {   // goal cal-core
       t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {

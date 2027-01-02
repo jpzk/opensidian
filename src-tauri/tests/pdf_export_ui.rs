@@ -27,6 +27,7 @@ fn ctx_seed(seed: &str) -> javascriptcore::Context {
         at += p + mark.len();
     }
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     let mock = r#"
 var window = {};
 var __ls = __LS_SEED__;

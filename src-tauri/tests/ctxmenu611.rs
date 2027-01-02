@@ -66,6 +66,7 @@ fn line(src: &str, head: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     i18n_en::load(&c);
     let prelude = r#"
       var Ed = { isPdf: function (p) { return /\.pdf$/i.test(p); },
@@ -80,6 +81,7 @@ fn ctx() -> javascriptcore::Context {
       function askDelete() {} function cvDelete() {} function fopsAskDelete() {} function fopsCopyPaths() {} function bmReveal() {}
       var FR = { open: function () {} };
       var FR_ON = true; function frOn() { return FR_ON; }
+      var CMT_ON = false, CMT = { can: function () { return CMT_ON; }, addNote: function () {} };   // #781: the Comments core plugin, off = the stock list
       var bmCache = []; var BM = []; function bmHasPath(p) { return BM.indexOf(p) >= 0; }
       function wsPathIn(f) { return f.slice(-3) === ".md" ? f.slice(0, -3) : f; }
       function rows(p, where, fr, bm) {
@@ -185,11 +187,12 @@ fn i611_rows_without_a_backend_are_disabled_never_missing() {
         assert_eq!(got.starts_with("Open in new tab ; Open to the right ;"), open, "#611: {p} Open rows: {got}");
         assert_eq!(got.starts_with("Open in new tab{d} ; Open to the right{d} ;"), !open, "#611: {p} Open rows: {got}");
         // Make a copy for every type (copy_file, binary-safe; a canvas keeps cvCopy), Open in default app (consent on
-        // every open) and Show in system explorer are wired; only a second window has no backend (one window per vault)
-        assert!(got.contains("Open in new window{d}"), "#611: {p}: {got}");
+        // every open) and Show in system explorer are wired; a new window (#763) shows what a tab can show
+        assert_eq!(got.contains("Open in new window ;"), open, "#763: {p}: {got}");
+        assert_eq!(got.contains("Open in new window{d}"), !open, "#763: {p}: {got}");
         // and Merge (md only): no merge backend in this build
-        let extra = if open { 0 } else { 2 } + usize::from(p.ends_with(".md"));
-        assert_eq!(got.matches("{d}").count(), 1 + extra, "#611: {p}: a disabled row besides new window / merge: {got}");
+        let extra = if open { 0 } else { 3 } + usize::from(p.ends_with(".md"));
+        assert_eq!(got.matches("{d}").count(), extra, "#611: {p}: a disabled row besides open / merge: {got}");
         assert_eq!(got.contains("Merge entire file with...{d}"), p.ends_with(".md"), "#611: {p}: {got}");
         for on in ["Make a copy ;", "Open in default app ;", "Show in system explorer ;", "Move file to... ;", "Copy path ;", "Open version history ;", "Rename... ;"] {
             assert!(got.contains(on), "#611: {p}: {on} is not an enabled row: {got}");
@@ -214,6 +217,22 @@ fn i611_tab_block_is_the_same_for_every_type() {
     }
 }
 
+#[test]
+fn i781_comment_row_only_on_the_tab_of_a_note_and_only_while_comments_are_on() {
+    let c = ctx();
+    let row = "Comment on the whole note";
+    for p in ALL {
+        let off = ev(&c, &format!("CMT_ON = false; rows({p:?}, 'tab', true, false)"));
+        assert!(!off.contains(row), "#781: {p}: the row shows while Comments is off: {off}");
+        let on = ev(&c, &format!("CMT_ON = true; rows({p:?}, 'tab', true, false)"));
+        assert_eq!(on.matches(row).count(), usize::from(p.ends_with(".md")), "#781: {p}: {on}");
+        assert!(!on.contains("{nofn}"), "#781: {p}: a row without a handler: {on}");
+        // nothing else moves: without the row it is the same list
+        assert_eq!(on.replace(&format!("{row} ; "), ""), off, "#781: {p}: the row changes the others");
+        let ex = ev(&c, &format!("rows({p:?}, 'explorer', true, false)"));
+        assert!(!ex.contains(row), "#781: {p}: the row is in the explorer menu: {ex}");
+    }
+}
 // ---------------------------------------------------------------- wiring: one builder, every entry point
 #[test]
 fn i611_every_explorer_file_row_opens_the_one_file_menu() {

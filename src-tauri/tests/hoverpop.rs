@@ -19,6 +19,7 @@ var window = this;
 function Node() {} function Element() {} function HTMLElement() {}
 HTMLElement.prototype.addEventListener = function () {};
 HTMLElement.prototype.removeEventListener = function () {};
+HTMLElement.prototype.nodeType = 1;
 HTMLElement.prototype.remove = function () { this.removed = true; };
 var document = { createElement: function (t) { var e = new HTMLElement(); e.tagName = t; return e; }, defaultView: this,
   addEventListener: function () {}, removeEventListener: function () {} };
@@ -47,6 +48,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/plugins/views.js")).unwrap();
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     c.evaluate(STUB);
     if let Some(e) = c.exception() { panic!("stub: {}", e.to_str()); }
     c.evaluate(&src);

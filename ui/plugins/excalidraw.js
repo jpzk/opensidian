@@ -797,10 +797,10 @@
       grabFocus() {
         xtp("G");
         try {
-          const a = document.activeElement;
-          if (a && a !== document.body && !this.hostEl.contains(a)) a.blur();
+          const a = Cur.active;
+          if (a && a !== Cur.body && !this.hostEl.contains(a)) a.blur();
           const c = this.hostEl.querySelector(".excalidraw");
-          if (c && c.focus && !this.hostEl.contains(document.activeElement)) c.focus({ preventScroll: true });
+          if (c && c.focus && !this.hostEl.contains(Cur.active)) c.focus({ preventScroll: true });
         } catch (_) {}
       }
       mount(Ex, m) {

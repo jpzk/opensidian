@@ -26,6 +26,7 @@ fn ctx(own_vibrate: bool) -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/plugins/api-dom.js")).unwrap();
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     c.evaluate(STUB);
     if let Some(e) = c.exception() { panic!("stub: {}", e.to_str()); }
     if own_vibrate { ev(&c, "Navigator.prototype.vibrate = function () { return 'native'; }"); }

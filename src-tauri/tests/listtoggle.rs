@@ -102,6 +102,7 @@ fn js_str(s: &str) -> String { serde_json::to_string(s).unwrap() }
 fn listtoggle_table() {
     let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
     let ctx = javascriptcore::Context::new();
+    ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     // editor.js installs two document listeners at load: a "click" listener (rvtask reading-view checkboxes) and a
     // "scroll" listener registered only when CENSUS_ON (census-gate). This test sets CENSUS_ON = false, so only the
     // click listener is installed, and the no-op document.addEventListener stub absorbs it; the scroll listener is

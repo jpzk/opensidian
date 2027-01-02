@@ -37,6 +37,7 @@ fn ctx() -> javascriptcore::Context {
     let b = src.find("  function mediaRevoke(").expect("mediaRevoke");
     assert!(a < b && src[a..b].contains("function mediaSweep()"), "mediaSweep between MIME and mediaRevoke");
     let c = javascriptcore::Context::new();
+    c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
     c.evaluate(STUB);
     if let Some(e) = c.exception() { panic!("stub: {}", e.to_str()); }
     c.evaluate(&format!("{}\nwindow.MEDIA = MEDIA; window.mediaSweep = mediaSweep;", &src[a..b]));

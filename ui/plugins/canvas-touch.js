@@ -37,7 +37,7 @@
   // a native contextmenu the platform fires for the same long press would open a second menu: swallow it
   function installGuard() {
     if (guard) return; guard = true;
-    window.addEventListener("contextmenu", e => {
+    Cur.onWin("contextmenu", e => {
       if (mine || now() - menuAt > 1000) return;
       e.preventDefault(); e.stopImmediatePropagation();
     }, true);
@@ -49,7 +49,7 @@
     o.done = true;
     const t = o.target && o.target.isConnected ? o.target : c.wrapperEl;
     // the menu owns the keyboard while open (Escape closes it): the board gives up focus, as it never takes it on a right click
-    const a = document.activeElement; if (a && a !== document.body && c.wrapperEl.contains(a) && a.blur) a.blur();
+    const a = Cur.active; if (a && a !== Cur.body && c.wrapperEl.contains(a) && a.blur) a.blur();
     menuAt = now(); mine = true;
     try {
       t.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: window,

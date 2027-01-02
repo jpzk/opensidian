@@ -2572,6 +2572,7 @@ dependencies = [
  "soup3",
  "tauri",
  "tauri-build",
+ "unicode-segmentation",
  "url",
  "webkit2gtk",
  "webkit2gtk-sys",
