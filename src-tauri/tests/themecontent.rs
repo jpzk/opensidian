@@ -396,7 +396,7 @@ fn i339_canvas_card_links_use_link_styling() {
     assert_eq!(val(&css, &u, "font-style"), "normal");
     let e = format!("{CARD} a.ext");
     assert_eq!(val(&css, &e, "color"), "var(--link-external-color, var(--accent-blue))");
-    // the default link decoration is stock's underline (both modes); every bundled theme turns it off itself
+    // the default link decoration is stock's underline (both modes); the four upstream themes turn it off themselves
     assert_eq!(val(&css, DARK, "--link-decoration"), "underline");
     assert!(vals(&css, LIGHT, "--link-decoration").is_empty(), "#339: light re-points the decoration");
     for (t, needle) in [("Minimal", "--link-decoration: none"), ("Material Gruvbox", "--link-decoration:                none"),
