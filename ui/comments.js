@@ -147,12 +147,12 @@ const CMT = (() => {
     clearTimeout(later.get(n)); later.delete(n);
     const q = (asked.get(n) || 0) + 1; asked.set(n, q);
     const at = views(n).map(g => [g, g.view, Ed.cm(g) ? Ed.cm(g).state.doc : null, bufDirty(g)]);
-    let r = null, err = null;
-    try { r = await inv("comments_list", { note: n }); } catch (e) { err = e; }
+    let r = null, err = null, ed = [];
+    try { [r, ed] = await Promise.all([inv("comments_list", { note: n }), inv("comments_edits", { note: n }).catch(() => [])]); } catch (e) { err = e; }
     if (asked.get(n) !== q) return;
     if (err) bad.set(n, why(err));
     else {
-      bad.delete(n); V.set(n, r);
+      bad.delete(n); V.set(n, r); EDITS.set(n, ed);
       for (const t of r.threads) if (kindOf(t.messages[0]) === "agent") AGENT.add(t.id);
       if (r.threads.length) notes.add(n); else notes.delete(n);
       if (notes.size) listen();
@@ -191,6 +191,8 @@ const CMT = (() => {
       for (const n of Array.isArray(e.payload) ? e.payload : []) { if (views(n).length) soon(n); else V.delete(n); }
       reload();
     }).catch(() => {});
+    TAURI.event.listen("agentchat:ev", agentEvent).catch(() => {});
+    agentRuns();
     if (on) idle(() => names());
   }
   // group g shows note n (opened, or its tab brought to the front)
@@ -274,6 +276,7 @@ const CMT = (() => {
     if (/there is no comment/.test(s)) return tr("cmt-err-gone", "This comment does not exist any more.");
     if (/newer version/.test(s)) return tr("cmt-err-newer", "This comment was written by a newer version of the app. It can only be read here.");
     if (/^too large/.test(s)) return tr("cmt-err-large", "The text is too long for a comment.");
+    if (/was changed after this edit/.test(s)) return tr("cmt-err-revert", "The passage was changed after this edit. File recovery still has the older versions.");
     if (/no text is selected/.test(s)) return tr("cmt-err-select", "Select the passage in the note first.");
     return tr("cmt-err-other", "That did not work: { $error }", { error: s });
   }
@@ -337,9 +340,9 @@ const CMT = (() => {
     sync();
     const t = boxes.get("new"); if (t) { t.focus({ preventScroll: true }); t.closest(".cmt-card").scrollIntoView({ block: "nearest" }); }
   }
-  async function add() {
+  async function add(ask) {
     const d = draft, t = boxes.get("new"); if (!d || !t || !t.value.trim()) return;
-    let id = null;
+    let id = null; const call = wanted("new", null, ask);
     const ok = await write("new", d.note, async () => {
       await save(d.note);
       let sel = null;
@@ -355,11 +358,12 @@ const CMT = (() => {
       id = (await inv("comments_add", { note: d.note, selection: sel, text: t.value })).id;
       drop("new"); draft = null; act = id; if (flt === "agent") flt = "all";
     });
-    if (ok) { focusCard(id); repaintMarks(d.note); }
+    if (ok) { focusCard(id); repaintMarks(d.note); if (call) callAgent(d.note, id, id, call.picked); }
   }
-  async function reply(n, th) {
-    const k = "reply/" + th.id, t = boxes.get(k); if (!t || !t.value.trim()) return;
-    if (await write(k, n, async () => { await save(n); await inv("comments_reply", { id: th.id, text: t.value }); drop(k); open = null; })) focusCard(th.id);
+  async function reply(n, th, ask) {
+    const k = "reply/" + th.id, t = boxes.get(k), call = wanted(k, th, ask); let id = null; if (!t) return;
+    if (!t.value.trim()) { if (call) callAgent(n, lastOf(th).id, th.id, call.picked); return; }
+    if (await write(k, n, async () => { await save(n); id = (await inv("comments_reply", { id: target(th).id, text: t.value })).id; drop(k); TO.delete(th.id); open = null; })) { focusCard(th.id); if (call) callAgent(n, id, th.id, call.picked); }
   }
   async function edit(n, th, m) {
     const k = "edit/" + m.id, t = boxes.get(k); if (!t || !t.value.trim()) return;
@@ -375,7 +379,7 @@ const CMT = (() => {
   // the thread that took the place of one that left the list
   function near(i) { const c = cards(), to = c[Math.min(Math.max(i, 0), c.length - 1)] || $("cmt-tab-open"); if (to && !typingElsewhere(fg())) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); } }
   async function remove(n, th, m) {
-    const top = m.id === th.id;
+    const top = m.id === th.id;  if (top && running(th.id)) inv("agentchat_comment_stop", { thread: th.id }).catch(() => {});
     const i = cards().findIndex(c => c.dataset.id === th.id);
     if (await write(th.id, n, () => inv("comments_delete", { id: m.id, thread: top }))) {
       open = null; if (top && act === th.id) act = null;
@@ -409,6 +413,144 @@ const CMT = (() => {
       }
       await FR.open(v.path, v, !!now);
     } catch (e) { say(why(e), "comments"); }
+  }
+
+  /* ---------- the agent in a comment ----------
+     Only these three call it: a comment or reply the user sends with @agent in it, a reply the user sends to a comment of
+     the agent, the button "Ask agent". Nothing that reads the list or hears of a changed file does. What it was asked and
+     what came of it is kept in Rust (agentchat/comment.rs) and asked for at the start: a closed note loses nothing. */
+  const BUILTIN = "agent:opensidian";
+  const CALLS = new Map();    // thread -> { thread, note, asked, picked, model, state: "running" | "error" | "stopped", error }
+  const LIVE = new Map();     // thread -> what its run does now: { tool, card }
+  const PICK = new Map();     // key of a text field -> the model its next request uses
+  const TO = new Map();       // thread -> the message its reply field answers, when it was chosen in a menu
+  const EDITS = new Map();    // note -> what agents changed in it for its comments (commentedit.rs)
+  const EOPEN = new Map();    // seq of an edit whose change is shown -> its lines
+  const chat = () => { const a = window.__osAgentChat; return a && a.enabled() ? a.cfg() : null; };
+  const agentCfg = () => { const c = chat(); return c ? [c.models.map(m => [m.id, m.name]), c.commentModelNow, c.commentModelWhy] : null; };
+  const mentions = s => /(?:^|[^\p{L}\p{N}_@./-])@agent(?![\p{L}\p{N}_-])/iu.test(s);
+  const lastOf = th => th.messages[th.messages.length - 1];
+  const ofAgent = m => m.verified && m.author_id === BUILTIN;
+  const running = id => { const c = CALLS.get(id); return !!c && c.state === "running"; };
+  // the message a reply goes to: the one chosen, else the agent's if it spoke last, else the thread
+  function target(th) { const id = TO.get(th.id), l = lastOf(th); return th.messages.find(m => m.id === id) || (ofAgent(l) ? l : th.messages[0]); }
+  // the model of the next request of a field, or null
+  function modelFor(k) { const c = chat(), by = id => c && c.models.find(m => m.id === id) || null; return by(PICK.get(k)) || by(c && c.commentModelNow); }
+  // will what is sent from field k call the agent?
+  function wanted(k, th, ask) {
+    const t = boxes.get(k); if (!chat() || !t) return null;
+    return ask || mentions(t.value) || (th && t.value.trim() && ofAgent(target(th))) ? { picked: PICK.get(k) || null } : null;
+  }
+  async function callAgent(n, asked, id, picked) {
+    PICK.delete("new"); PICK.delete("reply/" + id);
+    if (running(id)) return;
+    const old = CALLS.get(id);
+    try { await inv("agentchat_comment_ask", { id: asked, model: picked }); }      // its state comes as an event
+    catch (e) { if (on && !running(id)) CALLS.set(id, { thread: id, note: n, asked, picked, model: "", state: "error", error: String(e && e.message || e) }); }
+    if (old && CALLS.get(id) === old && !running(id)) CALLS.delete(id);
+    paint(); census();
+  }
+  async function agentRuns() {
+    let l = []; if (!on) return;
+    try { l = await inv("agentchat_comment_runs"); } catch (_) { return; }
+    for (const c of l) if (on && !CALLS.has(c.thread)) CALLS.set(c.thread, c);
+    paint();
+  }
+  function agentEvent(e) {
+    const p = e.payload; if (!on || !p || !String(p.session).startsWith("comment:")) return;
+    const id = p.session.slice(8), now = LIVE.get(id) || {};
+    if (p.kind === "comment") { LIVE.delete(id); if (p.call) CALLS.set(id, p.call); else CALLS.delete(id); soon(p.note); }
+    else if (p.kind === "step" || p.kind === "tool_result") LIVE.set(id, { card: now.card });
+    else if (p.kind === "tool_call") LIVE.set(id, { tool: String(p.name || "").slice(0, 64), card: now.card });
+    else if (p.kind === "perm") LIVE.set(id, { tool: now.tool, card: { nonce: p.nonce, hash: p.argsHash, tool: p.tool, target: p.target || "", text: p.diff || p.preview || "", grants: p.grants || [] } });
+    else if (p.kind === "perm_end") LIVE.set(id, { tool: now.tool });
+    else if (p.kind === "toast" || p.kind === "notify") { say([p.title, p.message || p.text].filter(Boolean).join(": "), "comments"); return; }
+    else return;
+    paint(); census();
+  }
+  async function agentSettings() {
+    await openSettings();
+    if (chat()) showSettingsPage("agentchat"); else if (window.__osPluginSettings) __osPluginSettings.show("core");
+  }
+  const settingsB = () => button("settings", tr("cmt-agent-settings", "Open settings"), () => agentSettings());
+  const noModel = y => y === "removed" ? tr("cmt-agent-removed", "The model chosen for comments was removed.") : y === "no-default" ? tr("cmt-agent-nodef", "New chats have no default model.") : tr("cmt-agent-none", "No model is set up for the agent.");
+  /* The line between a text field and its buttons: the button, the model the request will use, and if sending calls the agent, that it does. */
+  function agentLine(k, n, th, ask) {
+    const d = el("div", "cmt-agentline"), c = chat(), m = modelFor(k);
+    const off = el("span", "cmt-note", tr("cmt-agent-off", "The agent is switched off. Nobody is asked.")), offB = settingsB();
+    const b = button("ask", "", () => ask(), "cmt-flat"); b.append(icon("astroid"), el("span", null, tr("cmt-ask-agent", "Ask agent")));
+    const will = el("span", "cmt-will"); will.append(icon("astroid"), el("span", null, tr("cmt-agent-will", "The agent will answer")));
+    if (!c) d.append(off, offB);
+    else {
+      d.append(b, will);
+      if (!m) d.append(el("span", "cmt-note", noModel(c.commentModelWhy)), settingsB());
+      if (c.models.length) {
+        const p = button("model", m ? m.name : tr("cmt-agent-pick", "Choose a model"), e => modelMenu(e, k), "cmt-flat cmt-pick");
+        p.title = tr("cmt-agent-model", "Model for this request"); p.setAttribute("aria-haspopup", "menu"); p.appendChild(icon("chevron-down")); d.appendChild(p);
+      }
+    }
+    d._sync = t => {
+      if (!c) { d.hidden = !mentions(t.value); return; }
+      const w = !!wanted(k, th, false), busyT = !!th && running(th.id), idle = !t.value.trim() && (!th || ofAgent(lastOf(th)));
+      will.hidden = !w || !m; b.hidden = w && !!m; b.disabled = busy || !m || busyT || idle;
+    };
+    return d;
+  }
+  function modelMenu(e, k) {
+    const b = e.currentTarget.getBoundingClientRect(), B = OMenu.shell(), c = chat(), m = modelFor(k); B.el.dataset.mt = "comment:model";
+    for (const x of c ? c.models : []) B.item({ title: x.name, chk: !!m && x.id === m.id, fn: () => { closeMenu(); if (x.id === c.commentModelNow) PICK.delete(k); else PICK.set(k, x.id); paint(); const t = boxes.get(k); if (t) t.focus({ preventScroll: true }); } });
+    placeMenu(B.el, Math.round(I18.dir() === "rtl" ? b.left : b.right - B.el.offsetWidth), Math.round(b.bottom + 2));
+  }
+  // below the messages of a thread: the answer on its way, its question to the user, or why there is none
+  function callRow(n, th) {
+    const c = CALLS.get(th.id), l = LIVE.get(th.id) || {}; if (!c) return null;
+    const d = el("div", "cmt-state cmt-run"), again = () => button("again", tr("cmt-retry", "Try again"), () => callAgent(n, c.asked, th.id, c.picked));
+    d.dataset.state = c.state; d.setAttribute("role", "status");
+    if (c.state === "running") {
+      const t = l.card ? tr("cmt-agent-waits", "The agent waits for you.") : l.tool ? tr("cmt-agent-tool", "The agent is using { $name }…", { name: l.tool }) : tr("cmt-agent-running", "The agent is answering…");
+      const s = el("span", null, t); s.title = c.model || "";
+      put(d, icon("astroid"), s, button("stop", tr("agc-stop", "Stop"), () => inv("agentchat_comment_stop", { thread: th.id }).catch(x => say(why(x), "comments"))), l.card ? permAsk(th.id, l.card) : null);
+      return d;
+    }
+    if (c.state === "stopped") return put(d, icon("square"), el("span", null, tr("cmt-agent-stopped", "The agent was stopped.")), again());
+    const e = String(c.error || ""), no = /no model for comments \(([\w-]+)\)/.exec(e), shut = /not shared with the agent/.test(e);
+    const t = no ? noModel(no[1]) + " " + tr("cmt-agent-saved", "The agent was not asked. Your comment is saved.") : shut ? tr("cmt-agent-unshared", "This note is not shared with the agent.") : tr("cmt-agent-error", "The agent did not answer: { $error }", { error: clip(e.replace(/^agent: /, ""), 300) });
+    return put(d, icon("alert-circle"), el("span", null, t), no || shut ? settingsB() : null, again());
+  }
+  // the agent wants to do what the user has to allow: the same question as in a chat (agentchat.js permCard)
+  function permAsk(id, c) {
+    const d = el("div", "cmt-ask cmt-perm"), r = el("div", "cmt-row");
+    put(d, el("div", "cmt-who", tr("agc-perm-title", "The agent wants to use { $name }", { name: c.tool })), c.target ? el("div", "cmt-label", c.target) : null, c.text ? el("pre", "cmt-pre", clip(c.text, 4000)) : null,
+      c.grants.length ? el("div", "cmt-label", tr("agc-perm-always-grants", "Always allow grants") + ": " + c.grants.join(", ")) : null);
+    const b = (what, label, answer, cls) => button(what, label, () => {
+      for (const x of r.children) x.disabled = true;
+      inv("agentchat_perm_answer", { session: "comment:" + id, nonce: c.nonce, argsHash: c.hash, answer }).catch(x => { say(why(x), "comments"); for (const y of r.children) y.disabled = false; });
+    }, cls);
+    r.append(b("decline", tr("agc-decline", "Decline"), "decline"));
+    if (c.grants.length) r.append(b("always", tr("agc-always-allow", "Always allow"), "always_allow"));
+    r.append(b("allow", tr("agc-allow-once", "Allow once"), "allow_once", "mod-cta"));
+    d.appendChild(r); return d;
+  }
+  // what an agent changed in the note for a message, with the change and the way back
+  function editRow(n, th, e) {
+    const d = el("div", "cmt-edit"), r = el("div", "cmt-state"), lines = EOPEN.get(e.seq);
+    d.dataset.seq = e.seq; d.dataset.state = e.state;
+    r.append(icon("pencil"), el("span", null, e.state === "reverted" ? tr("cmt-edit-reverted", "Change to the note reverted") : tr("cmt-edit-made", "Changed the note")));
+    if (e.state !== "gone") {
+      const b = button("change", lines ? tr("cmt-edit-hide", "Hide change") : tr("cmt-edit-show", "Show change"), async () => {
+        if (EOPEN.has(e.seq)) EOPEN.delete(e.seq);
+        else try { EOPEN.set(e.seq, await inv("comments_edit_diff", { seq: e.seq })); } catch (x) { fail = { key: th.id, text: why(x) }; }
+        paint();
+      }); b.setAttribute("aria-expanded", String(!!lines)); r.appendChild(b);
+    }
+    if (e.state === "applied") r.appendChild(button("revert", tr("cmt-edit-revert", "Revert"), () => write(th.id, n, async () => { await save(n); await inv("comments_edit_revert", { seq: e.seq }); })));
+    d.appendChild(r);
+    if (lines) {
+      const p = el("div", "cmt-diff"); p.dir = "auto";
+      lines.forEach((l, i) => { if (l.op !== "eq" || [i - 1, i + 1].some(j => lines[j] && lines[j].op !== "eq")) p.appendChild(el("div", "is-" + l.op, l.text || " ")); });
+      d.appendChild(p);
+    }
+    return d;
   }
 
   /* ---------- the view ---------- */
@@ -474,12 +616,12 @@ const CMT = (() => {
   const iconButton = (what, ic, label, fn) => { const b = button(what, "", fn, "cmt-ib"); b.appendChild(icon(ic)); b.title = label; b.setAttribute("aria-label", label); return b; };
 
   /* One text field with its buttons. Ctrl+Enter writes, Escape closes; an app shortcut that edits the note is not meant here. */
-  function field(k, was, ph, ok, done, cancel, left) {      // left: what stands in the place of Cancel
+  function field(k, was, ph, ok, done, cancel, left, line) {      // left: what stands in the place of Cancel; line: agentLine()
     const w = el("div", "cmt-write");
     let t = boxes.get(k);
     if (!t) {
       t = el("textarea", "cmt-input"); t.value = was; t.dataset.was = was; t.dataset.k = k; t.rows = 2; t.dir = "auto"; t.onblur = unsuggest;
-      t.oninput = () => { fit(t); const b = t._ok; if (b) b.disabled = busy || !t.value.trim(); clearTimeout(inT); inT = setTimeout(census, 150); if (!composing) suggest(t); };
+      t.oninput = () => { fit(t); const b = t._ok; if (b) b.disabled = busy || !t.value.trim(); if (t._line) t._line._sync(t); clearTimeout(inT); inT = setTimeout(census, 150); if (!composing) suggest(t); };
       t.addEventListener("compositionstart", () => { composing = true; });
       t.addEventListener("compositionend", () => { composing = false; setTimeout(paint, 0); });
       boxes.set(k, t);
@@ -496,7 +638,8 @@ const CMT = (() => {
     const r = el("div", "cmt-row");
     const b = button("ok", ok, done, "mod-cta"); if (left) left.classList.add("cmt-left"); b.disabled = busy || !t.value.trim(); b.title = chordLabel("ctrl+enter"); t._ok = b;
     r.append(left || button("cancel", tr("cmt-cancel", "Cancel"), cancel), b);
-    w.append(t, r);
+    t._line = line || null; if (line) line._sync(t);
+    put(w, t, line, r);
     return w;
   }
   const fit = t => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 320) + "px"; };
@@ -516,7 +659,7 @@ const CMT = (() => {
     const c = el("div", "cmt-card is-active is-new");
     const stop = () => { const n = draft && draft.note; draft = null; drop("new"); fail = null; if (n) repaintMarks(n); paint(); const g = n && viewOfNote(n); if (g && !isReading(g)) Ed.focus(g); };
     put(c, el("div", "cmt-who", tr("cmt-you", "You")), draft.whole ? el("div", "cmt-label", tr("cmt-whole-note", "Whole note")) : null,
-      field("new", "", tr("cmt-write-comment", "Write a comment…"), tr("cmt-comment", "Comment"), add, stop), error("new"));
+      field("new", "", tr("cmt-write-comment", "Write a comment…"), tr("cmt-comment", "Comment"), () => add(), stop, null, agentLine("new", draft.note, null, () => add(true))), error("new"));
     c._at = draft.whole ? { top: true } : { draft: true };
     return c;
   }
@@ -566,7 +709,7 @@ const CMT = (() => {
     if (th.state === "orphaned" && canAttach(th)) { const b = attachB(); b.title = tr("cmt-attach-hint", "Select the passage in the note, then attach the comment to it."); c.appendChild(b); if (it !== "reply") return; }
     const k = "reply/" + th.id; let res = null;
     if (canResolve(th)) { res = button("resolve", "", () => resolve(n, th), "cmt-flat"); res.append(icon("check"), el("span", null, tr("cmt-resolve", "Resolve"))); }
-    put(c, field(k, "", tr("cmt-reply", "Reply"), tr("cmt-reply", "Reply"), () => reply(n, th), () => { if (it === "reply") open = null; fail = null; paint(); focusCard(th.id); }, res || el("span")), error(k));
+    put(c, field(k, "", tr("cmt-reply", "Reply"), tr("cmt-reply", "Reply"), () => reply(n, th), () => { if (it === "reply") open = null; fail = null; paint(); focusCard(th.id); }, res || el("span"), agentLine(k, n, th, () => reply(n, th, true))), error(k));
   }
   function card(n, th) {
     const c = el("div", "cmt-card"), on = th.id === act;
@@ -578,7 +721,8 @@ const CMT = (() => {
     else if (th.quote && (th.state === "changed" || th.state === "orphaned"))
       c.appendChild(passage(tr("cmt-text-changed", "Original text was changed"), th.state === "changed" ? tr("cmt-changed", "The passage was changed after this comment.") : tr("cmt-orphaned", "The passage is not in the note any more."), th.quote, true));
     put(c, stateRow(n, th));
-    th.messages.forEach((m, i) => c.appendChild(message(n, th, m, i === 0)));
+    th.messages.forEach((m, i) => { c.appendChild(message(n, th, m, i === 0)); for (const e of EDITS.get(n) || []) if (e.comment === m.id) c.appendChild(editRow(n, th, e)); });
+    put(c, callRow(n, th));
     put(c, error(th.id));
     if (on) actions(n, th, c);
     c.onclick = e => {
@@ -612,7 +756,7 @@ const CMT = (() => {
     const at = e.currentTarget || e.target, b = at.getBoundingClientRect(), B = OMenu.shell(), first = m.id === th.id;
     const row = (title, ic, fn, section) => B.item({ title, icon: ic, section, fn: () => { closeMenu(); fn(); } });
     B.el.dataset.mt = "comment:" + m.id;
-    if (!th.resolved) row(tr("cmt-reply", "Reply"), "followConnection", () => startReply(th), "action");
+    if (!th.resolved) row(tr("cmt-reply", "Reply"), "followConnection", () => { TO.set(th.id, m.id); startReply(th); }, "action");
     if (m.mine && !m.read_only) row(tr("cmt-edit", "Edit"), "rename", () => { open = { kind: "edit", id: m.id, th: th.id }; fail = null; paint(); const t = boxes.get("edit/" + m.id); if (t) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: "nearest" }); t.setSelectionRange(t.value.length, t.value.length); } }, "action");
     if (first && canResolve(th)) row(th.resolved ? tr("cmt-reopen", "Reopen") : tr("cmt-resolve", "Resolve"), "taskList", () => resolve(n, th), "action");
     if (first && canAttach(th)) row(tr("cmt-attach-other", "Attach to another passage…"), "addLink", () => { open = { kind: "attach", id: th.id, th: th.id }; fail = null; act = th.id; repaintMarks(n); paint(); scrollTo(th.id); }, "action");
@@ -756,7 +900,7 @@ const CMT = (() => {
     const P = pane();
     if (!on || !P || P.hidden || !rightOpen || composing) return;
     const n = rNote(), v = n ? V.get(n) : null, mine = draft && draft.note === n;
-    const s = JSON.stringify([n, v && v.threads, n && bad.get(n), act, showRes, flt, mine && [draft.whole, draft.quote], open, fail, busy, I18.lang(), frOn()]);
+    const s = JSON.stringify([n, v && v.threads, n && bad.get(n), act, showRes, flt, mine && [draft.whole, draft.quote], open, fail, busy, I18.lang(), frOn(), n && EDITS.get(n), [...EOPEN], v && v.threads.map(t => [CALLS.get(t.id), LIVE.get(t.id), TO.get(t.id)]), [...PICK], agentCfg()]);
     if (s === sig && P.firstChild) { arrange(); return; }
     sig = s; unpeek(); unsuggest();
     const a = document.activeElement, inP = a && P.contains(a);
@@ -868,13 +1012,13 @@ const CMT = (() => {
     plugin.enabled = v; if (ip && ip.config) ip.config[plugin.id] = v;
     if (v === on) return;
     on = v;
-    if (on) { if (booted) idle(() => names()); }
+    if (on) { if (booted) { idle(() => names()); agentRuns(); } }
     else {
       clearTimeout(allT); for (const t of later.values()) clearTimeout(t); later.clear();
       for (const [n, q] of asked) asked.set(n, q + 1);      // an answer on its way is not shown
       if (menuEl && /^comment:/.test(menuEl.dataset.mt || "")) closeMenu();
       // a text that is not sent yet stays in its field (boxes)
-      notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; showRes = false; flt = "all"; sig = ""; unpeek(); unsuggest(); watch(null, null);
+      notes = new Set(); V.clear(); bad.clear(); draft = null; open = null; act = null; fail = null; shown = false; showRes = false; flt = "all"; sig = ""; CALLS.clear(); LIVE.clear(); PICK.clear(); TO.clear(); EDITS.clear(); EOPEN.clear(); unpeek(); unsuggest(); watch(null, null);
       for (const g of groups()) if (g.view && curOf(g)) paintView(g, curOf(g), false);
       for (const g of groups()) if (g.preview) pvQuiet(g.preview, () => { for (const e of g.preview.querySelectorAll(":scope > .cmt-block")) blockMark(e, []); });   // also the page kept while the editor is shown
       pane().replaceChildren();
@@ -893,7 +1037,7 @@ const CMT = (() => {
   async function show() {
     if (!on) return;
     const n = rNote(), g = n && viewOfNote(n), cm = g && !isReading(g) && Ed.cm(g);
-    let id = null;
+    let id = null; const call = wanted("new", null, ask);
     if (cm) { const p = cm.state.selection.main.head; for (const [k, [a, b]] of ranges(cm)) if (k !== DRAFT && p >= a && p <= b) id = k; }
     if (id) { act = id; const t = thread(n, id); showRes = !!(t && t.resolved); if (t && !fits(t)) flt = "all"; }
     await showPane();
@@ -949,5 +1093,5 @@ const CMT = (() => {
   }
   /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
-  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, word, show, can, canSel, any, on: () => on, active: n => on && act && thread(n, act) ? act : null });
+  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, word, show, can, canSel, any, on: () => on, agentChanged: () => { if (on) paint(); }, active: n => on && act && thread(n, act) ? act : null });
 })();

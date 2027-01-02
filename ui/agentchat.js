@@ -91,6 +91,7 @@
     if (enabled && visible()) paint();
     try { if (window.__osPluginSettings) window.__osPluginSettings.tabsChanged(); } catch (_) {}   // the Core plugins nav group lists Settings › Agent while on
     census();
+    if (typeof CMT !== "undefined") CMT.agentChanged();   // #781: the comment fields show the model
     return cfg;
   }
 
