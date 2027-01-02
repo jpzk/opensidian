@@ -21,6 +21,8 @@ Design and threat model: design/agent-design.md.
            model, the session list, the debounced Writer on the run's Emit seam
 - pmode.rs: the per-session permission mode (Ask first / Auto edit / Read only), in-process only
 - prompts.rs: saved prompts, "/name" -> the note agent/prompts/name.md (#723)
+- comment.rs: the agent called from a comment (#781): the same loop and tools, the thread as the
+           request, the answer as a reply in the thread; no session file
 - sess.rs:  the chat session commands (list, new, open, send, stop, model, delete, move, rename,
            mode)
 */
@@ -42,5 +44,6 @@ pub mod perm;
 #[allow(dead_code)]
 pub mod md;
 pub mod pmode;
+pub mod comment;
 pub mod prompts;
 pub mod sess;

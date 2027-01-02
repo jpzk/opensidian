@@ -271,6 +271,10 @@ var FR = null;
       vers = [].concat(...all).sort((a, b) => b.ts_ms - a.ts_ms || b.seq - a.seq);
     } catch (e) { say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
     if (!mo || mo.want !== p) return;
+    /* #781: opened from a comment whose version File recovery holds without listing it (a rename record): it gets a row */
+    const cv = mo.cmt && nfc(mo.cmt.path) === p ? mo.cmt : null;
+    if (!cv) mo.cmt = null;              // another file was picked: the window is the usual one again
+    if (cv && !vers.some(x => x.seq === cv.seq)) { vers.push({ seq: cv.seq, ts_ms: cv.ts_ms, size: cv.size, path: cv.path }); vers.sort((a, b) => b.ts_ms - a.ts_ms || b.seq - a.seq); }
     mo.vers = Array.isArray(vers) ? vers : [];
     mo.title.textContent = label(p).split("/").pop();
     mo.list.innerHTML = "";
@@ -289,7 +293,7 @@ var FR = null;
     mo.sel = -1;
     /* FR-ENTRY-28: the newest row takes the focus on open — unless the user went to the picker while the rows were
        loading (FR-TYPES-14: a click + query typed then must stay in the input, not land on the row) */
-    if (mo.vers.length) { await select(0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild && document.activeElement !== mo.input) mo.list.firstChild.focus(); }
+    if (mo.vers.length) { await select(cv ? vers.findIndex(x => x.seq === cv.seq) : 0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild && document.activeElement !== mo.input) (mo.list.children[mo.sel] || mo.list.firstChild).focus(); }
     else paintRight();
   }
   async function select(i) {
@@ -309,7 +313,7 @@ var FR = null;
   }
   async function loadDiff() {
     const v = mo.vers[mo.sel]; if (!v) return;
-    try { mo.dl = await inv("filehist_diff", { seq: v.seq }); } catch (e) { mo.dl = []; say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
+    try { mo.dl = await inv("filehist_diff", mo.cmt ? { seq: v.seq, now: mo.cmt.path } : { seq: v.seq }); } catch (e) { mo.dl = []; say(I18N.t("err-fr", { err: I18N.err(e) }), "file-recovery"); }
   }
   async function setDiff(onp) {
     if (!mo) return;
@@ -326,6 +330,7 @@ var FR = null;
     mo.diffT.setAttribute("aria-checked", mo.diff ? "true" : "false");
     mo.copy.disabled = mo.rest.disabled = !has;
     mo.body.innerHTML = "";
+    cmtBar(has);
     if (!has) { ut(); return; }
     if (mo.diff) {
       /* FR-ENTRY-24/33: div.file-recovery-diff > div.diff-view > div.diff-line (mod-left = removed, mod-right = added);
@@ -346,11 +351,34 @@ var FR = null;
       wrap.appendChild(pre);
       mo.body.appendChild(wrap);
     } else {
+      const mk = cmtText(); if (mk) { mo.body.appendChild(mk); const x = mk.querySelector("mark"); if (x) x.scrollIntoView({ block: "center" }); ut(); return; }
       const ta = el("textarea", "file-recovery-text"); ta.spellcheck = false; ta.value = mo.text;   // A13: editable, never saved
       /* FR-ENTRY-28: Escape in the preview closes the modal (focus back where it was before) */
       mo.body.appendChild(ta);
     }
     ut();
+  }
+  /* ---- #781: a version opened from a comment (ui/comments.js): mo.cmt = { path, seq, ts_ms, size, exact, at, label } ----
+     The line above the text says which version this is; its passage is marked. "Show changes" compares with the note
+     as it is now instead of with the next older snapshot. */
+  function cmtBar(has) {
+    if (mo.bar) { mo.bar.remove(); mo.bar = null; }
+    const c = mo.cmt, v = mo.vers[mo.sel];
+    if (!has || !c || !v) return;
+    const own = v.seq === c.seq, near = own && !c.exact, t = [];
+    if (own) t.push(c.exact ? tr("cmt-ver-exact", "The version this comment was written on.") : tr("cmt-ver-near", "The exact version is not available. This is the nearest one in time."));
+    if (mo.diff) t.push(tr("cmt-ver-now", "Compared with the note as it is now."));
+    if (!t.length) return;
+    mo.bar = el("div", "fr-cmtbar" + (near ? " mod-warning" : ""), t.join(" "));
+    mo.body.before(mo.bar);
+  }
+  function cmtText() {
+    const c = mo.cmt, v = mo.vers[mo.sel], s = String(mo.text).replace(/\r\n?/g, "\n");
+    if (!c || !v || v.seq !== c.seq || !c.at || c.at.to > s.length) return null;
+    const d = el("div", "file-recovery-text fr-cmttext");
+    d.tabIndex = 0; d.setAttribute("dir", "auto");
+    d.append(s.slice(0, c.at.from), el("mark", "cmt-mark is-active", s.slice(c.at.from, c.at.to)), s.slice(c.at.to));
+    return d;
   }
   const changed = mk => mk.filter(x => x[1]).map(x => x[0].trim()).filter(Boolean).join(" ");
   /* word level (FR-ENTRY-24): each run of removed lines followed by a run of added lines is paired line by line; a pair
@@ -433,12 +461,13 @@ var FR = null;
     mo.files = [...raw.keys()];
   }
   /* open(path): the palette passes the active note ("Note" -> "Note.md"); Settings' View passes nothing (A3: empty picker) */
-  async function open(path) {
+  async function open(path, cmt, diff) {   // cmt, diff: a version seen from a comment (ui/comments.js version)
     if (!on()) return false;
     // editsync (098): pending edits reach disk (and the list) before the modal opens; while it is open the autosave is held
     if (!mo && typeof EdSync !== "undefined") await EdSync.openFlush();
     if (!mo) { const prev = document.activeElement; build(); mo.prev = prev; }
     pickIx = 0;
+    mo.cmt = cmt || null; if (cmt) mo.diff = !!diff;
     mo.root.hidden = false;
     mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.input.value = ""; mo.list.innerHTML = ""; mo.title.textContent = "";
     mo.loading = true;   // census: [modal:fr] only once the opening list (and the active note's rows) are in
@@ -449,7 +478,7 @@ var FR = null;
       if (!mo) return true;
       // FR-TYPES-14: a user who already went to the picker (click / typing while the list loaded) keeps it: no pick of
       // the active note over the query being typed
-      if (path && mo.files.includes(nfc(path)) && document.activeElement !== mo.input) await choose(nfc(path));
+      if (path && (cmt || mo.files.includes(nfc(path))) && document.activeElement !== mo.input) await choose(nfc(path));
       else { mo.input.focus(); paintPick(); }
     } finally { m0.loading = false; }
     ut();

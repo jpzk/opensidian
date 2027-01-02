@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // opensidian, a vault-compatible markdown notes app.
 // Copyright (C) 2026 Jendrik Poloczek
-//! `origin.log`: who wrote a journal record's bytes, when that is not the
-//! user (today: `agent:<name>` for a direct agent write). A side file so
-//! index.log keeps its version 1 grammar, which older builds read strictly.
+//! Side files of the journal. `origin.log`: who wrote a record's bytes, when that is not the
+//! user (today: `agent:<name>` for a direct agent write). `comment.log` (#781): the comment an
+//! agent wrote them for and the version it changed, `<comment id> <sha>`. Side files so
+//! index.log keeps its version 1 grammar, which older builds read strictly; `comment.log` is one of
+//! its own since they skip an origin line with a fourth field.
 //!
 //! ```text
 //! line = seq TAB sha TAB esc LF   ; esc as in journal.rs
@@ -22,15 +24,15 @@ use super::journal::{escape, is_sha_hex, unescape};
 use super::{fsx, Entry, HistoryError};
 
 pub(crate) const FILE: &str = "origin.log";
-const TMP: &str = "origin.log.tmp";
+pub(crate) const COMMENTS: &str = "comment.log";
 
 fn line(seq: u64, sha: &str, by: &str) -> String {
     format!("{seq}\t{sha}\t{}\n", escape(by))
 }
 
 /// seq -> (sha, by)
-pub(crate) fn load(root: &Path) -> Result<BTreeMap<u64, (String, String)>, HistoryError> {
-    let p = root.join(FILE);
+pub(crate) fn load(root: &Path, file: &str) -> Result<BTreeMap<u64, (String, String)>, HistoryError> {
+    let p = root.join(file);
     let raw = match fs::read(&p) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
@@ -55,8 +57,8 @@ pub(crate) fn load(root: &Path) -> Result<BTreeMap<u64, (String, String)>, Histo
     Ok(out)
 }
 
-pub(crate) fn append(root: &Path, seq: u64, sha: &str, by: &str) -> Result<(), HistoryError> {
-    let p = root.join(FILE);
+pub(crate) fn append(root: &Path, file: &str, seq: u64, sha: &str, by: &str) -> Result<(), HistoryError> {
+    let p = root.join(file);
     let created = !p.exists();
     let mut f = fsx::append_private(&p)?;
     f.write_all(line(seq, sha, by).as_bytes())?;
@@ -68,18 +70,18 @@ pub(crate) fn append(root: &Path, seq: u64, sha: &str, by: &str) -> Result<(), H
 }
 
 /// Keep the lines of `entries` only (after a thin / purge rewrote the journal).
-pub(crate) fn rewrite(root: &Path, entries: &[Entry]) -> Result<(), HistoryError> {
-    let p = root.join(FILE);
+pub(crate) fn rewrite(root: &Path, file: &str, entries: &[Entry], of: impl Fn(&Entry) -> Option<String>) -> Result<(), HistoryError> {
+    let p = root.join(file);
     if !p.exists() {
         return Ok(());
     }
     let mut body = String::new();
     for e in entries {
-        if let (Some(by), Some(sha)) = (e.by.as_deref(), e.sha.as_deref()) {
-            body.push_str(&line(e.seq, sha, by));
+        if let (Some(by), Some(sha)) = (of(e), e.sha.as_deref()) {
+            body.push_str(&line(e.seq, sha, &by));
         }
     }
-    let tmp = root.join(TMP);
+    let tmp = root.join(format!("{file}.tmp"));
     {
         let mut f = fsx::create_private(&tmp)?;
         f.write_all(body.as_bytes())?;

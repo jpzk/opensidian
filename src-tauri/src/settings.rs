@@ -517,7 +517,7 @@ pub const HOTKEYS_REL: &str = ".obsidian/hotkeys.json";
 /// one vault-config request from the frontend (ui/plugins/settings.js)
 #[derive(Debug, serde::Deserialize)]
 pub struct VaultCfg {
-    /// "canvas" | "core-plugins" | "daily-notes" | "excalidraw" | "file-recovery"
+    /// "canvas" | "comments" | "core-plugins" | "daily-notes" | "excalidraw" | "file-recovery"
     pub file: String,
     /// None = read; Some(object) = merge these keys
     #[serde(default)]
@@ -534,6 +534,7 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "file-recovery" => Ok(FILE_RECOVERY_REL),
         "excalidraw" => Ok(EXCAL_REL),
         "hotkeys" => Ok(HOTKEYS_REL),
+        "comments" => Ok(opensidian_lib::comments::folder::CONFIG_REL),
         f => Err(format!("vault config {f:?} is not one of ours")),
     }
 }
@@ -557,6 +558,8 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (goal dfon: no key = on, false = off; the UI
         // never reads stock's own "bases" key). Its remote-content grant is NOT a vault key (D-1, app-side basesnet.rs)
         ("core-plugins", "os-bases") => v.is_boolean(),
+        // #781: the Comments core plugin switch, OUR key (no key = on, false = off); Rust reads it too (commentcmd::switched_on)
+        ("core-plugins", crate::commentcmd::CORE_PLUGIN) => v.is_boolean(),
         // #708 (agent-core): the Agent core plugin switch, ui/plugins/settings.js setAgentChatOn. A bool only; Rust reads
         // the same key (agentchat::cfg::CORE_PLUGIN / plugin_on: only an explicit true is on) and refuses every Agent write while off
         ("core-plugins", "agent-chat") => v.is_boolean(),
@@ -565,6 +568,8 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
         ("file-recovery", "intervalMinutes") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_INTERVAL_MINUTES as f64).contains(&n)),
         ("file-recovery", "keepDays") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_KEEP_DAYS as f64).contains(&n)),
+        // #781: the comment folder, checked again at every read (Folder::load)
+        ("comments", "folder") => v.as_str().is_some_and(|s| opensidian_lib::comments::folder::Folder::parse(s).is_ok()),
         // issue #115: daily-notes.json. folder / template are vault-relative paths: no "..", no NUL, not absolute,
         // no hidden component (the note writer refuses those as well: main.rs safe_rel). The format is a moment
         // pattern; it may hold "/" (nested folders) and the note name it yields is checked again on create.
@@ -1271,6 +1276,19 @@ mod tests {
         assert!(vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: Some(serde_json::json!({"x:y": []})) }).is_err());
         assert_eq!(std::fs::read_to_string(root.join(HOTKEYS_REL)).unwrap(), hk);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn vcfg_comment_folder_stays_in_the_vault() {
+        let s = |x: &str| serde_json::json!(x);
+        for ok in ["comments", "meta/comments/"] {
+            assert!(vcfg_key_ok("comments", "folder", &s(ok)).is_ok(), "{ok}");
+        }
+        for bad in ["", "..", "../x", "/etc", "C:/x", ".obsidian", ".git/x"] {
+            assert!(vcfg_key_ok("comments", "folder", &s(bad)).is_err(), "{bad}");
+        }
+        assert!(vcfg_key_ok("comments", "folder", &serde_json::json!(7)).is_err());
+        assert!(vcfg_key_ok("comments", "other", &s("x")).is_err());
     }
 
     /* #708: the Agent core plugin switch (setAgentChatOn: vinv("core-plugins", {"agent-chat": bool})) is persisted,

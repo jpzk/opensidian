@@ -139,7 +139,7 @@ pub fn view(vault: &str, path: &str, s: &md::Session) -> Value {
     })
 }
 
-fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
+pub(crate) fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
     let b = vaultfs::read(root, Path::new(rel), cap).map_err(|e| e.to_string())?;
     String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string())
 }
@@ -304,6 +304,8 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
             let (vid, r) = (key.id.clone(), rel.clone());
             Arc::new(move || pmode::modes().get(&vid, &r))
         },
+        model: Some(m.model.clone()),
+        comment: None,
     });
     let job = run::Job { session: rel.clone(), url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), messages: history_msgs, max_steps: run::MAX_STEPS };
     // claim the session before the message is written, so a second send cannot interleave

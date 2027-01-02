@@ -15,6 +15,7 @@ use std::fmt;
 
 use serde_json::{json, Value};
 
+use crate::comments::{self, Anchor, Sees};
 use crate::paths::VaultPath;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +204,12 @@ pub trait Host {
         self.write_text(path, text)
     }
 
+    /// [`Host::write_text_if`] for a change made for the comment `comment` (#781), whose
+    /// note is `path`. The app links the two, so the user finds the change in the thread.
+    fn write_for_comment(&mut self, path: &VaultPath, expected_hash: &str, text: &str, _comment: &str) -> Result<(), HostError> {
+        self.write_text_if(path, expected_hash, text)
+    }
+
     /// Create a new file; fails if it exists.
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
@@ -253,6 +260,45 @@ pub trait Host {
     /// The app waits on a condition variable; the test host advances its
     /// clock instead of sleeping.
     fn wait(&mut self, max_ms: u64);
+
+    // ---- comments (#781). `sees` = the notes this agent may know of ----
+
+    /// The comments on `note` (without the text the passages have now), and
+    /// the content hash of the note.
+    fn comment_list(&self, _note: &VaultPath, _sees: Sees<'_>) -> Result<(String, Vec<comments::Thread>), HostError> {
+        Err(no_comments())
+    }
+
+    /// The whole thread the message `id` is in.
+    fn comment_read(&self, _id: &str, _sees: Sees<'_>) -> Result<comments::Thread, HostError> {
+        Err(no_comments())
+    }
+
+    /// A new comment; `anchor` None = on the whole note. Refused if the note is
+    /// not the text with `base_hash`.
+    fn comment_add(&mut self, _note: &VaultPath, _base_hash: &str, _anchor: Option<&Anchor<'_>>, _text: &str, _sees: Sees<'_>) -> Result<comments::Written, HostError> {
+        Err(no_comments())
+    }
+
+    /// Answer the message `id`.
+    fn comment_reply(&mut self, _id: &str, _text: &str, _sees: Sees<'_>) -> Result<comments::Written, HostError> {
+        Err(no_comments())
+    }
+
+    /// New text for a message this agent wrote. Returns the note it is on.
+    fn comment_edit(&mut self, _id: &str, _text: &str, _sees: Sees<'_>) -> Result<VaultPath, HostError> {
+        Err(no_comments())
+    }
+
+    /// May an agent have a note at `path` with this text? Not where the app
+    /// keeps files of its own (comments).
+    fn may_be_note(&self, _path: &VaultPath, _text: &str) -> Result<(), HostError> {
+        Ok(())
+    }
+}
+
+fn no_comments() -> HostError {
+    HostError::Refused("comments are not available here".into())
 }
 
 /// In-memory host: a map of path -> text, a settable clock and a log of

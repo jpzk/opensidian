@@ -13,6 +13,7 @@
 
 pub mod bases;
 pub mod canvasfs;
+pub mod comments;
 pub mod datefmt;
 pub mod graphq;
 pub mod index;

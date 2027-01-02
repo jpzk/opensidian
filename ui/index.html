@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="menu.css">
 <link rel="stylesheet" href="tables.css">
 <link rel="stylesheet" href="agentchat.css">
+<link rel="stylesheet" href="comments.css">
 <link rel="stylesheet" href="plugins/plugins.css">
 <link rel="stylesheet" href="plugins/bases.css">
 </head>
@@ -84,6 +85,8 @@
     <button id="rtab-tags" class="stab" title="Tags" data-i18n-title="ui-tags"><svg data-lucide="tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
     <button id="rtab-toc" class="stab" title="Outline" data-i18n-title="ui-outline"><svg data-lucide="list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
     <button id="rtab-props" class="stab" title="All properties" data-i18n-title="ui-all-props" hidden><!-- the Properties glyph is Lucide's `tags`, drawn from the shared registry (ui/icons.js) --></button>
+    <!-- #781: the comments of the note, shown once the vault has a comment or the view was opened (ui/comments.js) -->
+    <button id="rtab-cmt" class="stab" title="Comments" data-i18n-title="ui-comments" hidden><svg data-lucide="message-square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
     <!-- goal cal-core: the Calendar core plugin's tab, shown only while it is on (ui/calendar.js) -->
     <button id="rtab-cal" class="stab" title="Calendar" data-i18n-title="ui-calendar" hidden><svg data-lucide="calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
     <button id="rtoggle" title="Expand right sidebar" data-i18n-title="ui-rside-expand"><svg data-lucide="panel-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
@@ -93,6 +96,7 @@
   <div id="rpane-tags" class="spane" hidden><div class="rhead" id="tagshead"></div><div id="taglist" class="rlist"></div></div>
   <div id="rpane-toc" class="spane" hidden><div id="toclist" class="rlist"></div></div>
   <div id="rpane-props" class="spane" hidden><div class="rhead" id="propshead"></div><div id="propslist" class="rlist"></div></div>
+  <div id="rpane-cmt" class="spane" hidden></div>
   <div id="rpane-cal" class="spane" hidden></div>
 </div>
 <div id="picker" hidden role="region" aria-labelledby="ptname">
@@ -296,6 +300,7 @@
 <script src="keychain.js"></script>
 <script src="filerec.js"></script>
 <script src="calendar.js"></script>
+<script src="comments.js"></script>
 <script src="templates.js"></script>
 <script src="editsync.js"></script>
 <script src="pdfexport.js"></script>

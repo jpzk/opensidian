@@ -84,7 +84,7 @@ const EdMenu = (() => {
 
   /* the menu for the editor of group g. sel = the selected text ("" = caret),
      clip = the clipboard holds text. Rows run on g, focused first. */
-  function rows(g, sel, clip, hit) {
+  function rows(g, sel, clip, hit, word) {
     const go = fn => () => { closeMenu(); if (fg() !== g) focusGroup(g); Ed.focus(g); fn(); };
     const ed = f => go(() => edEdit(f));
     const line = f => go(() => edLine(f));
@@ -164,7 +164,8 @@ const EdMenu = (() => {
       const shown = OMenu.clip(sel, SEARCH_LABEL_MAX);
       return { ...R(I18N.tk("menu-search-for", "Search for “" + shown + "”", { text: shown }), go(() => searchFor(sel)), "selection", undefined, "searchFor"), tip: OMenu.clip(sel, SEARCH_TIP_MAX) };
     };
-    const out = [...ADD];
+    // #781: a comment on this passage, kept beside the note (Format > Comment writes %% markup into it); the first row. Without a selection: on the word under the pointer
+    const out = (sel || word) && CMT.on() ? [R(I18N.m("Add comment"), go(() => CMT.addSelection(sel ? undefined : word)), "selection", undefined, "addComment"), "---", ...ADD] : [...ADD];
     if (sel) out.push(
       searchRow(),
       R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT(), "extractSelection"));
@@ -331,7 +332,7 @@ const EdMenu = (() => {
     inv("open_external", { url: u }).catch(err => console.warn("open_external:", err));
   }
 
-  /* reading view (RECON §A1 rv-*): menus on links only; a selection gets one app row, "Copy"
+  /* reading view (RECON §A1 rv-*): menus on links only; a selection gets "Add comment" (#781) and "Copy"
      (Q4: an app .menu, not WebKit's native one). Anywhere else: no menu, as in stock. */
   function openReading(e) {
     const P = e.target.closest(".preview");
@@ -358,6 +359,8 @@ const EdMenu = (() => {
       mt = "read:sel";
       rows = [R(I18N.m("Copy"), go(() => clipPut(st)), "clipboard", undefined, "copy")];
     }
+    const ps = rows && st ? CMT.readPassage(g) : null;     // #781: read now, the click on the row may take the selection away
+    if (ps) rows.unshift(R(I18N.m("Add comment"), go(() => { if (fg() !== g) focusGroup(g); CMT.addSelection(ps); }), "selection", undefined, "addComment"), "---");
     if (!rows) return true;                  // reading view, no target: no menu (stock)
     closeMenu();
     const B = OMenu.shell();
@@ -453,14 +456,14 @@ const EdMenu = (() => {
     // a right-click on a link/embed never reaches CM's mousedown (C3-1), so nothing focused the
     // editor: focus it like a native right-click would, or keys after Escape go nowhere
     if (!cm.hasFocus) cm.focus();
-    const sel = selText(g), x = e.clientX, y = e.clientY;
+    const sel = selText(g), x = e.clientX, y = e.clientY, word = !sel && !hit && p != null ? CMT.word(cm, p, e) : null;
     closeMenu();
     const ask = inv("clip_has_text").catch(err => { const m = String(err && err.message || err); return /^EPERM: /.test(m) ? { off: m } : false; });   // #144: a refusal disables the rows WITH its reason
     ask.then(clip => {
       if (fg() !== g || selText(g) !== sel) return;       // the world moved while we asked: no stale menu
       const B = OMenu.shell();
       B.el.dataset.mt = "editor:" + (t.mode === "source" ? "src" : "lp") + (hit ? "-" + (hit.kind === "note" ? "link" : hit.kind) : sel ? "-sel" : "");
-      B.add(rows(g, sel, clip && clip.off ? clip : !!clip, hit));
+      B.add(rows(g, sel, clip && clip.off ? clip : !!clip, hit, word));
       if (PMENU && PMENU.editorMenu) PMENU.editorMenu(e, B);   // plugin rows after the core rows (stock order)
       closeMenu();
       placeMenu(B.el, x, y);

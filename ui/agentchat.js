@@ -92,6 +92,7 @@
     if (enabled && visible()) paint();
     try { if (window.__osPluginSettings) window.__osPluginSettings.tabsChanged(); } catch (_) {}   // the Core plugins nav group lists Settings › Agent while on
     census();
+    if (typeof CMT !== "undefined") CMT.agentChanged();   // #781: the comment fields show the model
     return cfg;
   }
 
@@ -323,6 +324,7 @@
   /* ---------- events from Rust ---------- */
   function onEv(p) {
     if (!p || typeof p.session !== "string") return;
+    if (p.session.startsWith("comment:")) return;   // #781: the agent called from a comment; ui/comments.js shows it
     const path = p.session, s = st(path), isCur = view === "chat" && cur === path && visible();
     const flush = () => { if (s.live !== null && s.live.text) s.items.push({ kind: "assistant", text: s.live.text }); s.live = null; };
     switch (p.kind) {
