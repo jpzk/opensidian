@@ -350,9 +350,8 @@ mod tests {
     /// belong to a row whose value is exactly the English text, else the row silently falls back to English.
     #[test]
     fn settings_values_are_extracted() {
-        let m = crate::settings::model();
         let mut want = std::collections::BTreeMap::new();
-        for r in &m.rows {
+        for r in &crate::settings::parse_rows() {   // hidden rows too (#594), as above
             for v in r.default_shown.split(" / ") {
                 want.insert(format!("set-{}-{}-o-{}", r.tab, slug(r.label), slug(v)), v);
             }
