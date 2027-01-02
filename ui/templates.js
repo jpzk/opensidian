@@ -95,7 +95,7 @@ var TPL = null;
     if (!plugin._loaded) await plugin.load();
     if (typeof state === "undefined" || !state) return;
     onGen++;
-    cq = cq.then(() => vinv("core-plugins", { templates: !!v })).catch(e => say(tk("tpl-name", "Templater") + ": " + errStr(e), "templates"));
+    cq = cq.then(() => vinv("core-plugins", { templates: !!v })).catch(e => say(tk("tpl-name", "Templater") + ": " + I18N.err(e), "templates"));
     await cq;
   }
   const syncOpts = () => {
@@ -114,7 +114,7 @@ var TPL = null;
       wq = wq.then(() => vinv("templates", p)).then(v => {
         if (v && typeof v === "object") { for (const k of Object.keys(file)) delete file[k]; Object.assign(file, v); syncOpts(); ut(); }
       }, e => {
-        say(tk("tpl-err-settings", "Templater settings not saved: { $error }", { error: errStr(e) }), "templates");
+        say(tk("tpl-err-settings", "Templater settings not saved: { $error }", { error: I18N.err(e) }), "templates");
         return vinv("templates").then(v => { for (const k of Object.keys(file)) delete file[k]; if (v && typeof v === "object") Object.assign(file, v); syncOpts(); ut(); }, () => {});
       });
       return wq;
@@ -145,7 +145,7 @@ var TPL = null;
     wq = wq.then(() => vinv("templater", full)).then(v => {
       if (v && typeof v === "object") { for (const k of Object.keys(tfile)) delete tfile[k]; Object.assign(tfile, v); syncOpts(); hlSync(); ut(); }
     }, e => {
-      say(tk("tpl-err-settings", "Templater settings not saved: { $error }", { error: errStr(e) }), "templates");
+      say(tk("tpl-err-settings", "Templater settings not saved: { $error }", { error: I18N.err(e) }), "templates");
       return vinv("templater").then(v => { for (const k of Object.keys(tfile)) delete tfile[k]; if (v && typeof v === "object") Object.assign(tfile, v); syncOpts(); hlSync(); ut(); }, () => {});
     });
     return wq;
@@ -157,7 +157,7 @@ var TPL = null;
   async function saveRec() {
     if (!vid) { try { vid = await inv("vault_id", { mint: true }); } catch (_) { vid = null; } }
     if (!vid) { say(tk("tpl-err-store", "Templater: this setting could not be stored"), "templates"); return; }
-    try { await inv("ls_set", { key: vid + "-templates", value: rec }); } catch (e) { say(tk("tpl-err-store", "Templater: this setting could not be stored") + " (" + errStr(e) + ")", "templates"); }
+    try { await inv("ls_set", { key: vid + "-templates", value: rec }); } catch (e) { say(tk("tpl-err-store", "Templater: this setting could not be stored") + " (" + I18N.err(e) + ")", "templates"); }
   }
   function setRec(patch) { rec = cleanRec(Object.assign({}, rec, patch)); ut(); return saveRec(); }
 
@@ -466,7 +466,7 @@ var TPL = null;
     if (typeof groups === "function") for (const g of groups()) await flushSave(g);
     let res;
     try { res = await inv("tpl_apply_ops", { ops: ops.map(o => ({ op: o.op, from: o.from || null, to: o.to, content: o.content == null ? null : String(o.content) })) }); }
-    catch (e) { terr("opsfail", [tk("tpl-ops-failed", "Template file operation failed: { $error }", { error: errStr(e) })]); return false; }
+    catch (e) { terr("opsfail", [tk("tpl-ops-failed", "Template file operation failed: { $error }", { error: I18N.err(e) })]); return false; }
     let ok = true;
     for (let i = 0; i < res.length; i++) {
       const r = res[i], o = ops[i];
@@ -907,7 +907,7 @@ var TPL = null;
      never imported */
   async function importTemplater() {
     let v;
-    try { v = await inv("tpl_templater_import"); } catch (e) { say(errStr(e), "templates"); return; }
+    try { v = await inv("tpl_templater_import"); } catch (e) { say(I18N.err(e), "templates"); return; }
     const s = v && v.settings;
     if (!s || typeof s !== "object") { say(tk("tpl-import-none", "No Templater settings found in this vault"), "templates"); return; }
     const lines = [];

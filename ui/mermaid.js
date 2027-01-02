@@ -65,9 +65,9 @@
     w.className = "mermaid-wrapper is-guarded";
     w.replaceChildren();
     const h = el("div", "mermaid-guard-header"), t = el("div", "mermaid-guard-text");
-    t.append(el("div", "mermaid-guard-title", "Display Mermaid diagrams in this vault?"),
-             el("div", "mermaid-guard-description", "Only allow if you trust this vault's contents."));
-    const b = el("button", "mermaid-guard-allow mod-cta", "Allow");
+    t.append(el("div", "mermaid-guard-title", I18N.t("mm-guard-title")),
+             el("div", "mermaid-guard-description", I18N.t("mm-guard-desc")));
+    const b = el("button", "mermaid-guard-allow mod-cta", I18N.t("mm-allow"));
     b.type = "button";
     b.addEventListener("mousedown", e => e.stopPropagation());
     b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); allow(); });
@@ -76,7 +76,7 @@
   }
   function fail(w, err) {
     w.className = "mermaid-wrapper is-error";
-    const msg = (err && (err.message || err.str)) || String(err || "Mermaid error");
+    const msg = (err && (err.message || err.str)) || String(err || I18N.t("mm-error"));
     const box = el("div", "mermaid-error");
     box.append(el("div", "mermaid-error-title", "Mermaid: " + String(msg).split("\n")[0].slice(0, 300)));
     if (String(msg).includes("\n")) box.append(el("pre", "mermaid-error-detail", String(msg).slice(0, 2000)));

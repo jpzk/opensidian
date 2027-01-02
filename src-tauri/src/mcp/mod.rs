@@ -7,6 +7,7 @@
 pub mod cfg;
 pub mod sock;
 pub mod bridge;
+pub mod comments; // #781: comments for agents, and comment files kept away from the note tools
 pub mod host;
 pub mod uiask;
 pub mod http;

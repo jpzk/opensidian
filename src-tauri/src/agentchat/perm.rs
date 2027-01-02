@@ -345,6 +345,14 @@ pub fn diff_preview(tool: &str, args: &Value) -> Option<String> {
     } else if let Some(c) = args.get("content").and_then(Value::as_str) {
         out.push_str(&format!("+++ {path} (new)\n"));
         lines('+', c, &mut out);
+    } else if let (true, Some(t)) = (matches!(tool, "note_comment" | "comment_reply" | "comment_edit"), args.get("text").and_then(Value::as_str)) {
+        // #781: a comment, with the passage it is on
+        let on = args.get("id").and_then(Value::as_str).unwrap_or(path);
+        out.push_str(&format!("{on}\n"));
+        if let Some(a) = args.get("anchor_text").and_then(Value::as_str) {
+            lines('>', a, &mut out);
+        }
+        lines('+', t, &mut out);
     } else if tool == "note_propose_move" {
         let to = args.get("to").and_then(Value::as_str).unwrap_or("");
         out.push_str(&format!("{path} -> {to}\n"));
@@ -745,6 +753,10 @@ mod tests {
     fn diff_preview_covers_create_move_and_is_bounded() {
         let c = diff_preview("note_create", &json!({"path": "N.md", "content": "a\nb"})).unwrap();
         assert!(c.contains("+++ N.md (new)\n+ a\n+ b\n"), "{c}");
+        let c = diff_preview("note_comment", &json!({"path": "A.md", "anchor_text": "apples", "text": "ripe?"})).unwrap();
+        assert_eq!(c, "A.md\n> apples\n+ ripe?\n");
+        let c = diff_preview("comment_reply", &json!({"id": "c-k7m2qx9d", "text": "yes"})).unwrap();
+        assert_eq!(c, "c-k7m2qx9d\n+ yes\n");
         let m = diff_preview("note_propose_move", &json!({"path": "A.md", "to": "B.md"})).unwrap();
         assert_eq!(m, "A.md -> B.md\n");
         assert_eq!(diff_preview("command_run", &json!({"id": "x"})), None);

@@ -10,6 +10,9 @@
 //! type are the harness phase filemenu's job.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -64,8 +67,8 @@ fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
     c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&c);
     let prelude = r#"
-      var I18N = { m: function (s) { return s; } };
       var Ed = { isPdf: function (p) { return /\.pdf$/i.test(p); },
                  isImg: function (p) { return /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(p); },
                  isAudio: function (p) { return /\.(webm|mp3|wav|m4a|ogg|flac)$/i.test(p); } };
@@ -78,6 +81,7 @@ fn ctx() -> javascriptcore::Context {
       function askDelete() {} function cvDelete() {} function fopsAskDelete() {} function fopsCopyPaths() {} function bmReveal() {}
       var FR = { open: function () {} };
       var FR_ON = true; function frOn() { return FR_ON; }
+      var CMT_ON = false, CMT = { can: function () { return CMT_ON; }, addNote: function () {} };   // #781: the Comments core plugin, off = the stock list
       var bmCache = []; var BM = []; function bmHasPath(p) { return BM.indexOf(p) >= 0; }
       function wsPathIn(f) { return f.slice(-3) === ".md" ? f.slice(0, -3) : f; }
       function rows(p, where, fr, bm) {
@@ -213,6 +217,22 @@ fn i611_tab_block_is_the_same_for_every_type() {
     }
 }
 
+#[test]
+fn i781_comment_row_only_on_the_tab_of_a_note_and_only_while_comments_are_on() {
+    let c = ctx();
+    let row = "Comment on the whole note";
+    for p in ALL {
+        let off = ev(&c, &format!("CMT_ON = false; rows({p:?}, 'tab', true, false)"));
+        assert!(!off.contains(row), "#781: {p}: the row shows while Comments is off: {off}");
+        let on = ev(&c, &format!("CMT_ON = true; rows({p:?}, 'tab', true, false)"));
+        assert_eq!(on.matches(row).count(), usize::from(p.ends_with(".md")), "#781: {p}: {on}");
+        assert!(!on.contains("{nofn}"), "#781: {p}: a row without a handler: {on}");
+        // nothing else moves: without the row it is the same list
+        assert_eq!(on.replace(&format!("{row} ; "), ""), off, "#781: {p}: the row changes the others");
+        let ex = ev(&c, &format!("rows({p:?}, 'explorer', true, false)"));
+        assert!(!ex.contains(row), "#781: {p}: the row is in the explorer menu: {ex}");
+    }
+}
 // ---------------------------------------------------------------- wiring: one builder, every entry point
 #[test]
 fn i611_every_explorer_file_row_opens_the_one_file_menu() {

@@ -17,6 +17,9 @@
 //! switch leaves no stale rows of the previous note.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -164,6 +167,7 @@ fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate(DOM);
     if let Some(e) = ctx.exception() { panic!("DOM stub did not load: {}", e.to_str()); }
     let chev = src.lines().find(|l| l.starts_with("const CHEV = ")).expect("CHEV in ui/main.js");

@@ -10,13 +10,14 @@ use opensidian_mcp_core::paths::VaultPath;
 use opensidian_mcp_core::policy::{Mode, Policy, RateLimit, TOOLS};
 use serde_json::json;
 
-const READ_TOOLS: [&str; 10] = [
+const READ_TOOLS: [&str; 12] = [
     "vault_search", "vault_list", "note_outline", "note_read", "note_links",
     "vault_problems", "vault_changes", "canvas_read", "workspace_state", "ui_show",
+    "comment_list", "comment_read",
 ];
-const SUGGEST_TOOLS: [&str; 8] = [
+const SUGGEST_TOOLS: [&str; 10] = [
     "note_propose_edit", "note_propose_create", "note_propose_move", "note_propose_props",
-    "canvas_propose", "note_comment", "proposal_status", "proposal_withdraw",
+    "canvas_propose", "note_comment", "comment_reply", "comment_edit", "proposal_status", "proposal_withdraw",
 ];
 const EDIT_TOOLS: [&str; 3] = ["note_edit", "note_create", "canvas_edit"];
 
@@ -58,7 +59,7 @@ fn read_mode_lists_read_tools_and_the_always_two() {
 fn suggest_mode_adds_the_suggest_tools() {
     let mut a = Agent::new(Mode::Suggest, vault());
     let n = names(&mut a);
-    assert_eq!(n.len(), 20);
+    assert_eq!(n.len(), 24);
     for t in SUGGEST_TOOLS {
         assert!(n.contains(&t.to_string()), "{t}");
     }
@@ -71,7 +72,7 @@ fn suggest_mode_adds_the_suggest_tools() {
 fn edit_mode_lists_everything_but_command_run() {
     let mut a = Agent::new(Mode::Edit, vault());
     let n = names(&mut a);
-    assert_eq!(n.len(), 23);
+    assert_eq!(n.len(), 27);
     assert!(!n.contains(&"command_run".to_string()));
 }
 
@@ -332,7 +333,7 @@ fn proposal_limit_is_separate_from_reads() {
     let mut a = read_limited(1);
     a.ok("note_read", json!({"path": "Welcome.md"}));
     let h = a.hash("Welcome.md");
-    a.ok("note_comment", json!({"path": "Welcome.md", "base_hash": h, "text": "nice", "anchor_text": "Todo #work"}));
+    a.ok("note_propose_edit", json!({"path": "Welcome.md", "base_hash": h, "rationale": "r", "hunks": [{"old_text": "Todo", "new_text": "Done", "mode": "replace"}]}));
     let e = a.err("note_comment", json!({"path": "Welcome.md", "base_hash": h, "text": "again", "anchor_text": "Todo #work"}));
     assert!(e.contains("too many proposals"), "{e}");
 }

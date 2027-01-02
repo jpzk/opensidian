@@ -82,6 +82,7 @@ mod desk_http;
 mod desk_net;
 mod desk_proc;
 mod filemove; // #485: move / rename a non-note file from the explorer + its link rewrite
+mod commentcmd; // #781: comments on notes, the commands of the window (the rules are in comments/api.rs)
 mod filehist; // File recovery core plugin: local snapshots outside the vault (Sync-independent)
 mod history; // the snapshot store behind filehist (CAS + journal), std + sha2 only
 #[cfg(test)]
@@ -2852,6 +2853,7 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     let (okey, nkey) = (vaultfs::rel_slash(&orel), vaultfs::rel_slash(&nrel));
     // counted BEFORE the move, off the freshly-resynced index
     let radius = ix.rename_blast(&okey, &nkey);
+    let comments = ix.comments_on(&okey);
     // audit #6: claim (O_EXCL|O_NOFOLLOW) + renameat, both relative to parent
     // dir fds walked no-follow from the vault root; a refused rename unlinks
     // its own claim. No path is re-resolved between the check and the move.
@@ -2872,6 +2874,7 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     // moved file rather than dropping the note
     let fallback = if ix.content(&okey).is_none() { read_capped_in(root, &nfr) } else { None };
     ix.move_key(&okey, &nkey, fallback);
+    move_comments_in(root, ix, &comments, &nkey);
     // R9.8: the note's name changed, so its BOOKMARK follows it — here, after
     // the rename is a fact on disk, and never before: everything above this
     // line can still return Err, and a refused rename must leave
@@ -2882,6 +2885,28 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
     // bookmark for free.
     rename_bookmark_in(root, &okey, &nkey);
     Ok(radius)
+}
+
+/* #781: a note was renamed or moved in the app, so `note` in its comment files follows.
+   Not a part of the link rewrite the user is asked about: it is the app's own data, and
+   without it the comments would lose their note. Best effort, after the move is a fact: a
+   file that cannot be changed (written by a newer version, unreadable) keeps the old name
+   and is logged. The index lock is held, so the watcher sees our bytes as ours. */
+fn move_comments_in(root: &Path, ix: &mut Index, comments: &[String], note: &str) {
+    if comments.is_empty() {
+        return;
+    }
+    let store = opensidian_lib::comments::store::Store::new(root, opensidian_lib::comments::folder::Folder::load(root));
+    let path = format!("{note}.md");
+    for name in comments {
+        // only files in the comment folder are the app's to change
+        let file = format!("{name}.md");
+        let Some(id) = store.folder().id_of(&file) else { continue };
+        match store.change(id, |c| c.set_note(&path).map_err(Into::into)).and_then(|_| store.text(id)) {
+            Ok(text) => ix.upsert(name, &text),
+            Err(e) => eprintln!("[comments] {id} keeps the old note name: {e}"),
+        }
+    }
 }
 
 /* R34.3: the CONSENTED half — rewrite every inbound [[old]] to [[new]],
@@ -3608,9 +3633,17 @@ async fn filehist_read(v: State<'_, Vault>, seq: u64, max: Option<usize>) -> Res
 }
 
 /// stock A12 "Show changes": line diff of `seq` vs the next older snapshot.
+/// With `now` (a path in the vault) against that note as it is on disk (#781 "Compare with now").
 #[tauri::command]
-async fn filehist_diff(v: State<'_, Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
-    span_timed!("filehist_diff", hist_bg(cur_vault(&v), move |h| filehist::diff_prev(&h.store, seq)).await)?.map_err(|e| e.to_string())
+async fn filehist_diff(v: State<'_, Vault>, seq: u64, now: Option<String>) -> Result<Vec<filehist::DiffLine>, String> {
+    let root = cur_vault(&v);
+    let Some(path) = now else {
+        return span_timed!("filehist_diff", hist_bg(root, move |h| filehist::diff_prev(&h.store, seq)).await)?.map_err(|e| e.to_string());
+    };
+    let rel = path.strip_suffix(".md").and_then(note_rel).ok_or("not a note")?;
+    let dir = root.clone().ok_or("no vault open")?;
+    let text = tauri::async_runtime::spawn_blocking(move || read_capped_in(&dir, &rel)).await.map_err(|e| e.to_string())?.ok_or("the note cannot be read")?;
+    span_timed!("filehist_diff", hist_bg(root, move |h| filehist::diff_to(&h.store, seq, &text)).await)?.map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -3667,7 +3700,13 @@ fn filehist_clear(v: State<Vault>) -> Result<(), String> {
 pub(crate) fn filehist_cfg_written(root: &Path, file: &str) {
     match file {
         "file-recovery" => FILEHIST.reload_settings(root),
-        "core-plugins" => FILEHIST.plugin_switched(root, &hist_locate),
+        "core-plugins" => {
+            FILEHIST.plugin_switched(root, &hist_locate);
+            // #781: the comment tools of connected MCP clients follow the Comments switch
+            if let Some(rt) = mcp::server::RUNTIME.get() {
+                rt.comments_switched();
+            }
+        }
         _ => {}
     }
 }
@@ -5582,7 +5621,7 @@ async fn pick_folder(win: tauri::Window, title: Option<String>, start: Option<St
         }
         let slot = Slot;
         let owner = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-        let title = pick_title(title.as_deref()).to_string();
+        let title = pick_title(title.as_deref());
         let tainted = security::REALM_PLUGIN.load(std::sync::atomic::Ordering::SeqCst);
         let start = start.filter(|s| !tainted && pick_start_ok(s));
         let r = tauri::async_runtime::spawn_blocking(move || pick_win::pick_folder(owner, title, start)).await.map_err(|e| e.to_string());
@@ -5596,14 +5635,11 @@ async fn pick_folder(win: tauri::Window, title: Option<String>, start: Option<St
     }
 }
 
-/// 05-F1: the folder dialog's title, from the page's two fixed strings only
+/// 05-F1: the folder dialog's title, from the page's two fixed strings only, in any language we ship
 #[cfg(any(windows, test))]
-fn pick_title(t: Option<&str>) -> &'static str {
-    match t {
-        Some("Choose where to create the vault") => "Choose where to create the vault",
-        Some("Open folder as vault") => "Open folder as vault",
-        _ => "Choose a folder",
-    }
+fn pick_title(t: Option<&str>) -> String {
+    let ours = |t: &str| i18n::LANGS.iter().any(|l| ["intro-dlg-create", "intro-dlg-open"].iter().any(|id| i18n::tr(l.0, id, &[]) == t));
+    t.filter(|t| ours(t)).unwrap_or("Choose a folder").to_string()
 }
 
 /// 05-F1 / 08-F5, lexical half: `X:\...` with nothing a shell parser would read as a network,
@@ -11292,7 +11328,14 @@ fn spawn_watcher(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
             let follow = std::mem::replace(&mut shown, window_shown());
-            let change = watch_tick(&app.state::<Vault>(), &mut prev, follow);
+            let mut change = watch_tick(&app.state::<Vault>(), &mut prev, follow);
+            // #781: once per tick, however many files changed: other programs and agents, not the window itself
+            let comments = commentcmd::with_touched(std::mem::take(&mut change.comments));
+            if !comments.is_empty() {
+                if let Err(e) = app.emit("comments-changed", &comments) {
+                    eprintln!("[watch] comments-changed emit failed: {e:?}");
+                }
+            }
             if !change.is_empty() {
                 if census::on() {
                     // harness probe (baseslive): what each tick told the UI, one line per emit
@@ -11390,10 +11433,15 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>, follow
             };
             // GHOSTS (media CVR-B-063): our own create that an outside delete
             // removed before any walk listed it is in no Diff; ask the Index.
-            let ghosts = {
+            let (ghosts, gone_comments) = {
                 let mut ix = v.index.lock().unwrap();
-                watcher::sweep_ghosts(&root, &cur, &mut ix)
+                (watcher::sweep_ghosts(&root, &cur, &mut ix), watcher::sweep_comment_ghosts(&root, &cur, &mut ix))
             };
+            if !gone_comments.is_empty() {
+                c.comments.extend(gone_comments);
+                c.comments.sort();
+                c.comments.dedup();
+            }
             if !ghosts.is_empty() {
                 eprintln!("[watch] GHOSTS removed={ghosts:?} (created here, deleted outside before a walk)");
                 c.removed.extend(ghosts);
@@ -13155,7 +13203,7 @@ fn main() {
         .invoke_handler(popout::guard(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, trash_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, commentcmd::comments_list, commentcmd::comments_add, commentcmd::comments_reply, commentcmd::comments_edit, commentcmd::comments_resolve, commentcmd::comments_delete, commentcmd::comments_reattach, commentcmd::comments_notes, commentcmd::comments_version, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
@@ -19018,6 +19066,8 @@ mod tests {
         assert_eq!(pick_title(Some("Choose where to create the vault")), "Choose where to create the vault");
         assert_eq!(pick_title(Some("Opensidian: re-select your vault to finish the update")), "Choose a folder");
         assert_eq!(pick_title(None), "Choose a folder");
+        assert_eq!(pick_title(Some("Ordner als Tresor öffnen")), "Ordner als Tresor öffnen", "the same two strings in a language we ship");
+        assert_eq!(pick_title(Some("Ordner als Tresor öffnen!")), "Choose a folder");
         let src = include_str!("main.rs");
         let f = &src[src.find(concat!("async fn ", "pick_folder(")).unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
@@ -22408,3 +22458,7 @@ mod agent_recovery_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+#[cfg(test)]
+#[path = "comments_app_tests.rs"]
+mod comments_app_tests; // #781: comment files in the real save, rename and watcher paths

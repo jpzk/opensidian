@@ -3,6 +3,9 @@
 //! (webkit2gtk's own engine, as tests/editsync.rs) over stand-ins of main.js' pane model.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -44,6 +47,7 @@ fn ctx() -> javascriptcore::Context {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/agentui.js")).unwrap();
     let c = javascriptcore::Context::new();
     c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&c);
     c.evaluate(STUBS);
     c.evaluate(&src);
     if let Some(e) = c.exception() {

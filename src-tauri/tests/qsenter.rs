@@ -9,6 +9,9 @@
 //! fails `enter_replaces_the_active_tab`.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -76,6 +79,7 @@ fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     for k in ["const modKey = ", "const winMod = "] {

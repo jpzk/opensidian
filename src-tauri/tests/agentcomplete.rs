@@ -141,6 +141,7 @@ fn a_slash_as_the_first_word_lists_the_saved_prompts() {
     let c = ctx();
     ev(&c, "type('/')");
     assert_eq!(ev(&c, "rows()"), "*sum|tidy|summarize");
+    assert_eq!(ev(&c, "var n = document.querySelectorAll()[0].children[0].children[1]; n.textContent + n.dir"), "/sumauto", "the slash stays before the name in a right-to-left UI");
     ev(&c, "type('/summ')");
     assert_eq!(ev(&c, "rows()"), "*summarize");
     assert_eq!(ev(&c, "press('Enter')"), "true/true", "a part of a name is completed, not sent");

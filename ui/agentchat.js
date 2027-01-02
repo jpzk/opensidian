@@ -36,7 +36,8 @@
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
   const byId = id => document.getElementById(id);
   const icon = n => (typeof lucideSvg === "function" ? lucideSvg(n) : "");
-  const errStr = e => String(e && e.message || e || "");
+  /* only for the places that show an error: the text in the UI language where i18n.js knows it (I18N.err) */
+  const errStr = e => { const s = String(e && e.message || e || ""); return I18 && typeof I18.err === "function" ? I18.err(s) : s; };
   const notice = m => { try { if (typeof say === "function") say(m, "agent"); } catch (_) {} };
   const census = () => { try { if (typeof updateTitle === "function") updateTitle(); } catch (_) {} };
 
@@ -389,7 +390,7 @@
         for (const t of s.items) if (t.kind === "tool" && !t.done) { t.done = true; t.error = true; }
         if (p.end === "cancelled") s.items.push({ kind: "info", text: tr("agc-stopped", "Stopped.") });
         else if (p.end === "max_steps") s.items.push({ kind: "error", text: tr("agc-max-steps", "The agent reached its step limit for this message.") });
-        else if (p.end === "error" || p.end === "no_tools") s.items.push({ kind: "error", text: String(p.error || p.end) });
+        else if (p.end === "error" || p.end === "no_tools") s.items.push({ kind: "error", text: errStr(p.error || p.end) });
         if (!isCur) s.unread = true;
         if (s.pendModel) { const id = s.pendModel; s.pendModel = ""; setModel(id, path); }   // the choice made while it ran
         break;

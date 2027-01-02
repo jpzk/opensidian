@@ -7,6 +7,9 @@
 //! tab. getRoot() of a leaf in a pop-out is workspace.floatingSplit, getContainer() its window.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -58,6 +61,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/plugins/views.js")).unwrap();
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, STUB);
     // `const Cur` stays a binding of its own evaluate call in some engine versions: var, as the other tests do
     ev(&c, &include_str!("../../ui/curdoc.js").replacen("const Cur = ", "var Cur = ", 1).replacen("Cur.track(window);", "0;", 1));
@@ -216,6 +220,7 @@ fn every_member_of_cur_and_popout_that_is_used_exists() {
         }
     }
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, &std::fs::read_to_string(ui.join("curdoc.js")).unwrap().replacen("const Cur = ", "var Cur = ", 1));
     ev(&c, &std::fs::read_to_string(ui.join("popout.js")).unwrap().replacen("const Popout = ", "var Popout = ", 1));
     let (mut seen, mut bad) = (0, vec![]);
@@ -288,6 +293,7 @@ fn what_is_on_the_screen_is_asked_of_the_window_it_is_in() {
 #[test]
 fn a_hidden_main_window_does_not_stop_size_changes_in_a_popout() {
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, STUB);
     ev(&c, FRAMES);
     ev(&c, r#"function mkRO(name) { return class { constructor(f) { this.f = f; this.n = name; } observe(e) { log.push(name + '+' + e.id); this.e = e; } unobserve(e) { log.push(name + '~' + e.id); } disconnect() { log.push(name + '-'); } }; }
@@ -314,6 +320,7 @@ fn a_key_typed_in_a_popout_never_goes_into_the_main_windows_note() {
     let from = ed.find("Ed.kro = {").expect("Ed.kro");
     let to = from + ed[from..].find("\nEd.kroTok").expect("the end of the rule");
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, r#"var window = this, performance = { now: function () { return 60000; } }, on = { mousedown: [], keydown: [], keyup: [], blur: [] }, typed = [], Ed = { isSuperKey: function () { return false; } };
       function addEventListener() {}
       var CMs = { Transaction: { userEvent: { of: function (x) { return x; } } } };
@@ -344,6 +351,7 @@ fn a_key_typed_in_a_popout_never_goes_into_the_main_windows_note() {
 #[test]
 fn the_page_goes_only_when_every_window_is_saved() {
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, r#"var log = [], bad = 0, later = [], console = { error: function () {} }, location = { reload: function () { log.push('reload'); } };
       function setTimeout(f) { later.push(f); return 1; } function clearTimeout() {} function say(m) { log.push('say ' + m); } function titleOf(n) { return n; }
       var Cur = { quiet: function () { log.push('quiet'); return Promise.resolve(); } }, EXCAL = null, wsInFlight = null, wsT = 5;
@@ -376,6 +384,7 @@ fn the_page_goes_only_when_every_window_is_saved() {
 #[test]
 fn a_grant_that_ran_out_is_asked_for_again() {
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, r#"var log = [], now = 0, busy = [], armed = 0, console = { error: function () {} };
       var performance = { now: function () { return now; } };
       function say(m) { log.push('say ' + m); } function errStr(e) { return String(e); }
@@ -403,6 +412,7 @@ fn a_grant_that_ran_out_is_asked_for_again() {
 #[test]
 fn a_window_goes_without_its_players() {
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, r#"var log = [], later = [], console = { error: function (a, e) { log.push(a + e); } }, setTimeout = function (f) { later.push(f); };
       function tick() { log = []; later.splice(0).forEach(function (f) { f(); }); return log.join(); }
       function doc(n) { return { n: n, createElement: function (k) { return player('made ' + k, this, k.toUpperCase()); }, adoptNode: function (a) { log.push(a.id + ' to ' + n); a.ownerDocument = this; } }; }
@@ -458,6 +468,7 @@ fn a_popout_outlives_neither_its_page_nor_a_protection() {
 #[test]
 fn a_close_waits_for_the_keys_pressed_before_it() {
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, r#"var later = [], now = 9000, log = [], can = true, asked = 0, console = { error: function () {} }, performance = { now: function () { return now; } };
       function setTimeout(f, ms, a) { later.push({ f: function () { f(a); }, ms: ms }); return later.length; } function clearTimeout(i) { if (i) later[i - 1] = null; }
       function fire(ms) { later.forEach(function (t, i) { if (t && t.ms === ms) { later[i] = null; now += ms; t.f(); } }); }

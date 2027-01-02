@@ -35,6 +35,7 @@ use serde_json::{json, Value as J};
 use opensidian_lib::bases::expr::value::DateStyle;
 use opensidian_lib::bases::query::{count_text, run_view, Cell, Cover, FileTable, Line, Rendered, VaultFile};
 use opensidian_lib::bases::schema::{parse_base, BaseDef, BaseError};
+use opensidian_lib::comments::index::{has_comment_name, is_comment_file};
 use crate::vaultfs;
 
 /// Bases P3: bases_edit / bases_filter_rows / bases_csv / bases_new_item
@@ -113,6 +114,11 @@ fn walk(root: &Path) -> Vec<(String, u64)> {
         false
     });
     out
+}
+
+fn is_comment(path: &str, e: &Ent) -> bool {
+    let (Some(name), Some(b)) = (path.strip_suffix(".md").filter(|n| has_comment_name(n)), &e.bytes) else { return false };
+    std::str::from_utf8(b).is_ok_and(|s| is_comment_file(name, s))
 }
 
 impl Snapshot {
@@ -197,7 +203,8 @@ impl Snapshot {
     }
 
     fn table(&self, tz: jiff::tz::TimeZone, now_ms: f64) -> FileTable {
-        let files: Vec<VaultFile> = self.files.iter().map(|(p, e)| VaultFile {
+        // #781: comment files are not rows, and their tags, links and tasks (quoted text) count nowhere
+        let files: Vec<VaultFile> = self.files.iter().filter(|(p, e)| !is_comment(p, e)).map(|(p, e)| VaultFile {
             path: p.clone(),
             ctime_ms: e.ctime as f64,
             mtime_ms: e.mtime as f64,
@@ -944,6 +951,24 @@ mod tests {
         let q = query(&d, &a).unwrap();
         assert_eq!(names(&q), ["n115", "n116", "n117", "n118", "n119", "pic.png", "v.base"]);
         assert_eq!(q["lines"][5]["cells"][5]["v"], "77", "non-md size from the stat");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #781: comment files are no rows, and what they quote counts nowhere
+    #[test]
+    fn comments_bases_does_not_list_comment_files() {
+        let _iso = crate::basescmd::test_iso();
+        let d = vault("comments");
+        fs::create_dir_all(d.join("comments")).unwrap();
+        fs::write(d.join("a.md"), "a\n").unwrap();
+        fs::write(d.join("comments/c-standard.md"), "a note that is called like that\n").unwrap();
+        fs::write(d.join("comments/c-k7m2qx9d.md"), "---\ntype: comment\nv: 1\nnote: \"[[a]]\"\nstart: \"x\"\n---\n> - [ ] #quoted [[a]]\n\ntext\n").unwrap();
+        fs::write(d.join("v.base"), "views:\n  - type: table\n    name: All\n    order: [file.name, file.backlinks]\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, Some("All"), 0, 30)).unwrap();
+        assert_eq!(names(&q), ["a", "c-standard", "v.base"]);
+        assert!(!q.to_string().contains("c-k7m2qx9d"), "not as a backlink either: {q}");
+        close(h);
         let _ = fs::remove_dir_all(&d);
     }
 

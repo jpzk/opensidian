@@ -47,6 +47,12 @@ const Popout = {
       if (have[i]) have[i].replaceWith(c); else doc.head.append(c);
     });
     have.slice(src.length).forEach(n => n.remove());
+    // a sheet made by code belongs to the document that made it (the colours of ui/comments.js): same text, a sheet of this window
+    const made = [...(document.adoptedStyleSheets || [])].map(s => [...s.cssRules].map(x => x.cssText).join("\n"));
+    if ((doc._made || "") !== made.join("\n\n")) {
+      doc._made = made.join("\n\n");
+      doc.adoptedStyleSheets = made.map(t => { const s = new r.win.CSSStyleSheet(); s.replaceSync(t); return s; });
+    }
   },
   redress() { for (const r of Popout.wins.values()) if (!r.win.closed) Popout.dress(r); },
   watch: null,
@@ -65,7 +71,7 @@ const Popout = {
   titles() { for (const r of Popout.wins.values()) if (!r.win.closed) Popout.title(r); },
   title(r) {
     const g = leaves(r.root).includes(r.last) ? r.last : leaves(r.root)[0], t = g && g.active >= 0 ? g.tabs[g.active] : null;
-    const s = (t ? titleOf(t.name) : "New tab") + " - " + vaultName(vaultPath) + " - Opensidian";
+    const s = (t ? titleOf(t.name) : I18N.m("New tab")) + " - " + vaultName(vaultPath) + " - Opensidian";
     if (r.win.document.title !== s) r.win.document.title = s;
   },
 
@@ -363,13 +369,13 @@ const Popout = {
     // too old and asks for a new one. A window refused at once is refused.
     for (let k = 0; k < 3 && !win; k++) {
       const t0 = performance.now();
-      try { label = await inv("popout_arm", place || {}); } catch (e) { say("Could not open a new window: " + errStr(e), "popout"); return null; }
+      try { label = await inv("popout_arm", place || {}); } catch (e) { say(I18N.t("pop-err-open-why", { err: I18N.err(e) }), "popout"); return null; }
       // from a timer of this page: WebKit refuses, without asking main.rs, when the code that runs was entered through
       // a pop-out (a promise settled by one that just closed), since only this page may open windows
       win = await new Promise((ok, no) => window.setTimeout(() => { try { ok(window.open("about:blank", "_blank")); } catch (e) { no(e); } }, 0));
       if (performance.now() - t0 < 4000) break;
     }
-    if (!win) { say("Could not open a new window", "popout"); return null; }
+    if (!win) { say(I18N.t("pop-err-open"), "popout"); return null; }
     const doc = win.document, host = doc.createElement("div");
     const saved = !!root;                          // restore() brings its tree along
     root = root || { dir: "row", children: [mkGroup()], fractions: [1] };
@@ -462,7 +468,7 @@ const Popout = {
       mg.tabs.push(...keep); mg.active = mg.tabs.length - 1;
       try { await loadActive(mg); } catch (e) { console.error("[popout] load:", e); }
       Cur.tell("tabs", null);
-      say("The window closed before “" + titleOf(keep[0].name) + "” was saved. It is open here now.", "popout");
+      say(I18N.t("pop-kept", { name: titleOf(keep[0].name) }), "popout");
     }
     Popout.drop(r);
     inv("popout_close", { label }).catch(e => console.error("[popout] close:", e));
@@ -536,7 +542,7 @@ const Popout = {
       // looked at in the same task as the reload: no key can come in between
       const t = groups().flatMap(g => g.tabs.filter(x => Popout.dirty(g, x)))[0];
       if (!t && !draw.length) break;
-      if (!said) say("“" + titleOf(t ? t.name : draw[0]) + "” could not be saved. The new setting takes full effect once it is.", "popout");
+      if (!said) say(I18N.t("pop-unsaved", { name: titleOf(t ? t.name : draw[0]) }), "popout");
       await new Promise(r => setTimeout(r, 1000));
     }
     location.reload();
@@ -545,5 +551,6 @@ const Popout = {
   init() {
     Cur.mark = w => { const r = [...Popout.wins.values()].find(q => q.win === w); return w === window || r ? inv("popout_mark", { label: r ? r.label : "main" }) : Promise.resolve(false); };
     TAURI.event.listen("popout-close", e => Popout.close(String(e.payload)));
+    I18N.onChange(() => { for (const w of Cur.wins()) I18N.apply(w.document); Popout.titles(); });   // ui/i18n.js renews the main document only
   },
 };

@@ -589,7 +589,7 @@ fn retention_thinning_policy() {
     let p2 = ver(&mut s, &f, "p.png", b"p2", now - 15 * DAY_MS);
     let heads_before: Vec<_> = ["n.md", "p.png", "d.md"].iter().map(|p| s.head(p).cloned()).collect();
 
-    let r = s.thin(now, &Retention::default()).unwrap();
+    let r = s.thin(now, &Retention::default(), &BTreeSet::new()).unwrap();
     assert_eq!(r, Rewrite { dropped: 6, rewritten: 0, blobs_removed: 5 });
     let seqs = |s: &Store, p: &str| -> Vec<u64> { s.entries().iter().filter(|e| e.path == p).map(|e| e.seq).collect() };
     assert_eq!(seqs(&s, "n.md"), vec![n3.seq, n5.seq, n6.seq, n7.seq]);
@@ -607,7 +607,7 @@ fn retention_thinning_policy() {
         s.read_version(kept.seq).unwrap();
     }
     // idempotent, durable, atomic
-    assert_eq!(s.thin(now, &Retention::default()).unwrap(), Rewrite::default());
+    assert_eq!(s.thin(now, &Retention::default(), &BTreeSet::new()).unwrap(), Rewrite::default());
     assert!(!s.root().join("index.log.tmp").exists());
     let before = s.entries().to_vec();
     drop(s);
@@ -826,11 +826,11 @@ fn thin_keeps_the_rename_that_hides_an_older_name() {
         attachment_max_age_ms: None,
         ..Retention::default()
     };
-    s.thin(now, &r).unwrap();
+    s.thin(now, &r, &BTreeSet::new()).unwrap();
     let seqs: Vec<u64> = s.entries().iter().map(|e| e.seq).collect();
     assert_eq!(seqs, vec![old.seq, ren.seq, cur.seq]);
     assert_eq!(s.head("old.png"), None);
-    assert_eq!(s.thin(now, &r).unwrap(), Rewrite::default(), "thin keeps working");
+    assert_eq!(s.thin(now, &r, &BTreeSet::new()).unwrap(), Rewrite::default(), "thin keeps working");
 }
 
 // ---- burn and move: copy_store -------------------------------------------

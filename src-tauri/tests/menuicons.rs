@@ -5,6 +5,9 @@
 //! webview; no new crate.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -71,6 +74,7 @@ var document = {
 fn menu_icon_registry_covers_every_requested_mapping() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -142,6 +146,7 @@ fn menu_icon_registry_covers_every_requested_mapping() {
 fn omenu_row_uses_the_shared_icon_element_and_keeps_its_title() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     install_dom(&ctx);
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -185,8 +190,9 @@ fn omenu_row_uses_the_shared_icon_element_and_keeps_its_title() {
 fn editor_heading_rows_are_six_distinct_iconised_entries() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     install_dom(&ctx);
-    ctx.evaluate("var I18N = { m: s => s, tk: (id, fb) => fb }; var navigator = { platform: 'Linux' };");
+    ctx.evaluate("var navigator = { platform: 'Linux' };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
     ctx.evaluate(&read("ui/edmenu.js"));
@@ -268,6 +274,7 @@ fn the_file_selection_menu_labels_are_localized_in_every_locale() {
 fn every_trash_row_is_destructive_and_every_other_row_is_not() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -320,8 +327,9 @@ fn the_destructive_rows_are_red_and_their_glyph_takes_the_row_ink() {
 fn the_editor_submenu_headers_carry_their_own_glyphs() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     install_dom(&ctx);
-    ctx.evaluate("var I18N = { m: s => s, tk: (id, fb) => fb }; var navigator = { platform: 'Linux' };");
+    ctx.evaluate("var navigator = { platform: 'Linux' };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
     ctx.evaluate(&read("ui/edmenu.js"));
@@ -350,8 +358,9 @@ fn the_editor_submenu_headers_carry_their_own_glyphs() {
 fn the_note_properties_tags_use_the_shared_tags_glyph() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     install_dom(&ctx);
-    ctx.evaluate("var window = { addEventListener() {}, removeEventListener() {} }; var Ed = {}; var I18N = { m: s => s };");
+    ctx.evaluate("var window = { addEventListener() {}, removeEventListener() {} }; var Ed = {};");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
     ctx.evaluate(&read("ui/props-model.js"));
@@ -397,6 +406,7 @@ fn the_settings_nav_keeps_its_604_glyphs() {
     // settings* semantic keys / navIconEl, which were not merged.
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } }");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));

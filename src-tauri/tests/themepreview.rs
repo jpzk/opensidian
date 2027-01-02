@@ -13,6 +13,9 @@
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 fn cut(js: &str, a: &str, b: &str) -> String {
     let i = js.find(a).unwrap_or_else(|| panic!("no {a} in ui/main.js"));
     let j = js[i..].find(b).unwrap_or_else(|| panic!("no {b} after {a} in ui/main.js")) + i;
@@ -107,6 +110,7 @@ fn palette_theme_preview() {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/main.js");
     let js = std::fs::read_to_string(p).unwrap();
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     for (what, src) in [
         ("stubs", STUBS.to_string()),
         ("THEMESEL block", cut(&js, "/* THEMESEL-BEGIN", "/* THEMESEL-END */")),

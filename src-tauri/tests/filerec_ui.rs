@@ -5,6 +5,9 @@
 //! FR-ENTRY-24 word-level diff, FR-TYPES-10 a huge single line stays one removed + one added line (no LCS blow-up).
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -13,6 +16,7 @@ fn ctx() -> javascriptcore::Context {
     let src = std::fs::read_to_string(root.join("ui/filerec.js")).unwrap();
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { addEventListener() {}, body: {} };");
     ctx.evaluate(&src);
     if let Some(e) = ctx.exception() { panic!("filerec.js did not load: {}", e.to_str()); }
@@ -120,6 +124,7 @@ fn switcher_exact_name_beats_an_mru_prefix_match() {
     };
     let c = javascriptcore::Context::new();
     c.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&c);
     c.evaluate("var Q = ''; var $ = () => ({ value: Q }); var modalKind = 'qs'; var mdItems = [], mdSel = 0;\
                 var renderModal = () => {}; var SRC = []; var mdSrc = () => SRC.map(l => ({ label: l }));");
     c.evaluate(&grab("function fuzzy(q, s) {"));

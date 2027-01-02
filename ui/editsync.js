@@ -77,7 +77,7 @@ const EdSync = {
     Ed.hfRestore(v);                       // fold-heading: a fresh state has no folds; the note's record re-applies (R7)
     return true;
   },
-  MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
+  MERGE_MSG: n => I18N.t("sync-merged", { name: String(n).replace(/\.md$/, "") }),
   /* ---------- #763 live sync: one note, several editors, one text ----------
      Every edit goes into the other open editors of the note in the same task, in memory, before any save
      (stock 1.15.0: the other window shows it after 24 ms, and Ctrl+Z there takes it back).

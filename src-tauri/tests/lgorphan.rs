@@ -8,6 +8,9 @@
 //! ui/main.js in JavaScriptCore (as tabbm.rs), with the tab and paint calls stubbed.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -57,6 +60,7 @@ fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(include_str!("../../ui/curdoc.js"));   // #763: `Cur`, the focused window
+    i18n_en::load(&ctx);
     ctx.evaluate(
         "var LOG = [], REFRESHED = 0, rLeaf = null, state = {};\
          var LG = { kind: 'lg', name: 'Graph of Hub', center: 'Hub', hist: [] };\

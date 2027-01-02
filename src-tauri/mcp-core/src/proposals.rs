@@ -2,13 +2,13 @@
 //! Proposal store (design §11.1–§11.4, §12.4, §13.1).
 //!
 //! Agents suggest; the user decides. A proposal is created by an agent
-//! tool (`note_propose_*`, `canvas_propose`, `note_comment`) and resolved
+//! tool (`note_propose_*`, `canvas_propose`) and resolved
 //! only from the user side: [`ProposalStore::accept`] and
 //! [`ProposalStore::reject`] carry the revision the user saw and are
 //! refused when it is stale. There is deliberately no agent-side accept:
 //! the agent can only create, read and [`ProposalStore::withdraw`] its own.
 //!
-//! Text proposals (`edit`, and the anchor of a `comment`) are kept as
+//! Text proposals (`edit`) are kept as
 //! anchors: code-point ranges in the note version with `anchor_hash`.
 //! - In-editor edits move the anchors ([`ProposalStore::text_edited`]);
 //!   an edit touching anchored text turns the proposal into `conflict`.
@@ -112,7 +112,6 @@ pub enum ProposalKind {
     Move,
     Props,
     Canvas,
-    Comment,
 }
 
 impl ProposalKind {
@@ -123,7 +122,6 @@ impl ProposalKind {
             ProposalKind::Move => "move",
             ProposalKind::Props => "props",
             ProposalKind::Canvas => "canvas",
-            ProposalKind::Comment => "comment",
         }
     }
 
@@ -134,13 +132,12 @@ impl ProposalKind {
             "move" => ProposalKind::Move,
             "props" => ProposalKind::Props,
             "canvas" => ProposalKind::Canvas,
-            "comment" => ProposalKind::Comment,
             _ => return None,
         })
     }
 
     fn anchored(self) -> bool {
-        matches!(self, ProposalKind::Edit | ProposalKind::Comment)
+        self == ProposalKind::Edit
     }
 }
 
@@ -159,8 +156,7 @@ impl Owner {
 
 /// One hunk of a text proposal, positioned in the note version
 /// `Proposal::anchor_hash`. `start..end` is the replaced range (empty for
-/// insertions). For a comment, `old_text` is the anchor and `text` the
-/// remark.
+/// insertions).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchor {
     pub hunk: usize,
@@ -229,15 +225,6 @@ impl Proposal {
                 .anchors
                 .iter()
                 .map(|a| {
-                    // a comment changes no text: report its anchor and remark,
-                    // never a "replace" hunk an agent or the UI could misread
-                    if self.kind == ProposalKind::Comment {
-                        return json!({
-                            "hunk": a.hunk,
-                            "anchor_text": a.old_text,
-                            "comment": a.text,
-                        });
-                    }
                     let mut h = json!({
                         "hunk": a.hunk,
                         "mode": a.mode.as_str(),
@@ -614,51 +601,6 @@ impl ProposalStore {
         p.base_hash = Some(hash.clone());
         p.anchor_hash = Some(hash);
         p.anchors = anchors;
-        self.admit(&p, now_ms)?;
-        self.proposals.push(p);
-        Ok(self.proposals.last().unwrap())
-    }
-
-    /// `note_comment`: a remark pinned to `anchor_text` (must match once).
-    /// Never changes the note; accepting it means "done".
-    #[allow(clippy::too_many_arguments)]
-    pub fn propose_comment(
-        &mut self,
-        owner: &Owner,
-        path: &str,
-        current_text: &str,
-        base_hash: &str,
-        anchor_text: &str,
-        comment: &str,
-        now_ms: u64,
-    ) -> Result<&Proposal, ProposalError> {
-        let actual = content_hash(current_text);
-        if !actual.eq_ignore_ascii_case(base_hash.trim()) {
-            return Err(HunkError::BaseHashMismatch { expected: base_hash.into(), actual }.into());
-        }
-        if anchor_text.is_empty() {
-            return Err(HunkError::MissingOldText { index: 0 }.into());
-        }
-        if comment.trim().is_empty() {
-            return Err(ProposalError::BadInput("comment text is empty".into()));
-        }
-        let hits = hunks::find_all(current_text, anchor_text);
-        if hits.len() != 1 {
-            return Err(HunkError::MatchCount { index: 0, count: hits.len() }.into());
-        }
-        self.text_changed(path, current_text, now_ms);
-        let mut p = self.new_proposal(owner, ProposalKind::Comment, path, now_ms);
-        p.base_hash = Some(actual.clone());
-        p.anchor_hash = Some(actual);
-        p.anchors = vec![Anchor {
-            hunk: 0,
-            mode: HunkMode::Replace,
-            old_text: anchor_text.into(),
-            proposed: comment.into(),
-            text: comment.into(),
-            start: hits[0],
-            end: hits[0] + anchor_text.chars().count(),
-        }];
         self.admit(&p, now_ms)?;
         self.proposals.push(p);
         Ok(self.proposals.last().unwrap())
@@ -1611,41 +1553,6 @@ mod tests {
         assert_eq!(hunks::slice_cp(&t1, pb.anchors[0].start, pb.anchors[0].end), Some("epsilon"));
         let t2 = st.accept(&b, 1, Some(&t1), 0).unwrap().new_text.unwrap();
         assert_eq!(t2, NOTE.replace("Alpha", "A much longer alpha").replace("epsilon", "eps"));
-    }
-
-    #[test]
-    fn accept_conflicts_comment_on_replaced_text() {
-        let mut st = ProposalStore::new();
-        let e = propose(&mut st, &me(), NOTE, &[h(HunkMode::Replace, "beta gamma", "x")]).unwrap();
-        let c = st.propose_comment(&other(), PATH, NOTE, &content_hash(NOTE), "gamma", "reword?", 0).unwrap().id.clone();
-        st.accept(&e, 1, Some(NOTE), 0).unwrap();
-        assert_eq!(st.get(&c).unwrap().state, ProposalState::Conflict);
-    }
-
-    #[test]
-    fn comment_needs_unique_anchor_and_changes_nothing() {
-        let mut st = ProposalStore::new();
-        let hash = content_hash(NOTE);
-        let e = st.propose_comment(&me(), PATH, NOTE, &hash, "a", "x", 0).unwrap_err();
-        assert!(matches!(e, ProposalError::Hunk(HunkError::MatchCount { count, .. }) if count > 1));
-        assert!(st.propose_comment(&me(), PATH, NOTE, &hash, "gamma", "  ", 0).is_err());
-        let id = st.propose_comment(&me(), PATH, NOTE, &hash, "gamma", "reword?", 0).unwrap().id.clone();
-        // comments do not block edits
-        propose(&mut st, &other(), NOTE, &[h(HunkMode::Replace, "gamma", "g")]).unwrap();
-        let acc = st.accept(&id, 1, None, 0).unwrap();
-        assert!(acc.new_text.is_none() && acc.edits.is_empty());
-        assert!(st.user_modify(&id, 2, 0, "x").is_err());
-    }
-
-    #[test]
-    fn comment_status_reports_anchor_and_remark_not_a_replace_hunk() {
-        let mut st = ProposalStore::new();
-        let p = st.propose_comment(&me(), PATH, NOTE, &content_hash(NOTE), "gamma", "reword?", 0).unwrap();
-        let j = p.to_agent_json();
-        let h = &j["hunks"][0];
-        assert_eq!(h["anchor_text"], "gamma");
-        assert_eq!(h["comment"], "reword?");
-        assert!(h.get("mode").is_none() && h.get("proposed").is_none(), "{h}");
     }
 
     #[test]

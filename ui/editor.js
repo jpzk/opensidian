@@ -651,12 +651,12 @@ const Ed = {
     const s = window.__osSecurity && window.__osSecurity.get();
     return !(s && s.pageMedia === false);
   },
-  MEDIA_WHY: "(Settings › Security › Render media)",
+  mediaWhy: () => I18N.t("media-why"),
   mediaOffEl(rel) {
     const s = Ed.el("span", "imgmiss secmedia");
     s.dataset.name = String(rel).split("/").pop();
     s.dataset.sec = "vaultMedia";
-    s.dataset.why = Ed.MEDIA_WHY;
+    s.dataset.why = Ed.mediaWhy();
     s.contentEditable = "false";
     return s;
   },
@@ -682,16 +682,16 @@ const Ed = {
       const on = Ed.remoteOn();
       if (on && /^https:\/\//i.test(target)) return Ed.remoteEl(target, alt);
       const s = Ed.el("span", "imgmiss");
-      s.dataset.miss = "remote image";
+      s.dataset.miss = I18N.t("media-remote-image");
       s.dataset.sec = "remoteMedia";
-      s.dataset.why = on ? "(Settings › Security › Load external resources: only https:// addresses load)"
-                         : "(Settings › Security › Load external resources is off)";
+      s.dataset.why = on ? I18N.t("media-why-https")
+                         : I18N.t("media-why-extoff");
       s.contentEditable = "false";
       return s;
     }
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {   // image_html: any other url_scheme -> "remote image" could not be found
       const s = Ed.el("span", "imgmiss");
-      s.dataset.miss = "remote image";
+      s.dataset.miss = I18N.t("media-remote-image");
       s.contentEditable = "false";
       return s;
     }
@@ -842,6 +842,21 @@ const Ed = {
      plain blob: URL exactly as before. Both are blob: URLs (media-src 'self' blob:, csp_by_trust); the bytes are
      the same media_read bytes, read at the same moment (after the press on a restricted page). */
   AUDIO_MSE: { webm: ['audio/webm; codecs="opus"', 'audio/webm; codecs="vorbis"'] },
+  /* #809: a recording an earlier version saved can begin at the computer's uptime instead of 0 (src-tauri/src/webmdur.rs), and
+     the player would wait at 0:00 for sound that starts minutes later. So: the seconds at which a WebM's first Cluster
+     (0x1F43B675) says it begins, by its Timestamp (0xE7) in the file's TimestampScale (0x2AD7B1, else 1 ms); under 1 s is the file's own start. The file is not touched. */
+  audioStart(v) {
+    const num = p => { let t = 0; for (let k = 0; k < (v[p] & 15); k++) t = t * 256 + v[p + 1 + k]; return t; };
+    let ns = 1e6;
+    for (let i = 0, n = Math.min(v.length, 65536) - 24; i < n; i++) {
+      if (v[i] === 0x2A && v[i + 1] === 0xD7 && v[i + 2] === 0xB1) ns = num(i + 3) || ns;
+      if (v[i] !== 0x1F || v[i + 1] !== 0x43 || v[i + 2] !== 0xB6 || v[i + 3] !== 0x75) continue;
+      const p = i + 4 + Math.clz32(v[i + 4]) - 23;   // after the Cluster's size
+      const t = v[p] === 0xE7 ? num(p + 1) * ns / 1e9 : 0;
+      return t < 1 ? 0 : t;
+    }
+    return 0;
+  },
   audioUrl(b, rel, a, s, play) {
     const A = Ed._aud, MS = typeof window !== "undefined" ? window.MediaSource : undefined;
     const ext = rel.slice(rel.lastIndexOf(".") + 1).toLowerCase();
@@ -865,7 +880,7 @@ const Ed = {
       sb.addEventListener("updateend", () => {
         try { if (ms.readyState === "open") ms.endOfStream(); keep = null; } catch (_) { back(); }
       }, { once: true });
-      keep.arrayBuffer().then(buf => { try { sb.appendBuffer(buf); } catch (_) { back(); } }, back);
+      keep.arrayBuffer().then(buf => { try { sb.timestampOffset = -Ed.audioStart(new Uint8Array(buf)); sb.appendBuffer(buf); } catch (_) { back(); } }, back);
     }, { once: true });
     return u;
   },
@@ -910,8 +925,8 @@ const Ed = {
     a.controls = true; a.preload = "metadata"; // as before #139; no src (so no load) until go(); restricted flips it to none below
     a.setAttribute("aria-label", s.dataset.alt || rel);
     // #140: the census ([aud:] / [audv:]) carries the player's readyState; nothing else republishes the window
-    // title when a load lands or fails (the audio view has no editor around it), so these do
-    ["loadedmetadata", "error", "emptied"].forEach(n => a.addEventListener(n, () => { if (typeof updateTitle === "function") updateTitle(); }));
+    // title when a load lands or fails, a length changes (#809) or the sound ends (the audio view has no editor around it), so these do
+    ["loadedmetadata", "durationchange", "play", "pause", "error", "emptied"].forEach(n => a.addEventListener(n, () => { if (typeof updateTitle === "function") updateTitle(); }));
     const go = play => {
       if (s.dataset.st) return;
       s.dataset.st = "loading";
@@ -927,7 +942,7 @@ const Ed = {
       }, e => {
         const why = String(e && e.message || e);
         s.dataset.st = "error"; delete s.dataset.c2p;
-        s.dataset.err = /too large/.test(why) ? "Cannot play: the file is larger than 256 MB." : "Cannot play this file.";
+        s.dataset.err = /too large/.test(why) ? I18N.t("media-too-large") : I18N.t("media-cannot-play");
         if (typeof updateTitle === "function") updateTitle();
       });
     };
@@ -950,8 +965,8 @@ const Ed = {
       if (!b) {
         b = document.createElement("button");
         b.type = "button"; b.className = "audio-c2p";
-        b.title = "Play (restricted vault: the file is read when you press play)";
-        b.setAttribute("aria-label", "Play " + (s.dataset.alt || rel));
+        b.title = I18N.t("media-c2p-title");
+        b.setAttribute("aria-label", I18N.t("media-play-name", { name: s.dataset.alt || rel }));
         s.insertBefore(b, a);
       }
       b.addEventListener("mousedown", ev => ev.preventDefault());   // keep the editor's caret where it is
@@ -1000,7 +1015,7 @@ const Ed = {
     const bar = Ed.el("div", "pdf-toolbar");
     const zo = Ed.el("button", "pdf-zoom-out"), zi = Ed.el("button", "pdf-zoom-in");
     zo.type = zi.type = "button";
-    zo.setAttribute("aria-label", "Zoom out"); zi.setAttribute("aria-label", "Zoom in");
+    zo.setAttribute("aria-label", I18N.t("cmd-window-zoom-out")); zi.setAttribute("aria-label", I18N.t("cmd-window-zoom-in"));
     const cnt = Ed.el("span", "pdf-counter");
     bar.append(cnt, zo, zi);
     const box = Ed.el("div", "pdf-container");
@@ -1017,7 +1032,7 @@ const Ed = {
     zo.onclick = () => setZoom(zoom / 1.25);
     zi.onclick = () => setZoom(zoom * 1.25);
     const setCounter = (cur, of) => {
-      cnt.dataset.counter = cur + " of " + of;
+      cnt.dataset.counter = I18N.t("pdf-counter", { cur: String(cur), of: String(of) });
       s.dataset.cur = String(cur); s.dataset.of = String(parseInt(of, 10) || 0);
       if (typeof xiAgain === "function") xiAgain();        // census [pf:] re-publishes (one rAF)
     };
@@ -2726,7 +2741,8 @@ Ed.tcarFix = function (view) {
 /* #784: the same re-place for an item WITH text. A caret that comes from the left (Home, then Right over the
    open marker) folds the marker at its end, and CM6 leaves the DOM caret in the marker: painted at the text
    start, but WebKit typed at the bullet ("-Q a"). Put it into the text: the same document position, which CM6
-   reads as equal. A blank row has no text, see tcarFix. */
+   reads as equal. #815: a BLANK item has no text, but style.css shows the space of its marker on the caret row, ending where the first
+   letter will stand: the end of that space. A blank task shows none, see tcarFix. */
 Ed.LI_END = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) (?:\[[^\]\n]\] )?/;
 Ed.bodyCaret = function (view) {
   const m = view.state.selection.main;
@@ -2738,11 +2754,17 @@ Ed.bodyCaret = function (view) {
   const n = sel.anchorNode, el = n.nodeType === 3 ? n.parentElement : n, row = el.closest(".cm-line"), pre = row && row.querySelector(".lpre");
   // source mode: the marker is text there; a caret in text behind the marker is right already
   if (!pre || el.closest(".lp.src") || (n.nodeType === 3 && !pre.contains(n))) return;
+  const put = (x, o) => { const r = document.createRange(); r.setStart(x, o); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); };
+  if (m.head === ln.to) {
+    const sp = pre.querySelector(".lisp"), x = sp && sp.getClientRects().length ? sp.lastChild : null;
+    if (x && x.nodeType === 3 && !(n === x && sel.anchorOffset === x.length)) put(x, x.length);
+    return;
+  }
   const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
   for (let x = w.nextNode(); x; x = w.nextNode()) {
     if (!x.nodeValue.length || pre.contains(x) || !(pre.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
     if (!x.parentElement.isContentEditable || !x.parentElement.getClientRects().length) continue;
-    if (view.posAtDOM(x, 0) === m.head) { const r = document.createRange(); r.setStart(x, 0); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+    if (view.posAtDOM(x, 0) === m.head) put(x, 0);
     return;
   }
 };
