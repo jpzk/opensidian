@@ -844,14 +844,16 @@ const Ed = {
   AUDIO_MSE: { webm: ['audio/webm; codecs="opus"', 'audio/webm; codecs="vorbis"'] },
   /* #809: a recording an earlier version saved can begin at the computer's uptime instead of 0 (src-tauri/src/webmdur.rs), and
      the player would wait at 0:00 for sound that starts minutes later. So: the seconds at which a WebM's first Cluster
-     (0x1F43B675) says it begins, by its Timestamp (0xE7, ms); under 1 s is the file's own start. The file is not touched. */
+     (0x1F43B675) says it begins, by its Timestamp (0xE7) in the file's TimestampScale (0x2AD7B1, else 1 ms); under 1 s is the file's own start. The file is not touched. */
   audioStart(v) {
+    const num = p => { let t = 0; for (let k = 0; k < (v[p] & 15); k++) t = t * 256 + v[p + 1 + k]; return t; };
+    let ns = 1e6;
     for (let i = 0, n = Math.min(v.length, 65536) - 24; i < n; i++) {
+      if (v[i] === 0x2A && v[i + 1] === 0xD7 && v[i + 2] === 0xB1) ns = num(i + 3) || ns;
       if (v[i] !== 0x1F || v[i + 1] !== 0x43 || v[i + 2] !== 0xB6 || v[i + 3] !== 0x75) continue;
       const p = i + 4 + Math.clz32(v[i + 4]) - 23;   // after the Cluster's size
-      let t = 0;
-      if (v[p] === 0xE7) for (let k = 0; k < (v[p + 1] & 15); k++) t = t * 256 + v[p + 2 + k];
-      return t < 1000 ? 0 : t / 1000;
+      const t = v[p] === 0xE7 ? num(p + 1) * ns / 1e9 : 0;
+      return t < 1 ? 0 : t;
     }
     return 0;
   },

@@ -125,15 +125,15 @@ impl Ends {
         let coff = match c.off {
             Some(o) => o,
             None => {
-                self.off = self.off.min(c.ts); // a Cluster Timestamp is unsigned
-                if self.off > 0 {
-                    self.put.push((c.at, c.w, c.ts - self.off));
+                let o = self.off.min(c.ts); // a Cluster Timestamp is unsigned: what it cannot take, its blocks do (below)
+                if o > 0 {
+                    self.put.push((c.at, c.w, c.ts - o));
                 }
-                *c.off.insert(self.off)
+                *c.off.insert(o)
             }
         };
         if self.off != coff {
-            let r = i16::try_from(rel - (self.off - coff)).ok()?; // the clock jumped inside this Cluster
+            let r = i16::try_from(rel - (self.off - coff)).ok()?; // the clock jumped inside this Cluster, or its Timestamp is too small
             self.put.push((at + tl, 2, r as i64));
         }
         let ts = c.ts + rel - self.off;
@@ -218,6 +218,7 @@ fn plan(b: &[u8]) -> Option<(Edit, Vec<(usize, usize, i64)>)> {
     while p < seg_end {
         let Some((id, d, sz)) = header(b, p) else { break }; // a cut tail: keep what we have
         match id {
+            ID_CLUSTER if info.is_none() => return None, // the time scale is not known yet
             ID_CLUSTER => {
                 let c_end = match sz {
                     Some(s) => d.checked_add(usize::try_from(s).ok()?)?.min(seg_end),
@@ -562,6 +563,10 @@ mod tests {
         let o = with_duration(&live(&[c(500, &[0, 20, 9_000, 9_020]), c(9_540, &[0])])).unwrap();
         assert_eq!(times(&o), [0, 20, 40, 60, 80]);
         assert_eq!(duration_of(&o), Some(100.0));
+        // a Cluster Timestamp smaller than the shift: its blocks take the rest
+        let o = with_duration(&live(&[c(0, &[1_500, 1_520]), c(500, &[9_000, 9_020])])).unwrap();
+        assert_eq!(times(&o), [0, 20, 40, 60]);
+        assert_eq!(duration_of(&o), Some(80.0));
     }
 
     /// #809: a file whose Cues name the old times is not re-timed
