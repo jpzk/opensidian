@@ -2724,6 +2724,29 @@ Ed.tcarFix = function (view) {
   const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
   if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
 };
+/* #784: the same re-place for an item WITH text. A caret that comes from the left (Home, then Right over the
+   open marker) folds the marker at its end, and CM6 leaves the DOM caret in the marker: painted at the text
+   start, but WebKit typed at the bullet ("-Q a"). Put it into the text: the same document position, which CM6
+   reads as equal. A blank row has no text, see tcarFix. */
+Ed.LI_END = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) (?:\[[^\]\n]\] )?/;
+Ed.bodyCaret = function (view) {
+  const m = view.state.selection.main;
+  if (!m.empty || !view.hasFocus || view.composing) return;
+  const ln = view.state.doc.lineAt(m.head), li = Ed.LI_END.exec(ln.text);
+  if (!li || ln.from + li[0].length !== m.head) return;
+  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
+  const n = sel.anchorNode, el = n.nodeType === 3 ? n.parentElement : n, row = el.closest(".cm-line"), pre = row && row.querySelector(".lpre");
+  // source mode: the marker is text there; a caret in text behind the marker is right already
+  if (!pre || el.closest(".lp.src") || (n.nodeType === 3 && !pre.contains(n))) return;
+  const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  for (let x = w.nextNode(); x; x = w.nextNode()) {
+    if (!x.nodeValue.length || pre.contains(x) || !(pre.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    if (!x.parentElement.isContentEditable || !x.parentElement.getClientRects().length) continue;
+    if (view.posAtDOM(x, 0) === m.head) { const r = document.createRange(); r.setStart(x, 0); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+    return;
+  }
+};
 /* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
    DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
    for WebKit: re-added as is (caretRepaint above), it canonicalises to the NEXT line's start. Typing a
@@ -3477,6 +3500,7 @@ Object.assign(Ed, {
       // WebKit (repaint at the new rect + blink restart); CM6 reads it back as equal
       // to its state, so no transaction follows.
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
+      CMv.EditorView.updateListener.of(u => Ed.bodyCaret(u.view)),   // #784
       Ed.lpExt ? Ed.lpExt(v, G) : [],
       // #572: the find/search marks are an OVERLAY. A mark decoration with HIGHER precedence is drawn INSIDE and
       // is split on the boundaries of lower-precedence ones; mounted after Ed.lpExt (= lower) the "sc"/"fd" span
