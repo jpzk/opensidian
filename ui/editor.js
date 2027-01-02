@@ -2727,7 +2727,8 @@ Ed.tcarFix = function (view) {
 /* #784: the same re-place for an item WITH text. A caret that comes from the left (Home, then Right over the
    open marker) folds the marker at its end, and CM6 leaves the DOM caret in the marker: painted at the text
    start, but WebKit typed at the bullet ("-Q a"). Put it into the text: the same document position, which CM6
-   reads as equal. A blank row has no text, see tcarFix. */
+   reads as equal. #815: a BLANK item has no text, but style.css shows the space of its marker on the caret row, ending where the first
+   letter will stand: the end of that space. A blank task shows none, see tcarFix. */
 Ed.LI_END = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) (?:\[[^\]\n]\] )?/;
 Ed.bodyCaret = function (view) {
   const m = view.state.selection.main;
@@ -2739,11 +2740,17 @@ Ed.bodyCaret = function (view) {
   const n = sel.anchorNode, el = n.nodeType === 3 ? n.parentElement : n, row = el.closest(".cm-line"), pre = row && row.querySelector(".lpre");
   // source mode: the marker is text there; a caret in text behind the marker is right already
   if (!pre || el.closest(".lp.src") || (n.nodeType === 3 && !pre.contains(n))) return;
+  const put = (x, o) => { const r = document.createRange(); r.setStart(x, o); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); };
+  if (m.head === ln.to) {
+    const sp = pre.querySelector(".lisp"), x = sp && sp.getClientRects().length ? sp.lastChild : null;
+    if (x && x.nodeType === 3 && !(n === x && sel.anchorOffset === x.length)) put(x, x.length);
+    return;
+  }
   const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
   for (let x = w.nextNode(); x; x = w.nextNode()) {
     if (!x.nodeValue.length || pre.contains(x) || !(pre.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
     if (!x.parentElement.isContentEditable || !x.parentElement.getClientRects().length) continue;
-    if (view.posAtDOM(x, 0) === m.head) { const r = document.createRange(); r.setStart(x, 0); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+    if (view.posAtDOM(x, 0) === m.head) put(x, 0);
     return;
   }
 };
