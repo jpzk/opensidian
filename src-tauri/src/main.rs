@@ -7856,6 +7856,7 @@ fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, feat
     let w = b.build()?;
     wframe_own_inset(&w); // first with_webview after build, see there
     win_state_events(&w);
+    popout_size(&w, place);
     audiorec::install(&w);
     #[cfg(windows)]
     wv2perm::install_then(&w, || {});
@@ -7864,6 +7865,40 @@ fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, feat
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
     Ok(w)
 }
+
+/// On Wayland tao gives every window a title bar of its own, and GTK adds that bar (37 px), and at times the
+/// shadow, to the size the window was asked for before `decorations(false)` hides both. A pop-out came up
+/// 37 px too high, that height went into workspace.json, and every restart added 37 px more. So the size is
+/// set again once the window is up; what the compositor decides (maximized, fullscreen, tiled) stays.
+#[cfg(target_os = "linux")]
+fn popout_size(w: &tauri::WebviewWindow, place: popout::Place) {
+    use tauri::Manager;
+    if w.try_state::<DragProto>().is_none_or(|p| p.x11) {
+        return;
+    }
+    let w2 = w.clone();
+    let r = w.run_on_main_thread(move || {
+        use gtk::prelude::{GtkWindowExt, WidgetExt};
+        let Ok(gw) = w2.gtk_window() else { return };
+        let want = (place.w as i32, place.h as i32);
+        for ms in [0, 120, 400] {
+            let gw = gw.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+                let fixed = gdk::WindowState::MAXIMIZED | gdk::WindowState::FULLSCREEN | gdk::WindowState::TILED;
+                let Some(st) = gw.window().map(|g| g.state()) else { return };
+                if gw.size() != want && !st.intersects(fixed) {
+                    eprintln!("[popout] size {:?} after {ms} ms, want {want:?}", gw.size());
+                    gw.resize(want.0, want.1);
+                }
+            });
+        }
+    });
+    if let Err(e) = r {
+        eprintln!("[popout] size not checked: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn popout_size(_w: &tauri::WebviewWindow, _place: popout::Place) {}
 
 /// the monitors as x, y, w, h in logical px
 fn screens(app: &tauri::AppHandle) -> Vec<(f64, f64, f64, f64)> {
