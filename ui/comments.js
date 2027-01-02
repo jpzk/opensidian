@@ -826,7 +826,7 @@ const CMT = (() => {
   /* ---------- each thread at the height of its passage ----------
      The threads stay in the flow of the list; layout() gives each the margin that brings it to its passage. The list has
      the scroll range of the note and is scrolled with it, so one pixel is the same in both. Where threads crowd they
-     stand below each other, and the active one keeps its place: those above it move up. */
+     stand below each other, and the active one keeps its place: those above it move up, as far as the list begins. */
   const GAP = 6;
   let sc0 = null, ro = null, layF = 0;
   // next to a sliver of a note (narrow window, both sidebars open) the passages lie thousands of pixels apart: then the blocks just follow each other
@@ -872,7 +872,8 @@ const CMT = (() => {
     if (a > 0 && W[a] != null && at[a] > W[a]) {
       at[a] = Math.max(0, W[a]);
       for (let i = a - 1; i >= 0; i--) at[i] = Math.min(at[i], at[i + 1] - GAP - H[i]);
-      const up = at.slice(0, a + 1); down(i => i <= a ? up[i] : W[i]);
+      const over = Math.max(0, -at[0]);       // nothing above the start of the list: no wheel would reach it
+      const up = at.slice(0, a + 1).map(y => y + over); down(i => i <= a ? up[i] : W[i]);
     }
     let y = 0, moved = false;
     cs.forEach((c, i) => { const m = at[i] - y + "px"; if (c.style.marginTop !== m) { c.style.marginTop = m; moved = true; } y = at[i] + H[i]; });
