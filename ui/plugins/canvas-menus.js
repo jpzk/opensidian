@@ -309,7 +309,7 @@
     ta.style.cssText = "position:fixed;left:-10000px;top:0;width:10px;height:10px;opacity:0";
     const on = e => { try { e.clipboardData.setData("text/plain", t); e.preventDefault(); } catch (_) {} };
     Cur.on("copy", on, true);
-    try { ta.focus(); ta.select(); document.execCommand("copy"); } catch (_) {}
+    try { ta.focus(); ta.select(); (ta.ownerDocument || document).execCommand("copy"); } catch (_) {}
     Cur.off("copy", on, true);
     ta.remove();
     try { if (back && back.focus) back.focus({ preventScroll: true }); } catch (_) {}

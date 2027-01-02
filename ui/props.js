@@ -89,7 +89,7 @@
   Props.refresh = function () {
     Props.gen++;
     if (Props.fx && typeof CMv !== "undefined" && CMv && CMv.EditorView)
-      for (const d of document.querySelectorAll(".cm-editor")) {
+      for (const d of Cur.all(".cm-editor")) {
         const cm = CMv.EditorView.findFromDOM(d);
         if (cm) try { cm.dispatch({ effects: Props.fx.of(null) }); } catch (e) { console.error(e); }
       }
@@ -153,6 +153,8 @@
   function closeSug() { if (sugEl) { sugEl.remove(); sugEl = null; if (typeof updateTitle === "function") updateTitle(); } }
   function suggest(input, list, pick) {
     closeSug();
+    const doc = input.ownerDocument || document;
+    if (doc.activeElement && doc.activeElement !== input) return;   // #763: left while the values were read
     const q = input.value.trim().toLowerCase();
     const items = list.filter(s => s && (!q || String(s).toLowerCase().includes(q)) && String(s) !== input.value).slice(0, 10);
     if (!items.length) return;
@@ -164,7 +166,7 @@
     });
     const r = input.getBoundingClientRect();
     box.style.left = Math.round(r.left) + "px"; box.style.top = Math.round(r.bottom + 2) + "px";
-    Cur.body.appendChild(box);
+    doc.body.appendChild(box);
     sugEl = box; sugEl._input = input;
     if (typeof updateTitle === "function") updateTitle();
   }
@@ -511,7 +513,7 @@
     // Settings > Editor "Properties in document" dropdown (its centre), while the settings pane shows it
     const ed = [...P.querySelectorAll(".cm-editor")].find(vis);
     if (ed) { const l0 = ed.querySelector(".cm-content > .cm-line"); out += " [propsfm:" + (ed.querySelector(".cm-props-block") ? "widget" : ed.querySelector(".cm-props-hidden") ? "hidden" : l0 && l0.textContent === "---" ? "raw" : "none") + "]"; }
-    const sd = document.getElementById("spropsdoc");
+    const sd = Cur.id("spropsdoc");
     if (sd && sd.getClientRects().length) out += " [spd:" + safe(sd.textContent) + "," + ctr(sd) + "]";
     if (sugEl) out += " [propsug:" + [...sugEl.children].map(x => safe(x.textContent) + (x.classList.contains("is-selected") ? "*" : "")).join("|") + "]";
     if (!c) return out;

@@ -303,7 +303,7 @@
     box.addEventListener("pointerdown", e => {
       if (!isNote() || node.isEditing || e.button !== 0 || !sel()) return;
       const o = node._cvf.out;
-      const hit = o && document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest && x.closest("a.wiki, a.internal-link")).find(a => a && o.contains(a));
+      const hit = o && box.ownerDocument.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest && x.closest("a.wiki, a.internal-link")).find(a => a && o.contains(a));
       if (!hit) return;
       e.stopPropagation(); e.preventDefault();
       const t = (hit.dataset.note || hit.getAttribute("data-href") || hit.textContent || "") + (hit.dataset.anchor ? "#" + hit.dataset.anchor : "");
@@ -491,7 +491,7 @@
     if (!text) {                                    // a file card: only a note card answers here (other kinds: canvas-cards.js)
       if (!node._cvf || node._cvf.kind !== "note") return;
       const o = node._cvf.out;                      // a second press on a link of the (now selected) card opens the link
-      if (!lab && o && document.elementsFromPoint(e.clientX, e.clientY).some(x => x.closest && o.contains(x) && x.closest("a.wiki, a.internal-link"))) return;
+      if (!lab && o && card.ownerDocument.elementsFromPoint(e.clientX, e.clientY).some(x => x.closest && o.contains(x) && x.closest("a.wiki, a.internal-link"))) return;
       e.stopPropagation(); e.preventDefault();
       dpEat = now;
       if (lab) { if (typeof node._cvfOpen === "function") node._cvfOpen(false); return; }
@@ -533,7 +533,7 @@
     Cur.body.appendChild(ta);
     const on = e => { try { e.clipboardData.setData("text/plain", t); e.preventDefault(); ok = true; } catch (_) {} };
     Cur.on("copy", on, true);
-    try { ta.focus(); ta.select(); ok = document.execCommand("copy") || ok; } catch (_) {}
+    try { ta.focus(); ta.select(); ok = (ta.ownerDocument || document).execCommand("copy") || ok; } catch (_) {}
     Cur.off("copy", on, true);
     ta.remove();
     if (back && back !== Cur.body && back.isConnected && typeof back.focus === "function") try { back.focus({ preventScroll: true }); } catch (_) {}

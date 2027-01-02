@@ -42,7 +42,7 @@
   const twins = (pg, tag, fk, fr) => [...pg.querySelectorAll(tag)].filter(e => focusKey(e) === fk && rowOf(e) === fr);
   const rebuild = () => {
     if (!open()) return;
-    const pg = document.getElementById("spage"); if (!pg) return;
+    const pg = Cur.id("spage"); if (!pg) return;
     const sc = []; for (let e = pg; e && e !== document.documentElement; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
     const a = Cur.active; let fk = null, fi = -1, fr = null;
     if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fr = rowOf(a); fi = twins(pg, a.tagName, fk, fr).indexOf(a); }
@@ -446,7 +446,7 @@
   /*#census-fn*/
   function tok() {
     if (!R || !open()) return "";
-    const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
+    const pg = Cur.id("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
     const sw = pg && pg.querySelector('[data-agent="enabled"] .sctl.toggle');
     const c = sw ? sw.getBoundingClientRect() : null;
     return " [agentp:" + (R.served ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
@@ -706,7 +706,7 @@
     const t = " [agentb:" + (b.hidden ? "hidden" : b.dataset.st) + "/" + (feedOpen && panel && !panel.hidden ? 1 : 0) + "/" +
       (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
       (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
-    const pg = open() ? document.getElementById("spage") : null;
+    const pg = open() ? Cur.id("spage") : null;
     return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]" + stok();
   }
   /* census (OPENSIDIAN_CENSUS=1 only), #561: what the badge, the open feed and the app's toasts paint

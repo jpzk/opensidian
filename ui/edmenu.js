@@ -136,7 +136,7 @@ const EdMenu = (() => {
        click (execCommand: a real user gesture, CM6 fills the data), Paste rows disabled. */
     const off = clip && clip.off ? clip.off : "", appOff = /App clipboard\)/.test(off);
     const pasteWhy = appOff ? off : off ? off + " — use " + (/Mac/.test(navigator.platform) ? "Cmd" : "Ctrl") + "+V" : clip ? undefined : "";
-    const viaKey = off && !appOff ? cmd => go(() => { if (!document.execCommand(cmd)) say(off, "secclip"); }) : null;
+    const viaKey = off && !appOff ? cmd => go(() => { if (!((g.pane && g.pane.ownerDocument) || document).execCommand(cmd)) say(off, "secclip"); }) : null;
     const CLIP = [
       R(I18N.m("Cut"), viaKey ? viaKey("cut") : go(() => clipCut(g)), "clipboard", appOff ? off : none, "cut"),
       R(I18N.m("Copy"), viaKey ? viaKey("copy") : go(() => clipCopy(g)), "clipboard", appOff ? off : none, "copy"),
@@ -206,7 +206,7 @@ const EdMenu = (() => {
     ] };
   }
   async function openNote(g, n, an, how) {     // the ctrl+click path of wikiClick, or a split to the right
-    if (await cvLinkOpen(n, an)) return;
+    if (await cvLinkOpen(n, an, how === "window")) return;
     if (!Ed.resolves(n)) await createNote(n);  // stock: opening an unresolved link creates the note
     await flushSave(g);
     if (how === "window") return Popout.into(() => navigate(fg(), n, an));   // #763

@@ -13,7 +13,7 @@
   const reg = (id, fn) => { if (!(id in parts)) parts[id] = fn; };
   reg("ui:modal", function (K) {
     const { host, be } = K;
-    const { Component, Scope, installDom, mk, prepareFuzzySearch, renderMatches, scopes, setIcon, touch } = K;
+    const { Component, Scope, installDom, mk, prepareFuzzySearch, renderMatches, scopes, scopeEl, setIcon, touch } = K;
     /* ------------------------------------------------------------- Modal */
     const openModals = [];
     class Modal {
@@ -43,7 +43,7 @@
         this._open = true;
         this._prevFocus = Cur.active;
         Cur.body.appendChild(this.containerEl);
-        openModals.push(this); scopes.push(this.scope);
+        openModals.push(this); scopes.push(this.scope); scopeEl.set(this.scope, this.containerEl); Cur.hold(this.containerEl, () => this.close());
         try { this.onOpen(); } catch (e) { console.error("[plugin] Modal.onOpen:", e); }
         /* plug-val: stock moves focus into a freshly opened modal: when onOpen focused nothing inside it, the first
            button / field takes focus, so Return answers obsidian-git's Discard modal (stock-F23-a.png: focus ring
@@ -807,7 +807,7 @@
         this.load();
         // main.js closes menus from its document mousedown / Escape; notice that
         const watch = () => { if (this.dom && !this.dom.isConnected) this._closed(); };
-        this._mo = new MutationObserver(watch); this._mo.observe(document.body, { childList: true });
+        this._mo = new MutationObserver(watch); this._mo.observe(m.parentNode || document.body, { childList: true });
         return this;
       }
       _closed() { if (this._mo) this._mo.disconnect(); this._mo = null; const d = this.dom; this.dom = null; if (!d) return; if (this.parentEl) this.parentEl.removeClass("has-active-menu"); this.unload(); for (const f of this._hide.splice(0)) try { f(); } catch (e) { console.error(e); } }

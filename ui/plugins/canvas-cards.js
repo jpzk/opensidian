@@ -266,7 +266,7 @@
       const c = node._ccCtx, s = node._cc || {};
       if (node.isEditing || e.button !== 0) return;
       if (s.kind === "text") {                       // an internal link under the pointer (the blocker sits over it)
-        const hit = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest && x.closest(LINK_SEL)).find(a => a && node.contentEl.contains(a));
+        const hit = box.ownerDocument.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest && x.closest(LINK_SEL)).find(a => a && node.contentEl.contains(a));
         if (hit) {
           e.stopPropagation(); e.preventDefault();
           const lt = (hit.dataset.note || hit.getAttribute("data-href") || hit.textContent || "") + (hit.dataset.anchor ? "#" + hit.dataset.anchor : "");

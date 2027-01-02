@@ -327,7 +327,8 @@
   // a double-click on a media / PDF / missing card only selects it; on a canvas card it opens that canvas here
   Cur.onWin("dblclick", e => {
     let node = null;
-    for (const el of (document.elementsFromPoint ? document.elementsFromPoint(e.clientX, e.clientY) : [])) {
+    const doc = (e.target && e.target.ownerDocument) || document;
+    for (const el of (doc.elementsFromPoint ? doc.elementsFromPoint(e.clientX, e.clientY) : [])) {
       const c = el.closest && el.closest(".canvas-node");
       if (c) { node = nodes.get(c) || null; break; }
     }

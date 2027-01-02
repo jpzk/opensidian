@@ -42,7 +42,7 @@
   function rebuild() {
     if (!open()) return;
     if (down) { late = true; return; }
-    const pg = document.getElementById("spage"); if (!pg) return;
+    const pg = Cur.id("spage"); if (!pg) return;
     const y = pg.scrollTop, f = pg.contains(Cur.active) ? Cur.active : null;
     const k = f && fkey(f), n = f ? peers(pg, k).indexOf(f) : -1, s = f && typeof f.selectionStart === "number" ? [f.selectionStart, f.selectionEnd] : null;
     build(pg);

@@ -4721,7 +4721,7 @@ Ed.lpFenceRows = function (doc) {
 // a processor was (un)registered: every editor rebuilds its code-block widgets
 Ed.cbRefresh = function () {
   if (!Ed.cbFx || !CMv || !CMv.EditorView) return;
-  for (const el of document.querySelectorAll(".cm-editor")) {
+  for (const el of Cur.all(".cm-editor")) {
     const cm = CMv.EditorView.findFromDOM(el);
     if (cm) try { cm.dispatch({ effects: Ed.cbFx.of(null) }); } catch (e) { console.error(e); }
   }

@@ -245,12 +245,12 @@ var TPL = null;
   function openDlg(kind, bg, key0, extra) {
     return new Promise(res => {
       const card = bg.firstElementChild;
-      const key = ev => { if (!trapTab(card, ev)) key0(ev); };
+      const key = ev => { if (Cur.at(ev, bg) && !trapTab(card, ev)) key0(ev); };   // #763: a key of another window is not for this dialog
       // census title falls back to the rendered .modal-title (trigger / ops / import dialogs pass none)
       const ht = card.querySelector(".modal-title");
       modal = Object.assign({ kind, bg, key, done: res, prev: Cur.active, title: ht ? ht.textContent : "" }, extra || {});
       Cur.on("keydown", key, true);
-      Cur.body.appendChild(bg);
+      Cur.body.appendChild(bg); Cur.hold(bg, () => close(null));
       ut();
     });
   }

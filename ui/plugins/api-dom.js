@@ -53,7 +53,8 @@
       for (const [o, name] of added) {
         const k = o === window ? null : REALM.find(n => window[n].prototype === o);
         const to = o === window ? w : k && w[k] ? w[k].prototype : null;
-        if (to && !Object.prototype.hasOwnProperty.call(to, name)) Object.defineProperty(to, name, Object.getOwnPropertyDescriptor(o, name));
+        if (!to || Object.prototype.hasOwnProperty.call(to, name)) continue;
+        Object.defineProperty(to, name, name === "constructorWin" ? { get() { return w; }, configurable: true, enumerable: false } : Object.getOwnPropertyDescriptor(o, name));
       }
     }
     // x.instanceOf(HTMLElement): true for a node or event of ANY window (plain instanceof is false across windows)
@@ -74,7 +75,8 @@
         try { m.cb(w); } catch (e) { console.error("[plugin] onWindowMigrated:", e); }
       }
     }
-    Cur.seen.push((what, r) => { if (what === "open") dressWin(r.win); if (what === "tabs") migrated(); });
+    Cur.seen.push((what, r) => { if (what === "open") dressWin(r.win); if (what === "tabs" || what === "mount") migrated(); });
+    const docOf = n => (n.nodeType === 9 ? n : n.ownerDocument || document);   // a document is its own
     function installDom() {
       if (domInstalled) return;
       domInstalled = true;
@@ -95,8 +97,8 @@
         def(proto, "setChildrenInPlace", function (children) { this.empty(); for (const c of children) this.appendChild(c); });
         def(proto, "appendText", function (v) { this.appendChild(document.createTextNode(v)); });
         def(proto, "instanceOf", function (type) { return anyWinInstance(this, type); });
-        defGet(proto, "doc", function () { return this.ownerDocument || document; });
-        defGet(proto, "win", function () { return (this.ownerDocument || document).defaultView || window; });
+        defGet(proto, "doc", function () { return docOf(this); });
+        defGet(proto, "win", function () { return docOf(this).defaultView || window; });
         defGet(proto, "constructorWin", function () { return window; });
       }
       const E = Element.prototype;

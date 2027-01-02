@@ -172,14 +172,15 @@
     const { host, be } = K;
     const { installDom, touch } = K;
     /* ------------------------------------------------------------ Notice */
-    let noticeBox = null;
+    const noticeBoxes = new WeakMap();   // document -> its container (#763)
     const notices = [];   // live Notice objects, newest last — [pnotice:] census
     /* containerEl is the toast (click dismisses it); messageEl (= the older
        noticeEl) is the element inside it that holds the message. */
     class Notice {
       constructor(message, duration) {
         installDom();
-        if (!noticeBox || !noticeBox.isConnected) { noticeBox = document.createElement("div"); noticeBox.className = "notice-container"; Cur.body.appendChild(noticeBox); }
+        let noticeBox = noticeBoxes.get(Cur.doc);
+        if (!noticeBox || !noticeBox.isConnected) { noticeBox = document.createElement("div"); noticeBox.className = "notice-container"; Cur.body.appendChild(noticeBox); noticeBoxes.set(Cur.doc, noticeBox); }
         this.containerEl = document.createElement("div");
         this.containerEl.className = "notice";
         this.messageEl = this.containerEl.appendChild(document.createElement("div"));
@@ -240,14 +241,16 @@
         return this.parent ? this.parent.handle(e) : true;
       }
     }
-    const scopes = [];
+    const scopes = [], scopeEl = new WeakMap();   // scopeEl: a Modal's scope -> its container: only keys of that window reach it (#763)
     Cur.onWin("keydown", e => {   // a pushed scope (open plugin Modal / keymap.pushScope) sees keys first
-      const s = scopes[scopes.length - 1];
+      let i = scopes.length - 1;
+      while (i >= 0 && scopeEl.has(scopes[i]) && !Cur.at(e, scopeEl.get(scopes[i]))) i--;
+      const s = scopes[i];
       if (!s) return;
       if (s.handle(e) === false) e.stopImmediatePropagation();
     }, true);
 
-    Object.assign(K, { Notice, Scope, notices, scopes });
+    Object.assign(K, { Notice, Scope, notices, scopes, scopeEl });
   });
   reg("core:registry", function (K) {
     const { host, be } = K;
@@ -260,7 +263,7 @@
     const bridge = { editor: null };
     const statusBox = () => {
       let b = document.getElementById("os-plugin-statusbar");
-      if (!b) { b = document.createElement("div"); b.id = "os-plugin-statusbar"; b.className = "status-bar os-plugin-statusbar"; Cur.body.appendChild(b); }
+      if (!b) { b = document.createElement("div"); b.id = "os-plugin-statusbar"; b.className = "status-bar os-plugin-statusbar"; document.body.appendChild(b); }   // the main window's: a pop-out has none
       return b;
     };
 

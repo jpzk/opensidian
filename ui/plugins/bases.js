@@ -551,6 +551,7 @@
       }
       /*#census-fn*/
       censusG() {
+        const winOf = e => (e.ownerDocument && e.ownerDocument.defaultView) || Cur.win;   // #763: a view is measured in its own window
         if (!this.path || !this.contentEl || typeof this.contentEl.getBoundingClientRect !== "function") return "";
         const nm = s => String(s == null ? "" : s).trim().replace(/[\[\]|;,@\/\s]+/g, "_").slice(0, 40);
         const at = e => { const r = e.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2) : ""; };
@@ -565,7 +566,7 @@
         const hit = e => {
           if (typeof getComputedStyle !== "function") return true;
           const r = e.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
-          if (cx < 0 || cy < 0 || cx > (Cur.win.innerWidth || 1e9) || cy > (Cur.win.innerHeight || 1e9)) return false;
+          if (cx < 0 || cy < 0 || cx > (winOf(e).innerWidth || 1e9) || cy > (winOf(e).innerHeight || 1e9)) return false;
           for (let a = e.parentElement; a && a !== Cur.body; a = a.parentElement) {
             const cs = getComputedStyle(a);
             if (cs && /(auto|scroll|hidden)/.test(String(cs.overflowY) + String(cs.overflowX))) { const q = a.getBoundingClientRect(); if (cx < q.left || cx > q.right || cy < q.top || cy > q.bottom) return false; }
@@ -614,13 +615,14 @@
         // cx = centres of the body cells that are IN VIEW (like btg mi=): inside the window and the scroll view,
         // below the sticky header and above a shown summary; rows in screen order (the virtual pool's DOM order is arbitrary)
         const cx = [];
+        const winOf = e => (e.ownerDocument && e.ownerDocument.defaultView) || Cur.win;
         const vw = this.table.el, vr = vw.getBoundingClientRect();
         const hd = this.table.head ? this.table.head.getBoundingClientRect() : null;
         const ft = vw.querySelector(".bases-table-summary");
         const fr = ft && !ft.hidden ? ft.getBoundingClientRect() : null;
         const top = Math.max(0, vr.top, hd && hd.height > 0 ? hd.bottom : 0);
-        const bot = Math.min(Cur.win.innerHeight || 1e9, vr.bottom, fr && fr.height > 0 ? fr.top : 1e9);
-        const lft = Math.max(0, vr.left), rgt = Math.min(Cur.win.innerWidth || 1e9, vr.right);
+        const bot = Math.min(winOf(vw).innerHeight || 1e9, vr.bottom, fr && fr.height > 0 ? fr.top : 1e9);
+        const lft = Math.max(0, vr.left), rgt = Math.min(winOf(vw).innerWidth || 1e9, vr.right);
         const rows = [];
         for (const tr of vw.querySelectorAll(".bases-tr")) {   // body rows only (parent .bases-tbody); no child combinator: the JSC test DOM has none
           const pa = tr.parentNode;

@@ -46,7 +46,7 @@
     Cur.body.appendChild(ta);
     const on = e => { try { e.clipboardData.setData("text/plain", t); e.preventDefault(); ok = true; } catch (_) {} };
     Cur.on("copy", on, true);
-    try { ta.focus(); ta.select(); ok = document.execCommand("copy") || ok; } catch (_) {}
+    try { ta.focus(); ta.select(); ok = (ta.ownerDocument || document).execCommand("copy") || ok; } catch (_) {}
     Cur.off("copy", on, true);
     ta.remove();
     if (back && back !== Cur.body && back.isConnected && typeof back.focus === "function") try { back.focus({ preventScroll: true }); } catch (_) {}
@@ -97,9 +97,10 @@
       };
       Cur.on("keydown", onKey, true); Cur.on("mousedown", onDown, true);
       anchor.classList.add("has-active-menu");
-      Cur.body.appendChild(dom);
+      const doc = anchor.ownerDocument || Cur.doc, win = doc.defaultView || Cur.win;   // #763: the button's own window, the user may be in another by now
+      doc.body.appendChild(dom); Cur.hold(dom, st.close);
       st.place = () => {
-        const r = anchor.getBoundingClientRect(), W = Cur.win.innerWidth || 1280, H = Cur.win.innerHeight || 800;
+        const r = anchor.getBoundingClientRect(), W = win.innerWidth || 1280, H = win.innerHeight || 800;
         dom.style.top = Math.round(r.bottom + 4) + "px";
         dom.style.maxHeight = Math.max(120, Math.round(H - r.bottom - 12)) + "px";
         const w = dom.offsetWidth || 240;

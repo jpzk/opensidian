@@ -451,6 +451,7 @@ var CAL = null;
       const yes = document.createElement("button"); yes.type = "button"; yes.className = "mod-cta oscal-yes"; yes.textContent = tk("cal-create", "Create");
       bs.append(no, yes); card.append(h, p, bs); bg.appendChild(card);
       const key = ev => {
+        if (!Cur.at(ev, bg)) return;             // #763: a key of another window is not an answer
         if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeModal(false); }
         else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); closeModal(Cur.active !== no); }
         else if (ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); (Cur.active === yes ? no : yes).focus(); }
@@ -460,7 +461,7 @@ var CAL = null;
       yes.addEventListener("click", () => closeModal(true));
       bg.addEventListener("mousedown", ev => { if (ev.target === bg) { ev.preventDefault(); closeModal(false); } });
       Cur.on("keydown", key, true);
-      Cur.body.appendChild(bg);
+      Cur.body.appendChild(bg); Cur.hold(bg, () => closeModal(false));
       yes.focus();
       ut();
     });
@@ -532,19 +533,20 @@ var CAL = null;
     if (hov !== me) return;
     text = String(text).replace(/^---\r?\n[\s\S]*?\r?\n---\s*(\r?\n|$)/, "");
     body.textContent = text.length > 4000 ? text.slice(0, 4000) + "…" : text;   // textContent only: a note never becomes markup here
-    Cur.body.appendChild(box);
+    const doc = td.ownerDocument || document, win = doc.defaultView || window;   // #763: the day's own window, the user may be in another by now
+    doc.body.appendChild(box);
     /* beside the calendar pane (left of it, level with the day); no room there: under the day (above if it does
        not fit), as the app's popovers are placed */
-    const r = td.getBoundingClientRect(), bw = Math.min(360, Cur.win.innerWidth - 16);
+    const r = td.getBoundingClientRect(), bw = Math.min(360, win.innerWidth - 16);
     const pane = document.getElementById("rpane-cal"), pl = pane ? pane.getBoundingClientRect().left : r.left;
     box.style.width = bw + "px";
     let x = pl - bw - 8, y = r.top;
     if (x < 8) {
-      x = Math.max(8, Math.min(r.left, Cur.win.innerWidth - bw - 8)); y = r.bottom + 6;
-      if (y + box.offsetHeight > Cur.win.innerHeight - 8 && r.top - 6 - box.offsetHeight >= 8) y = r.top - 6 - box.offsetHeight;
+      x = Math.max(8, Math.min(r.left, win.innerWidth - bw - 8)); y = r.bottom + 6;
+      if (y + box.offsetHeight > win.innerHeight - 8 && r.top - 6 - box.offsetHeight >= 8) y = r.top - 6 - box.offsetHeight;
     }
     box.style.left = Math.round(x) + "px";
-    box.style.top = Math.round(Math.max(8, Math.min(y, Cur.win.innerHeight - box.offsetHeight - 8))) + "px";
+    box.style.top = Math.round(Math.max(8, Math.min(y, win.innerHeight - box.offsetHeight - 8))) + "px";
     me.chars = body.textContent.length;
     ut();
   }
@@ -648,7 +650,7 @@ var CAL = null;
   function settingsTok() {
     let t = "";
     const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
-    for (const d of document.querySelectorAll("#spage [data-calsp]")) {
+    for (const d of Cur.all("#spage [data-calsp]")) {
       const k = d.dataset.calsp;
       const v = d.tagName === "INPUT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? 1 : 0) : d.dataset.val;
       t += " [calsp=" + k + ":" + ctr(d) + "," + String(v).replace(/[\]|]/g, "") + "]";

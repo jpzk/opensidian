@@ -76,13 +76,13 @@
   function claim(at) {
     if (!app) return null;
     if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) {
-      const k = window.devicePixelRatio || 1;
-      return boardAt(Cur.doc.elementFromPoint(at.x / k, at.y / k));
+      const w = at.win || Cur.win, k = w.devicePixelRatio || 1;
+      return boardAt(w.document.elementFromPoint(at.x / k, at.y / k));
     }
     return activeBoard();
   }
   function pointOf(c, at) {
-    if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) { const k = window.devicePixelRatio || 1; return c.toCanvas(at.x / k, at.y / k); }
+    if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) { const k = (at.win || window).devicePixelRatio || 1; return c.toCanvas(at.x / k, at.y / k); }
     const r = c.wrapperEl.getBoundingClientRect();
     if (ptr && ptr.w === c.wrapperEl && ptr.x >= r.left && ptr.x <= r.right && ptr.y >= r.top && ptr.y <= r.bottom) return c.toCanvas(ptr.x, ptr.y);
     return c.toCanvas(r.left + r.width / 2, r.top + r.height / 2);
@@ -417,7 +417,10 @@
   const inEd = t => !!(t && t.closest && t.closest("textarea, input, .markdown-source-view, [contenteditable=true], [contenteditable=\"\"]"));
   let catcher = null, pasteFor = null;
   function catcherEl() {
-    if (catcher && catcher.isConnected) return catcher;
+    if (catcher && catcher.isConnected) {
+      if (catcher.ownerDocument !== Cur.doc) Cur.body.appendChild(catcher);   // #763: the keyboard of one window cannot go to a field of another
+      return catcher;
+    }
     catcher = document.createElement("div");
     catcher.className = "cvdrop-paste-catcher";
     catcher.contentEditable = "true";
@@ -448,8 +451,8 @@
     let ok = false;
     try {
       k.textContent = txt; k.focus({ preventScroll: true });
-      const r = document.createRange(); r.selectNodeContents(k); const s = Cur.sel(); s.removeAllRanges(); s.addRange(r);
-      ok = document.execCommand("copy");
+      const r = k.ownerDocument.createRange(); r.selectNodeContents(k); const s = Cur.sel(); s.removeAllRanges(); s.addRange(r);
+      ok = k.ownerDocument.execCommand("copy");
       s.removeAllRanges();
     } catch (_) { ok = false; }
     k.textContent = "";
@@ -502,7 +505,7 @@
     const k = catcherEl();
     k.textContent = "";
     k.focus({ preventScroll: true });
-    try { const r = document.createRange(); r.selectNodeContents(k); const s = Cur.sel(); s.removeAllRanges(); s.addRange(r); } catch (_) {}
+    try { const r = k.ownerDocument.createRange(); r.selectNodeContents(k); const s = Cur.sel(); s.removeAllRanges(); s.addRange(r); } catch (_) {}
     last.paste = "key|armed";
     setTimeout(() => {   // the paste (if any) ran inside this key's default action
       if (pasteFor && pasteFor.wantImg) return imgPaste(pasteFor);   // the engine put the image INTO the catcher (below)
