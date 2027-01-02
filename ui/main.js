@@ -5827,7 +5827,7 @@ function tabMenu(e, g, i, hdr) {
     ? item(I18N.m("Unlink tab"), () => { closeMenu(); unlinkTab(g, tab); }, undefined, undefined, undefined, "unlink")             // WIRED: R6.8, unchanged — Obsidian's wording in Obsidian's slot
     : item(I18N.m("Link with tab..."), pick, undefined, undefined, undefined, "link");
   const fpv = tab.kind ? pvNoteName(tab) : null;
-  const fp = tab.kind ? (fpv ? wsPathOut(fpv) : fileTabPath(tab)) : null;
+  const fp = tab.kind ? (fpv ? wsPathOut(fpv) : fileTabPath(tab) || vfTabPath(tab, BASES ? [BASES.VIEW] : [])) : null;   // #809: a database is a file too (Delete file, Rename...)
   if (fp) {
     /* ---- #611: a view with a FILE behind it (canvas, drawing, image, audio, PDF, a board backed by a note) gets
        the same file block as a note tab (stock 1.13.7: one block for every type, RECON.md §2), after its view rows ---- */
@@ -11575,8 +11575,8 @@ async function openAudio(path, ev, how) {   // issue #140 — how: as openPdf (u
    vault path, else null. What a tab drag, the tab menu and "Bookmark the active tab..." bookmark it as: stock's
    plain {"type":"file","path"} item (rust BmNode::Path), exactly as a canvas (cvTabPath). */
 const VF_TYPES = ["image", "pdf", "audio"];
-function vfTabPath(t) {
-  if (!t || t.kind !== "unk" || !VF_TYPES.includes(t.utype) || !PLG) return null;
+function vfTabPath(t, types = VF_TYPES) {
+  if (!t || t.kind !== "unk" || !types.includes(t.utype) || !PLG) return null;
   try {
     const l = PLG.app.workspace.getLeavesOfType(t.utype).find(x => x && x._t === t);
     if (l && l.view && l.view.path) return String(l.view.path);
