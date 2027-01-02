@@ -79,6 +79,7 @@ const BY_CONTAINER: &[(&str, &str, &str, &str)] = &[
     ("canvas-menus.js", "button", "mod-cancel", ".os-plugin-modal"),
     ("canvas-menus.js", "input", "", ".os-plugin-modal"),
     ("canvas-files.js", "input", "", ".os-plugin-modal"),
+    ("comments.js", "button", "", "#rpane-cmt"),
 ];
 
 /// (file, tag, classes): never seen, or its class only arrives at run time.
