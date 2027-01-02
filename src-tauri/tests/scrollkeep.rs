@@ -197,6 +197,8 @@ const ANCHOR_CHECKS: &str = r#"(function () {
     const sc = { h: 20000, clientHeight: 800, _t: 0, get scrollHeight() { return this.h; }, get scrollTop() { return this._t; },
       set scrollTop(v) { this._t = Math.max(0, Math.min(this.h - this.clientHeight, v)); } };
     class DV { update() {} }
+    const on = {}; sc.addEventListener = (t, f) => { on[t] = f; };
+    window.addEventListener = (t, f) => { on["w" + t] = f; }; window.removeEventListener = t => { delete on["w" + t]; };
     let grown = 0;                                          // px found above the anchor so far
     const vs = { scrollParent: sc, scaleY: 1, scrollTarget: o.target || null,
       scrollAnchorHeight: o.edit ? 5 : -1, getScrollOffset: () => 0, scrollOffset: 0,
@@ -209,6 +211,8 @@ const ANCHOR_CHECKS: &str = r#"(function () {
     let n = 0;
     const cm = new V(); cm.scrollDOM = sc; cm.docView = new DV(); cm.viewState = vs;
     Ed.scrollKeep(cm); sc.scrollTop = o.at || 3000;
+    // the view was painted at 3000, then the bar is pressed (let go again) and the scroller moved by `jump`
+    if (o.jump) { const g = o.grow; o.grow = 0; cm.measure(); o.grow = g; n = 0; on.pointerdown({ target: o.text ? {} : sc }); if (o.let) on.wpointerup({ type: "pointerup" }); sc.scrollTop += o.jump; }
     cm.measure();
     return sc.scrollTop + "/" + n;
   };
@@ -220,6 +224,13 @@ const ANCHOR_CHECKS: &str = r#"(function () {
   eq("a line not drawn yet, nothing above it changed", run({ grow: 0, guess: 2950 }), "3000/1");
   eq("a line not drawn yet, a table above grew", run({ grow: 6057, guess: -2950 }), "9057/2");
   eq("a line not drawn yet, CM6 corrects by itself", run({ grow: 6057, own: true, guess: 2950 }), "9057/1");
+  // a held thumb pulled further than a pane (800): no text seen before is in view, the pointer's place stays
+  eq("held thumb, far", run({ grow: 1560, jump: 1100 }), "4100/2");
+  eq("held thumb, far, CM6 corrects by itself", run({ grow: 1560, own: true, jump: 1100 }), "4100/2");
+  eq("held thumb, far up, lines got shorter", run({ grow: -480, own: true, jump: -900 }), "2100/2");
+  eq("held thumb, less than a pane: the text stays", run({ grow: 1560, jump: 700 }), "5260/2");
+  eq("thumb let go", run({ grow: 1560, jump: 1100, let: true }), "5660/2");
+  eq("a press in the text is no thumb", run({ grow: 1560, jump: 1100, text: true }), "5660/2");
   eq("a jump to a target is under way", run({ grow: 6057, target: {} }), "3000/1");
   eq("CM6's own stored anchor is its business", run({ grow: 50, stored: true }), "3000/1");
   eq("at the very end", run({ grow: -108, at: 99999 }), "19200/1");

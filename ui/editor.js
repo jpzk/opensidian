@@ -4173,6 +4173,13 @@ Ed.scrollKeep = function (cm) {
      measure, and CM6 hears of it a frame later: one frame was painted 196 px off. So the place of each drawn line in the note is
      kept, and the line that should be on top tells how far it was pushed. */
   let rec = [], recW = 0, recT = 0, recEnd = false;
+  /* A press on the scroller itself = on its bar (or the margin beside the text): the thumb is held until the pointer is let go */
+  let held = false;
+  if (typeof sc.addEventListener === "function") sc.addEventListener("pointerdown", e => {
+    if (e.target !== sc || held) return;
+    const ends = ["pointerup", "pointercancel", "blur"], off = x => { if (x.type === "blur" && x.target !== window) return; held = false; for (const t of ends) window.removeEventListener(t, off, true); };
+    held = true; for (const t of ends) window.addEventListener(t, off, true);
+  }, true);
   const note = () => {
     rec = []; recW = sc.clientWidth; recT = sc.scrollTop; recEnd = bottom(); if (!sc.clientHeight || !cm.contentDOM || !cm.contentDOM.children) return;
     const o = sc.scrollTop - sc.getBoundingClientRect().top;
@@ -4238,6 +4245,10 @@ Ed.scrollKeep = function (cm) {
     const v0 = cm.viewState, t0 = sc.scrollTop, end = !wide && inM === 1 && v0 && t0 >= 1 && bottom() && !v0.scrollTarget && (v0.scrollAnchorHeight < 0 || Math.abs(v0.getScrollOffset() - v0.scrollOffset) > 1)
       && !(cm.measureRequests || []).some(r => r.key === "osFindReveal");
     const at = wide || (inM === 1 ? topNow() : null);
+    /* A held thumb was pulled further than a pane: nothing that was on the screen is still there, so there is no text to hold in place, and the
+       place is the pointer's. A correction (lines between the old place and the new one turned out taller) took the view 1560 px further down and
+       the next px of the pointer took it back: line 300, 306, 302 */
+    const far = held && inM === 1 && !wide && !end && v0 && !v0.scrollTarget && t0 >= 1 && !bottom() && recW === sc.clientWidth && Math.abs(t0 - recT) >= sc.clientHeight;
     for (let i = 0; i < 4; i++) {
       const vs = cm.viewState; anc = null;
       if (vs && !vs._osKeep && typeof vs.scrollAnchorAt === "function") {
@@ -4258,6 +4269,7 @@ Ed.scrollKeep = function (cm) {
       if (to && i < 3 && (to.isSnapshot || to.range.head >= vs.viewport.from && to.range.head <= vs.viewport.to)) { vs.scrollTarget = null; cm.docView.scrollIntoView(to); continue; }
       if (!vs || cm.viewState !== vs || vs.scrollTarget || vs.scrollParent !== sc) return;
       if (end) { const t = sc.scrollTop; if (bottom() || t < t0 - 1) return; sc.scrollTop = sc.scrollHeight; if (sc.scrollTop - t < 1) return; continue; }
+      if (far) { const t = sc.scrollTop; if (Math.abs(t - t0) <= 1) return; sc.scrollTop = t0; if (Math.abs(sc.scrollTop - t) < 1) return; continue; }
       let k = at ? at() : null;
       if (k === null) {                    // nothing drawn on top before (a far jump): the anchor CM6 itself took last; at the very end CM6 keeps to the bottom
         if (!anc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return;
