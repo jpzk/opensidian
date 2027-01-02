@@ -4,11 +4,15 @@ package com.madewithtea.opensidian
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.print.PageRange
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
 import android.print.PrintManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -20,6 +24,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -127,11 +132,24 @@ class MainActivity : TauriActivity() {
       override fun onPageFinished(v: WebView, url: String?) {
         if (sent) return
         sent = true
-        (getSystemService(PRINT_SERVICE) as PrintManager).print(title, v.createPrintDocumentAdapter(title),
-          PrintAttributes.Builder().setMediaSize(media).setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
+        PrintHold.start(this@MainActivity, title)
+        try {
+          (getSystemService(PRINT_SERVICE) as PrintManager).print(title, HeldAdapter(v.createPrintDocumentAdapter(title)),
+            PrintAttributes.Builder().setMediaSize(media).setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
+        } catch (e: RuntimeException) { PrintHold.stop(this@MainActivity); throw e }
       }
     }
     w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+  }
+
+  // #819: the WebView's own adapter, plus the end of the print screen (saved or cancelled): the hold is over
+  private inner class HeldAdapter(private val a: PrintDocumentAdapter) : PrintDocumentAdapter() {
+    override fun onStart() = a.onStart()
+    override fun onLayout(old: PrintAttributes?, new: PrintAttributes, c: CancellationSignal?, cb: LayoutResultCallback, x: Bundle?) =
+      a.onLayout(old, new, c, cb, x)
+    override fun onWrite(pages: Array<out PageRange>, out: ParcelFileDescriptor, c: CancellationSignal?, cb: WriteResultCallback) =
+      a.onWrite(pages, out, c, cb)
+    override fun onFinish() { PrintHold.stop(this@MainActivity); a.onFinish() }
   }
 
   // PR #38 F1: minSdk is 30 (Android 11), so "All files access" is the one storage permission;
@@ -172,6 +190,14 @@ class MainActivity : TauriActivity() {
       val html = try { f.readText() } catch (e: java.io.IOException) { return false } finally { f.delete() }
       ui.post { printPage(html, j.optString("title", "note"), j.optString("size"), j.optBoolean("landscape")) }
       return true
+    }
+    // #830: dark app theme = light icons in the status and navigation bar, and the other way round
+    @JavascriptInterface fun barsDark(dark: Boolean) {
+      ui.post {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.isAppearanceLightStatusBars = !dark
+        c.isAppearanceLightNavigationBars = !dark
+      }
     }
     @JavascriptInterface fun trees(): String =
       JSONArray(contentResolver.persistedUriPermissions.map { it.uri.toString() }).toString()

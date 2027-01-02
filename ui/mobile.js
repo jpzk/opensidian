@@ -439,6 +439,14 @@
   // (a vault switch = the app relaunches on it). Reading a folder outside the app needs "All files access": without
   // it the row says so and opens the system setting; picking again after the grant opens the folder.
   const droid = window.__osAndroid;
+  // #830 the system bar icons follow the app's theme, also when it changes while the app is open (an app theme can
+  // differ from the phone's, so the system's own light / dark switch does not decide it)
+  if (droid && droid.barsDark) {
+    let barsWas = null;
+    const bars = () => { const k = document.body.classList.contains("theme-dark"); if (k !== barsWas) { barsWas = k; droid.barsDark(k); } };
+    new MutationObserver(bars).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    bars();
+  }
   window.__mobileTrees = () => { try { return droid ? JSON.parse(droid.trees()) : []; } catch (e) { return []; } };
   const prowOf = id => { const b = $m(id); return b && b.closest(".prow"); };
   const perr = t => { const e = $m("p-err"); if (e) e.textContent = t; };
@@ -1214,23 +1222,29 @@
   // CM6's own scrollIntoView (run in the same frame as a caret move, before the WebView decides to pan) keeps the caret
   // clear of the keyboard + toolbar through a scrollMargins extension added once per editor view
   const cmV = (window.__osModules || {})["@codemirror/view"], cmS = (window.__osModules || {})["@codemirror/state"];
+  // how much of the editor's scroller the keyboard + toolbar cover. The scroller ends above the screen's bottom, and a
+  // margin taller than the scroller (landscape) made CM6 push the caret line under the header on every keystroke (#812)
+  const edCover = el => {
+    const kh = kbSeen[kbKey()];
+    if (!document.body.classList.contains("m-edkb") || !kh) return 0;
+    return Math.max(0, Math.round(kh + (tbar.offsetHeight || 44) + 8 - Math.max(0, innerHeight - el.getBoundingClientRect().bottom)));
+  };
   const cmDone = new WeakSet();
   const cmMargins = c => {
     if (!c || cmDone.has(c) || !cmV || !cmS || !cmV.EditorView.scrollMargins) return;
     cmDone.add(c);
-    c.dispatch({ effects: cmS.StateEffect.appendConfig.of(cmV.EditorView.scrollMargins.of(() => {
-      const kh = kbSeen[kbKey()];
-      return document.body.classList.contains("m-edkb") && kh ? { bottom: kh + (tbar.offsetHeight || 44) + 8 } : {};
-    })) });
+    c.dispatch({ effects: cmS.StateEffect.appendConfig.of(cmV.EditorView.scrollMargins.of(v => ({ bottom: edCover(v.scrollDOM) }))) });
   };
   const caretFollow = () => {
     if (!document.body.classList.contains("m-edkb") || typeof Ed === "undefined") return;
     const g = fg(), c = g && Ed.cm(g); if (!c) return;
     const k = c.coordsAtPos(c.state.selection.main.head); if (!k) return;
+    cmMargins(c);
+    // the last lines need something to scroll into (style.css .m-edkb .cm-scroller)
+    document.documentElement.style.setProperty("--m-edroom", edCover(c.scrollDOM) + "px");
     let sc = c.contentDOM.parentElement;
     while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
     if (!sc || sc === document.body) return;
-    cmMargins(c);
     // the target is the UNPANNED band (header bottom .. keyboard top seen unpanned - toolbar): a caret kept there gives
     // the WebView no reason to pan, and a pan once started only grows (vv reports past the WebView while panned)
     const kh = kbSeen[kbKey()], vb = kh ? innerHeight - kh : (vv ? vv.offsetTop + vv.height : innerHeight);

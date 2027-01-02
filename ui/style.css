@@ -3346,6 +3346,8 @@ body.is-mobile #mlist { max-height: none; flex: 0 1 auto }
 body.is-mobile #mlist .mrow { padding: 10px 16px; font-size: 15px }
 body.is-mobile #mfoot { display: none }
 @media (orientation: landscape) { body.is-mobile #mbox { width: 60vw } }
+/* #812: while the keyboard covers the end of the note, its last lines can still be scrolled above it */
+body.is-mobile.m-edkb #main .cm-scroller { padding-bottom: var(--m-edroom, 0px) }
 /* M8.1: the editing toolbar sits on the soft keyboard's top edge (the visual viewport's bottom, which the WebView may
    have panned: --m-vvt/--m-vvh from mobile.js) while the note editor has focus; it scrolls sideways */
 #mtoolbar { display: none }
