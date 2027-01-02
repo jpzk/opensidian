@@ -15049,7 +15049,7 @@ mod tests {
         assert!(d.contains("r instanceof CSSStyleRule") && d.contains("r.style.getPropertyValue(v).trim()"), "decoDecls must test real declarations");
         assert!(f(js, "decoFlatWatch").contains("decoThemeVarsCheck();"), "the watcher must re-run the check");
         assert!(f(js, "placeRToggle").contains("decoThemeVarsCheck();"), "layout changes (mod-top, new strips) must re-run the check");
-        // the bundled themes declare the two only behind option classes (default look = #642)
+        // the four upstream themes declare the two only behind option classes (default look = #642)
         for t in [include_str!("../themes/AnuPpuccin/theme.css"), include_str!("../themes/Minimal/theme.css"),
                   include_str!("../themes/Solarized/theme.css"), include_str!("../themes/Material Gruvbox/theme.css")] {
             for (i, _) in t.match_indices("--tab-divider-color:").chain(t.match_indices("--tab-container-background:")) {
