@@ -11023,6 +11023,7 @@ fn spawn_watcher(app: tauri::AppHandle) {
             let mut change = watch_tick(&app.state::<Vault>(), &mut prev, follow);
             // #781: once per tick, however many files changed: other programs and agents, not the window itself
             let comments = commentcmd::with_touched(std::mem::take(&mut change.comments));
+            commentcmd::add_written(&mut change.modified);
             if !comments.is_empty() {
                 if let Err(e) = app.emit("comments-changed", &comments) {
                     eprintln!("[watch] comments-changed emit failed: {e:?}");

@@ -198,7 +198,9 @@ impl AppHost {
             if !self.exists(path) {
                 return Err(HostError::NotFound(path.as_string()));
             }
-            return crate::write_note_in_by(&self.root, ix, &k, text, Some((self.agent.as_str(), made_for))).map_err(HostError::Refused);
+            crate::write_note_in_by(&self.root, ix, &k, text, Some((self.agent.as_str(), made_for))).map_err(HostError::Refused)?;
+            crate::commentcmd::written(&k); // an open editor shows the new text
+            return Ok(());
         }
         if ext_of(path).as_deref() == Some("canvas") {
             return self.canvas_write("write", path, text).map(|_| ()).map_err(HostError::Refused);

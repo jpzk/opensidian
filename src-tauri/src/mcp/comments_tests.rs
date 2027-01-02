@@ -837,6 +837,34 @@ fn comments_tools_edit_for_a_comment_is_linked_with_diff_and_revert() {
     }
 }
 
+/// The window hears of an edit by an agent: the write also fills the index, so the watcher alone
+/// would find nothing new and an open editor would keep the old text.
+#[test]
+fn comments_tools_an_edit_is_told_to_the_window() {
+    for i in 0..2 {
+        let v = V::new(&format!("told{i}"), true);
+        // names of its own: the list is one for all tests of this process
+        let (name, other) = (format!("trips/told{i}"), format!("trips/nottold{i}"));
+        for n in [&name, &other] {
+            fs::write(v.root.join(format!("{n}.md")), "Opens in May.\n").unwrap();
+            v.ix.lock().unwrap().upsert(n, "Opens in May.\n");
+        }
+        let a = &mut v.both(Mode::Edit)[i];
+        a.ok("note_edit", edit_args(&format!("{name}.md"), "Opens in May.\n", "May", "June", Value::Null));
+        a.err("note_edit", edit_args(&format!("{other}.md"), "an older text", "May", "June", Value::Null));
+        let mut told = vec![name.clone()];
+        crate::commentcmd::add_written(&mut told);
+        assert_eq!(told.iter().filter(|n| **n == name).count(), 1, "named once: {told:?}");
+        a.ok("note_edit", edit_args(&format!("{name}.md"), "Opens in June.\n", "June", "May", Value::Null));
+        let mut told = Vec::new();
+        crate::commentcmd::add_written(&mut told);
+        assert!(told.contains(&name) && !told.contains(&other), "{told:?}");
+        let mut told = Vec::new();
+        crate::commentcmd::add_written(&mut told);
+        assert!(!told.contains(&name), "told twice: {told:?}");
+    }
+}
+
 /// Refused: the note changed since, the comment is on another note, is not there, is on a note that is
 /// not shared, or comments are off. Nothing is written and nothing linked.
 #[test]

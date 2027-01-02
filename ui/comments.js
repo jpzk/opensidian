@@ -549,7 +549,7 @@ const CMT = (() => {
     d.appendChild(r);
     if (lines) {
       const p = el("div", "cmt-diff"); p.dir = "auto";
-      lines.forEach((l, i) => { if (l.op !== "eq" || [i - 1, i + 1].some(j => lines[j] && lines[j].op !== "eq")) p.appendChild(el("div", "is-" + l.op, l.text || " ")); });
+      lines.forEach((l, i) => { if (l.op !== "eq" || l.text.trim() && [i - 1, i + 1].some(j => lines[j] && lines[j].op !== "eq")) p.appendChild(el("div", "is-" + l.op, l.text || " ")); });
       d.appendChild(p);
     }
     return d;
