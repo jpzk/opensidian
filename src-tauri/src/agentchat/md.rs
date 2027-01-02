@@ -488,7 +488,7 @@ struct Book {
     /// what the run does now, for the session list (agent-ux item 3): "thinking", "writing",
     /// "tool:<name>", "waiting", "" = not running
     activity: String,
-    /// the session was deleted: nothing is written any more (agent-ux item 4)
+    /// the session was removed from the list: nothing is written any more (agent-ux item 4, #720)
     closed: bool,
 }
 
@@ -558,8 +558,8 @@ impl Writer {
         self.flush(&mut b);
     }
 
-    /// the session is being deleted: no write after this returns (a write in progress holds the
-    /// lock, so it finished before), so the file cannot come back from a late event
+    /// the session is being removed: no write after this returns (a write in progress holds the
+    /// lock, so it finished before), so no late event changes the transcript
     pub fn close(&self) {
         self.lock().closed = true;
     }
@@ -872,8 +872,8 @@ mod tests {
         assert_eq!(rows[0]["messages"], n);
     }
 
-    /// agent-ux items 3 + 4: the writer reports its activity and, once closed (session deleted),
-    /// writes nothing more — a late event cannot bring the file back
+    /// agent-ux items 3 + 4: the writer reports its activity and, once closed (session removed),
+    /// writes nothing more — a late event cannot change the transcript
     #[test]
     fn the_writer_tracks_activity_and_a_closed_writer_never_writes() {
         let store = Arc::new(Mem(Mutex::new(Vec::new())));

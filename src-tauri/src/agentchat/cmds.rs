@@ -85,7 +85,7 @@ fn new_id(prefix: &str) -> Result<String, String> {
 /// write `changes`, per-vault ones bound to this folder first
 pub(crate) fn write(key: &mcp::cfg::Key, changes: Vec<cfg::Change>) -> Result<(), String> {
     let per_vault = changes.iter().any(|c| {
-        matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::DefaultMode { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
+        matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::DefaultMode { .. } | cfg::Change::Removed { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
     });
     let mut ops = Vec::new();
     if per_vault {
@@ -351,6 +351,7 @@ mod tests {
         assert!(change_from_page(&json!({"webSearch": true}), "v1").is_err());
         assert!(change_from_page(&json!({"grantAdd": "mode:edit"}), "v1").is_err(), "a grant is never added from a page");
         assert!(change_from_page(&json!({"bind": "1:2"}), "v1").is_err());
+        assert!(change_from_page(&json!({"removed": ["agent/a.md"]}), "v1").is_err(), "a session leaves the list only through its own command");
         assert!(change_from_page(&json!({"prompt": {"text": 5}}), "v1").is_err());
     }
 
