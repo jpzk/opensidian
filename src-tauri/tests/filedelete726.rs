@@ -194,6 +194,21 @@ fn i726_the_dialog_is_never_published_with_a_link_count_for_a_file() {
     assert!(!ev(&c, "SAID[0]").is_empty(), "a note's dialog lost its link sentence");
 }
 #[test]
+fn i813_the_phone_states_a_link_count_only_when_links_were_counted() {
+    let c = ctx();
+    ev(&c, "document.body.classList.contains = function (k) { return k === 'is-mobile'; }");
+    for p in FILES.iter().chain(&["Board.canvas"]) {
+        ev(&c, &format!("reset(); SAID = []; askDeletePath({p:?})"));
+        assert_eq!(ev(&c, "q()"), format!("Are you sure you want to delete \u{201c}{p}\u{201d}? It will be moved to .trash in this vault."));
+        assert_eq!(ev(&c, "SAID.length > 0 && SAID.every(function (s) { return s === ''; })"), "true", "{p}: {}", ev(&c, "SAID.join('|')"));
+    }
+    for (n, say) in [(0, "There are no links pointing to this file."), (1, "There is currently 1 link pointing to this file."),
+                     (3, "There are currently 3 links pointing to this file.")] {
+        ev(&c, &format!("reset(); openDelete('Note', 1, 1, false, {n})"));
+        assert_eq!(ev(&c, "$('delsay').textContent"), say);
+    }
+}
+#[test]
 fn i726_a_view_that_mounts_late_does_not_take_the_keyboard_from_the_dialog() {
     let c = ctx();
     // the drawing focuses itself while the question is open: the focus goes back to Cancel, never to Delete

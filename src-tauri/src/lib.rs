@@ -3980,7 +3980,7 @@ fn read_workspace(v: State<Vault>) -> Option<serde_json::Value> {
     span_timed!(
         "read_workspace",
         cur_vault(&v)
-            .and_then(|root| vcfg_read(&root, ".obsidian/workspace.json"))
+            .and_then(|root| vcfg_read(&root, WS_REL))
             .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
     )
 }
@@ -14050,6 +14050,22 @@ mod tests {
         assert_eq!(workspace_path(&root), root.join(".obsidian").join("workspace.json"));
         // a hidden component => never a note, never watched, never indexed
         assert!(safe_rel(".obsidian/workspace.json").is_none());
+    }
+
+    /* #810: on android the write went to workspace-mobile.json and the read came from workspace.json, so no note was
+       restored. This test runs on the desktop, where the two names are equal: the source is what can be checked. */
+    #[test]
+    fn i810_the_layout_is_read_from_the_file_it_is_written_to() {
+        let src = include_str!("lib.rs");
+        for head in ["\nfn read_workspace(", "\nfn write_layout_in("] {
+            let at = src.find(head).expect(head);
+            let body = &src[at..at + src[at..].find("\n}").expect("end of the function")];
+            assert!(body.contains("WS_REL") && !body.contains(".json\""), "{head}: a layout path of its own");
+        }
+        let root = tmp_vault("wsroundtrip");
+        write_layout_in(&root, "{\"main\":{}}").unwrap();
+        assert_eq!(vcfg_read(&root, WS_REL).as_deref(), Some("{\"main\":{}}"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

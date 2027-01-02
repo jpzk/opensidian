@@ -7302,13 +7302,13 @@ async function askDelete(nm) {
   const links = bl.reduce((a, b) => a + b.lines.reduce((c, l) => c + Math.max(1, (String(l[1]).match(re) || []).length), 0), 0);
   openDelete(nm, files, lines, false, links);
 }
-// file (#726): not a note, so no link count is stated; links: the phone sheet's count (android-p2a M7.8)
+// file (#726): not a note, so no link count is stated; links: the phone sheet's count (android-p2a M7.8), absent =
+// nobody counted (a canvas, #813), so the phone states none
 function openDelete(nm, files, lines, file, links) {
   delPending = { name: nm, files, lines, file: !!file };
   if (document.body.classList.contains("is-mobile")) {
-    const n = links == null ? lines : links;
     $("delq").textContent = "Are you sure you want to delete “" + nm + (file || /\.canvas$/i.test(nm) ? "" : ".md") + "”? It will be moved to .trash in this vault.";
-    $("delsay").textContent = file ? "" : n ? "There " + (n === 1 ? "is currently 1 link" : "are currently " + n + " links") + " pointing to this file."
+    $("delsay").textContent = file || links == null ? "" : links ? "There " + (links === 1 ? "is currently 1 link" : "are currently " + links + " links") + " pointing to this file."
                                 : "There are no links pointing to this file.";
   } else {
     $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
