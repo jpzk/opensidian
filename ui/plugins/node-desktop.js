@@ -1156,13 +1156,14 @@
   // a frozen module object whose named members are real; any other member is the inert
   // deny stub (node-modules.js stub(), same message as the loader's). Members are OWN keys:
   // bundled __toESM(require("x")) copies own keys only.
-  function mod(name, deny, own) {
+  // base: the value require() returns when the module is itself a function (stream)
+  function mod(name, deny, own, base) {
     const s = host.nodeModules && host.nodeModules.stub(name, deny);
-    const t = Object.create(null);
+    const t = base || Object.create(null);
     for (const k of Object.keys(own)) Object.defineProperty(t, k, { value: own[k], enumerable: true, writable: false, configurable: false });
-    Object.freeze(t);
+    if (!base) Object.freeze(t);
     return new Proxy(t, {
-      get(o, k) { if (Object.prototype.hasOwnProperty.call(o, k)) return o[k]; if (typeof k === "symbol" || k === "then") return undefined; return s ? s[k] : undefined; },
+      get(o, k) { if (k in o) return o[k]; if (typeof k === "symbol" || k === "then") return undefined; return s ? s[k] : undefined; },
       has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); },
     });
   }
@@ -1552,9 +1553,10 @@
     self.writable = true; self.writableEnded = false; self.writableFinished = false;
   }
   function abortOn(self, sig) { if (!sig) return; const f = () => destroyS(self, abortErr()); if (sig.aborted) tick(f); else sig.addEventListener("abort", f, { once: true }); }
-  class Stream extends EmitterBase {
-    constructor() { super(); this.destroyed = false; }
-  }
+  /* a function, not a class: as in Node it is what require("stream") returns, and Node-style
+     subclasses call Stream.call(this) */
+  function Stream() { this.destroyed = false; }
+  Object.setPrototypeOf(Stream.prototype, EmitterBase.prototype);
   class Readable extends Stream {
     constructor(o) { super(); o = o || {}; initR(this, o); abortOn(this, o.signal); }
     static from(it, o) {
@@ -2112,7 +2114,7 @@
       ["http", (deny, n) => mod(n, deny, labelled(httpOwn, id))],
       ["https", (deny, n) => mod(n, deny, labelled(httpsOwn, id))],
       ["electron", (deny, n) => mod(n, deny, electronOwn)],
-      ["stream", (deny, n) => mod(n, deny, streamOwn)],
+      ["stream", (deny, n) => mod(n, deny, streamOwn, Stream)],
       ["stream/promises", () => streamPromises],
       ["zlib", (deny, n) => mod(n, deny, zlibOwn)],
       ["worker_threads", (deny, n) => mod(n, deny, workerOwn)],
