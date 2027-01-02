@@ -318,7 +318,7 @@ const EdSync = {
   },
   /* `name` changed on disk (bytes `text` when known): every embed of it, in every pane, re-renders */
   embedRefresh(name, text) {
-    for (const s of document.querySelectorAll(".markdown-embed[data-embed-note]"))
+    for (const s of Cur.all(".markdown-embed[data-embed-note]"))
       if (s.dataset.embedNote === name) EdSync.embedPaint(s, text == null ? null : text);
   },
   /* Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z pressed inside the modal (focus on its buttons):

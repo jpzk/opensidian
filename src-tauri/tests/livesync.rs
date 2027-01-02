@@ -61,6 +61,12 @@ fn cases() {
         ("keys_still_on_their_way_when_the_window_closes_are_saved", "LASTKEYS,0,0"),
         ("a_window_that_cannot_save_hands_over_its_text_and_never_mixes_notes", r#"[["M","N0"],"KEEP","clean","","",0]KEEPclean"#),
         ("a_pane_whose_tab_left_never_saves_it_under_the_next_name", ",false,other,true,1,MINE,other"),
+        ("a_window_that_cannot_save_hands_over_its_text_even_when_the_main_pane_cannot_save_either", "M:MAIN+N0:KEEP,0"),
+        ("a_tab_stays_where_it_is_when_the_pane_it_goes_to_closes_first", "false,1,X,X,false"),
+        ("another_tab_in_front_during_a_save_does_not_double_the_text", "xy,xy,xy,other"),
+        ("keys_of_a_layout_we_do_not_know_go_back_as_they_came", r#"["yes",{"a":[1]},7,["new"],null]"#),
+        ("a_plugin_that_hears_of_a_closing_window_still_finds_its_panes", "true,true,1,0"),
+        ("a_window_that_opens_for_a_layout_that_is_gone_goes_again", "false,true"),
     ];
     assert_eq!(ev(&c, "Object.keys(CASES).join()"), want.map(|w| w.0).join(","), "every case is checked here");
     let mut bad = vec![];

@@ -115,31 +115,32 @@ async function loadActive(g) { await 0; var t = g.tabs[g.active]; if (t && t.vie
 function win(n) {        // main with a tab of note M, and a pop-out with n panes, all of note names N0, N1 ...
   var r = reset("", n + 1), m = r[0]; m.tabs[0].name = "M"; m.tabs[0].base = T(m); state.root.children = [m]; state.focused = m; said = []; files = {};
   var ps = r.slice(1); ps.forEach(function (g, i) { g.pop = "popout-1"; g.pane = { remove: function () {} }; g.tabs[0].name = "N" + i; files["N" + i] = ""; }); files.M = "";
-  Popout.wins.clear(); Popout.wins.set("popout-1", { label: "popout-1", win: {}, root: { dir: "row", children: ps }, last: ps[0], norm: {} });
+  Popout.wins.clear(); Popout.wins.set("popout-1", { label: "popout-1", win: {}, root: { dir: "row", children: ps }, last: ps[0], norm: {}, eyes: { takeRecords: function () { return []; }, disconnect: function () {} } });
   return { m: m, p: ps };
 }
 var files = null;
 var disk1 = { inv: inv, saveNote: saveNote };
-inv = function (cmd, a) { return files && a && a.name ? call(function () { return files[a.name]; }) : files ? Promise.resolve() : disk1.inv(cmd, a); };
+var failRead = null;        // the note whose file cannot be read
+inv = function (cmd, a) { if (files && a && a.name && a.name === failRead) return Promise.reject(new Error("read")); return files && a && a.name ? call(function () { return files[a.name]; }) : files ? Promise.resolve() : disk1.inv(cmd, a); };
 saveNote = function (n, buf, stamp) { return files ? call(function () { if (failSave) return false; files[n] = buf; return "s"; }) : disk1.saveNote(n, buf, stamp); };
 function everywhere(w) { return groups_.flatMap(function (g) { return g.tabs.map(function (t) { return t.name + "=" + t.view.cm.state.doc.toString(); }); }).join("|") + " files " + JSON.stringify(files); }
 function endWin() { files = null; Popout.wins.clear(); }
 Object.assign(CASES, {
   async keys_in_one_pane_while_the_other_saves_are_not_lost_with_the_window() {
-    var w = win(2), typed = 0; type(w.p[0], 0, "a"); type(w.p[1], 0, "b"); Popout.close("popout-1");
+    var w = win(2), typed = 0; type(w.p[0], 0, "a"); type(w.p[1], 0, "b"); var end = Popout.close("popout-1");
     for (var k = 0; k < 60; k++) { await pump(); if (files.N0 === "a" && !typed) { typed = 1; type(w.p[0], 1, "LATE"); } if (io.length) step(0); }
-    var o = [typed, files.N0, files.N1, Popout.wins.size, said.length].join(); endWin(); return o;
+    await end; var o = [typed, files.N0, files.N1, Popout.wins.size, said.length].join(); endWin(); return o;
   },
   async keys_still_on_their_way_when_the_window_closes_are_saved() {
-    var w = win(1), g = w.p[0]; type(g, 0, "LAS"); lastKeys = function () { type(g, 3, "TKEYS"); }; Popout.close("popout-1");
+    var w = win(1), g = w.p[0]; type(g, 0, "LAS"); lastKeys = function () { type(g, 3, "TKEYS"); }; var end = Popout.close("popout-1");
     for (var k = 0; k < 30; k++) { await pump(); if (io.length) step(0); }
-    var o = [files.N0, Popout.wins.size, said.length].join(); endWin(); return o;
+    await end; var o = [files.N0, Popout.wins.size, said.length].join(); endWin(); return o;
   },
   async a_window_that_cannot_save_hands_over_its_text_and_never_mixes_notes() {
     var w = win(1), g = w.p[0]; g.tabs.push(mk("clean", "B").tabs[0]); groups_.pop(); files.B = "clean";
-    failSave = true; type(g, 0, "KEEP"); Popout.close("popout-1"); g.saveT = 1;
+    failSave = true; type(g, 0, "KEEP"); var end = Popout.close("popout-1"); g.saveT = 1;
     for (var k = 0; k < 60; k++) { await pump(); fire(g); if (io.length) step(0); }
-    failSave = false; var o = JSON.stringify([w.m.tabs.map(function (t) { return t.name; }), T(w.m), files.B, files.N0, files.M, Popout.wins.size]);
+    await end; failSave = false; var o = JSON.stringify([w.m.tabs.map(function (t) { return t.name; }), T(w.m), files.B, files.N0, files.M, Popout.wins.size]);
     saveBuf(w.m); for (k = 0; k < 20; k++) { await pump(); if (io.length) step(0); }
     o += files.N0 + files.B; endWin(); return o;
   },
@@ -149,6 +150,42 @@ Object.assign(CASES, {
     var o = [g.saveT, await saveBuf(g), files.B]; w.p[0].tabs.push(t); w.p[0].active = 1; await loadActive(w.p[0]); Popout.arrived(t);
     o.push(scheduled.pop() === w.p[0], errs.length); errs = []; saveBuf(w.p[0]); for (var k = 0; k < 20; k++) { await pump(); if (io.length) step(0); }
     o.push(files.M, files.B); endWin(); return o.join();
+  },
+  async a_window_that_cannot_save_hands_over_its_text_even_when_the_main_pane_cannot_save_either() {
+    var w = win(1), g = w.p[0]; type(w.m, 0, "MAIN"); type(g, 0, "KEEP"); failSave = true; failRead = "M";
+    var end = Popout.close("popout-1"); for (var k = 0; k < 60; k++) { await pump(); if (io.length) step(0); }
+    await end; failSave = false; failRead = null; errs = [];
+    var o = [w.m.tabs.map(function (t) { return t.name + ":" + t.view.cm.state.doc.toString(); }).join("+"), Popout.wins.size].join(); endWin(); return o;
+  },
+  async a_tab_stays_where_it_is_when_the_pane_it_goes_to_closes_first() {
+    var w = win(1), g = w.m, t = g.tabs[0], r = Popout.wins.get("popout-1"); type(g, 0, "X");
+    var p = Popout.moveTo(g, t, { kind: "edge", g: w.p[0] }); await pump(); r.closing = true; groups_.pop();
+    for (var k = 0; k < 20; k++) { await pump(); if (io.length) step(0); }
+    var o = [await p, g.tabs.length, T(g), files.M, Popout.busy].join(); endWin(); return o;
+  },
+  async another_tab_in_front_during_a_save_does_not_double_the_text() {
+    var r = reset("", 2), g = r[0], t = g.tabs[0]; type(g, 0, "x"); fire(g); await pump(); step(0); await pump();   // the bytes landed
+    type(r[1], 1, "y"); var b = mk("other", "B"); groups_.pop(); g.tabs.push(b.tabs[0]); g.active = 1; g.view = b.view; b.view.g = g;
+    await settle(); return [t.view.cm.state.doc.toString(), T(r[1]), disk.text, T(g)].join();
+  },
+  async keys_of_a_layout_we_do_not_know_go_back_as_they_came() {
+    var doc = { floating: { id: "f", type: "floating", children: [{ id: "w", type: "window", children: [], width: 5, extra: { a: [1] } }], more: "yes" } };
+    wsIds = {}; wsClone = function (o) { return JSON.parse(JSON.stringify(o)); }; wsIdOf = function (o, k) { return o[k]; }; wsNode = function () { return { id: "w", children: ["new"], direction: "vertical" }; };
+    wsNodeIn = function () { return { children: [], dir: "row" }; };
+    Popout.wsIn(doc, {}); var raw = Popout.raw[0]; Popout.raw = [];
+    Popout.wins.set("popout-1", { root: {}, raw: raw, norm: { w: 7 }, st: {}, zoom: 0 }); var o = Popout.wsOut(); Popout.wins.clear(); Popout.wsIn({}, {});
+    return JSON.stringify([o.more, o.children[0].extra, o.children[0].width, o.children[0].children, Popout.wsOut()]);
+  },
+  async a_plugin_that_hears_of_a_closing_window_still_finds_its_panes() {
+    var w = win(1), g = w.p[0], seen = [], was = Cur.tell; Cur.tell = function (what) { if (what === "close") seen.push(Popout.wins.has("popout-1"), groups().includes(g) || roots().some(function (r) { return leaves(r).includes(g); }), g.tabs.length); };
+    var end = Popout.close("popout-1"); for (var k = 0; k < 20; k++) { await pump(); if (io.length) step(0); }
+    await end; Cur.tell = was; seen.push(Popout.wins.size); endWin(); return seen.join();
+  },
+  async a_window_that_opens_for_a_layout_that_is_gone_goes_again() {
+    var w = win(1), old = { label: "popout-9", root: { children: [] }, eyes: { takeRecords: function () { return []; }, disconnect: function () {} }, win: {}, norm: {} }, was = Popout.make, loads = 0;
+    var raw = {}; Popout.raw = [raw]; Popout.next = { list: [{ raw: raw, root: { children: [] }, place: {} }] };
+    fg = function () { return w.m; }; Popout.make = async function () { await 0; Popout.raw = []; Popout.wins.set("popout-9", old); return old; };
+    await Popout.restore(); Popout.make = was; var o = [Popout.wins.has("popout-9"), old.closing].join(); endWin(); return o;
   },
 });
 /* random editing in 2 to 3 editors with saves, answers and outside writes in any order. Every typed word is unique */

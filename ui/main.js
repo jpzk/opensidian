@@ -6959,10 +6959,10 @@ function openTitleEdit(g, host, x, y) {
   g.content.appendChild(wrap);               // sibling of the scroller — never g.lp.children
   titling = { g, host, wrap, el, name, orig: titleOf(name) };
   el.focus();
-  const rng = typeof x === "number" && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  const rng = typeof x === "number" && document.caretRangeFromPoint ? (el.ownerDocument || document).caretRangeFromPoint(x, y) : null;
   const sel = Cur.sel();
   if (sel) {
-    const r = rng && el.contains(rng.startContainer) ? rng : document.createRange();
+    const r = rng && el.contains(rng.startContainer) ? rng : (el.ownerDocument || document).createRange();
     if (r !== rng) { r.selectNodeContents(el); if (typeof x === "number") r.collapse(false); }   // #623: no click point = the whole name selected
     sel.removeAllRanges(); sel.addRange(r);
   }
@@ -8765,7 +8765,7 @@ function pvTitleRename(view, e) {
   if (!/\.md$/i.test(p)) return false;     // only a note-backed view renames through the note tail
   let caret = p.slice(0, -3).split("/").pop().length;   // no hit on the text (a click beside it): the caret at the end
   try {
-    const cr = e && document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+    const cr = e && document.caretRangeFromPoint ? (el.ownerDocument || document).caretRangeFromPoint(e.clientX, e.clientY) : null;
     if (cr && cr.startContainer && el.contains(cr.startContainer)) caret = cr.startOffset;
   } catch (_) {}
   return exRenStart("note", p.slice(0, -3), { row: el, tn: el, tab: null, hdr: true, caret });
@@ -9477,7 +9477,7 @@ async function noteLinkOpen(e, a, tn, an, unresolved) {
   const g = gOf(a);
   if (!g) return;
   const n = tn || curOf(g);                  // R10: [[#H]] = this note
-  if (await cvLinkOpen(n, an)) return;      // cvf-links CVR-A-096: [[X.canvas]] opens the canvas, never makes X.canvas.md
+  if (await cvLinkOpen(n, an, winMod(e))) return;      // cvf-links CVR-A-096: [[X.canvas]] opens the canvas, never makes X.canvas.md
   if (unresolved && await createNote(n) === "ok") await tplCreated(n);   // goal tpl-ui: the Templates trigger
   if (winMod(e)) return Popout.into(() => navigate(fg(), n, an));   // #763
   if (modKey(e)) {                            // R6.4: new tab, same group
@@ -10845,6 +10845,7 @@ function excalNoteOpen(name, how) {
   if (!f) { exNop.miss++; exNop.last = "miss:" + name; return null; }
   /* already shown: never reload a live view in place (a reload would drop its unsaved scene) */
   let open = []; try { open = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW).filter(l => l && l.view && l.view.path === p); } catch (_) {}
+  open = open.filter(l => { const g = l._t && groups().find(h => h.tabs.includes(l._t)); return !g || (g.pop || null) === (fg().pop || null); });   // #763: shown in THIS window
   if (open.length && how === "replace") { exNop.keep++; exNop.last = "keep:" + name; return Promise.resolve(true); }
   exNop.open++; exNop.last = how + ":" + name;
   return openExcal(p, null, how === "replace" ? "here" : "tab").then(l => !!l);
@@ -11922,11 +11923,11 @@ function cvTabPath(t) {
   return null;
 }
 /* a [[X.canvas]] link / embed click: open the canvas (never create X.canvas.md). true if handled. */
-async function cvLinkOpen(n, an) {
+async function cvLinkOpen(n, an, win) {   // win: in a window of its own (#763)
   if (an || !/\.canvas$/i.test(String(n || "")) || !CANVAS || !CANVAS.isRegistered()) return false;
   const p = await cvFindCanvas(n);
   if (!p) return false;
-  await cvOpenHere(p);
+  if (win) await Popout.into(() => cvOpenHere(p)); else await cvOpenHere(p);
   return true;
 }
 async function cvOpenHere(p) {   // the link's own leaf (stock: a plain click navigates in place; views.js openTyped swaps the note tab for the canvas)
@@ -12443,14 +12444,15 @@ function dropSay(msg) {           // R31.5 a refusal is VISIBLE or it is a bug r
    the caller falls back to the focused editor's caret. Census [dropat:l.c]. */
 function dropAt(at) {
   if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return false;
-  const k = window.devicePixelRatio || 1, x = at.x / k, y = at.y / k;
-  const el = Cur.doc.elementFromPoint(x, y);
+  const w = at.win || window, doc = w.document || document;   // #763: the window it landed in
+  const k = w.devicePixelRatio || 1, x = at.x / k, y = at.y / k;
+  const el = doc.elementFromPoint(x, y);
   const pane = el && el.closest ? el.closest(".pane") : null, g = pane ? pane._g : null;
   if (!g) return false;
   focusGroup(g);
   const t = g.active >= 0 ? g.tabs[g.active] : null;
   if (!t || t.kind || t.mode === "reading" || !g.lp || !g.lp.contains(el)) return false;
-  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  const r = doc.caretRangeFromPoint ? doc.caretRangeFromPoint(x, y) : null;
   let p = r && g.lp.contains(r.startContainer) ? Ed.pos(g, r.startContainer, r.startOffset) : null;
   if (!p || el === g.lp) { const L = Ed.lines(g); p = { l: L.length - 1, c: L[L.length - 1].length }; }
   Ed.place(g, p.l, p.c);
@@ -13371,7 +13373,7 @@ function fontBack() {
   const kind = fontPage;
   fontPage = null;
   showSettingsPage("appearance");
-  const r = document.querySelector('#spage .srow[data-font="' + kind + '"]');
+  const r = Cur.all('#spage .srow[data-font="' + kind + '"]')[0];
   if (r) r.scrollIntoView({ block: "center" });
   updateTitle();
 }
@@ -13659,7 +13661,7 @@ function fontSetTok() {
   const cl = s => String(s).replace(/[[\]|@,]/g, "_");
   let t = "";
   for (const [k] of FONT_KINDS) {
-    const r = document.querySelector('#spage .srow[data-font="' + k + '"]');
+    const r = Cur.all('#spage .srow[data-font="' + k + '"]')[0];
     if (r) t += " [sfr:" + k + "," + cx(R(r)) + "," + cy(R(r)) + "," + cl(fontRowValue(k)) + "]";
   }
   const s = $("sfsz");
@@ -16536,12 +16538,12 @@ async function openVault(p, replace) {
   // process that was about to exit. And a flush that failed now stops the
   // switch: this window stays, the edit stays in its buffer, banner up.
   if (replace) {
-    document.body.inert = true;
+    Cur.inert(true);                         // #763: the pop-outs too, they end with this process
     const lvSp = otel.begin("vault_leave", {});   // perfhunt: switch, this window's half (flush); the handoff is the backend's [vaultwin] ms
     const lost = await leaveVault();         // F2: A's bytes on A's disk BEFORE this process exits
     otel.end(lvSp, { lost: lost.length }); otel.flush();   // ship it now: this process exits at the handoff
     if (lost.length) {
-      document.body.inert = false;
+      Cur.inert(false);
       console.error("[vaultwin] switch refused: unsaved " + lost.join(", "));
       pErr("Not switching: " + lost.join(", ") + " could not be saved to this vault (see the banner). This window stays open with the edit.");
       return;
@@ -16552,7 +16554,7 @@ async function openVault(p, replace) {
   // stays on screen but takes no input: an edit typed now would land after
   // the flush above and die with the process.
   try { await inv("open_vault_window", { path: p, replace }); }
-  catch (err) { document.body.inert = false; pErr(String(err)); return; }
+  catch (err) { Cur.inert(false); pErr(String(err)); return; }
   $("picker").hidden = true; pkUnder(false);
 }
 async function pickerGo(replace) {
@@ -16713,6 +16715,7 @@ async function saveBuf1(g) {
   // #763: in a pop-out only an editor that has read this very note may write it
   if (g.pop && !(t && t.view && t.view === g.view && t.view.loaded)) { console.error("[popout] refused to save an editor that is not loaded:", n); return false; }
   if (g.gone && g.gone === g.view) { console.error("[popout] refused to save a pane whose tab just left:", n); return false; }   // any window: the text on show is another note's
+  const view = g.view;                       // #763: a tab can change while the save runs, the note's own editor cannot
   let buf = bufOf(g);
   const own = t && !t.kind && t.base != null;
   /* pf-save: the disk still holds exactly the bytes this tab last wrote (its stamp,
@@ -16752,7 +16755,7 @@ async function saveBuf1(g) {
   // editsync (098): every other open editor of this note (split pane, other group, background tab)
   // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
   // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)
-  if (t && !t.kind) { const dg = await EdSync.follow(n, buf, g.view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
+  if (t && !t.kind) { const dg = await EdSync.follow(n, buf, view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
   EdSync.embedRefresh(n, buf);   // 098 FR-CONC-19
   return true;
 }
@@ -16855,7 +16858,7 @@ TAURI.event.listen("security-clip", e => say(String(e.payload || ""), "secclip")
 // R31.1: a real OS drop arrives here, from Rust, never from a DOM drop event.
 // osdrop: the payload is [offer, x, y] (xdnd.rs), x/y physical px in the webview; #280: the
 // offer is {ticket, names} — a one-shot ticket attach_files consumes, never the paths
-TAURI.event.listen("drop-files", e => { const p = e.payload || []; if (!$("picker").hidden) return pDrop(p[0]); attachDrop(p[0] || {}, { x: p[1], y: p[2] }); });   // #577: onto the intro screen = open the folder as a vault
+TAURI.event.listen("drop-files", e => { const p = e.payload || []; if (!$("picker").hidden) return pDrop(p[0]); const r = Popout.wins.get(p[3]); if (r) { Cur.to(r.win); } attachDrop(p[0] || {}, { x: p[1], y: p[2], win: r ? r.win : window }); });   // #577: onto the intro screen = open the folder as a vault
 /* tab-dataloss: QUIT FLUSHES. The window close (button, Alt+F4, WM) and SIGTERM
    no longer destroy the page with a debounce timer still armed: the backend
    holds the quit and sends "app-quit" (main.rs QUIT_EVENT); this flushes every
@@ -17020,7 +17023,7 @@ function sfpEnd() {
    measured rect and assert the shown label without OCR. */
 /*#census-fn*/
 function svtTok() {
-  const d = document.getElementById("svtheme");
+  const d = $("svtheme");
   if (!d) return "";
   const b = d.getBoundingClientRect();
   const lbl = String(d.textContent || "").replace(/[[\]|]/g, "").slice(0, 40);
@@ -17036,7 +17039,7 @@ function svtTok() {
    spelled here on purpose — C1 is checked by grepping this tree for it.) */
 /*#census-fn*/
 function ssnTok() {
-  const d = document.getElementById("ssnips");
+  const d = $("ssnips");
   if (!d) return "";
   const b = d.getBoundingClientRect();
   const lbl = String(d.textContent || "").replace(/[[\]|]/g, "").slice(0, 40);
@@ -17071,7 +17074,7 @@ function sgeoTok() {
   let t = " [sbox:" + rc(sb) + "] [snav:" + rc(nv) + "]";
   const nb = $("snav") ? (getComputedStyle($("snav")).borderRightColor.match(/\d+(\.\d+)?/g) || []).slice(0, 3).join(",") : "";
   if (nb) t += " [snavb:" + nb + "]";
-  const row = document.querySelector("#spage .srow");
+  const row = Cur.all("#spage .srow")[0];
   if (row) {
     const rb = R(row), cb = R(row.querySelector(".sctl")) || rb, ib = R(row.querySelector(".sinfo")) || rb;
     t += " [srow1:" + (cb === rb ? Math.round(rb.right - 50) : cx(cb)) + "," + cy(rb) + "," + cx(ib) + "]";
@@ -17124,7 +17127,7 @@ Cur.on("focusin", () => { if (settingsOpen) updateTitle(); });
    measured rect and reads its drawn state. */
 /*#census-fn*/
 function sqfTok() {
-  const d = document.getElementById("sqfs");
+  const d = $("sqfs");
   if (!d || !d.isConnected) return "";
   const b = d.getBoundingClientRect();
   return " [sqf:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "," +
@@ -17390,7 +17393,7 @@ function buiTok() {
     if (vis(u)) { const r = u.getBoundingClientRect(); out.push("upd=" + getComputedStyle(u).cursor + "@" + Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2)); }
     const ul = u && u.closest(".srow") && u.closest(".srow").querySelector(".slabel");   // that row's label TEXT (a range, not the block): the pointer-shape reference for "not a button"
     if (ul && ul.firstChild) { const g = document.createRange(); g.selectNodeContents(ul); const r = g.getBoundingClientRect(); if (r.width) out.push("lbl=" + Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2)); }
-    const gn = document.querySelector('#snav .snavi[data-pane="general"]');   // the General entry (home of Check for updates): the phase clicks it from here, never OCR
+    const gn = Cur.all('#snav .snavi[data-pane="general"]')[0];   // the General entry (home of Check for updates): the phase clicks it from here, never OCR
     if (vis(gn)) { const r = gn.getBoundingClientRect(); out.push("gen=" + Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2)); }
   }
   out.push("sel=" + String(Cur.sel() || "").length + "," + buiSelMax + "," + buiPress);
@@ -17514,7 +17517,7 @@ function snipCtl() {
   return d;
 }
 function renderSnipCtl() {
-  const d = document.getElementById("ssnips");
+  const d = $("ssnips");
   if (d) d.textContent = snipCtlLabel();
 }
 /* ---- Editor ▸ Display ▸ Strict line breaks (goal/linebreak REQ-1/REQ-2,
@@ -17664,11 +17667,11 @@ function vimConfirm() {
     bs.append(yes, no);
     card.append(x, t, c, bs);
     bg.appendChild(card);
-    const prev = Cur.active;
+    const prev = Cur.active, win = Cur.win;   // #763: the dialog stays in the window it opens in
     const close = ok => {
       if (!vimConf) return;
       vimConf = null;
-      removeEventListener("keydown", key, true);
+      win.removeEventListener("keydown", key, true);
       bg.remove(); updateTitle();
       if (prev && prev.isConnected && prev.focus) prev.focus();
       res(ok);
@@ -17694,8 +17697,8 @@ function vimConfirm() {
     inp.addEventListener("input", () => { if (!err.hidden) { err.hidden = true; inp.removeAttribute("aria-invalid"); } });
     bg.addEventListener("mousedown", ev => { ev.stopPropagation(); if (ev.target === bg) { ev.preventDefault(); close(false); } });
     vimConf = { close };
-    addEventListener("keydown", key, true);
-    Cur.body.appendChild(bg);
+    win.addEventListener("keydown", key, true);
+    win.document.body.appendChild(bg); Cur.hold(bg, () => close(false));
     inp.focus();
     updateTitle();
   });
@@ -17723,7 +17726,7 @@ Ed.vimAppChord = e => { const c = chordOf(e); return !!(c && keymap[c]); };
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
 /*#census-fn*/
 function slbTok() {
-  const d = document.getElementById("sslb");
+  const d = $("sslb");
   if (!d) return "";
   const b = d.getBoundingClientRect();
   return " [slb:" + (slbOn ? 1 : 0) + "," + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]";
@@ -17833,7 +17836,7 @@ function wcTok() {
   const m = (getComputedStyle(document.body).clipPath || "").match(/round\s+([\d.]+)px/);
   const b = x => x ? 1 : 0;
   let out = " [wcr:" + wcSet + "," + (m ? Math.round(+m[1]) : 0) + "," + b(wcSt.max) + "," + b(wcSt.full) + "," + b(wcSt.tiled) + "," + b(wcSt.comp) + "]";
-  const d = document.getElementById("swincorner");
+  const d = $("swincorner");
   if (d && d.getClientRects().length) {
     const r = d.getBoundingClientRect();
     out += " [swc:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
@@ -17883,10 +17886,10 @@ const baseSchemeLabel = p => {
   const m = BASE_SCHEMES.find(x => x[0] === p) || BASE_SCHEMES[0];
   return window.I18N ? I18N.tk("set-appearance-base-color-scheme-o-" + m[0], m[1]) : m[1];
 };
-function bcsLabel() { const d = document.getElementById("sbasescheme"); if (d) d.textContent = baseSchemeLabel(themePref); }
+function bcsLabel() { const d = $("sbasescheme"); if (d) d.textContent = baseSchemeLabel(themePref); }
 /*#census-fn*/
 function bcsTok() {
-  const d = document.getElementById("sbasescheme");
+  const d = $("sbasescheme");
   if (!d || !d.getClientRects().length) return "";
   const r = d.getBoundingClientRect();
   return " [sbcs:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
@@ -17955,7 +17958,7 @@ function csLoad(v) { const n = /^[0-6]$/.test(String(v)) ? +v : 0; csSet = n; cs
 /*#census-fn*/
 function csTok() {
   let out = typeof Ed !== "undefined" && Ed.cstTok ? Ed.cstTok() : "";
-  const d = document.getElementById("scaretstyle");
+  const d = $("scaretstyle");
   if (d && d.getClientRects().length) {
     const r = d.getBoundingClientRect();
     out += " [scs:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
@@ -18044,7 +18047,7 @@ function openLangMenu(anchor) {
     it.onclick = async ev => {
       ev.stopPropagation(); closeMenu();
       try { await I18N.set(code); } catch (err) { say("Language: " + String(err && err.message || err)); return; }
-      const c = document.getElementById("slang");
+      const c = $("slang");
       if (c) c.textContent = langCtlLabel();
       updateTitle();
     };
@@ -18060,7 +18063,7 @@ function openLangMenu(anchor) {
 /*#census-fn*/
 function langTok() {
   if (!window.I18N) return "";
-  const c = document.getElementById("slang");
+  const c = $("slang");
   let s = " [lang:" + I18N.setting() + "/" + I18N.lang() + "]";
   if (c && c.isConnected) {
     const b = c.getBoundingClientRect();
@@ -18108,7 +18111,7 @@ function themeCtl() {
   return d;
 }
 function renderThemeCtl() {
-  const d = document.getElementById("svtheme");
+  const d = $("svtheme");
   if (d) d.textContent = themeCtlLabel();
 }
 function openThemeMenu(anchor) {

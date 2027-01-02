@@ -226,6 +226,8 @@ const Popout = {
     try {
       await flushSave(g); await flushSave(to.g);
       if (!g.tabs.includes(t)) return false;       // closed while the save ran
+      const tr = to.g.pop && Popout.wins.get(to.g.pop);
+      if (!groups().includes(to.g) || (to.g.pop && (!tr || tr.closing))) return false;   // or the pane it goes to did
       Popout.take(g, t);
       if (to.kind === "strip") { to.g.tabs.push(t); to.g.active = to.g.tabs.length - 1; await loadActive(to.g); }
       else await splitWith(to.g, to.kind === "bottom" ? "col" : "row", t);
@@ -251,24 +253,28 @@ const Popout = {
   /* ---- workspace.json `floating`, in stock's shape: one `window` per pop-out ----
      raw: windows of the file that are not open (yet): written back as they were read, so neither a slow
      start nor a window that cannot open costs the user a layout. */
-  raw: [], next: null,
+  raw: [], next: null, top: null,                  // top: the keys of `floating` itself that are not ours
+  rest(o, ours) { const x = {}; for (const k of Object.keys(o || {})) if (!ours.includes(k)) x[k] = wsClone(o[k]); return x; },   // keys we do not know go back as they came
+  OURS: ["id", "type", "children", "direction", "x", "y", "width", "height", "maximize", "zoom"],
   wsOut() {
     const kids = [];
     for (const r of Popout.wins.values()) {
       if (r.closing) continue;
       const n = wsNode(r.root), q = r.norm || {};
-      kids.push({ id: n.id, type: "window", children: n.children, direction: n.direction,
-                  x: q.x, y: q.y, width: q.w, height: q.h, maximize: !!r.st.max, zoom: r.zoom });
+      kids.push(Object.assign(Popout.rest(r.raw, Popout.OURS), { id: n.id, type: "window", children: n.children, direction: n.direction,
+                  x: q.x, y: q.y, width: q.w, height: q.h, maximize: !!r.st.max, zoom: r.zoom }));
     }
     kids.push(...Popout.raw.map(wsClone));
-    return kids.length ? { id: wsIdOf(wsIds, "floating"), type: "floating", children: kids } : null;
+    return kids.length || Popout.top ? Object.assign({}, Popout.top, { id: wsIdOf(wsIds, "floating"), type: "floating", children: kids }) : null;
   },
   /* the file's windows -> their panes, in memory. Nothing opens here: restore() does, once the main window
      is usable. A window whose notes are all gone is dropped, like a pane of the main window. */
   wsIn(doc, have) {
-    Popout.raw = []; Popout.next = null;
+    Popout.raw = []; Popout.next = null; Popout.top = null;
     const f = doc.floating;
     if (!f || typeof f !== "object" || !Array.isArray(f.children)) return [];
+    const more = Popout.rest(f, ["id", "type", "children"]);
+    if (Object.keys(more).length) Popout.top = more;
     if (typeof f.id === "string" && f.id) wsIds.floating = f.id;
     const list = [], num = v => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
     for (const n of f.children) {
@@ -302,7 +308,9 @@ const Popout = {
     for (const w of n.list) {
       if (!Popout.raw.includes(w.raw)) return;     // another layout was loaded meanwhile
       const r = await Popout.make(w.place, w.root);
+      if (!Popout.raw.includes(w.raw)) { if (r) Popout.retire(r); return; }   // ... while this window opened: it belongs to the old one
       if (!r) continue;                            // said why; its entry stays in the file
+      r.raw = w.raw;
       Popout.raw = Popout.raw.filter(x => x !== w.raw);
       for (const g of leaves(w.root)) { try { await loadActive(g); } catch (e) { console.error("[popout] restore:", e); } }
       if (w.zoom) await Popout.zoom(r.win, "set", w.zoom);
@@ -315,15 +323,18 @@ const Popout = {
   /* before another layout is applied: the windows of the old one go. One that still holds text its file does
      not have stays open. */
   async clear() {
-    Popout.raw = []; Popout.next = null;
+    Popout.raw = []; Popout.next = null; Popout.top = null;
     for (const r of [...Popout.wins.values()]) {
       if (r.closing) continue;
       for (const g of leaves(r.root)) { try { await flushSave(g); await (g.saveQ || Promise.resolve()); } catch (e) { console.error("[popout] save:", e); } }
       if (leaves(r.root).some(g => g.tabs.some(t => Popout.dirty(g, t)))) continue;
-      r.closing = true;
-      Popout.drop(r, true);
-      inv("popout_close", { label: r.label }).catch(e => console.error("[popout] close:", e));
+      Popout.retire(r);
     }
+  },
+  retire(r) {                                      // a window of a layout that is gone
+    r.closing = true;
+    Popout.drop(r, true);
+    inv("popout_close", { label: r.label }).catch(e => console.error("[popout] close:", e));
   },
 
   /* a tab closed in a pop-out that is gone comes back in a window of its own, where the old one was
@@ -440,15 +451,16 @@ const Popout = {
       try { await flushSave(g); await (g.saveQ || Promise.resolve()); } catch (e) { console.error("[popout] save:", e); }
     }
     // looked at in the same task as the drop() below: no key can come in between
-    for (;;) {
+    while (left()) {
+      const mg = leaves(state.root)[0];
+      // its own text first, and before a tab leaves this window: a save that throws must not leave tabs in no window at all
+      try { await flushSave(mg); } catch (e) { console.error("[popout] save:", e); }
       const keep = [];
       for (const g of gs) for (const t of g.tabs.filter(x => Popout.dirty(g, x))) { keep.push(t); Popout.take(g, t); }
       if (!keep.length) break;
-      const mg = leaves(state.root)[0];
       for (const t of keep) if (t.view && !t.view.loaded) { t.view.lp.remove(); t.view.editor.remove(); t.view.preview.remove(); t.view = null; }   // never read: the main window reads the file again
-      await flushSave(mg);
       mg.tabs.push(...keep); mg.active = mg.tabs.length - 1;
-      await loadActive(mg);
+      try { await loadActive(mg); } catch (e) { console.error("[popout] load:", e); }
       Cur.tell("tabs", null);
       say("The window closed before “" + titleOf(keep[0].name) + "” was saved. It is open here now.", "popout");
     }
@@ -489,9 +501,9 @@ const Popout = {
   /* the window leaves the model (its tabs are saved or moved out by now) */
   drop(r, quiet) {                                 // quiet: another layout replaces it, nothing to reopen
     const gs = leaves(r.root);
-    Popout.wins.delete(r.label);
     if (!quiet) Popout.gone.set(r.label, Object.assign({}, r.norm));
-    Cur.tell("close", r);                          // its panes are still there, as a plugin expects in window-close
+    Cur.tell("close", r);                          // its panes are still there and still its own, as a plugin expects in window-close
+    Popout.wins.delete(r.label);
     Cur.leave(r.win);
     clearTimeout(r.t1); clearTimeout(r.t2); clearTimeout(r.t3);
     for (const g of gs) {

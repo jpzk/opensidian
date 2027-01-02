@@ -11,11 +11,16 @@
      Cur.rank(w)                                             which window was used last: the higher number
      Cur.quiet(w)                                            resolves once no key is on its way to window w (none given: to any) any more
      Cur.watch(el, fn)                                       el comes on or goes off the screen, in any window
+     Cur.all(sel)                                            querySelectorAll over every window
+     Cur.at(e, el)                                           did event e happen in the window element el is in
+     Cur.hold(el, shut)                                      el (a dialog) stays in its window: shut() when that window closes
+     Cur.inert(on)                                           no window takes input, or all do again
 
    A plugin's own listeners are NOT copied: as in stock, a plugin registers on a new window itself
    (workspace "window-open"), and a copy would call it twice.
    `document` and `window` are read when used, never at load: the headless tests evaluate files without them. */
 const Cur = (() => {
+  const held = new Map();                          // C.hold: element -> shut
   const wins = [], reg = [], homes = new Map();   // pop-out windows; {win, type, fn, opt}; overlay element -> its place in index.html
   let cur = null;                                  // null = the main window
   const used = new WeakMap();                      // window -> when it was used last, in steps
@@ -130,6 +135,10 @@ const Cur = (() => {
     on: add(false), off: del(false), onWin: add(true), offWin: del(true),
     isNode: x => !!x && typeof x === "object" && typeof x.nodeType === "number",
     isEl: x => C.isNode(x) && x.nodeType === 1,
+    all: sel => [document, ...C.wins().map(w => w.document)].flatMap(d => [...d.querySelectorAll(sel)]),
+    at(e, el) { const t = e.currentTarget, d = el.ownerDocument; return !t || !d || t === d || t === d.defaultView; },   // e from Cur.on / onWin
+    hold(el, shut) { for (const x of held.keys()) if (!x.isConnected) held.delete(x); held.set(el, shut); },
+    inert(on) { for (const d of [document, ...C.wins().map(w => w.document)]) d.body.inert = on; },
 
     /* an element of index.html by id: in the main document, or in the window it was brought to */
     id(id) {
@@ -195,6 +204,12 @@ const Cur = (() => {
       const i = wins.indexOf(w);
       if (i < 0) return;
       for (const el of [...homes.keys()]) { const v = el.ownerDocument.defaultView; if (!v || v === w) home(el); }
+      for (const [el, shut] of [...held]) {
+        const v = el.ownerDocument.defaultView;
+        if (v && v !== w) continue;
+        held.delete(el);
+        if (el.isConnected) try { shut(); } catch (e) { console.error("[curdoc]", e); }
+      }
       if (cur === w) { C.to(window); cur = null; }           // null also when w is closed already (to() then sees no change)
       wins.splice(i, 1);
       for (const r of reg) { try { at(r.win, w).removeEventListener(r.type, r.fn, r.opt); } catch (_) {} }

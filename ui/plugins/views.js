@@ -299,7 +299,9 @@
           if (!r) { const st = t.raw && t.raw.state; r = makeView(t, t.utype, st && st.state); if (!r) return false; }
           r.shown = true;                 // sweepShown: this view was its tab's content once
           const ce = r.view.containerEl;
+          const was = ce.ownerDocument;
           if (ce.parentNode !== g.content) g.content.appendChild(ce);
+          if (ce.ownerDocument !== was) Cur.tell("mount", null);   // #763: into another window (onWindowMigrated)
           for (const x of g.content.querySelectorAll(":scope > .os-pv")) x.hidden = x !== ce;
           ce.hidden = false;
           d.touch();
@@ -526,13 +528,13 @@
           return w;
         }
         leaf._pw = it;
-        const done = () => { leaf._pw = null; };
+        const done = () => { leaf._pw = null; leaf._pp = null; };
         const go = async () => {         // another tab is on its way between windows: after it, or this one would stay behind
           while (Popout.busy) await new Promise(f => setTimeout(f, 15));
           const h = groupOfTab(t);
           return h ? Popout.open(h, h.tabs.indexOf(t), true, place, it) : false;
         };
-        go().then(done, e => { done(); console.error("[plugin] moveLeafToPopout:", e); });
+        leaf._pp = go().then(done, e => { done(); console.error("[plugin] moveLeafToPopout:", e); });
         return it;
       }
       class WorkspaceTabs extends WorkspaceParent {

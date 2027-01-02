@@ -156,6 +156,53 @@ fn each_window_has_its_own_component() {
     ]);
 }
 
+/// The leaf is on its way: what a plugin opens in it goes to the new window, not into a second tab of the main one (PR #770 review)
+#[test]
+fn a_view_opened_in_a_leaf_that_is_moving_waits_for_its_window() {
+    all(&[
+        ("class V { constructor(l) { this.leaf = l; this.st = {}; this.closed = 0; this.containerEl = { classList: { add: function () {} }, dataset: {}, remove: function () {} }; } load() {} unload() {} onOpen() {} onClose() { this.closed++; } getState() { return this.st; } setState(s) { this.st = s; } getDisplayText() { return 'P'; } getIcon() { return ''; } }; var made = []; H.registerView('p', 'pic', function (l) { var v = new V(l); made.push(v); return v; }); 0", "0"),
+        ("var l = H.leafOfTab(A.tabs[1]), w = H.leafToPopout(l, {}); run(l.setViewState({ type: 'pic', state: {}, active: false })); [OUT, made.length].join()", "pending,0"),
+        ("grant(true); 0", "0"),
+        ("[OUT, made.length, A.tabs.length, Popout.wins.get('popout-1').last.tabs.length, l.getContainer() === w].join()", "undefined,1,1,2,true"),
+    ]);
+}
+
+/// What the dialogs of one window need (PR #770 review): which window a key belongs to, and an end when their window goes
+#[test]
+fn a_dialog_belongs_to_one_window() {
+    all(&[
+        ("function D(n) { var d = { body: { inert: false }, addEventListener: function () {}, removeEventListener: function () {}, querySelectorAll: function (s) { return [n + s]; } }; \
+          d.defaultView = { document: d, closed: false, addEventListener: function () {}, removeEventListener: function () {}, requestAnimationFrame: function () {} }; return d; } \
+          Object.assign(document, D('main'), { defaultView: window }); var d2 = D('pop'), w2 = d2.defaultView; window.requestAnimationFrame = function () {}; window.cancelAnimationFrame = function () {}; \
+          Cur.join(w2); Cur.all(' x').join()", "main x,pop x"),
+        ("var el = { ownerDocument: d2, isConnected: true }; [Cur.at({ currentTarget: d2 }, el), Cur.at({ currentTarget: w2 }, el), Cur.at({ currentTarget: document }, el), Cur.at({ currentTarget: window }, el)].join()", "true,true,false,false"),
+        ("Cur.inert(true); var i = [document.body.inert, d2.body.inert]; Cur.inert(false); i.concat(document.body.inert, d2.body.inert).join()", "true,true,false,false"),
+        ("var shut = []; Cur.hold(el, function () { shut.push('pop'); }); Cur.hold({ ownerDocument: document, isConnected: true }, function () { shut.push('main'); }); \
+          Cur.hold({ ownerDocument: d2, isConnected: false }, function () { shut.push('gone'); }); Cur.leave(w2); shut.join()", "pop"),
+    ]);
+}
+
+/// A vault switch ends this process after a last save. No window may take a key after that save: the text would be gone (PR #770 review)
+#[test]
+fn no_window_takes_input_once_a_vault_switch_has_begun() {
+    let ui = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/main.js")).unwrap();
+    let a = ui.find("async function openVault(p, replace) {").expect("openVault in main.js");
+    let b = a + ui[a..].find("\n}\n").expect("end of openVault") + 3;
+    let c = ctx();
+    ev(&c, "var mk = function () { var d = { body: { inert: false }, addEventListener: function () {}, removeEventListener: function () {} }; d.defaultView = { document: d, closed: false, addEventListener: function () {}, removeEventListener: function () {}, requestAnimationFrame: function () {} }; return d; }; \
+      var d1 = mk(), d2 = mk(); document.body = d1.body; document.addEventListener = document.removeEventListener = window.addEventListener = window.removeEventListener = window.requestAnimationFrame = window.cancelAnimationFrame = function () {}; Cur.join(d2.defaultView); \
+      var at = [], lost = [], no = false, vaultPath = '/a', otel = { begin: function () {}, end: function () {}, flush: function () {} }, pErr = function () {}, pkUnder = pErr, $ = function () { return {}; }, console = { error: pErr }; \
+      var inv = function () { return no ? Promise.reject('no') : Promise.resolve(); }; var see = function (w) { at.push(w, document.body.inert, d2.body.inert); }; var leaveVault = async function () { see('save'); return lost; }; 0");
+    ev(&c, &ui[a..b]);
+    let go = "at = []; run(openVault('/b', true).then(function () { see('end'); return at.join(); }))";
+    ev(&c, go);
+    assert_eq!(ev(&c, "OUT"), "save,true,true,end,true,true", "on its way out");
+    ev(&c, "document.body.inert = d2.body.inert = false; lost = ['N']; 0"); ev(&c, go);
+    assert_eq!(ev(&c, "OUT"), "save,true,true,end,false,false", "a note that could not be saved keeps every window open for input");
+    ev(&c, "lost = []; no = true; 0"); ev(&c, go);
+    assert_eq!(ev(&c, "OUT"), "save,true,true,end,false,false", "the other vault did not open");
+}
+
 /// A member that is used but does not exist is an exception at the moment of use, and nothing before it says so:
 /// Cur.rank was missing, so every tab drag that left its window stopped while a pop-out was open.
 #[test]

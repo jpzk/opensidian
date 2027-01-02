@@ -179,7 +179,7 @@ var FR = null;
     right.append(head, body, empty);
     m.append(left, right, x);
     root.appendChild(m);
-    Cur.body.appendChild(root);
+    Cur.body.appendChild(root); Cur.hold(root, close);   // #763: gone with its window, and the held autosaves go on
     mo = { root, m, input, pick, list, head, title, body, empty, diffT, copy, rest, x, files: [], file: null, vers: [], sel: -1, text: "", diff: false, dl: null, conf: null, picks: [] };
     root.addEventListener("mousedown", e => { if (e.target === root) close(); });
     root.addEventListener("keydown", e => {
