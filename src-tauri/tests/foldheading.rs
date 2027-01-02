@@ -116,6 +116,68 @@ const CHECKS: &str = r########"(function () {
   Ed.FH_ON = false;
   eq("off step", stepR(5, [], true), "-"); eq("off all", allR(5, [], true), "-");
   Ed.FH_ON = true;
+  // ---- #594 Fold indent: list items ----
+  const I = (doc, i) => { const DL = doc.split("\n"), r = Ed.ifRange(j => DL[j], i, Ed.hfLevels(DL)); return r ? r.join(",") : "-"; };
+  const LD = "- a\n  - b\n    - c\n\n  - d\n- e\n\npara";
+  eq("if nested", [0, 1, 2, 4, 5, 7].map(i => I(LD, i)).join(" "), "0,4 1,2 - - - -");
+  eq("if tabs", I("- a\n\t- b\n\t\t- c\n- d", 0) + " " + I("- a\n\t- b\n\t\t- c\n- d", 1), "0,2 1,2");
+  eq("if ordered", I("1. a\n   - b\n2) c\n   text", 0) + " " + I("1. a\n   - b\n2) c\n   text", 2), "0,1 2,3");
+  eq("if task", I("- [ ] a\n\t- [x] b", 0), "0,1");
+  // trailing blank lines stay outside, a heading ends the item, a plain line / a break / a quote is no item
+  eq("if blanks", I("- a\n  - b\n\n\n- c", 0), "0,1");
+  eq("if heading", I("- a\n  - b\n  # h\n  - c", 0), "0,1");
+  for (const s of ["a\n  b", "- - -\n  x", "> - a\n>   - b", "-a\n  b", "- a", "- a\n- b"]) eq("if none " + JSON.stringify(s), I(s, 0), "-");
+  // a "- x" in a fence or the frontmatter is no item, also in a fence that is itself inside an item
+  eq("if fence", I("```\n- a\n  - b\n```", 1), "-");
+  eq("if frontmatter", I("---\n- a\n  - b\n---\n- c\n  - d", 1) + " " + I("---\n- a\n  - b\n---\n- c\n  - d", 4), "- 4,5");
+  const DF = "- a\n    ```yaml\n    - k\n      - v\n    ```\n    - z\n      - y\n- ```\n  - q\n    - r\n  ```\n- e\n  - f";
+  eq("if deep fence", [0, 2, 5, 7, 8, 11].map(i => I(DF, i)).join(" "), "0,6 - 5,6 7,10 - 11,12");
+  eq("if deep unclosed", I("- a\n    ```\n    - k\n- b\n  - c", 3), "3,4");
+  // Ed.hfLvStep carries the code ranges; an edit in a list item's own fence takes the full pass
+  const codeStep = (a, b, ch) => {
+    const A = T(a), Bd = T(b);
+    Ed.HF_LV.set(A, Ed.hfLevels(a.split("\n")));
+    Ed.hfLvStep({ startState: { doc: A }, state: { doc: Bd }, changes: { iterChangedRanges(f) { f(...ch); } } });
+    const got = Ed.HF_LV.get(Bd);
+    if (!got) return "full";
+    return JSON.stringify(got.code) === JSON.stringify(Ed.hfLevels(b.split("\n")).code) ? "same" : JSON.stringify(got.code);
+  };
+  const CS = "x\n```\na\n```\ny\n```\nb\n```";
+  eq("code above", codeStep(CS, "x\nw\n```\na\n```\ny\n```\nb\n```", [1, 1, 1, 3]), "same");
+  eq("code inside", codeStep(CS, "x\n```\na\nw\n```\ny\n```\nb\n```", [7, 7, 7, 9]), "same");
+  eq("code join", codeStep("x\nw\n```\na\n```", "xw\n```\na\n```", [1, 2, 1, 1]), "same");
+  eq("code below", codeStep(CS + "\nz", CS + "\nzz", [CS.length + 2, CS.length + 2, CS.length + 2, CS.length + 3]), "same");
+  eq("code unclosed", codeStep("```\na", "```\na\nb", [5, 5, 5, 7]), "same");
+  eq("code deep", codeStep("- a\n    ```\n    x\n    ```", "- a\n    ```\n    xy\n    ```", [17, 17, 17, 18]), "full");
+  // fold more / less and fold all with lists: the items around the caret first, then the section
+  const mk = doc => { const d = T(doc); d.length = doc.length; Ed.HF_LV.set(d, Ed.hfLevels(doc.split("\n"))); return d; };
+  const run = (doc, line, folded, f) => {
+    const d = mk(doc), sp = i => { const s = Ed.hfSpan({ doc: d }, i); return [s.from, s.to]; };
+    const v = { state: { doc: d, selection: { main: { head: d.line(line + 1).from } }, folds: folded.map(sp), field(x) { return x === "FS" ? this.folds : undefined; } }, dispatch(tr) { this.tr = tr; } };
+    if (!f(v)) return "-";
+    return [].concat(v.tr.effects).map(x => (x.fold ? "F" : "U") + (d.lineAt((x.fold || x.unfold).from).number - 1)).join(",");
+  };
+  const LH = "# H\n- a\n  - b\n    - c\n  - d\n\np", more = v => Ed.hfStep(v, true), less = v => Ed.hfStep(v, false), all = v => Ed.hfAll(v, true);
+  eq("li more leaf", run(LH, 3, [], more), "F2");
+  eq("li more climbs", run(LH, 2, [2], more), "F1");
+  eq("li more to heading", run(LH, 1, [1, 2], more), "F0");
+  eq("li more sibling", run(LH, 4, [], more), "F1");
+  eq("li more para", run(LH, 6, [], more), "F0");
+  eq("li less", run(LH, 1, [1], less), "U1");
+  eq("li all", run(LH, 0, [], all), "F0,F1,F2");
+  // each setting switches only its own kind
+  Ed.FH_ON = false;
+  eq("only lists all", run(LH, 0, [], all), "F1,F2"); eq("only lists more", run(LH, 6, [], more), "-");
+  Ed.FH_ON = true; Ed.FI_ON = false;
+  eq("only headings all", run(LH, 0, [], all), "F0"); eq("only headings more", run(LH, 3, [], more), "F0");
+  Ed.FI_ON = true;
+  // a write while one setting is off keeps the recorded folds of that kind (and only those)
+  const KL = LH.split("\n"), kv = Ed.hfLevels(KL), keep = rec => Ed.hfKeep(rec, j => KL[j], kv).join(",");
+  eq("keep both on", keep([0, 1, 2]), "");
+  Ed.FI_ON = false; eq("keep lists", keep([0, 1, 2, 6, 99]), "1,2"); Ed.FI_ON = true;
+  Ed.FH_ON = false; eq("keep headings", keep([0, 1, 2]), "0"); Ed.FH_ON = true;
+  // the <li> -> source line map of Reading view
+  eq("items", Ed.ifItems(j => LD.split("\n")[j], 0, 7, Ed.hfLevels(LD.split("\n"))).join(","), "0,1,2,4,5");
   // record: untrusted ls_get JSON in -> only string paths with ascending unique ints >= 0
   const m = Ed.hfClean({ "a/n": [5, 1, 1, -2, 2.5, "3", 0], "b": [], "c": "x", "": [1], "d": [7] });
   eq("clean keys", [...m.keys()].sort().join("|"), "a/n|d");
@@ -195,7 +257,8 @@ fn fold_heading_reading_view_is_wired() {
     for needle in [
         "pvQuiet(P, () => pvFold(g, P, src));",
         "  g.pvLines = pvL;\n  pvFold(g, P, src);",
-        "if (!Ed.FH_ON || !n || !bl || !ch.length || ch.length !== bl.length) return;",
+        "if (!Ed.hfOn() || !n || !bl || !ch.length || ch.length !== bl.length) return;",
+        "if (li.length !== at.length) return;",
         "if (!/^H[1-6]$/.test(el.tagName) || !Ed.hfHas(lv, i)) continue;",
         "if (!(cm && g.view.name === n && Ed.hfToggle(cm, i, want))) hfPut(n,",
         "b.setAttribute(\"aria-expanded\", open ? \"true\" : \"false\");",
@@ -235,7 +298,7 @@ fn fold_heading_commands_are_wired() {
         assert!(!mcp.contains(&format!("\"{id}\"")), "{id} must not be MCP-runnable");
     }
     for needle in [
-        "const hfCmdOn = () => Ed.FH_ON && mdActive();",
+        "const hfCmdOn = () => Ed.hfOn() && mdActive();",
         "const hfCmdCaret = () => hfCmdOn() && edEditable();",
         "if (!all || !n || !g.preview) return;",
         "if (all) Ed.hfAll(cm, kind === \"all\"); else Ed.hfStep(cm, kind === \"more\");",
@@ -244,6 +307,27 @@ fn fold_heading_commands_are_wired() {
     }
     // the gate closes over a const declared before the registry is built (no TDZ at load)
     assert!(m.find("const hfCmdOn").unwrap() < m.find("\nconst CMDS = [\n").unwrap(), "hfCmdOn after CMDS");
+}
+
+/// #594: the list arrow opens an unindented row, so the #272 two-box layout must also hold for a row that
+/// starts with it, and turning a fold setting off drops every fold before the record puts back what is still on
+#[test]
+fn fold_indent_layout_and_remount() {
+    let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
+    let css = std::fs::read_to_string(root().join("ui/style.css")).unwrap();
+    for rule in [
+        ".lp:not(.src) .li:has(> .hfold:first-child ~ .lpre + .lbody) { display: flex; align-items: baseline }",
+        ".lp:not(.src) .li > .hfold:first-child ~ .lpre + .lbody { flex: 1 1 0; min-width: 0 }",
+        ".lp:not(.src) .li:has(> .hfold-more) > .lpre.lpre + .lbody { flex: 0 1 auto }",
+        ".preview li > .if-hid { display: none !important }",
+        "@media print { .preview li > .if-hid { display: revert !important } }",
+    ] {
+        assert!(css.contains(rule), "ui/style.css lacks: {rule}");
+    }
+    let a = ed.find("Ed.hfRemount = function () {").expect("Ed.hfRemount");
+    let r = &ed[a..a + ed[a..].find("\n};\n").expect("end of Ed.hfRemount")];
+    let off = r.find("Ed.FH.reconfigure([])").expect("drop");
+    assert!(off < r.find("Ed.FH.reconfigure(Ed.hfExt())").expect("mount") && r.contains("Ed.hfRestore(view._osv)"));
 }
 
 /// gate phase foldhead reads the fold state through ONE census token: registered as its own

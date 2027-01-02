@@ -30,3 +30,22 @@ them clicks and key presses, so such a program could press Allow for
 you. Wayland keeps windows apart, and other programs cannot click into
 the dialog. Use a Wayland session when you turn MCP on for a vault. On X11,
 turn it on only when you trust every program running as your user.
+
+## Comments
+
+Comments on notes are Markdown files in the folder `comments` of the
+vault, one file per message. An agent that may see a note may also list
+and read the comments on it. In Suggest and Edit mode it can add
+comments, reply, and change the text of messages it wrote itself.
+
+- An agent cannot change your comments or those of another agent, and it
+  cannot resolve, reopen or delete any comment. Only you can.
+- The app sets the author of a message from the connection, not from what
+  the agent says. An MCP client chooses its own name, so two clients with
+  the same name count as the same agent.
+- The comment files themselves cannot be read, searched, changed or moved
+  with the note tools. Comments on notes you do not share are not shown.
+- Commenting never changes the note, so it also works when File recovery
+  is off. Changes to notes still need File recovery.
+- The author is plain text in the file. Any program that can write to
+  your vault can change it.

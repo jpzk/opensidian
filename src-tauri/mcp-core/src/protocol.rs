@@ -199,7 +199,7 @@ impl From<Value> for ToolOutput {
     }
 }
 
-/// The bodies of the 24 tools. Called only after the policy allowed the
+/// The bodies of the 28 tools. Called only after the policy allowed the
 /// tool, the rate limit passed and the arguments matched the schema.
 pub trait ToolExecutor {
     fn call(
@@ -1037,7 +1037,7 @@ mod tests {
 
     #[test]
     fn tools_list_follows_policy() {
-        for (mode, n) in [(Mode::Read, 12), (Mode::Suggest, 20), (Mode::Edit, 23)] {
+        for (mode, n) in [(Mode::Read, 14), (Mode::Suggest, 24), (Mode::Edit, 27)] {
             let mut s = server(mode);
             let mut h = MemHost::new();
             init(&mut s, &mut h);

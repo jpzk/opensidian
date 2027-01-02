@@ -326,7 +326,7 @@ mod tests {
             chk(format!("snavh-{}", slug(n.group)), &[], n.group);
         }
         let mut painted = 0;
-        for r in &m.rows {
+        for r in &crate::settings::parse_rows() {   // hidden rows too (#594): their strings are ready when a row gets its behaviour
             if r.tab == "hotkeys" || r.tab == "keychain" {
                 continue; // built by code (renderHk / ui/keychain.js), not from the table
             }
@@ -350,9 +350,8 @@ mod tests {
     /// belong to a row whose value is exactly the English text, else the row silently falls back to English.
     #[test]
     fn settings_values_are_extracted() {
-        let m = crate::settings::model();
         let mut want = std::collections::BTreeMap::new();
-        for r in &m.rows {
+        for r in &crate::settings::parse_rows() {   // hidden rows too (#594), as above
             for v in r.default_shown.split(" / ") {
                 want.insert(format!("set-{}-{}-o-{}", r.tab, slug(r.label), slug(v)), v);
             }
@@ -787,8 +786,8 @@ mod tests {
                 seen.insert(id);
             }
         }
-        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-folded", "edfold-unfold"]);
-        let ids = ["edfold-fold", "edfold-unfold", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-fold-list", "edfold-folded", "edfold-unfold", "edfold-unfold-list"]);
+        let ids = ["edfold-fold", "edfold-unfold", "edfold-fold-list", "edfold-unfold-list", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
         for (code, _, _) in LANGS {
             for id in ids {
                 let t = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));

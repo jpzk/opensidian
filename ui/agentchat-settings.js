@@ -242,6 +242,7 @@
       });
     };
     r.appendChild(ctl(rf, sel));
+    commentModel(card);
     [r] = row(card, tr("acs-defmode", "Default permission mode"), tr("acs-defmode-desc", "New chats start in this mode. You can change it per chat from the composer."));
     r.dataset.acs = "defmode";
     const ms = el("select", "dropdown acs-sel"); ms.dataset.acsin = "defmode"; ms.setAttribute("aria-label", tr("acs-defmode", "Default permission mode"));
@@ -249,6 +250,28 @@
     ms.value = R.defaultMode || "ask";
     ms.onchange = () => setCfg({ defaultMode: ms.value });
     r.appendChild(ctl(ms));
+  }
+
+  /* #781: the model an agent is called with from a comment. A chosen model that was removed is shown as
+     removed and stays so until the user picks again: it never turns into another one (cfg.rs CommentModel).
+     Not there while the core plugin Comments is off. */
+  const commentsOn = () => typeof CMT !== "undefined" && CMT.on();
+  function commentModel(card) {
+    if (!commentsOn()) return;
+    const name = tr("acs-cmtmodel", "Default model for comments"), why = R.commentModelWhy;
+    const [r, info] = row(card, name, tr("acs-cmtmodel-desc", "Used when you call the agent from a comment."));
+    r.dataset.acs = "cmtmodel";
+    const no = why === "removed" ? tr("acs-cmtmodel-gone", "The chosen model was removed. The agent is not called from comments until you pick another one.")
+      : why === "no-default" ? tr("acs-cmtmodel-nodef", "New chats have no default model. Pick one there or here.") : "";
+    if (no) { const e = el("div", "sdesc agenterr", no); e.setAttribute("role", "status"); info.appendChild(e); }
+    const sel = el("select", "dropdown acs-sel"), opt = (v, t) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); };
+    sel.dataset.acsin = "cmtmodel"; sel.setAttribute("aria-label", name);
+    if (why === "removed") opt("gone", tr("acs-cmtmodel-removed", "Removed model"));
+    opt("", tr("acs-cmtmodel-same", "Same as new chats"));
+    for (const m of R.models || []) opt("m:" + m.id, m.name + " · " + epName(m.endpoint));
+    sel.value = why === "removed" ? "gone" : R.commentModel ? "m:" + R.commentModel : "";
+    sel.onchange = () => { if (sel.value !== "gone") setCfg({ commentModel: sel.value ? sel.value.slice(2) : null }); };
+    r.appendChild(ctl(sel));
   }
 
   /* b) models: the only ids a session's picker offers; one default. Fetch /models fills a list to
@@ -446,7 +469,8 @@
 
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js) while the pane is open:
      [acs:<enabled>|e<endpoints>|k<keyed>|m<models>|d<default model id>|p<prompt mode><custom 1|0>|f<folder urlenc>|
-      o<ownFiles>|g<grants>|x<fetched ids>|mv<move offer 1|0>|s<seq>|err<1|0>|dm<default mode>|ae<active endpoint id>] */
+      o<ownFiles>|g<grants>|x<fetched ids>|mv<move offer 1|0>|s<seq>|err<1|0>|dm<default mode>|ae<active endpoint id>|
+      cm<the choice for comments or "same">,<the model id used now, or why there is none>] */
   /*#census-fn*/
   function tok() {
     if (!R || !open()) return "";
@@ -454,7 +478,8 @@
     return " [acs:" + (R.enabled ? 1 : 0) + "|e" + es.length + "|k" + es.filter(e => e.keySet).length + "|m" + (R.models || []).length +
       "|d" + (R.defaultModel || "-") + "|p" + ((R.prompt || {}).mode || "text") + ((R.prompt || {}).custom ? 1 : 0) +
       "|f" + encodeURIComponent(R.folder || "") + "|o" + (R.ownFiles ? 1 : 0) + "|g" + (R.grants || []).length + "|x" + ft +
-      "|mv" + (moveFrom ? 1 : 0) + "|s" + seq + "|err" + (err ? 1 : 0) + "|dm" + (R.defaultMode || "ask") + "|ae" + (activeEp() || "-") + "]";
+      "|mv" + (moveFrom ? 1 : 0) + "|s" + seq + "|err" + (err ? 1 : 0) + "|dm" + (R.defaultMode || "ask") + "|ae" + (activeEp() || "-") +
+      "|cm" + (R.commentModel == null ? "same" : String(R.commentModel).replace(/[^\w-]/g, "") || "?") + "," + (R.commentModelNow || R.commentModelWhy || "-") + "]";
   }
 
   Object.defineProperty(window, "__osAgentChatSettings", { writable: false, configurable: false, value: Object.freeze({

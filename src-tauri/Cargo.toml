@@ -98,8 +98,13 @@ fluent-bundle = "=0.16.0"
 # bases module stays std::fs-free and behaves the same on desktop, web and CI).
 jiff = { version = "=0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
 
+# comments (#781): borders of visible characters, so that a stored range never cuts an
+# emoji or an accented letter. NO NEW CRATE: unicode-segmentation 1.13.3 (2026-06-01,
+# MIT OR Apache-2.0) is ALREADY in Cargo.lock (via tao); `=` pins the locked version.
+unicode-segmentation = "=1.13.3"
+
 # Agent access (MCP), design/mcp-design.md §14 steps 2-4: the pure core (protocol,
-# policy, the 24 tools, provenance, proposals) is our own crate in mcp-core/, a path
+# policy, the 28 tools, provenance, proposals) is our own crate in mcp-core/, a path
 # dependency. Its dependencies are all ALREADY in Cargo.lock at the same `=` versions,
 # so the lock gains exactly one package entry (opensidian-mcp-core) and nothing else.
 opensidian-mcp-core = { path = "mcp-core", version = "=0.1.0" }
@@ -158,7 +163,7 @@ block2 = "=0.6.2"
 # NO NEW CRATE: windows-sys 0.61.2 is ALREADY in Cargo.lock (tauri -> muda, dirs-sys); `=` pins
 # the locked version and only these bindings are compiled in (features add no package).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Win32_Security_Credentials"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Win32_Security_Credentials", "Win32_System_SystemInformation"] }
 # pick_win.rs: the system folder dialog (IFileOpenDialog) for choosing a vault. It is a COM
 # interface, which windows-sys does not model; `windows` is the same project's binding that does,
 # and the crate tauri itself uses for its window (the HWND tauri hands us is this crate's type).

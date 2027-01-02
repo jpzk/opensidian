@@ -11,6 +11,7 @@
 //!   store.json                            {"format":1,"vault_id":"…"}
 //!   index.log                             append-only journal (journal.rs)
 //!   origin.log                            who wrote a record, when not the user (origins.rs)
+//!   comment.log                           for which comment an agent wrote it (origins.rs)
 //!   objects/<aa>/<sha256-hex>             plaintext blobs, 0600 (cas.rs)
 //!   objects/tmp/                          in-flight blob writes
 //! ```
@@ -55,7 +56,7 @@ pub(crate) use vfs::{normalization_insensitive, stored_names};
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -134,6 +135,29 @@ pub struct Entry {
     /// the journal (index.log keeps its version 1 grammar).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// The comment an agent changed the note for (#781), kept in `comment.log`.
+    #[serde(skip)]
+    pub made_for: Option<MadeFor>,
+}
+
+/// An agent changed a note for a comment (#781).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MadeFor {
+    /// id of the message
+    pub comment: String,
+    /// sha256 hex of the text the agent changed
+    pub before: String,
+}
+
+impl MadeFor {
+    fn line(&self) -> String {
+        format!("{} {}", self.comment, self.before)
+    }
+
+    fn parse(s: &str) -> Option<MadeFor> {
+        let (c, b) = s.split_once(' ')?;
+        (!c.is_empty() && journal::is_sha_hex(b)).then(|| MadeFor { comment: c.to_string(), before: b.to_string() })
+    }
 }
 
 /// Last journaled state of a path.
@@ -225,6 +249,11 @@ impl Default for Retention {
 pub fn is_note(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
     l.ends_with(".md") || l.ends_with(".canvas") || l.ends_with(".base")
+}
+
+/// A record of a version, not of a move or a delete.
+fn is_content(e: &Entry) -> bool {
+    e.sha.is_some() && !matches!(e.reason, Reason::Rename | Reason::Delete)
 }
 
 /// What a journal rewrite (thin / purge) did.
@@ -366,7 +395,7 @@ pub fn copy_store(from_app_data: &Path, from_id: &str, to_app_data: &Path, to_id
             if top && name == "store.json" {
                 continue;
             }
-            if top && (name == "store.json.tmp" || name == "index.log.tmp" || name == "origin.log.tmp") {
+            if top && (name == "store.json.tmp" || name == "index.log.tmp" || name == "origin.log.tmp" || name == "comment.log.tmp") {
                 continue;
             }
             let ft = fs::symlink_metadata(ent.path())?.file_type();
@@ -623,6 +652,8 @@ pub struct Store {
     poisoned: bool,
     /// `by` of the record the current hook appends (see [`Store::capture_row_by`])
     author: Option<String>,
+    /// `made_for` of that record
+    made_for: Option<MadeFor>,
     /// an open group commit ([`Store::begin_batch`]): deferred syncs + journal lines
     batch: Option<Batch>,
 }
@@ -721,13 +752,16 @@ impl Store {
             next_seq: 1,
             poisoned: false,
             author: None,
+            made_for: None,
             batch: None,
         };
-        let by = origins::load(&st.root)?;
+        let by = origins::load(&st.root, origins::FILE)?;
+        let made = origins::load(&st.root, origins::COMMENTS)?;
         for mut e in entries {
             // an origin line counts only for the record it was written for (same
             // seq AND same bytes): a seq reused after a purge never inherits it
             e.by = by.get(&e.seq).filter(|(sha, _)| e.sha.as_deref() == Some(sha.as_str())).map(|(_, b)| b.clone());
+            e.made_for = made.get(&e.seq).filter(|(sha, _)| e.sha.as_deref() == Some(sha.as_str())).and_then(|(_, m)| MadeFor::parse(m));
             st.apply(&e);
             st.next_seq = e.seq + 1;
             st.entries.push(e);
@@ -784,6 +818,16 @@ impl Store {
         self.entries.binary_search_by_key(&seq, |e| e.seq).ok().map(|i| &self.entries[i])
     }
 
+    /// The record with the bytes `sha` that `path` had, also under an earlier
+    /// name (renames are followed). Never a record of another file that happens
+    /// to have, or have had, the same bytes. Newest listed version first, else a
+    /// rename or delete record.
+    pub fn record_of(&self, path: &str, sha: &str) -> Option<&Entry> {
+        let mine = |e: &&Entry| e.sha.as_deref() == Some(sha) && self.current_path(&e.path, e.seq) == path;
+        let mut all = self.entries.iter().rev();
+        all.clone().filter(|e| is_content(e)).find(mine).or_else(|| all.find(mine))
+    }
+
     /// Bytes of the version recorded by journal record `seq`.
     pub fn read_version(&self, seq: u64) -> Result<Vec<u8>, HistoryError> {
         let e = self.entry(seq).ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
@@ -806,11 +850,11 @@ impl Store {
     }
 
     /// [`Store::capture_row`] for bytes `by` wrote (`agent:<name>`): the stored
-    /// record carries it ([`Entry::by`]), also after a reopen.
-    pub fn capture_row_by(&mut self, path: &str, reason: Reason, now_ms: u64, by: &str) -> Result<Outcome, HistoryError> {
-        self.author = Some(by.to_string());
+    /// record carries it ([`Entry::by`]) and `made_for`, also after a reopen.
+    pub fn capture_row_by(&mut self, path: &str, reason: Reason, now_ms: u64, by: &str, made_for: Option<&MadeFor>) -> Result<Outcome, HistoryError> {
+        (self.author, self.made_for) = (Some(by.to_string()), made_for.cloned());
         let r = self.capture_row(path, reason, now_ms);
-        self.author = None;
+        (self.author, self.made_for) = (None, None);
         r
     }
 
@@ -1072,8 +1116,12 @@ impl Store {
     /// Apply `r` (see [`Retention`]) and GC unreferenced blobs. Never
     /// changes the head of a live path; refuses (writes nothing) if it
     /// would.
-    pub fn thin(&mut self, now_ms: u64, r: &Retention) -> Result<Rewrite, HistoryError> {
-        let keep = self.thin_plan(now_ms, r);
+    ///
+    /// `pinned`: content hashes that something outside the store still needs
+    /// (the versions open comment threads stand on, #781). Whatever the age, the
+    /// newest version of each path with these bytes stays.
+    pub fn thin(&mut self, now_ms: u64, r: &Retention, pinned: &BTreeSet<String>) -> Result<Rewrite, HistoryError> {
+        let keep = self.thin_plan(now_ms, r, pinned);
         // guard: live heads unchanged; a deleted path may only vanish
         let new_heads = replay(&keep);
         for (p, h) in &self.heads {
@@ -1089,7 +1137,7 @@ impl Store {
         self.rewrite(keep, 0)
     }
 
-    fn thin_plan(&self, now_ms: u64, r: &Retention) -> Vec<Entry> {
+    fn thin_plan(&self, now_ms: u64, r: &Retention, pinned: &BTreeSet<String>) -> Vec<Entry> {
         let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
         let mut buckets: std::collections::BTreeSet<(&str, u8, u64)> = std::collections::BTreeSet::new();
         let mut kept = vec![false; self.entries.len()];
@@ -1108,6 +1156,19 @@ impl Store {
             } else {
                 buckets.insert((e.path.as_str(), 2, e.ts_ms / DAY_MS))
             };
+        }
+        // pinned bytes: a listed version if there is one, else the rename or
+        // delete record that holds them
+        if !pinned.is_empty() {
+            let mut held: BTreeSet<(&str, &str)> = BTreeSet::new();
+            for listed in [true, false] {
+                for (i, e) in self.entries.iter().enumerate().rev() {
+                    let Some(sha) = e.sha.as_deref().filter(|s| pinned.contains(*s)) else { continue };
+                    if is_content(e) == listed && held.insert((e.path.as_str(), sha)) {
+                        kept[i] = true;
+                    }
+                }
+            }
         }
         // A rename away from a path, or a path's tombstone, is what keeps
         // that path gone on replay. While any earlier record of the path
@@ -1206,7 +1267,7 @@ impl Store {
             }
             Reason::Rename => {
                 let from = e.from.clone().unwrap_or_default();
-                keep[i] = Entry { seq, ts_ms: e.ts_ms, reason: Reason::Delete, sha: None, size: 0, path: from, from: None, by: None };
+                keep[i] = Entry { seq, ts_ms: e.ts_ms, reason: Reason::Delete, sha: None, size: 0, path: from, from: None, by: None, made_for: None };
                 1
             }
             _ => {
@@ -1248,7 +1309,8 @@ impl Store {
             self.entries = keep;
             // origin lines of dropped records go too (stale ones are ignored on
             // open anyway, see origins::load)
-            origins::rewrite(&self.root, &self.entries)?;
+            origins::rewrite(&self.root, origins::FILE, &self.entries, |e| e.by.clone())?;
+            origins::rewrite(&self.root, origins::COMMENTS, &self.entries, |e| e.made_for.as_ref().map(MadeFor::line))?;
         }
         // not durable -> do not collect blobs the old journal still names;
         // synced before EVERY sweep, also on a retry whose rewrite was a no-op
@@ -1389,13 +1451,16 @@ impl Store {
                 "history journal is in an unknown state after a failed write; reopen the store",
             )));
         }
-        let by = self.author.take();
+        let (by, made_for) = (self.author.take(), self.made_for.take());
         if let (Some(b), Some(s)) = (by.as_deref(), sha.as_deref()) {
             // the origin line goes first: a journal line without one reads as the
             // app's own write, never the other way round
-            origins::append(&self.root, self.next_seq, s, b)?;
+            origins::append(&self.root, origins::FILE, self.next_seq, s, b)?;
         }
-        let e = Entry { seq: self.next_seq, ts_ms: now_ms, reason, sha, size, path: path.to_string(), from, by };
+        if let (Some(m), Some(s)) = (&made_for, sha.as_deref()) {
+            origins::append(&self.root, origins::COMMENTS, self.next_seq, s, &m.line())?;
+        }
+        let e = Entry { seq: self.next_seq, ts_ms: now_ms, reason, sha, size, path: path.to_string(), from, by, made_for };
         if let Some(b) = self.batch.as_mut() {
             // group commit: the line is written (after the blobs are synced) by
             // commit_batch; the in-memory view moves now, so the next capture of

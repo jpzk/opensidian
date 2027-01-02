@@ -507,7 +507,7 @@ async function cmdShowProps() {         // #119 "Properties view: Show all prope
    Active tab persisted as rside_tab in ~/.opensidian.json; census
    [side:l1r1:<tab>]. All panes follow the focused group's active note
    (rgFollow) and refresh 200ms after a save lands (rSchedule). */
-const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props", cal: "rpane-cal" };   // goal cal-core: + the Calendar core plugin (its tab shows while it is on)
+const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props", cal: "rpane-cal", cmt: "rpane-cmt" };   // goal cal-core: + the Calendar core plugin (its tab shows while it is on); #781: + Comments (its tab shows once the vault has comments)
 // #119 props: the Properties view (its tab shows once opened)
 let rTab = "bl", rT = null, rpInfo = "";   // rpInfo -> census [rp:...]
 /* F1 (lostwrite-ui) repaint probe -> census [rpn:<n>]: how many times the
@@ -527,12 +527,13 @@ async function setRTab(t, persist = true) {
   if (!RPANES[t]) t = "bl";
   rTab = t;
   if (t === "props") $("rtab-props").hidden = false;   // #119: opened (command / restored rside_tab) -> the tab stays in the strip
+  if (t === "cmt") $("rtab-cmt").hidden = false;       // #781: opened (command, click on a passage): the tab stays in the strip
   for (const [k, id] of Object.entries(RPANES)) {
     $(id).hidden = k !== t;
     $("rtab-" + k).classList.toggle("active", k === t);
   }
   if (PVHOST) PVHOST.sideHide("right");   // plugin-views: a plugin view's pane in the right sidebar hides
-  if (persist && t !== "cal") inv("set_rside_tab", { tab: t }).catch(() => {});   // goal cal-core: the Calendar tab is never restored (its plugin is per vault)
+  if (persist && t !== "cal" && t !== "cmt") inv("set_rside_tab", { tab: t }).catch(() => {});   // goal cal-core: the Calendar tab is never restored (its plugin is per vault); #781: nor is Comments (a vault without any shows no such tab)
   if (!rightOpen) return;
   await rPanesRefresh();
   updateTitle();
@@ -613,6 +614,7 @@ async function rPanesRefresh() {
     else if (rTab === "toc") await rOutline(n);
     else if (rTab === "tags") await rTags();
     else if (rTab === "props") await rPropsView();
+    else if (rTab === "cmt") CMT.render(n);         // #781 comments (ui/comments.js)
     else if (rTab === "cal" && CAL) CAL.render();   // goal cal-core: the active note's day follows
   });
   updateTitle();
@@ -3026,6 +3028,7 @@ function fileMenuRows(R, p, where, o) {
   move();
   bookmark();
   merge();
+  if (k === "md" && CMT.can()) item(I18N.m("Comment on the whole note"), run(() => CMT.addNote(nm)), null, "addComment");   // #781
   if (o.typeRows) o.typeRows();
   sep();
   if (o.midRows) { o.midRows(); sep(); }
@@ -3257,6 +3260,7 @@ async function saveNote(name, content, expect) {
   svqN++; svqB = r.bytes;
   requestAnimationFrame(updateTitle);         // publish [svq:] (one coalesced title per frame)
   saveCleared();
+  CMT.saved(name);                            // #781: the passages of its comments are found again
   return typeof st === "string" && st ? st : true;
 }
 
@@ -7551,6 +7555,7 @@ async function loadActive(g) {
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
   if (rerender && n && m === "reading") await preview(g);   // same text, new render options: no re-read, undo history kept
   if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
+  if (n) CMT.opened(g, n);           // #781: the marks of its comments (a look into a Set for a note without any)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
   treeHighlight();
@@ -8158,6 +8163,7 @@ function hfPut(path, lines) {
 }
 Ed.hfIO = { get: p => hfGet(p), put: (p, a) => hfPut(p, a) };   // the editor's fold plugin reads/writes through these
 function hfMove(from, to) {           // rename/move: the record follows the note; delete: to = null
+  CMT.moved(from, to);               // #781: the same moments count for the comments of the note
   const a = hfold.get(from);
   if (!a) return;
   hfold.delete(from);
@@ -9515,27 +9521,45 @@ const pvQuiet = (P, fn) => {
    drops its own arrows + hidden marks first, so the retained reading DOM (modeswitch opt2) is resynced
    from the record on every show and on the live Settings toggle (Ed.onFoldHeading). Fails safe: a map
    out of step with the DOM (a plugin added blocks) = no arrows, nothing hidden. createElement only, the
-   heading's own text is never read or written. */
+   heading's own text is never read or written. Lists (#594 Fold indent): pvFoldList below. */
 function pvFold(g, P, src) {
   for (const b of P.querySelectorAll(":scope > * > button.hfold")) b.remove();
+  for (const b of P.querySelectorAll("li > button.ifold")) b.remove();
   for (const e of P.querySelectorAll(":scope > .hf-hid")) e.classList.remove("hf-hid");
+  for (const e of P.querySelectorAll(".if-hid")) e.classList.remove("if-hid");
   const ch = P.children, bl = g.pvLines, n = curOf(g);
-  if (!Ed.FH_ON || !n || !bl || !ch.length || ch.length !== bl.length) return;
-  const lv = Ed.hfLevels(String(src).split("\n")), fo = new Set(hfGet(n));
+  if (!Ed.hfOn() || !n || !bl || !ch.length || ch.length !== bl.length) return;
+  const L = String(src).split("\n"), lv = Ed.hfLevels(L), fo = new Set(hfGet(n));
   let to = -1;                                  // last source line hidden by an enclosing fold
   for (let k = 0; k < ch.length; k++) {
     const el = ch[k], i = bl[k] - 1;
     if (i <= to) el.classList.add("hf-hid");    // nested headings inside keep their own arrow + state (R3)
+    if (Ed.FI_ON && /^[OU]L$/.test(el.tagName)) pvFoldList(g, el, i, (k + 1 < bl.length ? bl[k + 1] - 1 : L.length) - 1, L, lv, fo);
+    if (!Ed.FH_ON) continue;
     if (!/^H[1-6]$/.test(el.tagName) || !Ed.hfHas(lv, i)) continue;
     const open = !fo.has(i);
     el.insertBefore(pvFoldBtn(g, i, open), el.firstChild);
     if (!open) to = Math.max(to, Ed.hfRange(null, i, lv)[1]);
   }
 }
-function pvFoldBtn(g, i, open) {
-  const b = document.createElement("button"), lab = open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+/* #594: a top-level list block of source lines a..b. Its <li>s in document order are the list item lines of that
+   range in order (Ed.ifItems); a different count (an item the editor's line rule reads differently) = no arrows on
+   this list. An item with a nested list gets the arrow, a folded one hides its nested lists (.if-hid). */
+function pvFoldList(g, el, a, b, L, lv, fo) {
+  const tx = j => L[j], li = el.querySelectorAll("li"), at = Ed.ifItems(tx, a, b, lv);
+  if (li.length !== at.length) return;
+  li.forEach((e, k) => {
+    const sub = [...e.children].filter(c => /^[OU]L$/.test(c.tagName)), i = at[k];
+    if (!sub.length || !Ed.ifHas(tx, i, lv)) return;
+    const open = !fo.has(i);
+    e.insertBefore(pvFoldBtn(g, i, open, true), e.firstChild);
+    if (!open) for (const c of sub) c.classList.add("if-hid");
+  });
+}
+function pvFoldBtn(g, i, open, list) {
+  const b = document.createElement("button"), lab = Ed.hfLab(open, list);
   b.type = "button";
-  b.className = open ? "hfold" : "hfold is-folded";
+  b.className = (list ? "hfold ifold" : "hfold") + (open ? "" : " is-folded");
   b.dataset.hfl = String(i);
   b.setAttribute("aria-expanded", open ? "true" : "false");
   b.setAttribute("aria-label", lab);
@@ -9552,11 +9576,12 @@ function pvFoldFlip(g, i) {
   pvQuiet(P, () => pvFold(g, P, g.editor.value));   // the fold is view state: not a touch of the retained DOM
   const b = P.querySelector('button.hfold[data-hfl="' + i + '"]');   // i is an integer: no selector injection
   if (b) b.focus();
+  updateTitle();   // the census is the title: a fold is no text or selection change, so nothing else refreshes it
 }
 /* fold-heading commands (RECON R5). Editing modes: CM6 through Ed.hfAll / Ed.hfStep (their fold state change
    writes the record via Ed.hfSave). Reading view has no text cursor, so only fold all / unfold all apply: the
    hidden editor of the same note folds too when it is mounted, else the record is written here; then resync. */
-const hfCmdOn = () => Ed.FH_ON && mdActive();
+const hfCmdOn = () => Ed.hfOn() && mdActive();
 const hfCmdCaret = () => hfCmdOn() && edEditable();
 function cmdFold(kind) {             // "all" | "none" | "more" | "less"
   if (!hfCmdOn()) return;
@@ -9564,8 +9589,10 @@ function cmdFold(kind) {             // "all" | "none" | "more" | "less"
   if (isReading(g)) {
     if (!all || !n || !g.preview) return;
     const cm = g.view && g.view.cm, src = g.editor.value;
-    if (!(cm && g.view.name === n && Ed.hfAll(cm, kind === "all")))
-      hfPut(n, kind === "all" ? Ed.hfAllLines(Ed.hfLevels(String(src).split("\n"))) : []);
+    if (!(cm && g.view.name === n && Ed.hfAll(cm, kind === "all"))) {
+      const L = String(src).split("\n"), lv = Ed.hfLevels(L), tx = j => L[j];
+      hfPut(n, (kind === "all" ? Ed.hfAllLines(lv, tx) : []).concat(Ed.hfKeep(hfGet(n), tx, lv)));
+    }
     pvQuiet(g.preview, () => pvFold(g, g.preview, src));
     return;
   }
@@ -9589,6 +9616,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
       && !P._pvDirty && !pvTouched(P, P._pvObs.takeRecords())) {
     g.pvLines = k.lines;
     pvQuiet(P, () => pvFold(g, P, src));   // fold-heading: the record may have moved while the DOM sat retained
+    pvQuiet(P, () => CMT.preview(g));      // #781: the marks of the comments
     mswpMark("render"); mswpMark("html"); mswpMark("blines"); mswpMark("wire");
     return;
   }
@@ -9671,6 +9699,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
     P._pvObs = new MutationObserver(r => { if (pvTouched(P, r)) P._pvDirty = true; });
     P._pvObs.observe(P, { subtree: true, childList: true, attributes: true, characterData: true });
   }
+  CMT.preview(g);                            // #781: before the records are dropped
   P._pvObs.takeRecords(); P._pvDirty = false;
   if (g.preview === P && g.editor.value === src)
     P._pvk = { src, notes: notesCache, imgs: imgsCache, slb: slbOn, lines: pvL, pp: PPOST ? PPOST.gen : 0, pg: window.Props ? Props.gen : 0 };
@@ -13071,6 +13100,8 @@ async function toggleSnippet(label) {
    this function knows three verbs and nothing else, so the palette row and
    the hotkey cannot drift from each other or from the backend. */
 let zoomTok = "1.0000@0";                  // [zoom:<factor>@<level>] census — the app's own belief
+let zoomPct = "100%";                      // what Settings > Interface > Zoom level shows (#594), whoever zoomed
+const zoomShow = z => { zoomPct = Math.round(z.factor * 100) + "%"; const e = $("szoomv"); if (e) e.textContent = zoomPct; };
 async function cmdZoom(action) {
   try {
     const z = await inv("zoom", { action });
@@ -13078,6 +13109,7 @@ async function cmdZoom(action) {
     // never arriving look identical in the factor alone, and telling those two
     // apart is exactly what the clamp assertions in the smoke phase need.
     zoomTok = z.factor.toFixed(4) + "@" + z.level + (z.clamped ? "!" : "");
+    zoomShow(z);
   } catch (e) {
     zoomTok = "err:" + errStr(e).replace(/[[\]|]/g, "").slice(0, 40);
   }
@@ -13095,6 +13127,7 @@ async function cmdZoom(action) {
    what notices if this line is ever deleted. */
 inv("zoom_get").then(z => {
   zoomTok = z.factor.toFixed(4) + "@" + z.level;
+  zoomShow(z);
   if (typeof state !== "undefined" && state) updateTitle();
 }, () => { /* a backend that cannot answer is not a reason to blank the census */ });
 /* ---------- goal fontwheel: Obsidian "Quick font size adjustment" ----------
@@ -13742,6 +13775,10 @@ const CMDS = [
   ["calendar-core:open-view",          "Calendar: Open view",           [],             () => CAL && CAL.openView(), calOn],
   ["calendar-core:open-weekly-note",   "Calendar: Open Weekly Note",    [],             () => CAL && CAL.openThisWeek(), calOn],
   ["calendar-core:reveal-active-note", "Calendar: Reveal active note",  [],             () => CAL && CAL.reveal(), calOn],
+  // #781 comments (ui/comments.js); the view is offered once the vault has a comment
+  ["comments:add-to-selection", "Comments: Comment on selection",     [],                       () => CMT.addSelection(), () => CMT.canSel()],
+  ["comments:add-to-note",     "Comments: Comment on the whole note", [],                       () => CMT.addNote(), () => CMT.can()],
+  ["comments:show",            "Comments: Show comments",             [],                       () => CMT.show(), () => CMT.any()],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -13836,6 +13873,7 @@ const CMDS = [
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
+for (const c of CMDS) if (c.id.startsWith("comments:")) c.coreOff = () => !CMT.on();   // #781: same rule for Comments
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 for (const c of CMDS) if (c.id.startsWith("templates:")) c.coreOff = c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();   // goal tpl-ui: same rule for Templates; goal defaults-off: insert current date / time follow the core switch
 for (const c of CMDS) if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();   // goal defaults-off: same rule for Bases (off on a fresh vault)
@@ -16561,6 +16599,7 @@ async function enterVault() {
   for (const h of groups()) if (!h.tabs.length) await loadActive(h);
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
+  CMT.boot();                        // #781: asks once, in idle time, which notes have comments
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
   if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the window was mapped at page start under one cover; the whole workspace appears now, in one step
   switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
@@ -16760,6 +16799,7 @@ async function onVaultChanged(c) {
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it
+  CMT.vaultChanged(c);                       // #781
   if (BASES) BASES.vaultChanged(c).catch(e => console.error("[bases] vault-changed:", e));   // goal bases-p2: live re-query + D-5 reapply of an open .base (not awaited: the tree repaints meanwhile)
   await refreshTree();
   await refreshBm();
@@ -17069,6 +17109,7 @@ async function openSettings() {
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
   await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
   await vimRead();                                                                         // #657: and vimMode
+  await filesRead();                                                                       // #594: and the line width + Files and links rows
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -17176,7 +17217,9 @@ function showSettingsPage(id) {
   renderHk();
   inp.focus();
 }
-/* R30 ROWS — the Options-tab panes, built from the data table, never from HTML.
+/* #594: settings.rs drops every row that has no behaviour behind it, so no row drawn today is .dis; the rule
+   below stays as the guard for one that slips through.
+   R30 ROWS — the Options-tab panes, built from the data table, never from HTML.
    Obsidian has no disabled style to copy (recon Q4: where a control does not apply
    Obsidian REMOVES it), so ours is invented ONCE, here, and applied to every row
    the table does not back with a real config key:
@@ -17475,10 +17518,12 @@ function slbCtl() {
    it by merge and flips Ed.setFoldHeading live: every mounted editor (split panes, background
    tabs) swaps its fold compartment, and Reading views resync through Ed.onFoldHeading. Off = no
    arrows and every fold shown; the record stays, so turning it back on restores the folds. */
-let fhOn = true;
+let fhOn = true, fiOn = true;             // fiOn: "Fold indent" (#594), app.json "foldIndent", the same rules (its control is fiCtl)
 async function fhRead() {
   try { fhOn = (await inv("fold_heading")) !== false; } catch (err) { fhOn = true; }
+  try { fiOn = (await inv("fold_indent")) !== false; } catch (err) { fiOn = true; }
   Ed.setFoldHeading(fhOn);
+  Ed.setFoldIndent(fiOn);
 }
 function fhCtl() {
   const d = document.createElement("div");
@@ -17505,6 +17550,65 @@ function fhCtl() {
   d.onmousedown = ev => ev.stopPropagation();
   d.onclick = flip;
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
+/* #594: a live on/off row over one stored bool. get() = the value now, set(want) writes it (a throw = refused: the
+   switch stays as it was and says why under the row's own name `label`), done(on) applies it to the app. */
+function boolCtl(id, label, get, set, done) {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (get() ? " on" : "");
+  d.id = id;
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch"); d.setAttribute("aria-label", label());
+  d.setAttribute("aria-checked", String(get()));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // as fhCtl: a second activation while the IPC is in flight is dropped
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !get();
+    try { await set(want); }
+    catch (err) { say(label() + ": " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    done(want);
+    d.classList.toggle("on", want); d.setAttribute("aria-checked", String(want));
+    updateTitle();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
+const fiCtl = () => boolCtl("sfoldi", () => I18N.t("set-editor-fold-indent"), () => fiOn,
+  want => inv("set_fold_indent", { on: want }), on => { fiOn = on; Ed.setFoldIndent(on); });
+/* #594: rows whose behaviour the app already had, on the same app.json keys it already read. */
+let ulOn = false, aftOn = false;          // "alwaysUpdateLinks" (also set by the rename dialog's Always), "showUnsupportedFiles"
+async function filesRead() {
+  await Promise.all([rlwLoad(),
+    inv("link_consent").then(b => { ulOn = !!b; }, () => { ulOn = false; }),
+    inv("all_file_types").then(b => { aftOn = !!b; }, () => { aftOn = false; })]);
+}
+const rlwCtl = () => boolCtl("srlw", () => I18N.t("set-editor-readable-line-length"), () => rlwOn,
+  want => inv("set_readable_line_length", { on: want }), on => { rlwOn = on; rlwApply(); });
+const ulCtl = () => boolCtl("sulinks", () => I18N.t("set-fileslinks-automatically-update-internal-links"), () => ulOn,
+  want => inv("set_link_consent", { on: want }), on => { ulOn = on; });
+const aftCtl = () => boolCtl("sallfiles", () => I18N.t("set-fileslinks-show-all-file-types"), () => aftOn,
+  want => inv("set_all_file_types", { on: want }), on => { aftOn = on; refreshTree().catch(e => console.warn("all file types:", e)); });
+/* Interface > Zoom level: [−] [100%] [+] over cmdZoom, the one zoom entry point (steps and limits stay in Rust);
+   the middle button shows the level and resets it. */
+function zoomCtl() {
+  const d = document.createElement("div"); d.className = "sctl buttons live"; d.id = "szoom";
+  for (const [act, txt, tip] of [["out", "\u2212", "cmd-window-zoom-out"], ["reset", zoomPct, "cmd-window-reset-zoom"], ["in", "+", "cmd-window-zoom-in"]]) {
+    const b = document.createElement("span"); b.className = "sbtn"; b.tabIndex = 0; b.textContent = txt;
+    if (act === "reset") b.id = "szoomv";
+    b.setAttribute("role", "button"); b.title = I18N.t(tip); b.setAttribute("aria-label", b.title);
+    const run = ev => { ev.preventDefault(); ev.stopPropagation(); cmdZoom(act); };
+    b.onmousedown = ev => ev.stopPropagation();
+    b.onclick = run;
+    b.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") run(ev); };
+    d.appendChild(b);
+  }
   return d;
 }
 /* ---- Editor ▸ Advanced ▸ Vim key bindings (#657). The VAULT's .obsidian/app.json "vimMode", default
@@ -18087,6 +18191,11 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "cssTheme") return themeCtl();            // themefs R5: Obsidian's Themes row, Obsidian's semantics
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
+  if (r.key === "foldIndent") return fiCtl();            // #594: Editor > Fold indent, live on every view
+  if (r.key === "readableLineLength") return rlwCtl();   // #594: these four rows drive behaviour the app already had
+  if (r.key === "alwaysUpdateLinks") return ulCtl();
+  if (r.key === "showUnsupportedFiles") return aftCtl();
+  if (r.key === "zoom") return zoomCtl();
   if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
   if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
@@ -18197,8 +18306,9 @@ function buildSettingsRows(pg, rows, pane) {
       card = document.createElement("div"); card.className = "scard"; pg.appendChild(card);
     }
     const row = document.createElement("div");
-    row.className = "srow" + (r.enabled ? "" : " dis");
-    if (!r.enabled) { row.setAttribute("aria-disabled", "true"); row.title = sdisTitle(); }
+    const dead = !r.enabled && r.control !== "none";   // #594: a row without a control (Plugin API version) is information, not a dead setting
+    row.className = "srow" + (dead ? " dis" : "");
+    if (dead) { row.setAttribute("aria-disabled", "true"); row.title = sdisTitle(); }
     const info = document.createElement("div"); info.className = "sinfo";
     const lb = document.createElement("div"); lb.className = "slabel"; lb.textContent = sLabelT(r);
     const link = r.desc === "(external link row)";   // Obsidian's bare link line, no description

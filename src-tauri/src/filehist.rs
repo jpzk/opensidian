@@ -21,8 +21,8 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::collections::BTreeMap;
-use crate::history::{is_note, Config, Entry, HistoryError, Outcome, Reason, Retention, Skip, Store, DAY_MS};
+use std::collections::{BTreeMap, BTreeSet};
+use crate::history::{is_note, Config, Entry, HistoryError, MadeFor, Outcome, Reason, Retention, Skip, Store, DAY_MS};
 
 /// Where the store of `vault` lives: (app data dir, vault id). `None` =
 /// history disabled for this vault.
@@ -101,8 +101,9 @@ impl Hist {
 
     /// An agent wrote `k` directly (call AFTER the write): every agent write is
     /// a row now, not throttled like a typing user, and the row names the agent
-    /// (`by` = `agent:<name>`) in the journal, the change feed and the modal.
-    pub fn agent_save(&mut self, k: &str, now: u64, by: &str) -> Result<Outcome, HistoryError> {
+    /// (`by` = `agent:<name>`) in the journal, the change feed and the modal. `made_for`: the
+    /// comment it wrote it for (#781).
+    pub fn agent_save(&mut self, k: &str, now: u64, by: &str, made_for: Option<&MadeFor>) -> Result<Outcome, HistoryError> {
         if let Some(st) = self.extras.get_mut(k) {
             *st = extra_stat(self.store.vault_root(), k);
         }
@@ -111,7 +112,7 @@ impl Hist {
         }
         // a user edit still waiting was captured by the snapshot before the write
         self.pending.remove(k);
-        self.store.capture_row_by(k, Reason::OwnSave, now, by)
+        self.store.capture_row_by(k, Reason::OwnSave, now, by, made_for)
     }
 
     /// The watcher saw `k` change (stock A8). A vanished file journals an
@@ -297,10 +298,51 @@ impl Hist {
         self.store.purge_all().map(|_| ())
     }
 
-    /// Stock A19: drop snapshots older than "History length".
-    pub fn prune(&mut self, now: u64) -> Result<(), HistoryError> {
+    /// Stock A19: drop snapshots older than "History length". DEVIATION (#781):
+    /// the versions with the content hashes `pinned` stay, whatever their age:
+    /// open comment threads stand on them (comments::pins).
+    pub fn prune(&mut self, now: u64, pinned: &BTreeSet<String>) -> Result<(), HistoryError> {
         let r = self.settings.retention();
-        self.store.thin(now, &r).map(|_| ())
+        self.store.thin(now, &r, pinned).map(|_| ())
+    }
+
+    /// A version of `k` as it is on disk NOW, interval or not: what a comment
+    /// stands on (#781). Returns the listed version with these bytes (a new one,
+    /// or the newest one if nothing changed since) and the bytes, so the caller
+    /// works on exactly what was stored. `None`: no such note, or one that
+    /// history does not store (a link, too large).
+    pub fn snapshot_now(&mut self, k: &str, now: u64) -> Result<Option<(Entry, Vec<u8>)>, HistoryError> {
+        if !is_note(k) {
+            return Ok(None);
+        }
+        // a path history has not seen yet may be the target of a move (record_external)
+        let known = matches!(self.store.head(k), Some(crate::history::Head::Live { .. }));
+        let why = self.pending.get(k).map_or(if known { Kind::Open } else { Kind::External }, |p| p.why);
+        let mut got = self.capture(k, now, why)?;
+        // stored as a rename record then, which is not a listed version
+        if matches!(&got, Outcome::Stored(e) if !visible(e)) {
+            got = self.capture(k, now, why)?;
+        }
+        let e = match got {
+            Outcome::Stored(e) => e,
+            Outcome::Unchanged => match newest_visible(&self.store, k) {
+                Some(e) => e.clone(),
+                None => return Ok(None),
+            },
+            Outcome::Missing | Outcome::Skipped(_) => return Ok(None),
+        };
+        self.pending.remove(k);
+        let bytes = self.store.read_version(e.seq)?;
+        Ok(Some((e, bytes)))
+    }
+
+    /// The version of note `k` with the content hash `sha`, also from before a
+    /// rename. `None` if there is none, or only another note has or had these
+    /// bytes: the hash comes from a comment file, which anybody may have written.
+    pub fn version_by_hash(&self, k: &str, sha: &str) -> Option<(Entry, Vec<u8>)> {
+        let e = self.store.record_of(k, sha)?;
+        let bytes = self.store.read_version(e.seq).ok()?;
+        Some((e.clone(), bytes))
     }
 
     /// New settings from the settings tab. The interval applies to the next
@@ -385,7 +427,12 @@ impl FileHist {
                 Some((data, id)) => match open_store(&data, &id, vault) {
                     Ok(store) => {
                         let mut h = Hist::new(store, Settings::load(vault));
-                        if let Err(e) = h.prune(now_ms()) {
+                        // not known what the comments need = drop nothing this time
+                        let done = match opensidian_lib::comments::pins::open_bases(vault) {
+                            Ok(pinned) => h.prune(now_ms(), &pinned),
+                            Err(e) => Err(e.into()),
+                        };
+                        if let Err(e) = done {
                             eprintln!("[history] prune on open: {e}");
                         }
                         State::Open { vault: vault.to_path_buf(), h }
@@ -442,8 +489,8 @@ impl FileHist {
         self.hook(vault, locate, "own-save", rel, |h, k, t| h.own_save(k, t));
     }
 
-    pub fn agent_save(&self, vault: &Path, locate: Locate, rel: &Path, by: &str) {
-        self.hook(vault, locate, "agent-save", rel, |h, k, t| h.agent_save(k, t, by));
+    pub fn agent_save(&self, vault: &Path, locate: Locate, rel: &Path, by: &str, made_for: Option<&MadeFor>) {
+        self.hook(vault, locate, "agent-save", rel, |h, k, t| h.agent_save(k, t, by, made_for));
     }
 
     pub fn pre_delete(&self, vault: &Path, locate: Locate, rel: &Path) {
@@ -857,6 +904,14 @@ pub fn diff_prev(s: &Store, seq: u64) -> Result<Vec<DiffLine>, HistoryError> {
     Ok(line_diff(&String::from_utf8_lossy(&old), &String::from_utf8_lossy(&new)))
 }
 
+/// Snapshot `seq` against `now`, the text of the note today (#781). Line ends do not
+/// count as a difference.
+pub fn diff_to(s: &Store, seq: u64, now: &str) -> Result<Vec<DiffLine>, HistoryError> {
+    use opensidian_lib::comments::units::lf;
+    let old = s.read_version(seq)?;
+    Ok(line_diff(&lf(&String::from_utf8_lossy(&old)), &lf(now)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1089,7 +1144,7 @@ mod tests {
         h.own_save("A.md", T0 + 3 * DAY_MS).unwrap();
         put(&d, "A.md", "newest");
         h.own_save("A.md", T0 + 9 * DAY_MS).unwrap();
-        h.prune(T0 + 9 * DAY_MS).unwrap();
+        h.prune(T0 + 9 * DAY_MS, &BTreeSet::new()).unwrap();
         assert_eq!(rows(&h, "A.md"), vec!["newest", "newer"], "8-day-old snapshot not dropped at keepDays 7");
         // a shorter history length deletes nothing in the session it is set in
         // (FR-STORE-26, stock prunes at load only) ...
@@ -1097,7 +1152,7 @@ mod tests {
         assert_eq!(rows(&h, "A.md"), vec!["newest", "newer"], "set_settings pruned in-session");
         assert_eq!(h.settings.keep_days, 1.0);
         // ... and applies at the next load prune
-        h.prune(T0 + 9 * DAY_MS).unwrap();
+        h.prune(T0 + 9 * DAY_MS, &BTreeSet::new()).unwrap();
         assert_eq!(rows(&h, "A.md"), vec!["newest"]);
         let _ = fs::remove_dir_all(&d);
     }
@@ -1121,7 +1176,7 @@ mod tests {
             put(&d, k, "new");
             h.own_save(k, now - HOUR_MS).unwrap();
         }
-        h.prune(now).unwrap();
+        h.prune(now, &BTreeSet::new()).unwrap();
         assert_eq!(rows(&h, "A.md"), vec!["new", "old"], "30 h version pruned at 1.5 d");
         assert_eq!(rows(&h, "B.md"), vec!["new"], "40 h version kept at 1.5 d");
         let _ = fs::remove_dir_all(&d);
@@ -1337,6 +1392,18 @@ mod tests {
         let new: Vec<&str> = d.iter().filter(|l| l.op != "del").map(|l| l.text.as_str()).collect();
         assert_eq!(old.join("\n"), a);
         assert_eq!(new.join("\n"), b);
+    }
+
+    #[test]
+    fn comments_history_diff_to_the_note_now() {
+        let d = tmp("cm-diffnow");
+        let mut h = hist(&d, Settings::default());
+        put(&d, "N.md", "a\r\nb\r\n");
+        let (e, _) = h.snapshot_now("N.md", T0).unwrap().unwrap();
+        assert_eq!(ops(&diff_to(&h.store, e.seq, "a\nc\n").unwrap()), ["eq a", "del b", "ins c"]);
+        assert_eq!(ops(&diff_to(&h.store, e.seq, "a\nb\n").unwrap()), ["eq a", "eq b"], "only the line ends differ");
+        assert!(diff_to(&h.store, 9999, "a").is_err());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1936,11 +2003,242 @@ mod tests {
         // the next save after a restore is anchored on the restore row
         assert_eq!(h.newest_ts("B.md"), Some(T0 + 400));
         h.settings = Settings { interval_minutes: 5.0, keep_days: 7.0 };
-        h.prune(T0 + 7 * DAY_MS + 50).unwrap();
+        h.prune(T0 + 7 * DAY_MS + 50, &BTreeSet::new()).unwrap();
         check(&h, "pruned");
         h.clear().unwrap();
         check(&h, "cleared");
         assert_eq!(h.newest_ts("A.md"), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    // ---- comments (#781) ----
+
+    use opensidian_lib::comments::{author::Author, file, folder::Folder, pins, store};
+
+    /// A comment on `note` that stands on the version `sha`; returns its id.
+    fn comment(d: &Path, note: &str, reply_to: Option<&str>, sha: &str) -> String {
+        let c = file::CommentFile::new(&file::NewComment {
+            note,
+            reply_to,
+            author: &Author::user(),
+            created: "2026-12-30T09:02:00",
+            base: &pins::base_of(sha),
+            scope: None,
+            quote: "",
+            text: "x",
+        })
+        .unwrap();
+        comments(d).create(&c, &|_| false).unwrap()
+    }
+
+    fn comments(d: &Path) -> store::Store {
+        store::Store::new(&d.join("vault"), Folder::default())
+    }
+
+    /// "The app starts again": a new store object, opened by the real path.
+    fn restart(d: &Path) -> FileHist {
+        let fh = FileHist::new();
+        let data = d.join("data");
+        fh.ensure_open(&d.join("vault"), &|_: &Path| Some((data.clone(), "v".to_string())));
+        fh
+    }
+
+    /// The rows of `k` in the history `restart` opened.
+    fn rows_of(d: &Path, fh: &FileHist, k: &str) -> Vec<String> {
+        fh.with_open(&d.join("vault"), |h| rows(h, k)).unwrap()
+    }
+
+    fn sha(e: &Entry) -> String {
+        e.sha.clone().unwrap()
+    }
+
+    #[test]
+    fn comments_history_snapshot_now_ignores_the_interval() {
+        let d = tmp("cm-snap");
+        let mut h = hist(&d, Settings::default());
+        put(&d, "A.md", "one");
+        h.opened("A.md", T0).unwrap();
+        // nothing new on disk: the row there is, no second one
+        let (e, b) = h.snapshot_now("A.md", T0 + 1).unwrap().unwrap();
+        assert_eq!((e.ts_ms, b.as_slice()), (T0, &b"one"[..]));
+        assert_eq!(rows(&h, "A.md"), ["one"]);
+        // an edit inside the interval waits for a normal save, not for a comment
+        put(&d, "A.md", "two");
+        h.own_save("A.md", T0 + 2).unwrap();
+        assert_eq!((rows(&h, "A.md"), h.pending_paths().len()), (vec!["one".to_string()], 1));
+        let (e, b) = h.snapshot_now("A.md", T0 + 3).unwrap().unwrap();
+        assert_eq!((e.ts_ms, b.as_slice()), (T0 + 3, &b"two"[..]));
+        assert_eq!(rows(&h, "A.md"), ["two", "one"]);
+        assert!(h.pending_paths().is_empty(), "what is stored is not pending any more");
+        assert_eq!(h.version_by_hash("A.md", &sha(&e)).unwrap().1, b"two");
+        // no note, not a note
+        assert!(h.snapshot_now("gone.md", T0 + 4).unwrap().is_none());
+        put(&d, "x.png", "p");
+        assert!(h.snapshot_now("x.png", T0 + 4).unwrap().is_none());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn comments_history_snapshot_of_a_note_moved_by_another_program_is_listed() {
+        let d = tmp("cm-snapmv");
+        let mut h = hist(&d, Settings::default());
+        put(&d, "A.md", "one");
+        h.opened("A.md", T0).unwrap();
+        fs::rename(d.join("vault/A.md"), d.join("vault/B.md")).unwrap();
+        h.external("A.md", T0 + 1).unwrap();
+        // B.md is seen for the first time here: folded into a rename record
+        let (e, _) = h.snapshot_now("B.md", T0 + 2).unwrap().unwrap();
+        assert!(visible(&e), "{e:?}");
+        assert_eq!(rows(&h, "B.md"), ["one"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn comments_history_lookup_by_hash_follows_renames_but_not_other_notes() {
+        let d = tmp("cm-hash");
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+        put(&d, "A.md", "one");
+        let (e, _) = h.snapshot_now("A.md", T0).unwrap().unwrap();
+        put(&d, "A.md", "two");
+        h.own_save("A.md", T0 + 1).unwrap();
+        mv(&d, &mut h, "A.md", "B.md", T0 + 2);
+        mv(&d, &mut h, "B.md", "C.md", T0 + 3);
+        assert_eq!(h.version_by_hash("C.md", &sha(&e)).unwrap().1, b"one");
+        // another note under the old name never had these bytes
+        put(&d, "A.md", "other");
+        let (o, _) = h.snapshot_now("A.md", T0 + 4).unwrap().unwrap();
+        assert!(h.version_by_hash("A.md", &sha(&e)).is_none(), "a version of another note was handed out");
+        assert!(h.version_by_hash("C.md", &sha(&o)).is_none(), "a version of another note was handed out");
+        for bad in ["", "../../etc/passwd", &"0".repeat(64)] {
+            assert!(h.version_by_hash("C.md", bad).is_none(), "{bad}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Criterion 4: base version of an open thread past "History length",
+    /// released after resolve; only that version, not the whole history.
+    #[test]
+    fn comments_history_open_thread_keeps_its_version_until_resolved() {
+        let d = tmp("cm-keep");
+        let now = now_ms();
+        let (mut top, mut reply) = (String::new(), String::new());
+        {
+            let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+            for (i, s) in ["v1", "v2", "v3", "v4"].iter().enumerate() {
+                put(&d, "A.md", s);
+                let (e, _) = h.snapshot_now("A.md", now - (30 - i as u64) * DAY_MS).unwrap().unwrap();
+                match *s {
+                    "v1" => top = sha(&e),
+                    "v3" => reply = sha(&e),
+                    _ => {}
+                }
+            }
+            put(&d, "A.md", "now");
+            h.own_save("A.md", now - DAY_MS).unwrap();
+        }
+        let id = comment(&d, "A.md", None, &top);
+        comment(&d, "A.md", Some(&id), &reply);
+        assert_eq!(rows_of(&d, &restart(&d), "A.md"), ["now", "v3", "v1"]);
+        assert_eq!(rows_of(&d, &restart(&d), "A.md"), ["now", "v3", "v1"], "a second start");
+        let fh = restart(&d);
+        let got = fh.with_open(&d.join("vault"), |h| h.version_by_hash("A.md", &top).map(|v| v.1)).unwrap();
+        assert_eq!(got.as_deref(), Some(&b"v1"[..]));
+
+        comments(&d).change(&id, |c| Ok(c.set_resolved(true)?)).unwrap();
+        let fh = restart(&d);
+        assert_eq!(rows_of(&d, &fh, "A.md"), ["now"], "not released after resolve");
+        assert!(fh.with_open(&d.join("vault"), |h| h.version_by_hash("A.md", &top).is_none()).unwrap());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn comments_history_deleting_the_thread_releases_its_version() {
+        let d = tmp("cm-del");
+        let now = now_ms();
+        let base = {
+            let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+            put(&d, "A.md", "old");
+            let (e, _) = h.snapshot_now("A.md", now - 30 * DAY_MS).unwrap().unwrap();
+            put(&d, "A.md", "now");
+            h.own_save("A.md", now - DAY_MS).unwrap();
+            sha(&e)
+        };
+        let id = comment(&d, "A.md", None, &base);
+        assert_eq!(rows_of(&d, &restart(&d), "A.md"), ["now", "old"]);
+        comments(&d).remove(&id).unwrap();
+        assert_eq!(rows_of(&d, &restart(&d), "A.md"), ["now"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The kept version is older than the rename and the delete of its note:
+    /// those records have to stay with it, or the old name would come back.
+    #[test]
+    fn comments_history_kept_version_survives_rename_and_delete_of_the_note() {
+        let d = tmp("cm-mv");
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+        put(&d, "A.md", "old");
+        let (e, _) = h.snapshot_now("A.md", T0).unwrap().unwrap();
+        let pinned = BTreeSet::from([sha(&e)]);
+        put(&d, "A.md", "later");
+        h.own_save("A.md", T0 + 1).unwrap();
+        mv(&d, &mut h, "A.md", "B.md", T0 + 2);
+        h.prune(T0 + 30 * DAY_MS, &pinned).unwrap();
+        assert_eq!(rows(&h, "A.md"), ["old"]);
+        assert_eq!(h.version_by_hash("B.md", &sha(&e)).unwrap().1, b"old");
+        assert!(h.store.head("A.md").is_none(), "the old name came back");
+
+        h.pre_delete("B.md", T0 + 31 * DAY_MS).unwrap();
+        fs::remove_file(d.join("vault/B.md")).unwrap();
+        h.prune(T0 + 60 * DAY_MS, &pinned).unwrap();
+        assert_eq!(h.version_by_hash("B.md", &sha(&e)).unwrap().1, b"old");
+        assert!(matches!(h.store.head("B.md"), Some(Head::Deleted { .. })));
+        // the journal on disk says the same
+        drop(h);
+        let mut h = hist(&d, Settings::default());
+        assert_eq!(h.version_by_hash("B.md", &sha(&e)).unwrap().1, b"old");
+        // released: everything goes
+        h.prune(T0 + 60 * DAY_MS, &BTreeSet::new()).unwrap();
+        assert!(h.store.entries().is_empty(), "{:?}", h.store.entries());
+        assert_eq!(walk_files(&h.store.root().join("objects")), 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn comments_history_clear_removes_kept_versions_too() {
+        let d = tmp("cm-clear");
+        let mut h = hist(&d, Settings::default());
+        put(&d, "A.md", "old");
+        let (e, _) = h.snapshot_now("A.md", T0).unwrap().unwrap();
+        comment(&d, "A.md", None, &sha(&e));
+        h.clear().unwrap();
+        assert!(h.version_by_hash("A.md", &sha(&e)).is_none());
+        assert_eq!(walk_files(&h.store.root().join("objects")), 0, "bytes left after clear");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Comments that cannot be read are not "no comments": nothing is dropped.
+    #[cfg(unix)]
+    #[test]
+    fn comments_history_unreadable_comments_drop_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("cm-eacces");
+        let now = now_ms();
+        {
+            let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+            put(&d, "A.md", "old");
+            h.opened("A.md", now - 30 * DAY_MS).unwrap();
+            put(&d, "A.md", "now");
+            h.own_save("A.md", now - DAY_MS).unwrap();
+        }
+        let dir = d.join("vault/comments");
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+        // root reads it anyway: then there is nothing to test
+        if fs::read_dir(&dir).is_err() {
+            assert_eq!(rows_of(&d, &restart(&d), "A.md"), ["now", "old"]);
+        }
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(rows_of(&d, &restart(&d), "A.md"), ["now"]);
         let _ = fs::remove_dir_all(&d);
     }
 }
