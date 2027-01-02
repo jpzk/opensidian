@@ -175,10 +175,16 @@ impl AppHost {
         Ok(text)
     }
 
+    /// A comment is "not there" for the general tools (#781): `read_locked` says NotFound for it. A file with such a
+    /// name that cannot be read for another reason (not UTF-8, too large) is a plain file: `exists` and `list` both show it.
+    fn is_hidden_comment(&self, path: &VaultPath) -> bool {
+        comments::comment_name(path) && matches!(self.read_locked(path), Err(HostError::NotFound(_)))
+    }
+
     /// has this folder comment files and nothing else?
     fn only_comments(&self, v: &crate::vaultfs::Vault, rel: &Path) -> bool {
         v.p_list(rel).is_ok_and(|l| {
-            let is = |n: &str, k: &str| k == "file" && VaultPath::parse(&crate::vaultfs::rel_slash(&rel.join(n))).is_ok_and(|p| comments::comment_name(&p) && self.read_locked(&p).is_err());
+            let is = |n: &str, k: &str| k == "file" && VaultPath::parse(&crate::vaultfs::rel_slash(&rel.join(n))).is_ok_and(|p| self.is_hidden_comment(&p));
             !l.is_empty() && l.iter().all(|(n, k)| is(n, k))
         })
     }
@@ -360,7 +366,7 @@ impl Host for AppHost {
     /// may be created or proposed in its place.
     fn exists(&self, path: &VaultPath) -> bool {
         let Ok(rel) = rel_of(path) else { return false };
-        if comments::comment_name(path) && matches!(self.read_locked(path), Err(HostError::NotFound(_))) {
+        if self.is_hidden_comment(path) {
             return false;
         }
         self.vfs().ok().and_then(|v| v.p_stat(&rel).ok()).is_some()
@@ -379,7 +385,7 @@ impl Host for AppHost {
             let child = if dir.is_root() { name.clone() } else { format!("{}/{name}", dir.as_string()) };
             let Ok(p) = VaultPath::parse(&child) else { continue };
             // #781: comment files are not listed, nor a folder that only has them
-            if comments::comment_name(&p) && kind != "folder" && self.read_locked(&p).is_err() {
+            if kind != "folder" && self.is_hidden_comment(&p) {
                 continue;
             }
             if kind == "folder" && child == kept && self.only_comments(&v, &rel.join(&name)) {

@@ -1038,7 +1038,8 @@ const CMT = (() => {
   const can = () => on && mdActive() && !fg().graphOn;
   const canSel = () => can() && (isReading(fg()) ? !!readPassage(fg()) : edEditable() && !!selection(cur()));
   const addSelection = p => { const n = cur(); if (n) start(n, false, p || readPassage(fg())); };
-  const addNote = () => { const n = cur(); if (n) start(n, true); };
+  // from a menu: for the note of the menu, also when another pane has the focus
+  const addNote = m => { const n = m || cur(), g = m && m !== cur() && viewOfNote(m); if (g) focusGroup(g); if (n) start(n, true); };
   async function show() {
     if (!on) return;
     const n = rNote(), g = n && viewOfNote(n), cm = g && !isReading(g) && Ed.cm(g);

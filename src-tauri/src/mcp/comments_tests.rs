@@ -646,6 +646,17 @@ fn comments_tools_an_unreadable_file_with_a_comment_name_exists() {
     assert!(host.exists(&path(key)));
     assert!(!host.exists(&path(&format!("comments/{id}.md"))), "a comment is not told of");
     assert!(!host.exists(&path("trips/c-00000005.md")), "no such file");
+    // listed as well, and a comments folder with only such a file is not hidden
+    let listed = |host: &AppHost, d: &str| host.list(&if d.is_empty() { VaultPath::root() } else { path(d) }).unwrap().iter().map(|e| e.path.as_string()).collect::<Vec<_>>();
+    assert!(listed(&host, "trips").contains(&key.to_string()), "{:?}", listed(&host, "trips"));
+    assert!(!listed(&host, "").contains(&"comments".to_string()), "a folder with only comments is listed");
+    let (c, aside) = (v.root.join(format!("comments/{id}.md")), v.root.join(".aside"));
+    fs::rename(&c, &aside).unwrap();
+    fs::write(v.root.join("comments/c-00000006.md"), raw).unwrap();
+    assert!(listed(&host, "").contains(&"comments".to_string()), "the folder of a plain file is hidden");
+    assert!(listed(&host, "comments").contains(&"comments/c-00000006.md".to_string()));
+    fs::remove_file(v.root.join("comments/c-00000006.md")).unwrap();
+    fs::rename(&aside, &c).unwrap();
     let before = v.disk();
     assert!(matches!(host.create_text(&path(key), "new\n"), Err(HostError::AlreadyExists(_))));
     assert!(matches!(host.write_text(&path(key), "new\n"), Err(HostError::Refused(_))));

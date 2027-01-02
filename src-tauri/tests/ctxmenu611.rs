@@ -80,7 +80,7 @@ fn ctx() -> javascriptcore::Context {
       function askDelete() {} function cvDelete() {} function fopsAskDelete() {} function fopsCopyPaths() {} function bmReveal() {}
       var FR = { open: function () {} };
       var FR_ON = true; function frOn() { return FR_ON; }
-      var CMT_ON = false, CMT = { can: function () { return CMT_ON; }, addNote: function () {} };   // #781: the Comments core plugin, off = the stock list
+      var CMT_ON = false, CMT = { can: function () { return CMT_ON; }, addNote: function (n) { this.got = n; } };   // #781: the Comments core plugin, off = the stock list
       var bmCache = []; var BM = []; function bmHasPath(p) { return BM.indexOf(p) >= 0; }
       function wsPathIn(f) { return f.slice(-3) === ".md" ? f.slice(0, -3) : f; }
       function rows(p, where, fr, bm) {
@@ -225,6 +225,11 @@ fn i781_comment_row_only_on_the_tab_of_a_note_and_only_while_comments_are_on() {
         let on = ev(&c, &format!("CMT_ON = true; rows({p:?}, 'tab', true, false)"));
         assert_eq!(on.matches(row).count(), usize::from(p.ends_with(".md")), "#781: {p}: {on}");
         assert!(!on.contains("{nofn}"), "#781: {p}: a row without a handler: {on}");
+        if p.ends_with(".md") {
+            // for the note of the menu, not for the note of the pane that has the focus
+            let got = ev(&c, &format!("(function () {{ var f = null; var R = {{ item: function (l, fn) {{ if (l === {row:?}) f = fn; }}, sep: function () {{}}, plugin: function () {{}} }}; CMT.got = null; fileMenuRows(R, {p:?}, 'tab', {{ hdr: false }}); f(); return String(CMT.got); }})()"));
+            assert_eq!(got, p.trim_end_matches(".md"), "#781: {p}");
+        }
         // nothing else moves: without the row it is the same list
         assert_eq!(on.replace(&format!("{row} ; "), ""), off, "#781: {p}: the row changes the others");
         let ex = ev(&c, &format!("rows({p:?}, 'explorer', true, false)"));

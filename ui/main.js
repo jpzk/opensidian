@@ -3028,7 +3028,7 @@ function fileMenuRows(R, p, where, o) {
   move();
   bookmark();
   merge();
-  if (k === "md" && CMT.can()) item(I18N.m("Comment on the whole note"), run(() => CMT.addNote()), null, "addComment");   // #781
+  if (k === "md" && CMT.can()) item(I18N.m("Comment on the whole note"), run(() => CMT.addNote(nm)), null, "addComment");   // #781
   if (o.typeRows) o.typeRows();
   sep();
   if (o.midRows) { o.midRows(); sep(); }
