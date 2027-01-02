@@ -3121,6 +3121,8 @@ body.is-mobile #main { order: 1; flex: 1 1 0; min-height: 0; width: 100%; box-si
 /* the #641 card on a phone: ONE frame colour around it (the system-bar and cutout insets and the header row included),
    the same gap on every side, and no line under the header (the card's edge separates the two) */
 body.is-mobile .app-container { background: var(--os-deco-window) }
+/* phone: the system print screen that saves an exported PDF does not say where it went: no file to open afterwards */
+body.is-mobile #pdfbox .pdfrow:has(> #pdf-open-after) { display: none }
 body.is-mobile.is-phone #mhdr { background: var(--transparent); border-bottom: 0 }
 /* one pane at a time: the focused one; its header is #mhdr, so the pane's own tab strip goes */
 body.is-mobile #main .pane:not(.focused) { display: none }

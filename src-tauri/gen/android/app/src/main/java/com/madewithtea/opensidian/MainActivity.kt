@@ -8,10 +8,14 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,6 +107,33 @@ class MainActivity : TauriActivity() {
     return if (rel.isEmpty()) root else "$root/$rel"
   }
 
+  // PDF export: the page the backend left in our private cache (lib.rs export_pdf_core) goes to the system print
+  // screen. It is drawn by a WebView of its own: no bridge, no files, no network; its content carries all it needs.
+  private var printWeb: WebView? = null
+  private fun printPage(html: String, title: String, size: String, landscape: Boolean) {
+    printWeb?.destroy()
+    val w = WebView(this); printWeb = w   // held until the next export: the print screen asks it for pages later
+    w.settings.apply { javaScriptEnabled = true; blockNetworkLoads = true; allowFileAccess = false; allowContentAccess = false }
+    val media = when (size) {
+      "A3" -> PrintAttributes.MediaSize.ISO_A3
+      "A5" -> PrintAttributes.MediaSize.ISO_A5
+      "Letter" -> PrintAttributes.MediaSize.NA_LETTER
+      "Legal" -> PrintAttributes.MediaSize.NA_LEGAL
+      else -> PrintAttributes.MediaSize.ISO_A4
+    }.let { if (landscape) it.asLandscape() else it.asPortrait() }
+    var sent = false
+    w.webViewClient = object : WebViewClient() {
+      override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean = true
+      override fun onPageFinished(v: WebView, url: String?) {
+        if (sent) return
+        sent = true
+        (getSystemService(PRINT_SERVICE) as PrintManager).print(title, v.createPrintDocumentAdapter(title),
+          PrintAttributes.Builder().setMediaSize(media).setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
+      }
+    }
+    w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+  }
+
   // PR #38 F1: minSdk is 30 (Android 11), so "All files access" is the one storage permission;
   // there is no legacy READ/WRITE_EXTERNAL_STORAGE branch
   private fun allFiles(): Boolean = Environment.isExternalStorageManager()
@@ -132,6 +163,15 @@ class MainActivity : TauriActivity() {
           .putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text)
         startActivity(Intent.createChooser(send, title))
       }
+    }
+    // PDF export: job = {title, size, landscape} from export_pdf; false = nothing to print or no print service
+    @JavascriptInterface fun printPdf(job: String): Boolean {
+      val f = java.io.File(cacheDir, "pdf-export.html")
+      val j = try { JSONObject(job) } catch (e: org.json.JSONException) { return false }
+      if (getSystemService(PRINT_SERVICE) == null) return false
+      val html = try { f.readText() } catch (e: java.io.IOException) { return false } finally { f.delete() }
+      ui.post { printPage(html, j.optString("title", "note"), j.optString("size"), j.optBoolean("landscape")) }
+      return true
     }
     @JavascriptInterface fun trees(): String =
       JSONArray(contentResolver.persistedUriPermissions.map { it.uri.toString() }).toString()

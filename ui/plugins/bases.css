@@ -170,6 +170,12 @@ body.theme-light {
 .bases-image-blocked { color: var(--text-faint); font-style: italic; border: 1px dashed var(--bases-table-border-color); border-radius: 3px; padding: 0 4px; line-height: 18px; }
 .bases-cell-error { color: var(--text-error, var(--text-muted)); }
 /* UI-23: non-md rows muted */
+/* phone: the table is swiped sideways and its first column stays (bases-table.js caps that column's width). Its cells
+   paint the surface behind them, or the swiped columns would show through. */
+body.is-mobile .bases-view .bases-tr:not(.bases-group-heading) > .bases-td:first-child:not(:last-child) { position: sticky; left: 0; z-index: 1; background: var(--background-primary); }
+body.is-mobile .bases-view .bases-thead .bases-tr > .bases-td:first-child:not(:last-child) { background: var(--bases-table-header-background); }
+body.is-mobile .bases-view .bases-table-summary .bases-tr > .bases-td:first-child:not(:last-child) { background: var(--bases-table-summary-background); }
+body.is-mobile .bases-view { overscroll-behavior-x: contain; }
 .bases-tbody > .bases-tr.mod-muted .bases-table-cell { color: var(--text-faint); }
 .bases-tbody > .bases-tr.mod-muted .internal-link { color: var(--text-muted); }
 /* UI-47: grouped table, full-width group heading rows */

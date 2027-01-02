@@ -1269,6 +1269,15 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
         };
         pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
     };
+    // Android: the system print screen is the dialog and writes the file. The page waits in the app's private cache
+    // (never in the page's hands, where a plugin could swap it); the caller gets what MainActivity printPdf needs.
+    if cfg!(target_os = "android") {
+        let footer = page_numbers.then(|| i18n::tr(lang, "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]));
+        let html = pdfexport::system_print_page(&render().html, &page_size, landscape, margin_mm, bottom_margin, footer.as_deref());
+        let dir = app.path().app_cache_dir().map_err(|e| err("pdf-export-error-temp", &e))?;
+        std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("pdf-export.html"), html)).map_err(|e| err("pdf-export-error-temp", &e))?;
+        return Ok(Some(serde_json::json!({ "title": title, "size": page_size, "landscape": landscape }).to_string()));
+    }
     let Some((chosen, rendered)) = pdfexport::render_after_dialog(ask, render)? else {
         return Ok(None);
     };

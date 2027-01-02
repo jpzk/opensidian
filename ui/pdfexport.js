@@ -164,10 +164,18 @@
     remember(opts);
     setBusy(true);
     try {
+      // android: the result is a print job for the system's print screen, which asks where to save and writes the file
+      const droid = window.__osAndroid && typeof window.__osAndroid.printPdf === "function" ? window.__osAndroid : null;
+      if (droid) opts.open_after_export = false;
       const path = await T.core.invoke("export_pdf", { name: noteName, opts });
       setBusy(false);
       busy = false;
       if (path == null) return;
+      if (droid) {
+        if (!droid.printPdf(String(path))) throw new Error("no print service");
+        hidePdfExport();
+        return;
+      }
       hidePdfExport();
       notice(t("pdf-export-done", { path: String(path) }, "Exported to " + path));
     } catch (e) {

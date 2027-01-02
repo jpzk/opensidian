@@ -1118,6 +1118,47 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     Rendered { html, marks }
 }
 
+/// Android: there is no WebKitGTK print there, so the page goes to the system print screen ("Save as PDF" or a
+/// printer) through an offline WebView (MainActivity printPdf). What the desktop sets on the print job or adds to the
+/// finished PDF is said in CSS instead: paper, margins and the page-number footer. WebKitGTK writes 0.8 pt per layout
+/// px, Chromium 0.75, hence the zoom. The policy lets the page load nothing but what it already carries.
+/// `footer` holds the localized page-number text with {n} and {total}.
+pub fn system_print_page(html: &str, size: &str, landscape: bool, margin_mm: f64, bottom_mm: f64, footer: Option<&str>) -> String {
+    let paper = match size {
+        "A3" => "A3",
+        "A5" => "A5",
+        "Letter" => "letter",
+        "Legal" => "legal",
+        _ => "A4",
+    };
+    let orient = if landscape { "landscape" } else { "portrait" };
+    let foot = footer.map(css_page_text).map(|c| format!(" @bottom-center {{ content: {c}; font: 8pt Arial, sans-serif; color: #5c5c5c; }}")).unwrap_or_default();
+    let head = format!(
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'\"><style>@page {{ size: {paper} {orient}; margin: {margin_mm:.2}mm {margin_mm:.2}mm {bottom_mm:.2}mm;{foot} }} html {{ zoom: {:.5}; }}</style>",
+        0.8 / 0.75
+    );
+    html.replacen("<head>", &format!("<head>{head}"), 1)
+}
+
+/// "Page {n} of {total}" as a CSS `content` value
+fn css_page_text(t: &str) -> String {
+    let lit = |s: &str| format!("\"{}\"", s.chars().filter(|c| !c.is_control()).flat_map(|c| if matches!(c, '"' | '\\' | '<') { format!("\\{:x} ", c as u32).chars().collect::<Vec<_>>() } else { vec![c] }).collect::<String>());
+    let mut out = Vec::new();
+    let mut rest = t;
+    while let Some(i) = rest.find('{') {
+        let (name, counter) = if rest[i..].starts_with("{n}") { ("{n}", "counter(page)") } else if rest[i..].starts_with("{total}") { ("{total}", "counter(pages)") } else { break };
+        if i > 0 {
+            out.push(lit(&rest[..i]));
+        }
+        out.push(counter.to_string());
+        rest = &rest[i + name.len()..];
+    }
+    if !rest.is_empty() {
+        out.push(lit(rest));
+    }
+    out.join(" ")
+}
+
 /// Full standalone HTML for the print webview, with its link marks (legacy
 /// signature: stock font size, headings kept, themed colours, no page numbers).
 pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, body_pad: u32, img: &mut dyn FnMut(&str) -> Option<String>) -> Rendered {
@@ -1646,6 +1687,19 @@ pub fn start_print_on_main(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_print_page_carries_paper_margins_footer_and_policy() {
+        let mut img = |_: &str| None;
+        let r = render_html_with("# A\n\n[x](https://x.example)", "T", &mut img, &RenderOptions::default());
+        let p = system_print_page(&r.html, "Letter", true, 10.0, 18.5, Some("Page {n} of {total}"));
+        assert!(p.contains("size: letter landscape; margin: 10.00mm 10.00mm 18.50mm;"), "{}", &p[..600]);
+        assert!(p.contains("@bottom-center { content: \"Page \" counter(page) \" of \" counter(pages);"));
+        let (csp, body) = (p.find("default-src 'none'").unwrap(), p.find("<body>").unwrap());
+        assert!(csp < p.find("<script").unwrap() && csp < body, "the policy comes first");
+        assert!(!system_print_page(&r.html, "A4", false, 0.0, 0.0, None).contains("@bottom-center"));
+        assert_eq!(css_page_text("\"</style>{n}"), "\"\\22 \\3c /style>\" counter(page)", "a translation cannot leave the style");
+    }
 
     #[test]
     fn render_body_handles_markdown_features() {

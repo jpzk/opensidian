@@ -288,7 +288,7 @@
     row(c1, "Restricted mode", [
       restricted ? "On: no community plugin code runs in this vault." : "Off: enabled community plugins run with this app's access to your vault.",
       "Plugins are third-party code. Turn restricted mode off only for plugins you trust."], [rt]);
-    if (browser) {
+    if (browser && !document.body.classList.contains("is-mobile")) {   // a phone has no network client to browse with (operator 2027-01-02)
       const b = el("button", "cpb-btn cpb-cta", "Browse");
       b.id = "cpbrowse"; b.type = "button";
       b.onclick = ev => { ev.stopPropagation(); startBrowsing(); };

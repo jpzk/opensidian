@@ -504,11 +504,23 @@
     const lp = el.closest(".lp");
     return !!s && s.scrollTop <= 0 && (!lp || lp.scrollTop <= 0);
   };
+  // a sideways swipe on content that can still scroll that way (a base table, a board, a wide code block) scrolls it;
+  // the drawers answer only where nothing is left to scroll. { l, r }: room to the left / right at the touch's start.
+  const sideRoom = el => {
+    const o = { l: false, r: false };
+    for (let x = el && el.nodeType === 1 ? el : el && el.parentElement; x && x !== document.body; x = x.parentElement) {
+      const max = x.scrollWidth - x.clientWidth;
+      if (max < 2 || !/auto|scroll/.test(getComputedStyle(x).overflowX)) continue;
+      if (x.scrollLeft > 1) o.l = true;
+      if (x.scrollLeft < max - 1) o.r = true;
+    }
+    return o;
+  };
   document.addEventListener("touchstart", e => {
     const t = e.touches[0];
     t0 = e.touches.length === 1 && t.clientX > EDGE && t.clientX < innerWidth - EDGE &&
          !(e.target.closest && e.target.closest("#modal, #settings, .ctxmenu, #mtabs, #msheet, .m-asheet, #mascrim, #mnav, #mhdr, canvas"))
-      ? { x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, top: atTop(e.target) } : null;
+      ? { x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, top: atTop(e.target), room: sideRoom(e.target) } : null;
   }, { passive: true, capture: true });
   document.addEventListener("touchmove", e => {
     if (!t0) return;
@@ -520,7 +532,7 @@
   }, { passive: false, capture: true });
   const swipeEnd = () => {
     if (!t0) return;
-    const dx = t0.lx - t0.x, dy = t0.ly - t0.y; const top = t0.top; t0 = null;
+    const dx = t0.lx - t0.x, dy = t0.ly - t0.y; const top = t0.top, room = t0.room; t0 = null;
     const modal = typeof modalKind !== "undefined" && modalKind;
     // M9.1 pull-down in a note at its top -> the Quick Action (M14.1: Settings > Interface > Mobile Quick Action,
     // default the command palette) with the keyboard up when it opens a field.
@@ -536,6 +548,7 @@
       return;
     }
     if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    if (dx > 0 ? room.l : room.r) return;
     if (dx > 0) { if (rOpenNow()) closeRight(); else if (!drawerOpen() && !modal) openDrawer(); }
     else if (drawerOpen()) closeDrawer();
     else if (!rOpenNow() && !modal) openRight();

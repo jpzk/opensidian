@@ -183,9 +183,15 @@
         ws.push(Math.round(Math.min(MAX_W, Math.max(MIN_W, w))));
         lastFree = i;
       }
-      const tpl = ws.map((w, i) => i === n - 1 && lastFree === n - 1 ? "minmax(" + w + "px, 1fr)" : w + "px").join(" ");
+      // a phone keeps the first column in view while the rest is swiped (bases.css, .is-mobile): it may take 45% of the
+      // screen at most, whatever width the file names, so the others stay readable. Display only, nothing is saved.
+      let phone = false;
+      try { phone = n > 1 && document.body.classList.contains("is-mobile"); } catch (_) {}
+      const first = phone ? "min(" + ws[0] + "px, 45vw)" : "";
+      const tpl = ws.map((w, i) => first && i === 0 ? first : i === n - 1 && lastFree === n - 1 ? "minmax(" + w + "px, 1fr)" : w + "px").join(" ");
       view.style.setProperty("--bases-grid", tpl || "1fr");
-      view.style.setProperty("--bases-min-width", ws.reduce((a, b) => a + b, 0) + "px");
+      const sum = ws.reduce((a, b) => a + b, 0);
+      view.style.setProperty("--bases-min-width", first ? "calc(" + (sum - ws[0]) + "px + " + first + ")" : sum + "px");
       st.widths = ws;
     }
 

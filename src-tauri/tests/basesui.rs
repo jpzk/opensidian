@@ -231,6 +231,19 @@ await test("columnSize widths (FMT-67) win; the last unsized column fills; empty
   eq(host.children[0].byClass("bases-table-header-name").length, 3, "header row stays");
 });
 
+await test("phone: the first column takes 45% of the screen at most and the table's width follows", async () => {
+  const mk = async w => {
+    const be = backend(0, { widths: w }), host = new El("div"), t = T.create(host, { fetch: async (a, b) => be.q(a, b) });
+    t.set(be.q(0, 30)); await settle();
+    return [host.children[0].style["--bases-grid"], host.children[0].style["--bases-min-width"]];
+  };
+  document.body.classList.add("is-mobile");
+  try { const [g, m] = await mk([280, 140, 90]); eq(g, "min(280px, 45vw) 140px 90px"); eq(m, "calc(230px + min(280px, 45vw))"); }
+  finally { document.body.classList.remove("is-mobile"); }
+  const [g, m] = await mk([280, 140, 90]);
+  eq(g, "280px 140px 90px", "the desktop is unchanged"); eq(m, "510px");
+});
+
 await test("UI-21 formula column: ƒ header icon, numbers right-aligned (mod-number), text not, empty for a non-md row; UI-47 grouped table: is-grouped + one full-row bases-group-heading per group", async () => {
   const lines = [
     { k: "group", text: "status = done" },
