@@ -7811,6 +7811,14 @@ fn engine_off_response(why: &str) -> PageResponse {
         .expect("engine off response")
 }
 
+/// #144 toggle 11: an engine's parser bytes never reach a page while its switch is off: the 403 for `path`,
+/// whoever asks. Asked by the resource hook of the app window and of every pop-out (#763).
+fn engine_gate(path: &str) -> Option<PageResponse> {
+    let why = security::engine_of(path).and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), path))?;
+    eprintln!("[sec] refused {path}: {why} (403)");
+    Some(engine_off_response(&why))
+}
+
 /// the app window ("main", tauri.conf.json), never a pop-out or the recorder: `webview_windows()`
 /// is a hash map, so "its first entry" is any of them once a second window exists (#763)
 fn main_win(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
@@ -7836,6 +7844,12 @@ fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, feat
         .decorations(false)
         .disable_drag_drop_handler()
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        // #144 toggle 11: a pop-out's document can ask for an engine's bytes too
+        .on_web_resource_request(|req, res| {
+            if let Some(no) = engine_gate(req.uri().path()) {
+                *res = no;
+            }
+        })
         .on_document_title_changed(|w, t| {
             let _ = w.set_title(&t); // reason: a window being destroyed takes its title with it
         });
@@ -7860,6 +7874,7 @@ fn popout_window(app: &tauri::AppHandle, label: &str, place: popout::Place, feat
     audiorec::install(&w);
     #[cfg(windows)]
     wv2perm::install_then(&w, || {});
+    xdnd::attach(&w); // a file dropped on a note here is attached like one dropped on the app window
     sec_webgl(&w, security::effective(&cfg_value()).sec.webgl);
     sec_clip_gate(&w);
     sec_clip(&w, security::effective(&cfg_value()).sec.app_clipboard);
@@ -8155,12 +8170,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         } else if req.uri().path() == VFS_FRAME_PATH {
             *res = vfs_frame(&h);
         // (the config is read only for an engine path, not for every asset)
-        } else if let Some(why) = security::engine_of(req.uri().path())
-            .and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), req.uri().path()))
-        {
-            // #144 toggle 11: the engine's parser bytes never reach the page (403, whoever asks)
-            eprintln!("[sec] refused {}: {why} (403)", req.uri().path());
-            *res = engine_off_response(&why);
+        } else if let Some(no) = engine_gate(req.uri().path()) {
+            *res = no;
         } else {
             // #144 toggle 11: an engine's bytes are never cached, so a reload after its switch
             // went off cannot be fed the parser from WebKit's memory cache
@@ -15614,9 +15625,13 @@ mod tests {
         let w = src.find("fn page_window(").expect("page_window");
         let wb = &src[w..w + src[w..].find("\n}\n").expect("end")];
         let hook = wb.find("on_web_resource_request(").expect("resource hook");
-        let gate = wb.find(concat!("security::", "engine_refusal(")).expect("engine gate in the hook");
+        let gate = wb.find("= engine_gate(req.uri().path())").expect("engine gate in the hook");
         assert!(hook < gate && gate < wb.find("page_csp(&h, res)").expect("page_csp"), "gate before the answer leaves");
-        assert!(wb[gate..].find("engine_off_response(").expect("403") < wb[gate..].find("} else {").expect("else"));
+        assert!(wb[gate..].find("*res = no;").expect("403") < wb[gate..].find("} else {").expect("else"));
+        // #763: a pop-out's own resource hook asks the same gate
+        let p = src.find("fn popout_window(").expect("popout_window");
+        let pb = &src[p..p + src[p..].find("\n}\n").expect("end")];
+        assert!(pb.find("on_web_resource_request(").expect("pop-out hook") < pb.find("= engine_gate(req.uri().path())").expect("engine gate in a pop-out"));
         assert_eq!(src.matches(concat!("security::", "engine_refusal(")).count(), 1, "toggle 11 has one reader");
         let js = include_str!("../../ui/plugins/api-functions.js");
         for (load, f, lib) in [("function loadMathJax()", "mathjax", "window.MathJax ="), ("function loadPrism()", "prism", "window.Prism =")] {
@@ -20424,6 +20439,9 @@ mod tests {
         let pw = &lines[i..=j];
         assert!(pw.iter().any(|l| l.contains(".disable_drag_drop_handler()")), "#51: Tauri's drop handler must be off for the app window");
         assert!(pw.iter().any(|l| l.contains("xdnd::attach(&w)")), "the app window must get the xdnd transport");
+        let i = lines.iter().position(|l| l.contains("fn popout_window(")).expect("no pop-out builder");
+        let j = i + lines[i..].iter().position(|l| l == &"}").expect("unterminated popout_window");
+        assert!(lines[i..=j].iter().any(|l| l.contains("xdnd::attach(&w)")), "#763: a pop-out must get it too");
         let i = lines.iter().position(|l| l.contains(".on_window_event(")).expect("no window event handler");
         let j = i + lines[i..].iter().position(|l| l.trim() == "})").expect("unterminated handler");
         assert!(!lines[i..=j].iter().any(|l| l.contains("DragDrop")), "#51: a WindowEvent::DragDrop handler is dead code (Tauri's handler is off)");
