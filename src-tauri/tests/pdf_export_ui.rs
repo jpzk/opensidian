@@ -19,7 +19,7 @@ fn ctx_seed(seed: &str) -> javascriptcore::Context {
     let order = [
         "id=\"pdf-title\"", "id=\"pdf-size\"", "id=\"pdf-landscape\"", "id=\"pdf-margin\"", "id=\"pdf-scale\"",
         "id=\"pdf-more-toggle\"", "id=\"pdf-font-size\"", "id=\"pdf-page-numbers\"", "id=\"pdf-keep-headings\"",
-        "id=\"pdf-neutral-colors\"", "id=\"pdf-open-after\"",
+        "id=\"pdf-neutral-colors\"", "id=\"pdf-mermaid-align\"", "id=\"pdf-open-after\"",
     ];
     let mut at = 0;
     for mark in order {
@@ -68,6 +68,7 @@ el("pdf-font-size-v", "SPAN");
 el("pdf-page-numbers", "BUTTON");
 el("pdf-keep-headings", "BUTTON");
 el("pdf-neutral-colors", "BUTTON");
+el("pdf-mermaid-align", "SELECT");
 el("pdf-open-after", "BUTTON");
 el("pdf-cancel", "BUTTON");
 el("pdf-export", "BUTTON");
@@ -75,6 +76,7 @@ el("pdfx", "BUTTON");
 el("notice");
 __els["pdf-size"].value = "A4";
 __els["pdf-margin"].value = "Normal";
+__els["pdf-mermaid-align"].value = "left";
 __els["pdf-scale"].min = "10"; __els["pdf-scale"].max = "200"; __els["pdf-scale"].value = "100";
 __els["pdf-font-size"].min = "8"; __els["pdf-font-size"].max = "24"; __els["pdf-font-size"].value = "14";
 var document = {
@@ -140,6 +142,7 @@ fn modal_opens_with_reference_defaults_and_invokes_export() {
     assert_eq!(ev(&c, "__els['pdf-page-numbers'].classList.contains('on')"), "true", "page numbers default ON");
     assert_eq!(ev(&c, "__els['pdf-keep-headings'].classList.contains('on')"), "true", "keep headings default ON");
     assert_eq!(ev(&c, "__els['pdf-neutral-colors'].classList.contains('on')"), "false", "neutral colours default OFF");
+    assert_eq!(ev(&c, "__els['pdf-mermaid-align'].value"), "left", "Mermaid diagrams default to left alignment");
     assert_eq!(ev(&c, "__els['pdf-open-after'].classList.contains('on')"), "false", "open after export defaults OFF");
     assert_eq!(ev(&c, "__els['pdf-more-body'].hidden"), "true", "more options start collapsed");
     assert_eq!(ev(&c, "__els['pdf-more-toggle'].attrs['aria-expanded']"), "false");
@@ -158,7 +161,7 @@ fn modal_opens_with_reference_defaults_and_invokes_export() {
     // click the primary button: the command receives the chosen options
     ev(&c, "__els['pdf-export'].listeners.click[0]()");
     assert_eq!(ev(&c, "JSON.stringify(window.__call)"),
-        r#"{"cmd":"export_pdf","args":{"name":"folder/Nota di prova.md","opts":{"include_title":true,"page_size":"Letter","landscape":true,"margin":"None","scale":80,"font_size":14,"page_numbers":true,"keep_headings":true,"neutral_colors":false,"open_after_export":false}}}"#);
+        r#"{"cmd":"export_pdf","args":{"name":"folder/Nota di prova.md","opts":{"include_title":true,"page_size":"Letter","landscape":true,"margin":"None","scale":80,"font_size":14,"page_numbers":true,"keep_headings":true,"neutral_colors":false,"mermaid_center":false,"open_after_export":false}}}"#);
     // let await/resume run
     ev(&c, "0");
     assert_eq!(ev(&c, "__els.pdfbox.hidden"), "true", "modal closes on success");
@@ -219,14 +222,16 @@ fn more_options_panel_expands_and_sends_its_values() {
     ev(&c, "__els['pdf-page-numbers'].listeners.click[0]()");
     ev(&c, "__els['pdf-keep-headings'].listeners.click[0]()");
     ev(&c, "__els['pdf-neutral-colors'].listeners.click[0]()");
+    ev(&c, "__els['pdf-mermaid-align'].value = 'center'; __els['pdf-mermaid-align'].listeners.change[0]()");
     ev(&c, "__els['pdf-open-after'].listeners.click[0]()");
     assert_eq!(ev(&c, "__els['pdf-page-numbers'].classList.contains('on')"), "false");
     assert_eq!(ev(&c, "__els['pdf-keep-headings'].classList.contains('on')"), "false");
     assert_eq!(ev(&c, "__els['pdf-neutral-colors'].classList.contains('on')"), "true");
+    assert_eq!(ev(&c, "__els['pdf-mermaid-align'].value"), "center");
     assert_eq!(ev(&c, "__els['pdf-open-after'].classList.contains('on')"), "true");
     ev(&c, "__els['pdf-export'].listeners.click[0]()");
     assert_eq!(ev(&c, "JSON.stringify(window.__call.args.opts)"),
-        r#"{"include_title":true,"page_size":"A4","landscape":false,"margin":"Normal","scale":100,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"open_after_export":true}"#);
+        r#"{"include_title":true,"page_size":"A4","landscape":false,"margin":"Normal","scale":100,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"mermaid_center":true,"open_after_export":true}"#);
     ev(&c, "0");
     // reopening remembers the options and collapses the panel again
     ev(&c, r#"window.openPdfExport("Nota.md")"#);
@@ -234,15 +239,16 @@ fn more_options_panel_expands_and_sends_its_values() {
     assert_eq!(ev(&c, "__els['pdf-page-numbers'].classList.contains('on')"), "false");
     assert_eq!(ev(&c, "__els['pdf-keep-headings'].classList.contains('on')"), "false");
     assert_eq!(ev(&c, "__els['pdf-neutral-colors'].classList.contains('on')"), "true");
+    assert_eq!(ev(&c, "__els['pdf-mermaid-align'].value"), "center");
     assert_eq!(ev(&c, "__els['pdf-open-after'].classList.contains('on')"), "true");
     assert_eq!(ev(&c, "__els['pdf-more-body'].hidden"), "true");
     assert_eq!(ev(&c, "JSON.stringify(__ls['opensidian.pdf-export-options'])"),
-        r#"{"include_title":true,"page_size":"A4","landscape":false,"margin":"Normal","scale":100,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"open_after_export":true}"#);
+        r#"{"include_title":true,"page_size":"A4","landscape":false,"margin":"Normal","scale":100,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"mermaid_center":true,"open_after_export":true}"#);
 }
 
 #[test]
 fn saved_options_are_restored_and_bad_values_fall_back_to_defaults() {
-    let c = ctx_seed(r#"{"opensidian.pdf-export-options":{"include_title":false,"page_size":"Legal","landscape":true,"margin":"Minimal","scale":80,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"open_after_export":true}}"#);
+    let c = ctx_seed(r#"{"opensidian.pdf-export-options":{"include_title":false,"page_size":"Legal","landscape":true,"margin":"Minimal","scale":80,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"mermaid_center":true,"open_after_export":true}}"#);
     ev(&c, "0"); // let the ls_get promise resolve
     ev(&c, r#"window.openPdfExport("Nota.md")"#);
     assert_eq!(ev(&c, "__els['pdf-title'].classList.contains('on')"), "false", "saved include-title");
@@ -255,13 +261,14 @@ fn saved_options_are_restored_and_bad_values_fall_back_to_defaults() {
     assert_eq!(ev(&c, "__els['pdf-page-numbers'].classList.contains('on')"), "false", "saved page numbers");
     assert_eq!(ev(&c, "__els['pdf-keep-headings'].classList.contains('on')"), "false", "saved keep headings");
     assert_eq!(ev(&c, "__els['pdf-neutral-colors'].classList.contains('on')"), "true", "saved neutral colors");
+    assert_eq!(ev(&c, "__els['pdf-mermaid-align'].value"), "center", "saved Mermaid alignment");
     assert_eq!(ev(&c, "__els['pdf-open-after'].classList.contains('on')"), "true", "saved open after export");
     ev(&c, "__els['pdf-export'].listeners.click[0]()");
     assert_eq!(ev(&c, "JSON.stringify(window.__call.args.opts)"),
-        r#"{"include_title":false,"page_size":"Legal","landscape":true,"margin":"Minimal","scale":80,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"open_after_export":true}"#);
+        r#"{"include_title":false,"page_size":"Legal","landscape":true,"margin":"Minimal","scale":80,"font_size":18,"page_numbers":false,"keep_headings":false,"neutral_colors":true,"mermaid_center":true,"open_after_export":true}"#);
 
     // corrupted or out-of-range stored values never break the modal
-    let c = ctx_seed(r#"{"opensidian.pdf-export-options":{"include_title":"yes","page_size":"Bogus","landscape":1,"margin":"Wide","scale":999,"font_size":1,"page_numbers":null,"keep_headings":false,"neutral_colors":"no","open_after_export":"yes"}}"#);
+    let c = ctx_seed(r#"{"opensidian.pdf-export-options":{"include_title":"yes","page_size":"Bogus","landscape":1,"margin":"Wide","scale":999,"font_size":1,"page_numbers":null,"keep_headings":false,"neutral_colors":"no","mermaid_center":"yes","open_after_export":"yes"}}"#);
     ev(&c, "0");
     ev(&c, r#"window.openPdfExport("Nota.md")"#);
     assert_eq!(ev(&c, "__els['pdf-title'].classList.contains('on')"), "true");
@@ -273,5 +280,6 @@ fn saved_options_are_restored_and_bad_values_fall_back_to_defaults() {
     assert_eq!(ev(&c, "__els['pdf-page-numbers'].classList.contains('on')"), "true");
     assert_eq!(ev(&c, "__els['pdf-keep-headings'].classList.contains('on')"), "false", "the one valid boolean is kept");
     assert_eq!(ev(&c, "__els['pdf-neutral-colors'].classList.contains('on')"), "false");
+    assert_eq!(ev(&c, "__els['pdf-mermaid-align'].value"), "left", "bad Mermaid alignment falls back to left");
     assert_eq!(ev(&c, "__els['pdf-open-after'].classList.contains('on')"), "false");
 }

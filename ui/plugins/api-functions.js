@@ -803,25 +803,14 @@
       "themeCSS", "darkMode", "fontFamily", "altFontFamily", "arrowMarkerAbsolute", "legacyMathML",
       "forceLegacyMathML", "deterministicIds", "deterministicIDSeed", "layout", "look", "elk"];
     const MERMAID_MAX_TEXT = 50000, MERMAID_MAX_EDGES = 500;
+    /* Theme CSS variables can hold CSS Color 4 expressions (calc(), color-mix(),
+       oklch(), ...). Mermaid's colour parser only accepts sRGB, so the shared
+       MermaidTheme helper (ui/mermaid-theme.js, loaded before this file) resolves
+       them through the browser and derives gantt/pie colours from the accent. */
     function mermaidThemeVars() {
-      const cs = getComputedStyle(document.body || document.documentElement);
-      const v = (name, dflt) => (cs.getPropertyValue(name) || "").trim() || dflt;
-      const dark = !!(document.body && document.body.classList.contains("theme-dark"));
-      const bg = v("--background-primary", dark ? "#1e1e1e" : "#ffffff");
-      const bg2 = v("--background-secondary", dark ? "#262626" : "#f6f6f6");
-      const text = v("--text-normal", dark ? "#dadada" : "#222222");
-      const muted = v("--text-muted", dark ? "#b3b3b3" : "#5c5c5c");
-      const border = v("--background-modifier-border", dark ? "#363636" : "#e0e0e0");
-      const accent = v("--interactive-accent", dark ? "#7f6df2" : "#7b6cd9");
-      return { dark, vars: {
-        darkMode: dark, background: bg, mainBkg: bg2, primaryColor: bg2, primaryTextColor: text,
-        primaryBorderColor: accent, secondaryColor: bg2, tertiaryColor: bg, lineColor: muted,
-        textColor: text, nodeTextColor: text, titleColor: text, edgeLabelBackground: bg,
-        clusterBkg: bg2, clusterBorder: border, noteBkgColor: bg2, noteTextColor: text, noteBorderColor: border,
-        actorBkg: bg2, actorBorder: accent, actorTextColor: text, signalColor: text, signalTextColor: text,
-        labelBoxBkgColor: bg2, labelTextColor: text, loopTextColor: text,
-        fontFamily: v("--font-text", "sans-serif"),
-      } };
+      const MT = window.MermaidTheme;
+      if (!MT || typeof MT.vars !== "function") throw new Error("Mermaid theme helper unavailable");
+      return MT.vars();
     }
     let mermaidThemeKey = "";
     function configureMermaid(M, force) {
@@ -832,28 +821,31 @@
         startOnLoad: false, securityLevel: "strict", secure: MERMAID_SECURE.slice(),
         maxTextSize: MERMAID_MAX_TEXT, maxEdges: MERMAID_MAX_EDGES, suppressErrorRendering: true,
         htmlLabels: false, flowchart: { htmlLabels: false }, legacyMathML: false, forceLegacyMathML: false,
-        theme: "base", darkMode: t.dark, themeVariables: t.vars, fontFamily: t.vars.fontFamily, layout: "dagre",
-        dompurifyConfig: {},
+        theme: "base", darkMode: t.dark, look: "classic", themeVariables: t.vars,
+        fontFamily: t.vars.fontFamily, layout: "dagre", dompurifyConfig: {},
       });
       mermaidThemeKey = key;
       return M;
     }
     const mermaidReady = () => !!(window.mermaid && typeof window.mermaid.render === "function" &&
       typeof window.mermaid.initialize === "function");
-    function loadMermaid() {
+    function mermaidModule() {
       // #144 gate first: Settings › Security › Mermaid off refuses before any file is fetched
       const off = engineOff("mermaid"); if (off) return off;
       return loadOnce("mermaid", () => (mermaidReady() ? Promise.resolve() : loadScript("mermaid/mermaid.min.js", "Mermaid")).then(() => {
         if (!mermaidReady()) throw new Error("Mermaid loaded without render/initialize");
         return window.mermaid;
-      })).then(M => configureMermaid(M));
+      }));
+    }
+    function loadMermaid() {
+      return mermaidModule().then(M => configureMermaid(M));
     }
     // app renderer entry: render one diagram with the CURRENT theme (re-initializes on
     // light/dark or accent change); resolves { svg } or rejects with Mermaid's error.
     let mermaidSeq = 0;
     function renderMermaid(source) {
       // re-initialize every time: a plugin may have called mermaid.initialize() itself
-      return loadMermaid().then(M => configureMermaid(M, true)).then(M => M.render("os-mermaid-" + (++mermaidSeq), String(source)))
+      return mermaidModule().then(M => configureMermaid(M, true)).then(M => M.render("os-mermaid-" + (++mermaidSeq), String(source)))
         .then(r => ({ svg: r && r.svg || "" }));
     }
 
