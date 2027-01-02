@@ -94,7 +94,7 @@
     const r = { it, row, key: [it.name, it.version, it.license, it.origin].join(" ").toLowerCase(), box: null };
     row.onclick = () => flip(r);
     row.onfocus = () => { stop(r); if (row.matches(":focus-visible")) reveal(row); };   // not on a mouse press: the row would move away under the click
-    row.onblur = () => row.classList.remove("lickey");
+    row.onblur = () => { row.classList.remove("lickey"); title(); };   // title(): focus that leaves the page fires no focusin, so the census would keep the row
     row.onkeydown = ev => {
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); flip(r); return; }
       if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;

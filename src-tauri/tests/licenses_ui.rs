@@ -7,7 +7,7 @@
 
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 
-const DOM: &str = r#"
+const DOM: &str = r##"
 var window = globalThis, settingsOpen = true, sPane = "licenses", focused = null, seen = [], frames = [], mouse = false;
 function El(tag) {
   this.tag = tag; this.className = ""; this.kids = []; this.up = null; this.style = {}; this.attrs = {}; this.tabIndex = -1; this.hidden = false; this.text = "";
@@ -40,7 +40,7 @@ function stops() { return rowsOf().filter(function (r) { return r.tabIndex === 0
 function press(k, mod) { var e = { key: k, stopped: false, preventDefault: function () { this.stopped = true; } }; if (mod) e[mod] = true; focused.onkeydown(e); return name(focused) + (e.stopped ? "!" : ""); }
 function search(t) { var s = page.find("licsearch")[0]; s.value = t; s.oninput(); return stops(); }
 function errors(root) { return root.find("cpb-err").map(function (e) { return e.attrs.role + ":" + e.textContent; }).join("|"); }
-"#;
+"##;
 
 struct Page(javascriptcore::Context);
 
