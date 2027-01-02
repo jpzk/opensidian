@@ -217,7 +217,7 @@ fn an_external_write_is_a_change_with_an_empty_history() {
             const cm = v.cm = { state: S.EditorState.create({ doc: "a\nb\nc", extensions: v._ext }), setState(s) { cm.state = s; fresh++; }, measure() {},
                 dispatch(t) { const tr = t.state ? t : cm.state.update(t); cm.state = tr.state; if (tr.docChanged) { log.push(tr.annotation(S.Transaction.userEvent)); if (f && tr.annotation(S.Transaction.userEvent) === "os.sync") folds = f; } } };
             cm.dispatch({ changes: { from: 5, insert: "typed" }, selection: { anchor: 10 }, userEvent: "input.type" });
-            C.undo(cm); C.redo(cm); cm.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" }); C.undo(cm);
+            C.undo(cm); C.redo(cm); cm.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" }); C.undo(cm); cm.dispatch({ selection: { anchor: 10 } });
             const was = [C.undoDepth(cm.state), C.redoDepth(cm.state)]; log.length = 0;
             const r = EdSync.fresh(v, now), a = [C.undoDepth(cm.state), C.redoDepth(cm.state)], at = cm.state.selection.main.head;
             C.undo(cm); const kept = cm.state.doc.toString() === now.replace(/\r\n/g, "\n");

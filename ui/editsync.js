@@ -53,7 +53,7 @@ const EdSync = {
   /* a selection that lies whole in the replaced part (text came in above AND below it) is mapped by CM6 inside out, from > to, over all of that part, and the
      next key typed replaced everything in it. It becomes a caret at the start of the part; any other selection is left to CM6 */
   selIn(cm, d) {
-    const s = cm.state.selection, m = s.ranges && s.map(cm.state.changes(d));
+    const s = cm.state.selection, m = s && s.ranges && s.map(cm.state.changes(d));
     if (!m || !m.ranges.some(r => r.from > r.to)) return {};
     return { selection: CMs.EditorSelection.create(m.ranges.map(r => r.from > r.to ? CMs.EditorSelection.cursor(r.to) : r), m.mainIndex) };
   },
