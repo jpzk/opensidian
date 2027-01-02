@@ -33,7 +33,7 @@ use crate::index::{Index, MAX_NOTE_BYTES};
 use crate::vaultfs::Vault;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 use std::ops::Range;
@@ -259,6 +259,29 @@ pub struct Comments<'a> {
     caller: Caller<'a>,
 }
 
+/// Messages by time, but none above the one it answers: an answer of the same
+/// second, or from a device whose clock is behind, stands below its question.
+fn in_order(mut m: Vec<Message>) -> Vec<Message> {
+    m.sort_by(|a, b| (&a.created, &a.id).cmp(&(&b.created, &b.id)));
+    let at: BTreeMap<&str, usize> = m.iter().enumerate().map(|(i, m)| (m.id.as_str(), i)).collect();
+    let (mut below, mut ready) = (vec![Vec::new(); m.len()], BTreeSet::new());
+    for (i, x) in m.iter().enumerate() {
+        match x.reply_to.as_deref().and_then(|p| at.get(p)) {
+            Some(&p) => below[p].push(i),
+            None => _ = ready.insert(i),
+        }
+    }
+    let mut order = Vec::with_capacity(m.len());
+    while let Some(i) = ready.pop_first() {
+        order.push(i);
+        ready.extend(below[i].iter().copied());
+    }
+    let mut m: Vec<Option<Message>> = m.into_iter().map(Some).collect();
+    let mut out: Vec<Message> = order.into_iter().filter_map(|i| m[i].take()).collect();
+    out.extend(m.into_iter().flatten()); // a circle without a way in: shown all the same
+    out
+}
+
 impl<'a> Comments<'a> {
     pub fn new(root: &'a Path, index: &'a Mutex<Index>, recovery: &'a dyn Recovery, caller: Caller<'a>) -> Comments<'a> {
         Comments { root, index, recovery, caller }
@@ -377,8 +400,7 @@ impl<'a> Comments<'a> {
                 let c = &files[&t.root];
                 let l = at.remove(t.root.as_str());
                 let whole_note = t.kind == Kind::Top && c.scope().is_none();
-                let mut rest: Vec<Message> = t.replies.iter().map(|id| self.message(id, &files[id])).collect();
-                rest.sort_by(|a, b| (&a.created, &a.id).cmp(&(&b.created, &b.id)));
+                let rest = in_order(t.replies.iter().map(|id| self.message(id, &files[id])).collect());
                 Thread {
                     id: t.root.clone(),
                     kind: match t.kind {

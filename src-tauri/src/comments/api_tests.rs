@@ -134,9 +134,9 @@ fn comments_api_add_reply_and_list() {
     let at = th.at.as_ref().unwrap();
     assert_eq!((at.from, at.to, at.first_line, at.last_line), (HUT.0, HUT.1, 1, 1));
     let who: Vec<_> = th.messages.iter().map(|m| (m.author_id.as_deref().unwrap(), m.mine, m.verified, m.model.as_deref())).collect();
-    // the replies were made in the same second or later: only their set is certain
+    // also when made in the same second
     assert_eq!(who[0], ("user:local", true, true, None));
-    assert!(who[1..].contains(&("agent:opensidian", false, true, Some("minimax-m2"))) && who[1..].contains(&("user:local", true, true, None)), "{who:?}");
+    assert_eq!(who[1..], [("agent:opensidian", false, true, Some("minimax-m2")), ("user:local", true, true, None)]);
     // the thread by the id of any message
     for id in [&top, &r1.id, &r2.id] {
         assert_eq!(agent.thread(id).unwrap().1.id, top);
@@ -145,6 +145,27 @@ fn comments_api_add_reply_and_list() {
     let fresh = Mutex::new(Index::build(&t.root));
     let again = Comments::new(&t.root, &fresh, &t.h, Caller::user()).list("trips/hut").unwrap();
     assert_eq!(again.threads, v.threads);
+}
+
+#[test]
+fn comments_api_an_answer_stands_below_what_it_answers() {
+    let t = T::new();
+    let mut ids = vec![t.on_hut(&t.user(), "Is this right?")];
+    for i in 0..12 {
+        let to = ids[i].clone();
+        ids.push(if i % 2 == 0 { t.agent("other").reply(&to, "No.").unwrap().id } else { t.user().reply(&to, "Why?").unwrap().id });
+    }
+    let order = |ix: &Mutex<Index>| -> Vec<String> {
+        let v = Comments::new(&t.root, ix, &t.h, Caller::user()).list("trips/hut").unwrap();
+        v.threads[0].messages.iter().map(|m| m.id.clone()).collect()
+    };
+    // all in about one second: neither the time nor the id tells their order
+    assert_eq!(order(&t.ix), ids);
+    // the last one from a device whose clock is a year behind
+    let last = ids.last().unwrap();
+    let s: String = t.text(last).lines().map(|l| if l.starts_with("created:") { "created: 2020-01-01T00:00:00\n".into() } else { format!("{l}\n") }).collect();
+    fs::write(t.file(last), s).unwrap();
+    assert_eq!(order(&Mutex::new(Index::build(&t.root))), ids);
 }
 
 #[test]
