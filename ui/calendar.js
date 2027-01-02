@@ -594,7 +594,7 @@ var CAL = null;
     const tog = (ctl, key) => { const t = h.toggle(!!cfg[key], () => { set({ [key]: !cfg[key] }); h.rebuild(); }); t.dataset.calsp = ctl; return t; };
     const drop = (ctl, opts, cur, pick) => {
       const d = h.el("div", "sctl dropdown live", (opts.find(o => o[0] === cur) || opts[0])[1]);
-      d.dataset.calsp = ctl; d.dataset.val = String(cur); d.tabIndex = 0; d.style.width = "220px";
+      d.dataset.calsp = ctl; d.dataset.val = String(cur); d.tabIndex = 0; d.style.minWidth = "220px";
       d.setAttribute("role", "button"); d.setAttribute("aria-haspopup", "listbox");
       const open = ev => { ev.preventDefault(); ev.stopPropagation(); menuFor(d, opts, cur, v => { pick(v); h.rebuild(); }); };
       d.onmousedown = ev => ev.stopPropagation(); d.onclick = open;
