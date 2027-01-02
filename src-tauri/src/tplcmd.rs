@@ -521,13 +521,13 @@ fn names_of(v: &Vault) -> Vec<String> {
 pub(crate) fn tpl_list(v: State<Vault>, folder: Option<String>) -> Result<Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let f = folder.unwrap_or_else(|| folder_of(&root));
-    let names = names_of(&v);
     // goal tpl-parity: a folder that does not exist lists nothing and says so ("missing"): Templater 2.26.0 then
     // opens the empty picker AND shows "Couldn't retrieve template files from templates folder X"
     if !folder_exists(&root, &f) {
         return Ok(json!({"folder": f, "templates": [], "missing": true}));
     }
-    Ok(json!({"folder": f, "templates": list_in(&names, &f)?, "missing": false}))
+    let list = crate::span_timed!("tpl_list", list_in(&names_of(&v), &f))?;
+    Ok(json!({"folder": f, "templates": list, "missing": false}))
 }
 
 #[tauri::command(async)]
@@ -540,7 +540,7 @@ pub(crate) fn tpl_render(v: State<Vault>, req: RenderReq) -> Result<Value, Strin
         }
         Err(_) => return Err("index unavailable".into()),
     };
-    Ok(render_in(&root, names, tags, &req, Limits::default()))
+    Ok(crate::span_timed!("tpl_render", render_in(&root, names, tags, &req, Limits::default())))
 }
 
 #[tauri::command(async)]
@@ -549,8 +549,10 @@ pub(crate) fn tpl_apply_ops(v: State<Vault>, ops: Vec<OpIn>) -> Result<Value, St
     if ops.len() > Limits::default().ops {
         return Err("too many file operations".into());
     }
-    let mut ix = v.index.lock().map_err(|_| "index unavailable")?;
-    Ok(Value::Array(apply_in(&root, &mut ix, &ops)))
+    crate::span_timed!("tpl_apply_ops", {
+        let mut ix = v.index.lock().map_err(|_| "index unavailable")?;
+        Ok(Value::Array(apply_in(&root, &mut ix, &ops)))
+    })
 }
 
 #[tauri::command(async)]

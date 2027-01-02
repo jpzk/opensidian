@@ -843,7 +843,7 @@ mod tests {
         let app_before = fs::read(v.join(".obsidian/appearance.json")).unwrap();
         let rep = crate::builtins::seed_builtin_themes(&v);
         assert!(rep.failed.is_empty(), "{rep:?}");
-        assert_eq!(rep.wrote.len(), crate::builtins::BUILTIN_THEMES.len(), "the new four are added: {rep:?}");
+        assert_eq!(rep.wrote.len(), crate::builtins::BUILTIN_THEMES.len(), "every built-in is added: {rep:?}");
         for n in LEGACY {
             assert!(!rep.wrote.iter().chain(&rep.kept).any(|w| w == n), "seeding must not even consider {n}");
         }

@@ -50,7 +50,7 @@ impl T {
     }
 
     fn tick(&mut self) -> watcher::Change {
-        watch_tick(&self.v, &mut self.prev)
+        watch_tick(&self.v, &mut self.prev, true)
     }
 
     /// Tick until something is reported (the walk gate learns of a change a moment later).
