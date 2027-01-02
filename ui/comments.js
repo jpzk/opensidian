@@ -683,9 +683,11 @@ const CMT = (() => {
      stand below each other, and the active one keeps its place: those above it move up. */
   const GAP = 6;
   let sc0 = null, ro = null, layF = 0;
+  // next to a sliver of a note (narrow window, both sidebars open) the passages lie thousands of pixels apart: then the blocks just follow each other
+  const beside = sc => !!sc && sc.clientWidth >= 120;
   const visible = () => on && rightOpen && !pane().hidden;
   const list = () => pane().querySelector(".cmt-list");
-  function follow() { if (!visible()) return; const b = list(); if (b && sc0) b.scrollTop = sc0.scrollTop; unpeek(); unsuggest(); arrange(); }
+  function follow() { if (!visible()) return; const b = list(); if (b && beside(sc0)) b.scrollTop = sc0.scrollTop; unpeek(); unsuggest(); arrange(); }
   function arrange() { if (!layF && visible()) layF = requestAnimationFrame(() => { layF = 0; layout(); }); }
   function watch(sc, box) {
     if (sc0 !== sc) { if (sc0) sc0.removeEventListener("scroll", follow); sc0 = sc; if (sc) sc.addEventListener("scroll", follow, { passive: true }); }
@@ -714,9 +716,10 @@ const CMT = (() => {
   function layout() {
     const box = visible() && list(); if (!box) return;
     const n = rNote(), g = n && viewOfNote(n), sc = g ? (isReading(g) ? g.preview : Ed.sc(g)) : null;
-    if (sc !== sc0) { watch(sc, box); if (sc) box.scrollTop = sc.scrollTop; }
+    const by = beside(sc);
+    if (sc !== sc0) { watch(sc, box); if (by) box.scrollTop = sc.scrollTop; }
     const cs = [...box.querySelectorAll(".cmt-card")], end = box.querySelector(".cmt-end"), top = box.getBoundingClientRect().top;
-    const H = cs.map(c => c.offsetHeight), W = cs.map(c => sc ? passageTop(g, c._at, sc, top) : null), at = [];
+    const H = cs.map(c => c.offsetHeight), W = cs.map(c => by ? passageTop(g, c._at, sc, top) : null), at = [];
     const down = f => { let y = 0; for (let i = 0; i < cs.length; i++) { const w = f(i); at[i] = Math.round(w == null ? y : Math.max(y, w)); y = at[i] + H[i] + GAP; } };
     down(i => W[i]);
     const a = cs.findIndex(c => c.classList.contains("is-active"));
@@ -727,11 +730,11 @@ const CMT = (() => {
     }
     let y = 0, moved = false;
     cs.forEach((c, i) => { const m = at[i] - y + "px"; if (c.style.marginTop !== m) { c.style.marginTop = m; moved = true; } y = at[i] + H[i]; });
-    const h = Math.max(cs.length ? 12 : 0, sc && cs.length ? sc.scrollHeight - sc.clientHeight + box.clientHeight - y : 0) + "px";
+    const h = Math.max(cs.length ? 12 : 0, by && cs.length ? sc.scrollHeight - sc.clientHeight + box.clientHeight - y : 0) + "px";
     if (end.style.height !== h) { end.style.height = h; moved = true; }
     if (moved) { clearTimeout(inT); inT = setTimeout(census, 150); }
   }
-  function sync() { layout(); const b = list(); if (b && sc0) b.scrollTop = sc0.scrollTop; }
+  function sync() { layout(); const b = list(); if (b && beside(sc0)) b.scrollTop = sc0.scrollTop; }
 
   let inT = 0;                // the text field tells the census of its size once typing stops
   let sig = "", composing = false;       // a repaint moves the text field: not in the middle of an input method's word
@@ -780,7 +783,7 @@ const CMT = (() => {
     P.replaceChildren(...[bar(all), err, box].filter(Boolean));
     for (const t of box.querySelectorAll("textarea")) fit(t);
     const g = n && viewOfNote(n); watch(g ? (isReading(g) ? g.preview : Ed.sc(g)) : null, box);
-    layout(); box.scrollTop = same ? top : sc0 ? sc0.scrollTop : 0;
+    layout(); box.scrollTop = same ? top : beside(sc0) ? sc0.scrollTop : 0;
     if (keep) {
       const q = x => CSS.escape(x), c = keep.id ? cardOf(keep.id) : null, sc = keep.mid && c ? c.querySelector('[data-mid="' + q(keep.mid) + '"]') || c : c || P;
       const f = keep.k ? boxes.get(keep.k) : keep.what ? sc.querySelector('[data-do="' + q(keep.what) + '"]') : c;
