@@ -688,6 +688,7 @@ cal-credit = { $author } tarafından geliştirilen Calendar eklentisinden esinle
 # "Ayarlar › Güvenlik › …" yolunun ilk adımı olarak Ayarlar penceresinin kendisi
 settings-name = Ayarlar
 snav-security = Güvenlik
+snav-licenses = Lisanslar
 snav-core = Yerleşik eklentiler
 snav-community = Topluluk eklentileri
 snavh-core-plugins = Yerleşik eklentiler
@@ -1088,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Bahsedilecek dosyalar
+agc-ac-prompts = Kayıtlı istemler
+agc-ac-no-prompts = Henüz kayıtlı istem yok. agent/prompts içindeki bir not / komutu olur.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Ajan
@@ -1165,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Web araması
+acs-web-desc = Agent'ın seçtiğiniz bir SearXNG sunucusu üzerinden web'de arama yapmasını sağlar. Her aramadan önce sorar ve yalnızca arama sözcüklerini gönderir. Kapatmak için boş bırakın.
+acs-web-server = SearXNG sunucusu
+acs-web-server-desc = https:// adresi; düz http:// yalnızca bu bilgisayara. Sunucu JSON biçimine izin vermelidir.
 pdf-export-title = PDF olarak dışa aktar
 pdf-export-desc = "{ $name }" öğesini aşağıdaki ayarlarla PDF olarak dışa aktar.
 pdf-export-include-title = Dosya adını başlık olarak ekle
@@ -1394,3 +1402,10 @@ bases-kanban-move = Taşı
 bases-kanban-cancel = İptal
 bases-kanban-derived = Bu sütunlar hesaplanan bir özellikten gelir; bir kartı taşımak hiçbir şeyi değiştirmez.
 bases-kanban-not-note = Sütunlar arasında yalnızca notlar taşınabilir.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian bu açık kaynaklı bileşenleri içerir. Lisansını okumak için birini seçin.
+lic-search = Ada veya lisansa göre ara...
+lic-count = Bileşenler: { $n }
+lic-none = Aramanızla eşleşen bileşen yok.
+lic-error = Lisanslar okunamadı: { $error }

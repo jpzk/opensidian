@@ -688,6 +688,7 @@ cal-credit = { $author } کے Calendar پلگ اِن سے متاثر ({ $license
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = سیٹنگز
 snav-security = سیکیورٹی
+snav-licenses = لائسنس
 snav-core = بنیادی پلگ انز
 snav-community = کمیونٹی پلگ انز
 snavh-core-plugins = بنیادی پلگ انز
@@ -1088,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = ذکر کرنے کے لیے فائلیں
+agc-ac-prompts = محفوظ کردہ پرامپٹس
+agc-ac-no-prompts = ابھی کوئی محفوظ پرامپٹ نہیں۔ agent/prompts میں موجود نوٹ / کمانڈ بن جاتا ہے۔
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = ایجنٹ
@@ -1165,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = ویب تلاش
+acs-web-desc = Agent کو آپ کے منتخب کردہ SearXNG سرور کے ذریعے ویب پر تلاش کرنے دیتا ہے۔ یہ ہر تلاش سے پہلے پوچھتا ہے اور صرف تلاش کے الفاظ بھیجتا ہے۔ بند کرنے کے لیے خالی چھوڑ دیں۔
+acs-web-server = SearXNG سرور
+acs-web-server-desc = https:// پتہ؛ سادہ http:// صرف اسی کمپیوٹر کے لیے۔ سرور میں JSON فارمیٹ کی اجازت ہونی چاہیے۔
 pdf-export-title = PDF میں ایکسپورٹ کریں
 pdf-export-desc = "{ $name }" کو درج ذیل ترتیبات کے ساتھ PDF میں ایکسپورٹ کریں۔
 pdf-export-include-title = فائل کا نام عنوان کے طور پر شامل کریں
@@ -1394,3 +1402,10 @@ bases-kanban-move = منتقل کریں
 bases-kanban-cancel = منسوخ کریں
 bases-kanban-derived = یہ کالم ایک محسوب خاصیت سے آتے ہیں؛ کارڈ منتقل کرنے سے کچھ نہیں بدلتا۔
 bases-kanban-not-note = کالموں کے درمیان صرف نوٹ منتقل کیے جا سکتے ہیں۔
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian میں یہ اوپن سورس اجزاء شامل ہیں۔ کسی جزو کا لائسنس پڑھنے کے لیے اسے منتخب کریں۔
+lic-search = نام یا لائسنس سے تلاش کریں...
+lic-count = اجزاء: { $n }
+lic-none = آپ کی تلاش سے کوئی جزو مماثل نہیں۔
+lic-error = لائسنس پڑھے نہیں جا سکے: { $error }

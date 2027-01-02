@@ -684,6 +684,7 @@ cal-credit = Вдохновлено плагином Calendar от { $author } (
 # само окно настроек, как первый шаг пути «Настройки › Безопасность › …»
 settings-name = Настройки
 snav-security = Безопасность
+snav-licenses = Лицензии
 snav-core = Основные плагины
 snav-community = Плагины сообщества
 snavh-core-plugins = Основные плагины
@@ -1084,6 +1085,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Файлы для упоминания
+agc-ac-prompts = Сохранённые промпты
+agc-ac-no-prompts = Сохранённых промптов пока нет. Заметка в agent/prompts становится командой /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Агент
@@ -1161,6 +1165,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Поиск в интернете
+acs-web-desc = Позволяет Agent искать в интернете через выбранный вами сервер SearXNG. Он спрашивает перед каждым поиском и отправляет только слова запроса. Оставьте пустым, чтобы отключить.
+acs-web-server = Сервер SearXNG
+acs-web-server-desc = Адрес https://; обычный http:// только к этому компьютеру. Сервер должен разрешать формат JSON.
 pdf-export-title = Экспорт в PDF
 pdf-export-desc = Экспортировать "{ $name }" в PDF с указанными настройками.
 pdf-export-include-title = Включить имя файла как заголовок
@@ -1390,3 +1398,10 @@ bases-kanban-move = Переместить
 bases-kanban-cancel = Отмена
 bases-kanban-derived = Эти столбцы получены из вычисляемого свойства; перемещение карточки ничего не меняет.
 bases-kanban-not-note = Между столбцами можно перемещать только заметки.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian включает эти компоненты с открытым исходным кодом. Выберите компонент, чтобы прочитать его лицензию.
+lic-search = Поиск по названию или лицензии...
+lic-count = Компоненты: { $n }
+lic-none = Нет компонентов, соответствующих запросу.
+lic-error = Не удалось прочитать лицензии: { $error }

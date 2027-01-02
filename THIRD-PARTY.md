@@ -1152,7 +1152,7 @@ themselves. The fonts are not GPL-licensed; bundling them does not change that o
 ## Plugin-API libraries (vendored, loaded only for community plugins)
 
 These files are unmodified upstream bytes under `ui/vendor/` (Mermaid: rebuilt from its
-unmodified upstream npm dist, see below), served from 'self'
+upstream npm dist with one recorded security patch, see below), served from 'self'
 under the app's CSP and loaded only when a community plugin asks for them
 (`moment`, `loadMathJax`, `loadPdfJs`, `loadPrism`, `loadMermaid`; Mermaid also renders
 mermaid code blocks in notes). Versions, publish dates,
@@ -1228,8 +1228,10 @@ THE SOFTWARE.
 **Licence:** MIT. GPL-compatible. Full text: `ui/vendor/mermaid/LICENSE`.
 
 The single bundled file is rebuilt by us from upstream's npm package (its
-`dist/mermaid.core.mjs`, unchanged) with every dependency pinned to the version
-upstream shipped, except es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877);
+`dist/mermaid.core.mjs`) with every dependency pinned to the version
+upstream shipped, except es-toolkit 1.53.1 instead of 1.45.1 (GHSA-mc5p-3gj7-h877),
+and with one change: `js-yaml-seq-key.patch`, the js-yaml 4.3.3 (MIT) fix of
+GHSA-2xrw-5p2q-h55j for the js-yaml 4.3.2 inside the dist;
 recipe, package-lock (sha512 integrity) and the esbuild package list are in
 `ui/vendor/mermaid/build/`. It contains the third-party packages below (the
 esbuild metafile list `build/bundled.txt`, plus what upstream compiled into the
@@ -1370,9 +1372,11 @@ of the 14 callout glyphs for server-side rendering; a cargo test parses
 `ui/icons.js` and asserts every callout path equals its entry there.
 Glyphs that are not Lucide are not in the table; they stay where they are drawn,
 each labelled `BESPOKE` in a comment.
-The Agent tab and the agent chat's new-session tile draw `sparkle` (the
-four-point star of the PR #648 mock), path data copied byte-for-byte from
-`package/icons/sparkle.svg` of the pinned tarball below (ISC).
+The Agent core plugin (its sidebar tab, the new-session tile and its Settings
+entry) draws `astroid`, and the Bases core plugin (its Settings entry, the
+"New base" actions and the base view) draws `database` (issue #711), path data
+copied byte-for-byte from `package/icons/astroid.svg` and
+`package/icons/database.svg` of the pinned tarball below (ISC).
 **Pinned version:** `lucide-static` 1.70.0, the only Lucide version in the
 tree (npm tarball `lucide-static-1.70.0.tgz`, published 2026-11-06, checked
 against npm `dist.integrity`; sha256

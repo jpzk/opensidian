@@ -1,0 +1,7 @@
+# crates whose archive and upstream commit carry no licence file, for crate-licenses.sh
+# crate TAB source: "@FILE" = that file of its own archive; else a locked crate with the same licence expression whose texts apply
+libappindicator-sys	libappindicator
+r-efi	@AUTHORS
+selectors	cssparser
+winapi-i686-pc-windows-gnu	winapi
+winapi-x86_64-pc-windows-gnu	winapi

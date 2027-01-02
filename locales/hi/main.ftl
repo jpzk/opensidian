@@ -688,6 +688,7 @@ cal-credit = { $author } के Calendar प्लगइन से प्रे�
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = सेटिंग्स
 snav-security = सुरक्षा
+snav-licenses = लाइसेंस
 snav-core = कोर प्लगइन
 snav-community = कम्युनिटी प्लगइन
 snavh-core-plugins = कोर प्लगइन
@@ -1088,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = उल्लेख के लिए फ़ाइलें
+agc-ac-prompts = सहेजे गए प्रॉम्प्ट
+agc-ac-no-prompts = अभी कोई सहेजा गया प्रॉम्प्ट नहीं है। agent/prompts का नोट एक / कमांड बन जाता है।
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = एजेंट
@@ -1165,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = वेब खोज
+acs-web-desc = Agent को आपके चुने हुए SearXNG सर्वर से वेब पर खोजने देता है। वह हर खोज से पहले पूछता है और केवल खोज के शब्द भेजता है। बंद करने के लिए खाली छोड़ें।
+acs-web-server = SearXNG सर्वर
+acs-web-server-desc = https:// पता; सादा http:// केवल इसी कंप्यूटर के लिए। सर्वर में JSON प्रारूप की अनुमति होनी चाहिए।
 pdf-export-title = PDF में एक्सपोर्ट करें
 pdf-export-desc = "{ $name }" को निम्न सेटिंग्स के साथ PDF में एक्सपोर्ट करें।
 pdf-export-include-title = फ़ाइल नाम को शीर्षक के रूप में शामिल करें
@@ -1394,3 +1402,10 @@ bases-kanban-move = ले जाएँ
 bases-kanban-cancel = रद्द करें
 bases-kanban-derived = ये कॉलम एक गणना किए गए गुण से आते हैं; कार्ड ले जाने से कुछ नहीं बदलता।
 bases-kanban-not-note = कॉलमों के बीच केवल नोट ले जाए जा सकते हैं।
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian में ये ओपन-सोर्स घटक शामिल हैं। किसी घटक का लाइसेंस पढ़ने के लिए उसे चुनें।
+lic-search = नाम या लाइसेंस से खोजें...
+lic-count = घटक: { $n }
+lic-none = आपकी खोज से कोई घटक मेल नहीं खाता।
+lic-error = लाइसेंस पढ़े नहीं जा सके: { $error }

@@ -688,6 +688,7 @@ cal-credit = الهام‌گرفته از افزونهٔ Calendar ساختهٔ {
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = تنظیمات
 snav-security = امنیت
+snav-licenses = مجوزها
 snav-core = افزونه‌های اصلی
 snav-community = افزونه‌های انجمن
 snavh-core-plugins = افزونه‌های اصلی
@@ -1088,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = پرونده‌ها برای اشاره
+agc-ac-prompts = پرامپت‌های ذخیره‌شده
+agc-ac-no-prompts = هنوز پرامپت ذخیره‌شده‌ای نیست. هر یادداشت در agent/prompts یک فرمان / می‌شود.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = عامل
@@ -1165,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = جستجوی وب
+acs-web-desc = به Agent امکان می‌دهد از طریق سرور SearXNG انتخابی شما در وب جستجو کند. پیش از هر جستجو می‌پرسد و فقط واژه‌های جستجو را می‌فرستد. برای خاموش کردن، خالی بگذارید.
+acs-web-server = سرور SearXNG
+acs-web-server-desc = نشانی https://؛ ‏http:// ساده فقط برای همین رایانه. سرور باید قالب JSON را مجاز کند.
 pdf-export-title = خروجی PDF
 pdf-export-desc = خروجی "{ $name }" به PDF با تنظیمات زیر.
 pdf-export-include-title = درج نام فایل به‌عنوان عنوان
@@ -1394,3 +1402,10 @@ bases-kanban-move = انتقال
 bases-kanban-cancel = لغو
 bases-kanban-derived = این ستون‌ها از یک ویژگی محاسبه‌شده می‌آیند؛ جابه‌جایی کارت چیزی را تغییر نمی‌دهد.
 bases-kanban-not-note = فقط یادداشت‌ها را می‌توان بین ستون‌ها جابه‌جا کرد.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian شامل این اجزای متن‌باز است. برای خواندن مجوز هر جزء، آن را انتخاب کنید.
+lic-search = جستجو بر اساس نام یا مجوز...
+lic-count = اجزا: { $n }
+lic-none = هیچ جزئی با جستجوی شما مطابقت ندارد.
+lic-error = خواندن مجوزها ممکن نشد: { $error }

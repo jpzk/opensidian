@@ -684,6 +684,7 @@ cal-credit = 灵感来自 { $author } 的 Calendar 插件（{ $license }）。
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = 设置
 snav-security = 安全
+snav-licenses = 许可证
 snav-core = 核心插件
 snav-community = 社区插件
 snavh-core-plugins = 核心插件
@@ -1084,6 +1085,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = 要提及的文件
+agc-ac-prompts = 已保存的提示词
+agc-ac-no-prompts = 还没有已保存的提示词。agent/prompts 中的笔记会成为 / 命令。
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = 智能体
@@ -1161,6 +1165,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = 网页搜索
+acs-web-desc = 允许 Agent 通过你选择的 SearXNG 服务器搜索网页。每次搜索前都会询问，并且只发送搜索词。留空即可关闭。
+acs-web-server = SearXNG 服务器
+acs-web-server-desc = https:// 地址；未加密的 http:// 仅限本机。服务器必须允许 JSON 格式。
 pdf-export-title = 导出为 PDF
 pdf-export-desc = 使用以下设置将 "{ $name }" 导出为 PDF。
 pdf-export-include-title = 将文件名作为标题包含
@@ -1390,3 +1398,10 @@ bases-kanban-move = 移动
 bases-kanban-cancel = 取消
 bases-kanban-derived = 这些列来自计算属性；移动卡片不会改变任何内容。
 bases-kanban-not-note = 只有笔记可以在列之间移动。
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian 包含以下开源组件。选择一个组件即可阅读其许可证。
+lic-search = 按名称或许可证搜索...
+lic-count = 组件：{ $n }
+lic-none = 没有与搜索匹配的组件。
+lic-error = 无法读取许可证：{ $error }

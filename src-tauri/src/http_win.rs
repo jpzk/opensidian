@@ -268,7 +268,7 @@ const QUERY_RETRY_AFTER: u32 = 36;
 /// WPAD, TLS 1.2+, the answer believed only over TLS from the server. The key is added as a
 /// request header here and never appears in an error. Cancel is checked between reads.
 pub fn agent_send(url: &url::Url, req: &crate::agentchat::net::Req, cancel: &crate::agentchat::net::Cancel, sink: crate::agentchat::net::Sink) -> Result<(), crate::agentchat::net::NetErr> {
-    use crate::agentchat::net::{err_body, redact, NetErr, ERR_BODY_MAX, IO_TIMEOUT_S as AIO, RESP_MAX, STREAM_DEADLINE};
+    use crate::agentchat::net::{err_body, redact, NetErr, ERR_BODY_MAX, RESP_MAX, STREAM_DEADLINE};
     let what = "Agent";
     // the choke point, again HERE (the guard in main.rs pins it before the session): offline mode
     // and lockdown refuse before any session or socket exists, whoever calls this
@@ -281,7 +281,7 @@ pub fn agent_send(url: &url::Url, req: &crate::agentchat::net::Req, cancel: &cra
     // SAFETY (every call below): NUL-terminated UTF-16 strings that outlive the call, handles
     // checked for null before use, buffers of the stated length
     let sess = session(what).map_err(red)?;
-    let ms = (AIO * 1000) as i32;
+    let ms = (req.io_timeout_s * 1000) as i32;
     if unsafe { WinHttpSetTimeouts(sess.0, ms, ms, ms, ms) } == 0 {
         return Err(red(last(what, "timeouts", "winhttp")));
     }

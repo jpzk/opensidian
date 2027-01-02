@@ -688,6 +688,7 @@ cal-credit = Inspirado no plugin Calendar de { $author } ({ $license }).
 # a própria janela de Configurações, como primeiro passo de um caminho "Configurações › Segurança › …"
 settings-name = Configurações
 snav-security = Segurança
+snav-licenses = Licenças
 snav-core = Plugins principais
 snav-community = Plugins da comunidade
 snavh-core-plugins = Plugins principais
@@ -1088,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Arquivos para mencionar
+agc-ac-prompts = Prompts salvos
+agc-ac-no-prompts = Ainda não há prompts salvos. Uma nota em agent/prompts vira um comando /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agente
@@ -1165,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Pesquisa na web
+acs-web-desc = Permite que o Agent pesquise na web por um servidor SearXNG escolhido por você. Ele pergunta antes de cada pesquisa e envia apenas as palavras pesquisadas. Deixe vazio para desativar.
+acs-web-server = Servidor SearXNG
+acs-web-server-desc = Endereço https://; http:// simples apenas para este computador. O servidor precisa permitir o formato JSON.
 pdf-export-title = Exportar para PDF
 pdf-export-desc = Exportar "{ $name }" para PDF com as seguintes configurações.
 pdf-export-include-title = Incluir nome do arquivo como título
@@ -1394,3 +1402,10 @@ bases-kanban-move = Mover
 bases-kanban-cancel = Cancelar
 bases-kanban-derived = Estas colunas vêm de uma propriedade calculada; mover um cartão não altera nada.
 bases-kanban-not-note = Somente notas podem ser movidas entre colunas.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = O Opensidian inclui estes componentes de código aberto. Selecione um para ler sua licença.
+lic-search = Pesquisar por nome ou licença...
+lic-count = Componentes: { $n }
+lic-none = Nenhum componente corresponde à pesquisa.
+lic-error = Não foi possível ler as licenças: { $error }

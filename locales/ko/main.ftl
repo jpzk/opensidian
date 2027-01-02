@@ -684,6 +684,7 @@ cal-credit = { $author }의 Calendar 플러그인에서 영감을 받았습니�
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = 설정
 snav-security = 보안
+snav-licenses = 라이선스
 snav-core = 핵심 플러그인
 snav-community = 커뮤니티 플러그인
 snavh-core-plugins = 핵심 플러그인
@@ -1084,6 +1085,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = 언급할 파일
+agc-ac-prompts = 저장된 프롬프트
+agc-ac-no-prompts = 저장된 프롬프트가 아직 없습니다. agent/prompts의 노트가 / 명령이 됩니다.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = 에이전트
@@ -1161,6 +1165,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = 웹 검색
+acs-web-desc = 선택한 SearXNG 서버를 통해 Agent가 웹을 검색할 수 있게 합니다. 검색할 때마다 먼저 묻고 검색어만 보냅니다. 끄려면 비워 두세요.
+acs-web-server = SearXNG 서버
+acs-web-server-desc = https:// 주소. 일반 http://는 이 컴퓨터에만 허용됩니다. 서버가 JSON 형식을 허용해야 합니다.
 pdf-export-title = PDF로 내보내기
 pdf-export-desc = "{ $name }"을(를) 다음 설정으로 PDF로 내보냅니다.
 pdf-export-include-title = 파일 이름을 제목으로 포함
@@ -1390,3 +1398,10 @@ bases-kanban-move = 이동
 bases-kanban-cancel = 취소
 bases-kanban-derived = 이 열은 계산된 속성에서 나옵니다. 카드를 옮겨도 아무것도 바뀌지 않습니다.
 bases-kanban-not-note = 열 사이에서는 노트만 이동할 수 있습니다.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian에는 다음 오픈 소스 구성 요소가 포함되어 있습니다. 항목을 선택하면 라이선스를 읽을 수 있습니다.
+lic-search = 이름 또는 라이선스로 검색...
+lic-count = 구성 요소: { $n }
+lic-none = 검색과 일치하는 구성 요소가 없습니다.
+lic-error = 라이선스를 읽을 수 없습니다: { $error }

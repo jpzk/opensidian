@@ -2,7 +2,7 @@
 # ui/vendor/mermaid/build — build inputs of mermaid.min.js
 
 `mermaid.min.js` is an esbuild IIFE of upstream `mermaid` 12.3.0 (MIT), built from the npm package's
-own `dist/mermaid.core.mjs` (unchanged) and publishing `globalThis.mermaid` exactly like upstream's
+own `dist/mermaid.core.mjs` (one recorded change: `js-yaml-seq-key.patch`) and publishing `globalThis.mermaid` exactly like upstream's
 `dist/mermaid.min.js`. Why a rebuild: upstream's prebuilt `dist/mermaid.min.js` 12.3.0 inlines es-toolkit
 1.45.1 (GHSA-mc5p-3gj7-h877, High); mermaid 12.x declares `es-toolkit ^1.45.1`, so the fixed 1.53.1
 satisfies it. Newer mermaid releases (12.4.x, 13.x) were younger than six weeks on 2026-12-28.
@@ -14,6 +14,12 @@ satisfies it. Newer mermaid releases (12.4.x, 13.x) were younger than six weeks 
   entry was checked against the registry by `sh build.sh check` (publish time + `dist.integrity`, mermaid
   pinned to its registry sha512, es-toolkit resolving to 1.53.1 only).
 - `entry.js`: `globalThis.mermaid = mermaid` (the default export), as upstream's IIFE does.
+- `js-yaml-seq-key.patch`: upstream compiled js-yaml 4.3.2 into the mermaid dist; the patch is the js-yaml 4.3.3
+  fix (GHSA-2xrw-5p2q-h55j / CVE-2026-162278: a sequence key full of aliases became one huge string). A diagram's
+  frontmatter is loaded with js-yaml before `maxTextSize` counts, so a note could reach it. js-yaml 4.3.3 itself is
+  younger than six weeks until 2027-01-17. `build.sh` applies the patch to `node_modules/mermaid` and stops when it
+  does not apply; `src-tauri/tests/js/mermaid_yaml.test.mjs` tests the built bundle. Drop it with a mermaid release
+  that carries js-yaml >= 4.3.3.
 - `banner.txt`: licence banner on top of `mermaid.min.js`.
 - `bundled.txt`: the 70 `name@version` inside the bundle (esbuild metafile inputs mapped through the
   lock). Packages resolved by npm but not bundled are `bundled:false` in vendor.lock.json. Packages

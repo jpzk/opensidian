@@ -688,6 +688,7 @@ cal-credit = Lấy cảm hứng từ plugin Calendar của { $author } ({ $licen
 # the Settings window itself, as the first step of a path "Settings › Security › …"
 settings-name = Cài đặt
 snav-security = Bảo mật
+snav-licenses = Giấy phép
 snav-core = Plugin cốt lõi
 snav-community = Plugin cộng đồng
 snavh-core-plugins = Plugin cốt lõi
@@ -1088,6 +1089,9 @@ agc-tool-running = running
 agc-tool-running-for = running · { $text }
 agc-ind-working = Working
 agc-ind-tokens = ↓ { $n } tokens
+agc-ac-files = Tệp để nhắc đến
+agc-ac-prompts = Prompt đã lưu
+agc-ac-no-prompts = Chưa có prompt nào được lưu. Ghi chú trong agent/prompts trở thành lệnh /.
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Tác tử
@@ -1165,6 +1169,10 @@ acs-pick-ep = Pick an endpoint above
 acs-pick-model = Pick a model
 acs-defmode = Default permission mode
 acs-defmode-desc = New chats start in this mode. You can change it per chat from the composer.
+acs-sec-websearch = Tìm kiếm web
+acs-web-desc = Cho phép Agent tìm kiếm trên web qua máy chủ SearXNG do bạn chọn. Agent hỏi trước mỗi lần tìm và chỉ gửi các từ cần tìm. Để trống để tắt.
+acs-web-server = Máy chủ SearXNG
+acs-web-server-desc = Địa chỉ https://; http:// thường chỉ dùng cho máy này. Máy chủ phải cho phép định dạng JSON.
 pdf-export-title = Xuất sang PDF
 pdf-export-desc = Xuất "{ $name }" sang PDF với các cài đặt sau.
 pdf-export-include-title = Bao gồm tên tệp làm tiêu đề
@@ -1394,3 +1402,10 @@ bases-kanban-move = Di chuyển
 bases-kanban-cancel = Hủy
 bases-kanban-derived = Các cột này đến từ một thuộc tính được tính; di chuyển thẻ không thay đổi gì.
 bases-kanban-not-note = Chỉ ghi chú mới có thể di chuyển giữa các cột.
+
+## #727: Settings › Licenses (ui/licenses.js)
+lic-intro = Opensidian bao gồm các thành phần mã nguồn mở này. Chọn một thành phần để đọc giấy phép của nó.
+lic-search = Tìm theo tên hoặc giấy phép...
+lic-count = Thành phần: { $n }
+lic-none = Không có thành phần nào khớp với tìm kiếm.
+lic-error = Không thể đọc giấy phép: { $error }
