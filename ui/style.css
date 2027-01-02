@@ -2422,6 +2422,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   /* #581: every digit one advance and a floor gap to the text, so "2." sits like "1." at any font size */
   font-variant-numeric: tabular-nums; padding-inline-end: 0.25em }
 .lp .li.ord > .lpre > .mk.lim::before { content: none }
+/* #815: in an empty numbered item WebKit paints the caret at the end of the marker's last shown glyph, the dot, and the gap above lies
+   behind it. Show the marker's hidden space there, pulled back over the marker so that it ends where the text starts and moves nothing. */
+.lp:not(.src) .li.ord:is(.tcr0, .tcr1):not(.tk) > .lpre > .mk.lisp:not(.rv) { display: inline-block; width: 1em; margin-inline-start: -1em; text-align: end; white-space: pre }
 .lp .li:not(.ord) > .lpre > .mk.lim { text-align: end }   /* gh #635: a blank item keeps its marker folded with the caret at its end; the transparent "-" glyph sits at the END of the bullet box, so that caret is drawn right of the bullet (WebKit paints it at the glyph end) */
 .lp .tk:not(.ord) > .lpre > .mk.lim { display: none }                           /* a task row draws a checkbox, not a bullet */
 .lp .tk > .lpre > .mk.lim::before { content: none }
