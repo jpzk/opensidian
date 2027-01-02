@@ -3304,6 +3304,8 @@ textarea.templater-prompt-input { min-height: 0 }
 #licsearch { width: 100%; color: var(--text-chrome) }
 .liccount { margin: 8px 0 }
 .licrow { min-height: 0; padding-block: 10px; content-visibility: auto; contain-intrinsic-block-size: auto 58px }
+.licrow:focus { outline: none }
+.licrow:focus-visible, .licrow.lickey:focus { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
 .licrow .slabel { overflow-wrap: anywhere }
 .licver { color: var(--text-chrome-muted); margin-inline: 6px }   /* both sides: the <bdi> is always LTR, so "start" is the wrong side in an RTL locale */
 .licchev { margin-inline-end: 0 }

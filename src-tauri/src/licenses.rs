@@ -118,6 +118,35 @@ mod tests {
         assert!(e.contains("zz-new 1.0.0") && e.contains("crate-licenses.sh"), "{e}");
     }
 
+    /// the repository in a scratch directory, with one MIT crate that has no text any more: the
+    /// standard MIT terms must not stand in for it
+    #[cfg(unix)]
+    #[test]
+    fn an_mit_crate_without_a_text_stops_the_build() {
+        use std::os::unix::fs::symlink;
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
+        let tmp = std::env::temp_dir().join(format!("opensidian-lic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src-tauri/data/licenses")).unwrap();
+        for p in ["ui", "scripts", "THIRD-PARTY.md", "src-tauri/Cargo.lock"] {
+            symlink(repo.join(p), tmp.join(p)).unwrap();
+        }
+        let run = |data: &str| {
+            std::fs::write(tmp.join("src-tauri/data/licenses/crates.json"), data).unwrap();
+            lg::collect(&tmp).map(|(items, _)| items.len())
+        };
+        let whole = run(CRATES);
+        let mut d: Value = serde_json::from_str(CRATES).unwrap();
+        let c = d["crates"].as_array_mut().unwrap().iter_mut().find(|c| c["license"] == "MIT").expect("an MIT crate");
+        c["texts"] = json!([]);
+        let id = format!("{} {}", c["name"].as_str().unwrap(), c["version"].as_str().unwrap());
+        let bare = run(&d.to_string());
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert!(whole.is_ok(), "the unchanged data must pass: {whole:?}");
+        let e = bare.expect_err("an MIT crate without a text must stop the build");
+        assert!(e.contains(&id), "{e} does not name {id}");
+    }
+
     #[test]
     fn the_embedded_data_is_what_the_repository_generates() {
         let (items, _) = lg::collect(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..")).unwrap();
