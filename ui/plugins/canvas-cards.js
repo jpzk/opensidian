@@ -211,6 +211,8 @@
     // goal cvf-groups: the group label is a filled tab in the group colour, its toolbar buttons, the custom-colour picker
     ".canvas-node-group > .canvas-node-label { bottom: calc(100% + 4px); padding: 3px 10px; border-radius: 6px; line-height: 1.25;" +
     " background: var(--canvas-color); color: var(--text-on-accent, #fff) }\n" +
+    // design audit: an uncoloured group's tab is the border grey, where the on-accent ink vanished in light themes
+    ".canvas-node-group:not(.is-themed) > .canvas-node-label { color: var(--text-normal) }\n" +
     ".canvas-node-group > .canvas-node-label > .canvas-group-label-input { background: transparent; border: 0; outline: none; padding: 0; color: inherit }\n" +
     ".canvas-selection-palette > button.mod-color-custom { background: conic-gradient(#e93147, #e0ac00, #08b94e, #00bfbc, #3366cc, #7852ee, #e93147) }\n" +
     ".canvas-group-picker { position: absolute; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 6px;" +
