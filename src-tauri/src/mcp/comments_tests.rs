@@ -111,7 +111,12 @@ impl V {
     }
 
     fn mcp(&self, client: &str, id: &'static str, policy: Policy) -> Agent {
-        let mut host = AppHost::new(self.root.clone(), Arc::clone(&self.ix), Arc::new(Shared::default()));
+        self.mcp_in(client, id, policy, Arc::new(Shared::default()))
+    }
+
+    fn mcp_in(&self, client: &str, id: &'static str, mut policy: Policy, shared: Arc<Shared>) -> Agent {
+        policy.comments_off = !crate::commentcmd::switched_on(&self.root); // as the server sets it (mcp/server.rs)
+        let mut host = AppHost::new(self.root.clone(), Arc::clone(&self.ix), shared);
         host.set_agent(client); // as the server does it when the user allowed the connection
         let mut server = Server::for_vault(client, policy, VaultTools::new());
         server.handle_value(&mut host, json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
@@ -128,12 +133,16 @@ impl V {
 
     /// `policy` as the settings store it.
     fn chat(&self, policy: Value, mode: ChatMode) -> AgentTools {
+        self.chat_in(policy, mode, Arc::new(Shared::default()))
+    }
+
+    fn chat_in(&self, policy: Value, mode: ChatMode, shared: Arc<Shared>) -> AgentTools {
         let c = Cfg::from_cfg(&json!({(cfg::KEY): {"vaults": {"v1": {"folder": "agent", "policy": policy}}}}));
         AgentTools::new(Ctx {
             root: self.root.clone(),
             vault: "v1".into(),
             index: Arc::clone(&self.ix),
-            shared: Arc::new(Shared::default()),
+            shared,
             exec: VaultTools::new(),
             cfg: Arc::new(move || c.clone()),
             notify: Arc::new(Quiet),
@@ -146,7 +155,11 @@ impl V {
     }
 
     fn builtin(&self, policy: Value) -> Agent {
-        let t = self.chat(policy, ChatMode::Ask);
+        self.builtin_in(policy, Arc::new(Shared::default()))
+    }
+
+    fn builtin_in(&self, policy: Value, shared: Arc<Shared>) -> Agent {
+        let t = self.chat_in(policy, ChatMode::Ask, shared);
         Agent {
             id: "agent:opensidian",
             call: Box::new(move |tool, args| {
@@ -158,9 +171,17 @@ impl V {
 
     /// Both channels in this mode; `secret` is not shared.
     fn both(&self, mode: Mode) -> [Agent; 2] {
+        self.both_in(mode, &Arc::new(Shared::default()))
+    }
+
+    /// The same with this state of the app, which holds the window.
+    fn both_in(&self, mode: Mode, shared: &Arc<Shared>) -> [Agent; 2] {
         let mut p = Policy::with_mode(mode);
         p.exclude.push(VaultPath::parse("secret").unwrap());
-        [self.mcp("claude-code", "agent:claude-code", p), self.builtin(json!({"served": true, "mode": mode.as_str(), "exclude": ["secret"]}))]
+        [
+            self.mcp_in("claude-code", "agent:claude-code", p, Arc::clone(shared)),
+            self.builtin_in(json!({"served": true, "mode": mode.as_str(), "exclude": ["secret"]}), Arc::clone(shared)),
+        ]
     }
 
     /// The window.
@@ -342,7 +363,7 @@ fn comments_tools_offered_by_mode_switch_and_rate() {
 }
 
 /// Comments is a core plugin: on without a key in core-plugins.json, and while it is off the
-/// built-in agent has no comment tools, is not asked about one, and no file changes.
+/// agents have no comment tools, the user is not asked about one, and no file changes.
 #[test]
 fn comments_switch_is_on_by_default_and_off_takes_the_tools_from_the_agent() {
     use crate::commentcmd::switched_on;
@@ -366,7 +387,7 @@ fn comments_switch_is_on_by_default_and_off_takes_the_tools_from_the_agent() {
     assert!(!switched_on(&v.root));
     let before = v.disk();
     assert_eq!(offered(), 0);
-    let mut a = v.builtin(json!({"served": true, "mode": "edit"}));
+    let [mut mcp, mut a] = v.both(Mode::Edit);
     let hash = content_hash(HUT);
     for (t, args) in [
         ("comment_list", json!({"path": "trips/hut.md"})),
@@ -375,8 +396,10 @@ fn comments_switch_is_on_by_default_and_off_takes_the_tools_from_the_agent() {
         ("comment_reply", json!({"id": id, "text": "x"})),
         ("comment_edit", json!({"id": id, "text": "x"})),
     ] {
-        let e = a.err(t, args);
-        assert!(e.contains("unknown tool"), "{t}: {e}");
+        for x in [&mut mcp, &mut a] {
+            let e = x.err(t, args.clone());
+            assert!(e.contains("unknown tool"), "{}: {t}: {e}", x.id);
+        }
     }
     // a comment file stays hidden from the general tools
     a.err("note_read", json!({"path": v.file(&id).strip_prefix(&v.root).unwrap().to_str().unwrap()}));
@@ -673,6 +696,8 @@ fn comments_tools_an_unreadable_file_with_a_comment_name_exists() {
         }
         let e = a.err("note_edit", json!({"path": key, "base_hash": content_hash("x"), "hunks": [{"mode": "append", "new_text": "x"}]}));
         assert!(e.contains("not UTF-8"), "{}: {e}", a.id);
+        let l = a.ok("vault_list", json!({"path": "trips"})).to_string();
+        assert!(l.contains(key), "{}: {l}", a.id);
     }
     assert!(v.disk() == before, "a file was written");
 }
@@ -803,7 +828,9 @@ fn comments_tools_the_refused_actions_work_for_the_user() {
     v.user(|c| c.set_resolved(&id, true));
     v.user(|c| c.delete(&id, true));
     // and an agent that shares the folder sees the comment
-    v.mcp("claude-code", "agent:claude-code", Policy::with_mode(Mode::Read)).ok("comment_read", json!({"id": hidden}));
+    for mut a in [v.mcp("claude-code", "agent:claude-code", Policy::with_mode(Mode::Read)), v.builtin(json!({"served": true, "mode": "read"}))] {
+        a.ok("comment_read", json!({"id": hidden}));
+    }
 }
 
 // ---- an edit made for a comment ------------------------------------------------------------
@@ -877,7 +904,7 @@ fn comments_tools_an_edit_is_told_to_the_window() {
 }
 
 /// Refused: the note changed since, the comment is on another note, is not there, is on a note that is
-/// not shared, or comments are off. Nothing is written and nothing linked.
+/// not shared. Nothing is written and nothing linked. (Comments off: the two tests below.)
 #[test]
 fn comments_tools_edit_for_a_comment_is_refused_and_writes_nothing() {
     let v = V::new("linkno", true);
@@ -902,23 +929,58 @@ fn comments_tools_edit_for_a_comment_is_refused_and_writes_nothing() {
     for a in &mut v.both(Mode::Suggest) {
         a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
     }
-    let mut p = Policy::with_mode(Mode::Edit);
-    p.comments_off = true;
-    let e = v.mcp("claude-code", "agent:claude-code", p.clone()).err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
-    assert!(e.contains("switched off"), "{e}");
-    let offers = |p: &Policy| definitions(p).iter().any(|d| d["name"] == "note_edit" && !d["inputSchema"]["properties"]["comment_id"].is_null());
-    assert!(!offers(&p) && offers(&Policy::with_mode(Mode::Edit)));
     assert_eq!(v.disk(), before);
     assert!(crate::commentedit::edits_of(&v.root, "trips/hut", HUT).is_empty());
 }
 
-/// "Fix this one": workspace_state names the comment the user is at, if it is on the active note and the
-/// agent may know of it.
+/// The user switches the core plugin Comments off or on.
+fn switch(v: &V, on: bool) {
+    fs::write(v.root.join(".obsidian/core-plugins.json"), json!({"os-comments": on}).to_string()).unwrap();
+    assert_eq!(crate::commentcmd::switched_on(&v.root), on);
+}
+
+/// While Comments is off an edit cannot name a comment, and `note_edit` does not offer it.
+fn edit_with_comments_off(i: usize) {
+    let v = V::new(&format!("linkoff{i}"), true);
+    let id = v.user_comment("trips/hut", "The hut opens in May", "?");
+    let served = json!({"served": true, "mode": "edit"});
+    let offers = || {
+        let mut p = Policy::with_mode(Mode::Edit);
+        p.comments_off = !crate::commentcmd::switched_on(&v.root);
+        let defs = if i == 0 { definitions(&p) } else { v.chat(served.clone(), ChatMode::Ask).defs() };
+        let d = defs.iter().find(|d| d["name"] == "note_edit" || d["function"]["name"] == "note_edit").expect("note_edit is offered").to_string();
+        d.contains("\"comment_id\":{")
+    };
+    assert!(offers());
+    switch(&v, false);
+    assert!(!offers());
+    let before = v.disk();
+    let a = &mut v.both(Mode::Edit)[i];
+    let e = a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
+    assert!(e.contains("switched off"), "{}: {e}", a.id);
+    assert_eq!(v.disk(), before);
+    assert!(crate::commentedit::edits_of(&v.root, "trips/hut", HUT).is_empty());
+    // the same call is the one that works while Comments is on
+    switch(&v, true);
+    v.both(Mode::Edit)[i].ok("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
+}
+
 #[test]
-fn comments_tools_workspace_state_names_the_active_comment() {
-    let v = V::new("wsactive", true);
+fn comments_tools_edit_with_comments_off_is_refused_mcp() {
+    edit_with_comments_off(0);
+}
+
+#[test]
+fn comments_tools_edit_with_comments_off_is_refused_builtin() {
+    edit_with_comments_off(1);
+}
+
+/// "Fix this one": workspace_state names the comment the user is at, if it is on the active note and the
+/// agent may know of it. A test for each channel, so that each one is seen red without the check.
+fn active_comment(i: usize) {
+    let v = V::new(&format!("wsactive{i}"), true);
     let (id, hidden) = (v.user_comment("trips/hut", "The hut opens in May", "?"), v.user_comment("secret/plan", "Zebra budget", "?"));
-    let state = |path: &str, comment: &str, off: bool| {
+    let state = |path: &str, comment: &str| {
         let shared = Arc::new(Shared::default());
         let page = json!({"active": {"view": "note", "path": path, "comment_id": comment}, "tabs": [], "selection": null});
         *shared.ui.lock().unwrap() = Some(Box::new(move |ev| {
@@ -926,19 +988,33 @@ fn comments_tools_workspace_state_names_the_active_comment() {
             std::thread::spawn(move || crate::mcp::uiask::agent_ui_answer(id, page));
             true
         }));
-        let mut p = Policy::with_mode(Mode::Read);
-        p.exclude.push(VaultPath::parse("secret").unwrap());
-        p.comments_off = off;
-        let mut host = AppHost::new(v.root.clone(), Arc::clone(&v.ix), shared);
-        let mut server = Server::for_vault("c", p, VaultTools::new());
-        server.handle_value(&mut host, json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
-            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}}));
-        server.handle_value(&mut host, json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
-        parse(&result_of(&server.handle_value(&mut host, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "workspace_state", "arguments": {}}}))).content)
+        v.both_in(Mode::Read, &shared)[i].ok("workspace_state", json!({}))
     };
-    assert_eq!(state("trips/hut.md", &id, false)["active"]["comment_id"], json!(id));
-    for (path, comment, off) in [("trips/hut.md", hidden.as_str(), false), ("secret/plan.md", hidden.as_str(), false), ("trips/hut.md", "c-zzzzzzzz", false), ("trips/hut.md", "<b>", false), ("trips/hut.md", id.as_str(), true)] {
-        let s = state(path, comment, off);
-        assert!(!s["_text"].as_str().unwrap().contains("comment_id"), "{s}");
+    let silent = |path: &str, comment: &str| {
+        let s = state(path, comment);
+        let all = s["_text"].as_str().unwrap();
+        assert!(!all.contains("comment_id") && !all.contains(&hidden) && !all.contains("Zebra"), "{path} {comment}: {s}");
+        s
+    };
+    let s = state("trips/hut.md", &id);
+    assert_eq!((&s["active"]["path"], &s["active"]["comment_id"]), (&json!("trips/hut.md"), &json!(id)), "{s}");
+    for c in [hidden.as_str(), "c-zzzzzzzz", "<b>"] {
+        // the page did answer: only the id is left out
+        assert_eq!(silent("trips/hut.md", c)["active"]["path"], "trips/hut.md");
     }
+    assert_eq!(silent("secret/plan.md", &hidden)["active"], json!({"excluded": true}));
+    switch(&v, false);
+    assert_eq!(silent("trips/hut.md", &id)["active"]["path"], "trips/hut.md");
+    switch(&v, true);
+    assert_eq!(state("trips/hut.md", &id)["active"]["comment_id"], json!(id));
+}
+
+#[test]
+fn comments_tools_workspace_state_names_the_active_comment_mcp() {
+    active_comment(0);
+}
+
+#[test]
+fn comments_tools_workspace_state_names_the_active_comment_builtin() {
+    active_comment(1);
 }
