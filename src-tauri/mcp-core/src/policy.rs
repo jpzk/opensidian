@@ -103,9 +103,9 @@ const READ: Need = Need::Mode(Mode::Read);
 const SUGGEST: Need = Need::Mode(Mode::Suggest);
 const EDIT: Need = Need::Mode(Mode::Edit);
 
-/// The 24 tools of §12, in the design's order (§12.3–§12.7).
-pub const TOOLS: [ToolSpec; 24] = [
-    // §12.3 Read mode (10)
+/// The 28 tools of §12, in the design's order (§12.3–§12.7).
+pub const TOOLS: [ToolSpec; 28] = [
+    // §12.3 Read mode (12)
     t("vault_search", READ, RateClass::Read),
     t("vault_list", READ, RateClass::Read),
     t("note_outline", READ, RateClass::Read),
@@ -116,13 +116,17 @@ pub const TOOLS: [ToolSpec; 24] = [
     t("canvas_read", READ, RateClass::Read),
     t("workspace_state", READ, RateClass::None),
     t("ui_show", READ, RateClass::None),
-    // §12.4 Suggest mode adds (8)
+    t("comment_list", READ, RateClass::Read),
+    t("comment_read", READ, RateClass::Read),
+    // §12.4 Suggest mode adds (10)
     t("note_propose_edit", SUGGEST, RateClass::Proposal),
     t("note_propose_create", SUGGEST, RateClass::Proposal),
     t("note_propose_move", SUGGEST, RateClass::Proposal),
     t("note_propose_props", SUGGEST, RateClass::Proposal),
     t("canvas_propose", SUGGEST, RateClass::Proposal),
     t("note_comment", SUGGEST, RateClass::Proposal),
+    t("comment_reply", SUGGEST, RateClass::Proposal),
+    t("comment_edit", SUGGEST, RateClass::Proposal),
     t("proposal_status", SUGGEST, RateClass::None),
     t("proposal_withdraw", SUGGEST, RateClass::None),
     // §12.5 Edit mode adds (3)
@@ -581,16 +585,16 @@ mod tests {
     }
 
     #[test]
-    fn exactly_24_tools_unique() {
+    fn exactly_28_tools_unique() {
         let names: BTreeSet<_> = TOOLS.iter().map(|s| s.name).collect();
-        assert_eq!(names.len(), 24);
+        assert_eq!(names.len(), 28);
     }
 
     #[test]
     fn mode_membership_counts_match_design() {
         let count = |n: Need| TOOLS.iter().filter(|s| s.need == n).count();
-        assert_eq!(count(READ), 10);
-        assert_eq!(count(SUGGEST), 8);
+        assert_eq!(count(READ), 12);
+        assert_eq!(count(SUGGEST), 10);
         assert_eq!(count(EDIT), 3);
         assert_eq!(count(Allowlist), 1);
         assert_eq!(count(Always), 2);
@@ -602,7 +606,7 @@ mod tests {
         assert_eq!(p.mode, Mode::Suggest);
         assert!(p.command_allowlist.is_empty());
         let tools = p.allowed_tools();
-        assert_eq!(tools.len(), 10 + 8 + 2);
+        assert_eq!(tools.len(), 12 + 10 + 2);
         assert!(!tools.contains(&"command_run"));
         assert!(!tools.contains(&"note_edit"));
         assert!(tools.contains(&"note_propose_edit"));
@@ -611,7 +615,7 @@ mod tests {
     #[test]
     fn read_mode_lists_read_tools_plus_every_mode_tools() {
         let tools = Policy::with_mode(Mode::Read).allowed_tools();
-        assert_eq!(tools.len(), 12);
+        assert_eq!(tools.len(), 14);
         assert!(tools.contains(&"ui_show"));
         assert!(tools.contains(&"provenance_claim"));
         assert!(tools.contains(&"agent_inbox_wait"));
@@ -619,11 +623,11 @@ mod tests {
     }
 
     #[test]
-    fn edit_mode_lists_23_without_allowlist_and_24_with() {
+    fn edit_mode_lists_27_without_allowlist_and_28_with() {
         let mut p = Policy::with_mode(Mode::Edit);
-        assert_eq!(p.allowed_tools().len(), 23);
+        assert_eq!(p.allowed_tools().len(), 27);
         p.command_allowlist.insert("editor:toggle-bold".into());
-        assert_eq!(p.allowed_tools().len(), 24);
+        assert_eq!(p.allowed_tools().len(), 28);
         // list order is the design order
         let names: Vec<_> = TOOLS.iter().map(|s| s.name).collect();
         assert_eq!(p.allowed_tools(), names);

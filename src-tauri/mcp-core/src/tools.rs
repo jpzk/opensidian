@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The 24 tool definitions of design/mcp-design.md §12 as `tools/list`
+//! The 28 tool definitions of design/mcp-design.md §12 as `tools/list`
 //! returns them: name, title, description, flat input schema,
 //! `outputSchema` and annotations.
 //!
@@ -185,6 +185,24 @@ fn proposal_out() -> Value {
     )
 }
 
+fn comment_id() -> Value {
+    string("Id of a message, e.g. `c-k7m2qx9d`, from comment_list or comment_read.")
+}
+
+fn comment_out() -> Value {
+    out(
+        &[
+            ("comment_id", string("Id of the message.")),
+            ("path", string("The note it is on.")),
+            ("content_hash", hash_out()),
+            ("from", integer("Start of the passage (code points).", Some(0), None)),
+            ("to", integer("End of the passage (code points).", Some(0), None)),
+            ("line", integer("First line of the passage.", Some(1), None)),
+        ],
+        &["comment_id", "path"],
+    )
+}
+
 fn edit_out() -> Value {
     out(
         &[
@@ -204,8 +222,8 @@ enum Kind {
     ReadOnly,
     /// Moves the user's view; idempotent, non-destructive.
     Ui,
-    /// Proposals, comments, claims, withdraw, inbox: changes only
-    /// opensidian's review state, never vault content.
+    /// Proposals, comments, claims, withdraw, inbox: changes only comments and
+    /// opensidian's review state, never a note.
     NonDestructive,
     /// Direct edits and commands.
     Destructive,
@@ -217,7 +235,7 @@ fn kind_of(name: &str) -> Kind {
         "note_edit" | "note_create" | "canvas_edit" | "command_run" => Kind::Destructive,
         "vault_search" | "vault_list" | "note_outline" | "note_read" | "note_links"
         | "vault_problems" | "vault_changes" | "canvas_read" | "workspace_state"
-        | "proposal_status" => Kind::ReadOnly,
+        | "proposal_status" | "comment_list" | "comment_read" => Kind::ReadOnly,
         _ => Kind::NonDestructive,
     }
 }
@@ -390,6 +408,43 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
                 ("deferred_reason", string("Why it was deferred.")),
             ], &["shown"]),
         ),
+        "comment_list" => (
+            "List comments",
+            format!("The comments on a note, or on the note the user has open: id, status, author, where the passage is now (`state` is attached, changed, orphaned or not located yet), its lines, the number of replies and the start of the text. Comments on the whole note come first, then by position. Read one with comment_read. {data}"),
+            object(&[
+                ("path", string("The note; omit for the one the user has open.")),
+                ("status", enumeration("Only open or only resolved comments.", &["open", "resolved"])),
+                ("author", enumeration("Only comments started by the user, by any agent, or by you.", &["user", "agent", "me"])),
+                ("cursor", cursor()),
+            ], &[]),
+            out(&[
+                ("path", string("The note.")),
+                ("content_hash", hash_out()),
+                ("total", integer("Comments that match.", Some(0), None)),
+                ("comments", any_array("{id, status, state?, whole_note, first_line?, last_line?, author, author_id?, mine, replies, text}.")),
+                ("next_cursor", string("Next page.")),
+            ], &["path", "content_hash", "total", "comments"]),
+        ),
+        "comment_read" => (
+            "Read a comment",
+            format!("One comment with all its replies, the original text of the passage, how that text reads now, its range in the note and the note's content_hash. Give the id of any message of the thread. {data}"),
+            object(&[("id", comment_id()), ("cursor", cursor())], &["id"]),
+            out(&[
+                ("id", string("The first message of the thread.")),
+                ("path", string("The note.")),
+                ("content_hash", hash_out()),
+                ("status", enumeration("Status of the thread.", &["open", "resolved"])),
+                ("state", string("attached, changed, orphaned (the passage was not found or it is not clear which one it is) or not located yet (try again).")),
+                ("whole_note", boolean("True for a comment on the note as a whole.")),
+                ("from", integer("Start of the passage (code points).", Some(0), None)),
+                ("to", integer("End of the passage (code points).", Some(0), None)),
+                ("first_line", integer("First line of the passage.", Some(1), None)),
+                ("last_line", integer("Last line of the passage.", Some(1), None)),
+                ("replies", integer("Number of replies.", Some(0), None)),
+                ("thread", any_object("{quote?, current_text?, messages: [{id, reply_to?, author, author_id?, model?, created?, mine, text}]}.")),
+                ("next_cursor", string("Next messages.")),
+            ], &["id", "path", "content_hash", "status", "thread"]),
+        ),
         "note_propose_edit" => (
             "Propose a note edit",
             d("Propose changes to a note for the user to review; nothing changes until the user accepts. Each hunk anchors on `old_text`, which must match exactly once (the error reports how many times it matched: add more context). All hunks apply to the version with `base_hash`. Overlapping a pending proposal is refused. Prefer this over note_edit. The result comes back later via agent_inbox_wait or proposal_status."),
@@ -449,15 +504,29 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
             proposal_out(),
         ),
         "note_comment" => (
-            "Comment on a passage",
-            d("Pin a remark to a passage for the user. Comments never enter the note. `anchor_text` must match exactly once."),
+            "Comment on a note",
+            d("Leave a comment for the user on a passage, or on the whole note without `anchor_text`. The note itself does not change. `anchor_text` must match exactly once; if it occurs several times, add `before` or `after`."),
             object(&[
                 ("path", path()),
                 ("base_hash", base_hash()),
-                ("anchor_text", string("Exact passage the comment is about; must match once.")),
-                ("text", string("The comment.")),
-            ], &["path", "base_hash", "anchor_text", "text"]),
-            proposal_out(),
+                ("anchor_text", string("Exact passage the comment is about; must match once. Omit to comment on the whole note.")),
+                ("before", string("Text right before the passage, to choose between several matches.")),
+                ("after", string("Text right after the passage, to choose between several matches.")),
+                ("text", string("The comment, in Markdown.")),
+            ], &["path", "base_hash", "text"]),
+            comment_out(),
+        ),
+        "comment_reply" => (
+            "Reply to a comment",
+            d("Answer a message in a comment thread: a comment or a reply, of the user, another agent or your own."),
+            object(&[("id", comment_id()), ("text", string("The reply, in Markdown."))], &["id", "text"]),
+            comment_out(),
+        ),
+        "comment_edit" => (
+            "Edit your comment",
+            d("Replace the text of a comment or reply you wrote yourself. Messages of the user or of other agents are refused."),
+            object(&[("id", comment_id()), ("text", string("The new text, in Markdown."))], &["id", "text"]),
+            comment_out(),
         ),
         "proposal_status" => (
             "Proposal status",
@@ -544,7 +613,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
     })
 }
 
-/// The MCP tool object for one of the 24 tools, regardless of policy.
+/// The MCP tool object for one of the 28 tools, regardless of policy.
 pub fn tool_definition(name: &str) -> Option<Value> {
     let spec = crate::policy::tool_spec(name)?;
     let (title, description, input, output) = describe(spec.name)?;
@@ -574,7 +643,7 @@ pub fn definitions(policy: &Policy) -> Vec<Value> {
         .collect()
 }
 
-/// All 24 definitions, ignoring policy (for docs and tests).
+/// All 28 definitions, ignoring policy (for docs and tests).
 pub fn all_definitions() -> Vec<Value> {
     TOOLS.iter().filter_map(|s| tool_definition(s.name)).collect()
 }
@@ -644,12 +713,12 @@ mod tests {
     }
 
     #[test]
-    fn exactly_24_tools_with_valid_names_and_clean_schemas() {
+    fn exactly_28_tools_with_valid_names_and_clean_schemas() {
         let defs = all_definitions();
-        assert_eq!(defs.len(), 24);
+        assert_eq!(defs.len(), 28);
         let names: Vec<&str> = defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
         let unique: BTreeSet<_> = names.iter().collect();
-        assert_eq!(unique.len(), 24, "duplicate tool names");
+        assert_eq!(unique.len(), 28, "duplicate tool names");
         for d in &defs {
             let n = d["name"].as_str().unwrap();
             assert!(valid_tool_name(n), "bad name {n}");
@@ -672,7 +741,7 @@ mod tests {
         let table: Vec<String> = TOOLS.iter().map(|s| s.name.to_string()).collect();
         assert_eq!(defs, table);
         let doc = design_names();
-        assert_eq!(doc.len(), 24, "{doc:?}");
+        assert_eq!(doc.len(), 28, "{doc:?}");
         assert_eq!(defs, doc, "tool list differs from design §12");
     }
 
@@ -703,12 +772,12 @@ mod tests {
         assert_eq!(
             by(Need::Mode(Mode::Read)),
             ["vault_search", "vault_list", "note_outline", "note_read", "note_links",
-             "vault_problems", "vault_changes", "canvas_read", "workspace_state", "ui_show"]
+             "vault_problems", "vault_changes", "canvas_read", "workspace_state", "ui_show", "comment_list", "comment_read"]
         );
         assert_eq!(
             by(Need::Mode(Mode::Suggest)),
             ["note_propose_edit", "note_propose_create", "note_propose_move", "note_propose_props",
-             "canvas_propose", "note_comment", "proposal_status", "proposal_withdraw"]
+             "canvas_propose", "note_comment", "comment_reply", "comment_edit", "proposal_status", "proposal_withdraw"]
         );
         assert_eq!(by(Need::Mode(Mode::Edit)), ["note_edit", "note_create", "canvas_edit"]);
         assert_eq!(by(Need::Allowlist), ["command_run"]);
@@ -721,11 +790,11 @@ mod tests {
             definitions(p).iter().map(|d| d["name"].as_str().unwrap().to_string()).collect()
         };
         let read = names(&Policy::with_mode(Mode::Read));
-        assert_eq!(read.len(), 12); // 10 read + 2 always
+        assert_eq!(read.len(), 14); // 12 read + 2 always
         assert!(!read.iter().any(|n| n.starts_with("note_propose")));
-        assert_eq!(names(&Policy::with_mode(Mode::Suggest)).len(), 20);
+        assert_eq!(names(&Policy::with_mode(Mode::Suggest)).len(), 24);
         let edit = names(&Policy::with_mode(Mode::Edit));
-        assert_eq!(edit.len(), 23);
+        assert_eq!(edit.len(), 27);
         assert!(!edit.contains(&"command_run".to_string()));
         let mut p = Policy::with_mode(Mode::Edit);
         p.command_allowlist.insert("app:reload".into());
@@ -733,7 +802,7 @@ mod tests {
         let n = names(&p);
         assert!(n.contains(&"command_run".to_string()));
         assert!(!n.contains(&"note_edit".to_string()));
-        assert_eq!(n.len(), 23);
+        assert_eq!(n.len(), 27);
     }
 
     #[test]
@@ -751,7 +820,7 @@ mod tests {
             if spec.need == Need::Mode(Mode::Read) && n != "ui_show" {
                 assert!(ro, "{n} is a read tool");
             }
-            if n.contains("propose") || n == "note_comment" || n == "proposal_withdraw" {
+            if n.contains("propose") || ["note_comment", "comment_reply", "comment_edit"].contains(&n) || n == "proposal_withdraw" {
                 assert!(!ro && !de, "{n} is a proposal tool");
             }
         }
