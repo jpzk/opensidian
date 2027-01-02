@@ -2214,7 +2214,7 @@ fn qs_files_in(root: &Path) -> Vec<String> {
 /// files only, vault-confined, and NOT gated on plugin trust: Canvas is an
 /// app feature, so it works in restricted mode like notes do.
 #[tauri::command]
-fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>, otel: Option<perf::Ctx>) -> Result<serde_json::Value, String> {
+fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>, stem: Option<String>, otel: Option<perf::Ctx>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     // File recovery (FR-TYPES-12): a .canvas has history like a note — opening it is
     // its baseline (the canvas view calls filehist_opened), an app write is an own save
@@ -2224,7 +2224,7 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
     if let (Some(rel), "write") = (&hrel, op.as_str()) {
         FILEHIST.pre_write(&root, &hist_locate, rel);
     }
-    let r = span_timed!(otel => "canvas_io", canvasfs::op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref()));
+    let r = span_timed!(otel => "canvas_io", canvasfs::op_named(&root, &op, path.as_deref().unwrap_or(""), data.as_deref(), stem.as_deref()));
     match (&hrel, op.as_str(), &r) {
         (Some(rel), "write", Ok(_)) => FILEHIST.own_save(&root, &hist_locate, rel),
         _ => {}
@@ -2385,12 +2385,13 @@ fn bases_list(v: State<Vault>) -> Result<Vec<String>, String> {
     Ok(basescmd::list(&root))
 }
 
-/// Bases P2 (BASES-UI-1..4): a new empty `Untitled[ N].base` in `folder` ("" = vault root), O_EXCL
-/// through vaultfs (never an overwrite); returns its vault path.
+/// Bases P2 (BASES-UI-1..4): a new empty `<stem>[ N].base` in `folder` ("" = vault root), O_EXCL
+/// through vaultfs (never an overwrite); returns its vault path. Gate: vault-confined.
+/// `base` is the localized untitled stem (omitted/English = "Untitled").
 #[tauri::command]
-fn bases_create(v: State<Vault>, folder: Option<String>) -> Result<String, String> {
+fn bases_create(v: State<Vault>, folder: Option<String>, base: Option<String>) -> Result<String, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::create(&root, folder.as_deref().unwrap_or(""))
+    basescmd::create_named(&root, folder.as_deref().unwrap_or(""), base.as_deref().unwrap_or("Untitled"))
 }
 
 /// Bases P3 (SPEC §4.3, D-3, D-5): one toolbar write of the open base (an op object or a list

@@ -144,21 +144,33 @@ fn create_excl(v: &Vault, rel: &Path, b: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// the default name of a new canvas: `Untitled.canvas`, then `Untitled 1.canvas`, `Untitled 2.canvas`, ...
-fn untitled_name(i: u32) -> String {
-    if i == 0 {
-        format!("Untitled{EXT}")
+/// the untitled stem from the active language, or "Untitled" when absent/unsafe: a translation can never
+/// leave the folder, hide the file or name something that is not a canvas leaf
+fn untitled_stem<'a>(stem: Option<&'a str>) -> &'a str {
+    let s = stem.map(str::trim).unwrap_or("");
+    if s.is_empty() || s == "." || s == ".." || s.starts_with('.') || s.contains('/') || s.contains('\\') || s.contains('\0') || s.chars().any(|c| c.is_control()) {
+        "Untitled"
     } else {
-        format!("Untitled {i}{EXT}")
+        s
     }
 }
 
-/// canvas_io new: `b` in the first free `Untitled[ N].canvas` of `folder` ("" = the vault root), each candidate
+/// the default name of a new canvas: `<stem>.canvas`, then `<stem> 1.canvas`, `<stem> 2.canvas`, ...
+fn untitled_name(stem: &str, i: u32) -> String {
+    if i == 0 {
+        format!("{stem}{EXT}")
+    } else {
+        format!("{stem} {i}{EXT}")
+    }
+}
+
+/// canvas_io new: `b` in the first free `<stem>[ N].canvas` of `folder` ("" = the vault root), each candidate
 /// claimed with create_excl (a taken name is skipped and never written); returns the vault-relative path made
-fn create_untitled(v: &Vault, op: &str, folder: &str, b: &[u8]) -> Result<String, String> {
+fn create_untitled(v: &Vault, op: &str, folder: &str, b: &[u8], stem: Option<&str>) -> Result<String, String> {
+    let stem = untitled_stem(stem);
     let dir = folder.trim_matches('/');
     for i in 0..1000 {
-        let n = untitled_name(i);
+        let n = untitled_name(stem, i);
         let p = if dir.is_empty() { n } else { format!("{dir}/{n}") };
         let rel = canvas_rel(op, &p)?;
         match create_excl(v, &rel, b) {
@@ -275,6 +287,11 @@ fn is_empty_doc(b: &[u8]) -> bool {
 }
 
 pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value, String> {
+    op_named(root, op, path, data, None)
+}
+
+/// Like `op`, with `stem` for `new` (the localized untitled stem from the active language).
+pub fn op_named(root: &Path, op: &str, path: &str, data: Option<&str>, stem: Option<&str>) -> Result<Value, String> {
     if op == "list" {
         return Ok(json!(list(root)));
     }
@@ -345,7 +362,7 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
         }
         let b: &[u8] = if is_empty_doc(d.as_bytes()) { b"" } else { d.as_bytes() };
         let v = Vault::open(root).map_err(|x| vaultfs::plugin_err(op, path, &x))?;
-        return create_untitled(&v, op, path, b).map(Value::String);
+        return create_untitled(&v, op, path, b, stem).map(Value::String);
     }
     let rel = canvas_rel(op, path)?;
     let e = |x: io::Error| vaultfs::plugin_err(op, path, &x);
@@ -939,6 +956,23 @@ mod tests {
         }
         assert!(op(&root, "new", "", None).is_err(), "new without data");
         assert!(!root.join("nodir").exists());
+    }
+
+    /* i18n: canvas_io new takes the localized untitled stem from the active language; unsafe stems fall back
+       to "Untitled" so a translation can never leave the folder or hide the file */
+    #[test]
+    fn canvasfs_new_uses_the_localized_stem_and_refuses_unsafe_ones() {
+        let (root, _) = fresh("new-stem");
+        let empty = Some("{\"nodes\":[],\"edges\":[]}");
+        assert_eq!(op_named(&root, "new", "", empty, Some("Senza titolo")).unwrap(), Value::String("Senza titolo.canvas".into()));
+        assert_eq!(op_named(&root, "new", "", empty, Some("Senza titolo")).unwrap(), Value::String("Senza titolo 1.canvas".into()));
+        fs::create_dir_all(root.join("Projects")).unwrap();
+        assert_eq!(op_named(&root, "new", "/Projects/", empty, Some("Senza titolo")).unwrap(), Value::String("Projects/Senza titolo.canvas".into()));
+        for bad in ["", "  ", ".", "..", ".hidden", "../x", "a/b", "a\\b", "bad\0stem", "bad\nstem"] {
+            let got = op_named(&root, "new", "", empty, Some(bad)).unwrap();
+            let s = got.as_str().unwrap_or_default();
+            assert!(s.starts_with("Untitled"), "stem {bad:?} got {s}");
+        }
     }
 
     /* CVR-B-128 under a race: a file that appears AFTER the name was chosen and the parent resolved (another
