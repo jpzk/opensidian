@@ -13,6 +13,14 @@
    last frame's length), in TimestampScale units (default 1 000 000 ns, §5.1.2.1),
    as an 8-byte float element 0x4489 inside Info 0x1549A966.
 
+   #809: the recording also starts at 0. The times in the file are the ones the capture
+   source gave the muxer, and nothing says they begin at 0: with a source that stamps its
+   buffers from a clock that already ran for 22 minutes, 10 s of sound sit at 22:19-22:29.
+   The end of the last block is then not a length, and a player with only those bytes
+   (a Media Source) waits at 0:00 for data that never comes. So the time before the first
+   block, and any hole longer than a second (the recorder has no pause: a hole is a clock
+   that jumped), is taken out of the Cluster Timestamps, in place and in the same width.
+
    Conservative by design: anything we do not fully understand leaves the bytes
    as they are (None). An existing Duration of 0 / non-finite (a muxer that left a
    placeholder) is overwritten in place, same size. A file with a SeekHead or Cues
@@ -82,18 +90,53 @@ fn size8(v: u64) -> [u8; 8] {
     o
 }
 
-/// per-track block timestamps -> the end of the last frame (TimestampScale units)
+/// the Cluster a block is in: its Timestamp (offset in the file, width, value) and the shift it got
+struct Clu {
+    at: usize,
+    w: usize,
+    ts: i64,
+    off: Option<i64>,
+}
+
+/// per-track block timestamps -> the end of the last frame (TimestampScale units), on a clock that starts at 0
 #[derive(Default)]
 struct Ends {
     /// (track, last block start, last positive gap between two of its blocks)
     t: Vec<(u64, i64, i64)>,
+    /// #809: what the times in the file are ahead of the recording so far
+    off: i64,
+    /// one second in TimestampScale units: a longer hole is a jump of the clock
+    hole: i64,
+    /// the new times: (offset in the file, width, value)
+    put: Vec<(usize, usize, i64)>,
 }
 impl Ends {
-    fn block(&mut self, data: &[u8], cluster: i64) -> Option<()> {
+    /// the block whose data starts at `at` in the file
+    fn block(&mut self, at: usize, data: &[u8], c: &mut Clu) -> Option<()> {
         let (track, tl) = read_vint(data, 0)?;
         let track = track?;
         let rel = i16::from_be_bytes([*data.get(tl)?, *data.get(tl + 1)?]) as i64;
-        let ts = cluster + rel;
+        let ahead = c.ts.checked_add(rel)? - self.off;
+        match self.end() {
+            None => self.off += ahead.max(0),
+            Some(e) if ahead - e > self.hole => self.off += ahead - e,
+            _ => {}
+        }
+        let coff = match c.off {
+            Some(o) => o,
+            None => {
+                let o = self.off.min(c.ts); // a Cluster Timestamp is unsigned: what it cannot take, its blocks do (below)
+                if o > 0 {
+                    self.put.push((c.at, c.w, c.ts - o));
+                }
+                *c.off.insert(o)
+            }
+        };
+        if self.off != coff {
+            let r = i16::try_from(rel - (self.off - coff)).ok()?; // the clock jumped inside this Cluster, or its Timestamp is too small
+            self.put.push((at + tl, 2, r as i64));
+        }
+        let ts = c.ts + rel - self.off;
         match self.t.iter_mut().find(|e| e.0 == track) {
             Some(e) => {
                 if ts > e.1 {
@@ -130,7 +173,10 @@ pub fn with_duration(b: &[u8]) -> Option<Vec<u8>> {
 /// growth is a few bytes inside Info (Vec::splice; a large block grows by realloc).
 /// false = `v` is untouched (nothing to fix, or a layout we do not fully understand)
 pub fn add_duration(v: &mut Vec<u8>) -> bool {
-    let Some(ed) = plan(v) else { return false };
+    let Some((ed, put)) = plan(v) else { return false };
+    for (at, w, x) in put {
+        v[at..at + w].copy_from_slice(&x.to_be_bytes()[8 - w..]); // #809: same width, so every offset below stays valid
+    }
     match ed {
         Edit::Put(at, x) => v[at..at + x.len()].copy_from_slice(&x),
         Edit::Grow { info: (ia, ie, info), seg } => {
@@ -144,7 +190,8 @@ pub fn add_duration(v: &mut Vec<u8>) -> bool {
     true
 }
 
-fn plan(b: &[u8]) -> Option<Edit> {
+/// the Duration edit and the new times (#809: offset, width, value)
+fn plan(b: &[u8]) -> Option<(Edit, Vec<(usize, usize, i64)>)> {
     // EBML header(s): WebKit's recorder repeats the EBML header before the Segment; Void (0xEC) is skipped too
     let (id, _, _) = header(b, 0)?;
     if id != ID_EBML {
@@ -166,17 +213,18 @@ fn plan(b: &[u8]) -> Option<Edit> {
     let mut info: Option<(usize, usize, usize)> = None; // (element start, data start, data end)
     let mut dur_at: Option<(usize, usize)> = None; // (data start, data len) of an existing Duration
     let mut positions = false;
-    let mut ends = Ends::default();
+    let mut ends = Ends { hole: 1000, ..Ends::default() }; // the default TimestampScale is 1 ms
     let mut p = seg_data;
     while p < seg_end {
         let Some((id, d, sz)) = header(b, p) else { break }; // a cut tail: keep what we have
         match id {
+            ID_CLUSTER if info.is_none() => return None, // the time scale is not known yet
             ID_CLUSTER => {
                 let c_end = match sz {
                     Some(s) => d.checked_add(usize::try_from(s).ok()?)?.min(seg_end),
                     None => seg_end,
                 };
-                let mut cts: Option<i64> = None;
+                let mut clu: Option<Clu> = None;
                 let mut q = d;
                 while q < c_end {
                     let Some((cid, cd, csz)) = header(b, q) else { break };
@@ -189,8 +237,8 @@ fn plan(b: &[u8]) -> Option<Edit> {
                         break; // the last block was cut: ignore it
                     }
                     match cid {
-                        ID_TIMESTAMP => cts = Some(i64::try_from(uint(&b[cd..ce])?).ok()?),
-                        ID_SIMPLEBLOCK => ends.block(&b[cd..ce], cts?)?,
+                        ID_TIMESTAMP => clu = Some(Clu { at: cd, w: ce - cd, ts: i64::try_from(uint(&b[cd..ce])?).ok()?, off: None }),
+                        ID_SIMPLEBLOCK => ends.block(cd, &b[cd..ce], clu.as_mut()?)?,
                         ID_BLOCKGROUP => {
                             let mut r = cd;
                             while r < ce {
@@ -200,7 +248,7 @@ fn plan(b: &[u8]) -> Option<Edit> {
                                     return None;
                                 }
                                 if gid == ID_BLOCK {
-                                    ends.block(&b[gd..ge], cts?)?;
+                                    ends.block(gd, &b[gd..ge], clu.as_mut()?)?;
                                 }
                                 r = ge;
                             }
@@ -231,8 +279,8 @@ fn plan(b: &[u8]) -> Option<Edit> {
                     if iid == ID_DURATION {
                         dur_at = Some((idd, ie - idd));
                     }
-                    if iid == ID_TSSCALE && uint(&b[idd..ie])? == 0 {
-                        return None;
+                    if iid == ID_TSSCALE {
+                        ends.hole = i64::try_from(1_000_000_000u64.checked_div(uint(&b[idd..ie])?)?).ok()?;
                     }
                     q = ie;
                 }
@@ -254,7 +302,11 @@ fn plan(b: &[u8]) -> Option<Edit> {
         if cur.is_finite() && cur > 0.0 {
             return None; // the muxer wrote a real length
         }
-        return Some(Edit::Put(at, if n == 4 { (end as f32).to_be_bytes().to_vec() } else { end.to_be_bytes().to_vec() }));
+        if positions && !ends.put.is_empty() {
+            return None; // the Cues hold the old times
+        }
+        let x = if n == 4 { (end as f32).to_be_bytes().to_vec() } else { end.to_be_bytes().to_vec() };
+        return Some((Edit::Put(at, x), ends.put));
     }
     if positions {
         return None;
@@ -274,7 +326,7 @@ fn plan(b: &[u8]) -> Option<Edit> {
         None => None,
         Some(s) => Some((seg_at + sid_len, seg_data, size8(s.checked_add(grow)?))),
     };
-    Some(Edit::Grow { info: (i_at, i_end, new_info), seg })
+    Some((Edit::Grow { info: (i_at, i_end, new_info), seg }, ends.put))
 }
 
 #[cfg(test)]
@@ -463,5 +515,68 @@ mod tests {
         let mut w = b"RIFF....WAVE".to_vec();
         assert!(!add_duration(&mut w));
         assert_eq!(w, b"RIFF....WAVE");
+    }
+
+    /// the times a player reads, all tracks, in file order
+    fn times(b: &[u8]) -> Vec<i64> {
+        let (mut o, mut ts, mut q) = (Vec::new(), 0, 0);
+        while let Some((id, d, sz)) = header(b, q) {
+            let e = d + sz.unwrap_or(0) as usize;
+            match id {
+                ID_EBML | ID_INFO | 0x1654_AE6B => q = e,
+                ID_TIMESTAMP => (ts, q) = (uint(&b[d..e]).unwrap() as i64, e),
+                ID_SIMPLEBLOCK => {
+                    o.push(ts + i16::from_be_bytes([b[d + 1], b[d + 2]]) as i64);
+                    q = e;
+                }
+                _ => q = d, // Segment, Cluster: walk into it
+            }
+        }
+        o
+    }
+    fn live(clusters: &[Vec<u8>]) -> Vec<u8> {
+        let mut seg = info(&[]);
+        seg.extend(tracks());
+        seg.extend(clusters.concat());
+        let mut f = ebml();
+        f.extend(unk(&[0x18, 0x53, 0x80, 0x67], &seg));
+        f
+    }
+
+    /// #809: 60 ms of sound stamped by a clock that already ran for 22 minutes are 60 ms, from 0
+    #[test]
+    fn webmdur_809_a_recording_starts_at_zero() {
+        let c = |ts: u32, rels: &[i16]| {
+            let mut c = el(&[0xE7], &ts.to_be_bytes());
+            rels.iter().for_each(|&r| c.extend(sblock(1, r)));
+            unk(&[0x1F, 0x43, 0xB6, 0x75], &c)
+        };
+        let f = live(&[c(1_339_000, &[0, 20, 40]), c(1_339_060, &[0, 20])]);
+        let o = with_duration(&f).unwrap();
+        assert_eq!(duration_of(&o), Some(100.0));
+        assert_eq!(times(&o), [0, 20, 40, 60, 80]);
+        assert_eq!(o.len(), f.len() + 11, "only the Duration is added, the times keep their width");
+        // the same jump after the first block, at a Cluster and inside one; a short gap is the recording's own
+        let o = with_duration(&live(&[c(0, &[0, 20]), c(1_339_000, &[0, 20]), c(1_339_900, &[0, 20])])).unwrap();
+        assert_eq!(times(&o), [0, 20, 40, 60, 940, 960]);
+        assert_eq!(duration_of(&o), Some(980.0));
+        let o = with_duration(&live(&[c(500, &[0, 20, 9_000, 9_020]), c(9_540, &[0])])).unwrap();
+        assert_eq!(times(&o), [0, 20, 40, 60, 80]);
+        assert_eq!(duration_of(&o), Some(100.0));
+        // a Cluster Timestamp smaller than the shift: its blocks take the rest
+        let o = with_duration(&live(&[c(0, &[1_500, 1_520]), c(500, &[9_000, 9_020])])).unwrap();
+        assert_eq!(times(&o), [0, 20, 40, 60]);
+        assert_eq!(duration_of(&o), Some(80.0));
+    }
+
+    /// #809: a file whose Cues name the old times is not re-timed
+    #[test]
+    fn webmdur_809_cues_keep_the_times() {
+        let mut seg = info(&[0x44, 0x89, 0x84, 0, 0, 0, 0]);
+        seg.extend(cluster(5000, &[0, 20], true));
+        seg.extend(el(&[0x1C, 0x53, 0xBB, 0x6B], &[]));
+        let mut f = ebml();
+        f.extend(unk(&[0x18, 0x53, 0x80, 0x67], &seg));
+        assert!(with_duration(&f).is_none());
     }
 }

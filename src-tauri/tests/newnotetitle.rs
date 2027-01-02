@@ -9,6 +9,9 @@
 //! ends with the body focused and no title open, and Tab in the title is left to the browser.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -140,6 +143,7 @@ fn ev(c: &javascriptcore::Context, js: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     ev(&c, DOM);
     ev(&c, "var OS_MAC = false, SHIFT_BASE = {}, keymap = {}, ulPending = null, delPending = null");
     for l in ["titling", "titleEditing", "titleOf", "curOf", "fg", "TITLE_ILLEGAL", "TITLE_APP", "modKey"] {
@@ -173,7 +177,7 @@ fn a_new_note_opens_its_title_with_the_whole_name_selected() {
 #[test]
 fn a_new_note_from_the_folder_menu_does_the_same() {
     let c = ctx();
-    ev(&c, r#"var ROW = {}; var I18N = { m: s => s, tk: (k, s) => s }, CANVAS = null, PMENU = null, bmTree = [];
+    ev(&c, r#"var ROW = {}; var CANVAS = null, PMENU = null, bmTree = [];
               function basesOn() { return false; } function BS_OFF() { return ''; } function tplOn() { return false; }
               folderMenuFull((l, fn) => { ROW[l] = fn; }, () => {}, 'sub'); CLASH = ['sub/Untitled']; run(ROW['New note']())"#);
     assert_eq!((ev(&c, "DONE"), ev(&c, "CREATED.join()")), ("ok".into(), "sub/Untitled 1".into()));
