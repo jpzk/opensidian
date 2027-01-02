@@ -130,32 +130,32 @@
     if (!L.length || L[0].t.slice(bom).replace(/[ \t]+$/, "") !== "---") return null;
     let close = -1;
     for (let i = 1; i < L.length; i++) { const t = L[i].t.replace(/[ \t]+$/, ""); if (t === "---" || t === "...") { close = i; break; } }
-    if (close < 0) return { invalid: "the frontmatter is not closed" };
+    if (close < 0) return { invalid: I18N.t("pm-unclosed") };
     const eol = text.slice(L[0].e, L[0].n) || "\n";
     const entries = [], seen = new Set();
     let cur = null, gap = [];
     for (let i = 1; i < close; i++) {
       const l = L[i], t = l.t;
       if (!t.trim() || /^[ \t]*#/.test(t)) { gap.push(l); continue; }
-      if (/^\t/.test(t) || /^ *\t/.test(t)) return { invalid: "tab indentation (line " + (i + 1) + ")" };
+      if (/^\t/.test(t) || /^ *\t/.test(t)) return { invalid: I18N.t("pm-tab", { n: String(i + 1) }) };
       const top = !/^[ \t]/.test(t);
       if (top && !(cur && cur.inline === "" && ITEM_RE.test(t) && !cur.indented)) {
         const m = t.match(KEY_RE) || t.match(QKEY_RE);
-        if (!m) return { invalid: "not a key: line " + (i + 1) };
+        if (!m) return { invalid: I18N.t("pm-notkey", { n: String(i + 1) }) };
         const key = keyName(m[1]);
-        if (key == null || key === "") return { invalid: "bad key: line " + (i + 1) };
-        if (seen.has(key)) return { invalid: "duplicate key " + key };
+        if (key == null || key === "") return { invalid: I18N.t("pm-badkey", { n: String(i + 1) }) };
+        if (seen.has(key)) return { invalid: I18N.t("pm-dupkey", { key }) };
         // #533: a plain value (not quoted, flow or block scalar) cannot hold ": " — "a: b: c" is no YAML
         // mapping (stock shows such a block as text, no Properties); a trailing " #" comment is not the value
         const iv = (m[2] || "").replace(/(^|[ \t])#.*$/, "");
-        if (iv && !/^["'\[{|>]/.test(iv) && /:([ \t]|$)/.test(iv)) return { invalid: "not valid YAML: line " + (i + 1) };
+        if (iv && !/^["'\[{|>]/.test(iv) && /:([ \t]|$)/.test(iv)) return { invalid: I18N.t("pm-badyaml", { n: String(i + 1) }) };
         seen.add(key);
         gap = [];
         cur = { key, keyRaw: m[1], inline: m[2] || "", first: l, lines: [l], indented: false, gapIn: false };
         entries.push(cur);
         continue;
       }
-      if (!cur) return { invalid: "indented line before the first key: line " + (i + 1) };
+      if (!cur) return { invalid: I18N.t("pm-indent", { n: String(i + 1) }) };
       if (gap.length) { cur.gapIn = true; for (const g of gap) cur.lines.push(g); gap = []; }
       if (!top) cur.indented = true;
       cur.lines.push(l);
@@ -167,7 +167,7 @@
       const last = e.lines[e.lines.length - 1];
       e.from = e.first.s; e.to = last.n;
       read(e);
-      if (lc[e.key.toLowerCase()] > 1) { e.ok = false; e.why = "two keys differ only in case"; }
+      if (lc[e.key.toLowerCase()] > 1) { e.ok = false; e.why = I18N.t("pm-case"); }
     }
     return { from: bom, bom, to: L[close].n, body: L[close].n, eol, open: L[0], close: L[close], entries,
              raw: text.slice(0, L[close].n) };
@@ -176,24 +176,24 @@
   function read(e) {
     e.ok = false; e.value = undefined; e.why = "";
     const cont = e.lines.slice(1);
-    if (e.gapIn) { e.why = "a comment or blank line inside the value"; return; }
+    if (e.gapIn) { e.why = I18N.t("pm-gap"); return; }
     if (!cont.length) {
       const v = e.inline;
       const r = v[0] === "[" ? flowList(v) : scalar(v);
-      if (!r) { e.why = "a value this editor does not rewrite faithfully"; return; }
+      if (!r) { e.why = I18N.t("pm-value"); return; }
       e.value = r.v; e.ok = true; e.flow = v[0] === "[";
       return;
     }
-    if (e.inline !== "") { e.why = "a multi-line value"; return; }
+    if (e.inline !== "") { e.why = I18N.t("pm-multiline"); return; }
     let ind = null;
     const items = [], itemRaw = [];
     for (const l of cont) {
       const m = l.t.match(ITEM_RE);
-      if (!m) { e.why = "a nested value"; return; }
+      if (!m) { e.why = I18N.t("pm-nested"); return; }
       if (ind === null) ind = m[1];
-      else if (m[1] !== ind) { e.why = "a nested list"; return; }
+      else if (m[1] !== ind) { e.why = I18N.t("pm-nestedlist"); return; }
       const r = scalar(m[2] || "");
-      if (!r || r.v === null || typeof r.v === "object") { e.why = "a list item this editor does not rewrite faithfully"; return; }
+      if (!r || r.v === null || typeof r.v === "object") { e.why = I18N.t("pm-listitem"); return; }
       items.push(r.v); itemRaw.push(l.t);
     }
     e.value = items; e.ok = true; e.itemIndent = ind; e.itemRaw = itemRaw;
@@ -232,8 +232,8 @@
     return { rows: p.entries.map(e => {
       const type = typeOf(e.key, e.value, types), raw = text.slice(e.from, e.to).replace(/\r?\n$/, "");
       let ok = e.ok, why = e.why;
-      if (ok && KNOWN.indexOf(type) < 0) { ok = false; why = "the type " + type + " is not editable here"; }
-      if (ok && !fits(type, e.value)) { ok = false; why = "type mismatch: the value is not a " + type; }
+      if (ok && KNOWN.indexOf(type) < 0) { ok = false; why = I18N.t("pm-type", { type }); }
+      if (ok && !fits(type, e.value)) { ok = false; why = I18N.t("pm-mismatch", { type }); }
       let value = e.value;
       if (ok && LISTY[type] && typeof value === "string") value = [value];
       return { key: e.key, type, value: ok ? value : undefined, ok, why, raw };

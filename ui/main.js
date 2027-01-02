@@ -10,7 +10,7 @@ const OS_MAC = /Mac/.test(navigator.platform);
 const OS_WIN = /Win/.test(navigator.platform);   // the vault picker uses the system folder dialog there (winFolderMode)
 // #439 window corners (Linux only; the state lives up here so the census can read it from the first title on)
 const OS_LINUX = !OS_MAC && !OS_WIN && /Linux|X11|BSD/.test(navigator.platform);
-const WC_MODES = [["round", "Round"], ["square", "Edgy"]];
+const WC_MODES = [["round", "wc-round"], ["square", "wc-edgy"]];
 let wcSet = "round";                       // the vault's appearance.json opensidianWindowCorners (absent = round)
 let wcSt = { max: false, full: false, tiled: false, comp: false };   // win_rect: maximized / fullscreen / tiled / composited
 let wcSeq = 0, wcT1 = 0, wcT2 = 0;
@@ -200,7 +200,7 @@ function vargTok() {
   if (bootNote) {
     const shown = !$("picker").hidden ? $("p-err").textContent
       : (noticeSrc === "vaultarg" ? noticeTxt : "");
-    if (shown === bootNote) t += " [vargerr:" + q(bootNote) + "]";
+    if (shown === I18N.err(bootNote)) t += " [vargerr:" + q(bootNote) + "]";
   }
   return t;
 }
@@ -351,7 +351,7 @@ async function linkSync(src, name) { // R13.3: a member opening a note reaches e
     const act = h.tabs[h.active] === t;
     if (t.kind === "lg") {          // graph members re-center + re-title
       if (t.center === name) continue;
-      t.center = name; t.name = "Graph of " + name.split("/").pop();
+      t.center = name; t.name = lgName(name);
       h.graphSettled = false;
       renderTabs(h);
       if (act && h.graphRefresh) await h.graphRefresh();
@@ -550,6 +550,10 @@ function rSchedule() {                     // debounced refresh after edits
    counted one (status bar) keeps its number on the node and stRetr() re-renders it. English stays
    byte-identical (the en messages equal the literals, src-tauri/src/i18n.rs main_window_chrome_*). */
 const chT = (id, en, args) => window.I18N ? I18N.tk(id, en, args) : en;
+/* tooltip + aria-label of an icon button built here; the data-i18n-* marks let a live language switch (I18N.apply) renew both */
+const i18nTip = (b, id) => { b.dataset.i18nTitle = b.dataset.i18nAriaLabel = id; b.title = I18N.t(id); b.setAttribute("aria-label", b.title); };
+// a local graph tab's name: "Graph of <note>" in the UI language (path = the centre note)
+const lgName = path => I18N.t("graph-of", { name: String(path || "").split("/").pop() });
 function chTitle(el, id, en) {
   if (!el) return;
   el.setAttribute("data-i18n-title", id);
@@ -631,7 +635,7 @@ async function rBacklinks(n) {
   if (gen !== blGen) return;              // issue #176: a newer render owns the pane
   rpInfo = "bl:" + bl.length + "|ul:" + ul.length;   // (a canvas: ul = [] -> "|ul:0", as before)
   rpSwap(box, head, JSON.stringify(["bl", n, bl, cvb, ul, ulOpen]), (box, head) => {
-    head.appendChild(document.createTextNode("Linked mentions"));
+    head.appendChild(document.createTextNode(I18N.t("bl-linked")));
     const c = document.createElement("span");
     c.className = "scount"; c.textContent = bl.length + cvb.length; head.appendChild(c);
     cvBacklinkRows(box, cvb);
@@ -646,7 +650,7 @@ async function rBacklinks(n) {
       for (const [ln, text] of b.lines) {
         const d = document.createElement("div");
         d.className = "blline"; d.dataset.ol = "bl:" + b.note;
-        d.title = "line " + (ln + 1);
+        d.title = I18N.t("bl-line", { n: String(ln + 1) });
         text.split(/(\[\[[^\]]*\]\])/).forEach((part, i) => {
           const el = i % 2 ? document.createElement("mark") : document.createTextNode(part);
           if (i % 2) el.className = "search-result-file-matched-text";   // #323: stock match class, so theme rules for it reach the mark
@@ -672,21 +676,23 @@ async function rBacklinks(n) {
     if (!n) return;
     const uh = document.createElement("div");
     uh.className = "rhead ulhead" + (ulOpen ? " open" : ""); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut");
-    uh.innerHTML = '<span class="tc">' + CHEV + '</span>Unlinked mentions<span class="scount"></span>';
+    uh.innerHTML = '<span class="tc">' + CHEV + '</span><span class="ultext"></span><span class="scount"></span>';
+    uh.querySelector(".ultext").textContent = I18N.t("bl-unlinked");
     uh.querySelector(".scount").textContent = ul.length;
     const ub = document.createElement("div");
     ub.hidden = !ulOpen;
     uh.onclick = () => { ulOpen = !ulOpen; uh.classList.toggle("open", ulOpen); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut"); ub.hidden = !ulOpen; updateTitle(); };
     box.appendChild(uh); box.appendChild(ub);
-    if (!ul.length) return rEmpty(ub, "No unlinked mentions found.");
+    if (!ul.length) return rEmpty(ub, I18N.t("bl-no-unlinked"));
     // audit #12: a note named in 75k places used to build 75k rows here (~2 s, even
     // collapsed). The count above stays exact; the list shows the first UL_SHOW.
     for (const m of ul.slice(0, UL_SHOW)) {
       const row = document.createElement("div");
       row.className = "blnote ulnote"; row.dataset.ol = "ut:" + m.note;
-      row.innerHTML = '<span class="bln"></span><button class="ullink">Link</button>';
+      row.innerHTML = '<span class="bln"></span><button class="ullink"></button>';
+      row.querySelector(".ullink").textContent = I18N.t("bl-link");
       row.querySelector(".bln").textContent = m.note;
-      row.title = "line " + (m.line + 1);
+      row.title = I18N.t("bl-line", { n: String(m.line + 1) });
       const d = document.createElement("div");
       d.className = "blline"; d.dataset.ol = "ul:" + m.note;
       // issue #178: mark THIS row's occurrence (m.mcol/m.mlen, UTF-16 inside m.text), like stock 1.13.7 —
@@ -723,7 +729,7 @@ async function rBacklinks(n) {
     if (ul.length > UL_SHOW) {
       const more = document.createElement("div");
       more.className = "rempty ulmore";
-      more.textContent = "\u2026 and " + (ul.length - UL_SHOW) + " more";
+      more.textContent = I18N.t("bl-more", { n: String(ul.length - UL_SHOW) });
       ub.appendChild(more);
     }
   });
@@ -811,7 +817,7 @@ async function rOutgoing(n) {
   if (gen !== outGen) return;             // issue #176: a newer render owns the pane
   rpInfo = "out:" + out.filter(o => o.target).length + "/" + out.filter(o => !o.target).length;
   rpSwap(box, head, JSON.stringify(["out", n, out]), (box, head) => {
-    head.appendChild(document.createTextNode("Links"));
+    head.appendChild(document.createTextNode(I18N.t("ssec-links")));
     const c = document.createElement("span");
     c.className = "scount"; c.textContent = out.length; head.appendChild(c);
     if (!out.length) return rEmpty(box, "No outgoing links.");
@@ -834,7 +840,7 @@ async function rTags() {
   const names = Object.keys(counts);
   rpInfo = "tags:" + names.length;
   const paint = fill => rpSwap(box, head, JSON.stringify(["tags", counts]), (box, head) => {
-    head.appendChild(document.createTextNode("Tags"));
+    head.appendChild(document.createTextNode(I18N.t("ui-tags")));
     const c = document.createElement("span");
     c.className = "scount"; c.textContent = names.length; head.appendChild(c);
     if (!names.length) return rEmpty(box, "No tags.");
@@ -927,7 +933,8 @@ async function propsRenameAll(oldK, newK) {
   }
   const ty = Props.types[lc];
   if (ty) try { await Props.setType(newK, ty); } catch (_) {}
-  say("Renamed the property " + oldK + " to " + newK + " in " + done + " note" + (done === 1 ? "" : "s") + (kept ? "; " + kept + " left unchanged (invalid properties or " + newK + " already there)" : ""));
+  say((done === 1 ? I18N.t("prop-renamed-one", { old: oldK, new: newK, count: String(done) }) : I18N.t("prop-renamed-other", { old: oldK, new: newK, count: String(done) })) +
+    (kept ? "; " + I18N.t("prop-renamed-kept", { count: String(kept), new: newK }) : ""));
 }
 function tagSearch(tag) {                  // pane row / inline pill -> search "tag:<name>"
   if (!sideOpen) cmdToggleSide();
@@ -968,7 +975,7 @@ async function rOutline(n) {
       row.className = "tocrow open"; row.dataset.line = h.line;
       row.style.paddingInlineStart = (6 + (lv - 1) * 12) + "px";
       row.innerHTML = '<span class="tc"></span><span class="tn"></span>';
-      row.querySelector(".tn").textContent = h.text || "(untitled)";
+      row.querySelector(".tn").textContent = h.text || I18N.t("toc-untitled");
       const kids = document.createElement("div");
       kids.className = "tockids";
       parent.appendChild(row); parent.appendChild(kids);
@@ -1515,7 +1522,7 @@ async function runSearch() {
   box.textContent = "";
   if (!hits.length && !cvh.length) {
     const d = document.createElement("div");
-    d.className = "sempty"; d.textContent = "No results.";
+    d.className = "sempty"; d.textContent = I18N.t("search-none");
     box.appendChild(d);
   }
   const ql = q.toLowerCase();
@@ -1711,7 +1718,7 @@ function renderBm() {
   box.oncontextmenu = e => { if (e.target === box) bmPaneMenu(e); };   // the pane BACKGROUND: Obsidian's one-item "New group" (02-emptymenu.png)
   if (!bmTree.length) {
     const d = document.createElement("div");
-    d.className = "sempty"; d.textContent = "No bookmarks.";
+    d.className = "sempty"; d.textContent = I18N.t("bm-none");
     d.oncontextmenu = e => bmEmptyMenu(e);   // bmmenu: Obsidian's one-item "New group" menu, disabled on THIS line — see bmEmptyMenu
     box.appendChild(d);
   }
@@ -2186,18 +2193,18 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
     item(I18N.m("Open in new tab"), () => bmOpenRow(vr, { ctrlKey: true, metaKey: true }), null, "openInNewTab");
     if (vr.path && Ed.isImg(vr.name)) item(I18N.m("Open to the right"), () => openImage(vr.name, null, "split"), null, "openToRight");   // issue #102: an image bookmark opens the image view to the right
     else if (vr.path && Ed.isAudio(vr.name)) item(I18N.m("Open to the right"), () => openAudio(vr.name, null, "split"), null, "openToRight");   // issue #140: a recording, the audio view
-    else item(I18N.m("Open to the right"), null, "Not wired for a graph / canvas / plugin-file bookmark: click the row, then Split right", "openToRight");
+    else item(I18N.m("Open to the right"), null, I18N.t("why-bm-split"), "openToRight");
   } else {
   item(I18N.m("Open in new tab"),   () => (pdf ? openPdf(nm, null, "tab") : openNewTab(nm)), null, "openInNewTab");                         // WIRED: openNewTab — right of the active tab, focused, never deduped (opentab REQ-8/9/14, Obsidian c20)
   item(I18N.m("Open to the right"), () => (pdf ? openPdf(nm, null, "split") : splitWith(fg(), "row", mkTab(nm))), null, "openToRight");      // WIRED: splitWith — the verb behind the tab menu's "Split right" (M7/R6.2), carrying a fresh tab of this note
   }
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // NOT WIRED
+  item(I18N.m("Open in new window"), null, whySoon(), "openNewWindow");   // NOT WIRED
   sep();
   item(I18N.m("Rename"),  () => bmGroupRenameStart(ix), null, "rename");                          // WIRED (issue #101): the inline editor in the row edits the bookmark TITLE, never the file (06-rename.png -> 08-rename-enter.png)
   item(I18N.m("Edit..."), hasGrp ? () => openBmEdit(ix) : null,                    // WIRED (R4X.7) once a group exists: the move route, in and out
-       hasGrp ? null : "Edit bookmark chooses a GROUP and this pane has none — right-click the pane background to create one", "edit");
+       hasGrp ? null : I18N.t("why-bm-nogroup"), "edit");
   sep();
-  if (vr && vr.graph) item(I18N.m("Reveal file in navigation"), null, "A graph bookmark has no file behind it", "revealFileInNavigation");   // issue #31
+  if (vr && vr.graph) item(I18N.m("Reveal file in navigation"), null, I18N.t("why-bm-graph"), "revealFileInNavigation");   // issue #31
   else if (vr && vr.folder) item(I18N.m("Reveal file in navigation"), () => bmRevealFolder(nm), null, "revealFileInNavigation");   // #579
   else item(I18N.m("Reveal file in navigation"), () => bmReveal(nm), null, "revealFileInNavigation");              // WIRED: bmReveal — setPane("files") + the explorer row's focus ring (R9.3 pane switch, treeRows)
   sep();
@@ -2218,10 +2225,11 @@ function bmGroupMenu(e, ix, title) {
   const m = document.createElement("div");
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
-  const OPEN_WHY = "A group holds NAMES, not a note (R9.4) — there is nothing behind this row to open; the behaviour to match here is UNMEASURED (docs/recon-bmfolder/README.md)";
+  // a group holds NAMES, not a note (R9.4); the behaviour to match here is UNMEASURED (docs/recon-bmfolder/README.md)
+  const OPEN_WHY = I18N.t("why-bm-group-open");
   item(I18N.m("Open in new tab"),    null, OPEN_WHY, "openInNewTab");                              // NOT WIRED
   item(I18N.m("Open to the right"),  null, OPEN_WHY, "openToRight");                              // NOT WIRED
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // NOT WIRED
+  item(I18N.m("Open in new window"), null, whySoon(), "openNewWindow");   // NOT WIRED
   sep();
   item(I18N.m("Rename"), () => bmGroupRenameStart(ix), null, "rename");                            // WIRED: inline editor in the row (07-nest-named.png -> 08-nest-commit.png)
   item(I18N.m("Bookmark the active tab..."), () => openBmAdd(ix), null, "bookmark");                // WIRED (bmactive): Obsidian's "Add bookmark" modal, docs/recon-bmactive F1/F2
@@ -2245,7 +2253,7 @@ function bmEmptyMenu(e) {                  // right-click the "No bookmarks." LI
      exact line and criterion 8 forbids editing it, so THIS line keeps its
      committed answer. The affordance is not lost: the same right-click anywhere
      else in the pane background creates a group (bmPaneMenu), empty list or not. */
-  bmMenuItems(m).item(I18N.m("New group"), null, "Not from the empty-state line — right-click the pane background below it to create a group", "newGroup");
+  bmMenuItems(m).item(I18N.m("New group"), null, I18N.t("why-bm-newgroup"), "newGroup");
   placeMenu(m, e.clientX, e.clientY);
 }
 function bmPaneMenu(e) {                   // right-click the pane BACKGROUND -> Obsidian's one-item "New group" (02-emptymenu.png)
@@ -2336,7 +2344,7 @@ async function tabBmItem(t) {
   return null;
 }
 async function toggleBmPath(p) {           // a canvas / plugin file: ON appends, OFF drops that path (rust Path node)
-  try { await inv("toggle_bookmark", { name: p, path: true }); } catch (err) { say(String(err && err.message || err)); }
+  try { await inv("toggle_bookmark", { name: p, path: true }); } catch (err) { say(I18N.err(err)); }
   await refreshBm();
 }
 /* a row click. Graph: the BOOKMARK's settings win (stock s3: graph.json is overwritten with
@@ -2394,7 +2402,7 @@ async function bmWbFlush(k) {
   } catch (err) {
     const m = String(err && err.message || err);
     if (/gone/.test(m)) { for (const g of groups()) for (const t of g.tabs) if (t.bmRef && bmRefKey(t.bmRef) === k) delete t.bmRef; }
-    else say("Graph bookmark: " + m);
+    else say(I18N.t("err-graph-bm", { err: I18N.err(m) }));
     return;
   }
   bmSync(); renderBm();                    // the row now carries the edited settings: a click reopens THEM
@@ -2414,11 +2422,11 @@ async function bmOpenGraph(r, ev) {
   if (lc) {
     const c = wsPathIn(lc.file);
     if (typeof c !== "string" || !c || !notesCache.includes(c)) {
-      say("Cannot open \"" + r.label + "\": its centre note \"" + String(c || "").split("/").pop() + "\" no longer exists", "bm");
+      say(I18N.t("bm-open-nocentre", { name: r.label, note: String(c || "").split("/").pop() }), "bm");
       return;
     }
     const d = Number.isInteger(lc.localJumps) ? Math.min(5, Math.max(1, lc.localJumps)) : 1;
-    const t = { kind: "lg", name: "Graph of " + c.split("/").pop(), center: c, depth: d,
+    const t = { kind: "lg", name: lgName(c), center: c, depth: d,
                 inc: lc.localBacklinks !== false, out: lc.localForelinks !== false, inter: lc.localInterlinks === true,
                 opts: Object.assign({}, o, { localJumps: d }), mode: "source", hist: [], hpos: 0,
                 bmRef: bmGraphRef(r) };   // issue #118: its edits write back to this bookmark
@@ -2431,12 +2439,12 @@ async function bmOpenGraph(r, ev) {
   const patch = {};
   for (const k of BM_GG_KEYS) if (k in o) patch[k] = o[k];
   try { await inv("set_graph_settings", { vault: vaultPath, patch }); }
-  catch (err) { say("Graph bookmark: " + String(err && err.message || err)); return; }
+  catch (err) { say(I18N.t("err-graph-bm", { err: I18N.err(err) })); return; }
   gfCfg = null;                            // re-read: the card and [ggo:] now show the bookmark's settings
   await ggOpen(bmGraphRef(r));             // issue #118: this graph tab now writes back to the bookmark
 }
 async function bmOpenPath(p, ev) {
-  const gone = () => say("Cannot open \"" + p.split("/").pop() + "\": the file no longer exists", "bm");
+  const gone = () => say(I18N.t("bm-open-nofile", { name: p.split("/").pop() }), "bm");
   if (/\.canvas$/i.test(p)) {
     let ls = [];
     try { ls = (await inv("canvas_io", { op: "list" })) || []; } catch (_) {}
@@ -2464,7 +2472,7 @@ async function bmOpenPath(p, ev) {
   try { f = PLG && PLG.app.vault.getAbstractFileByPath(p); } catch (_) {}
   if (!f) return gone();
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
-  try { await PLG.app.workspace.getLeaf(nt ? "tab" : false).openFile(f); } catch (err) { say(String(err && err.message || err)); }
+  try { await PLG.app.workspace.getLeaf(nt ? "tab" : false).openFile(f); } catch (err) { say(I18N.err(err)); }
 }
 /* ---------- bmfolder: the four structural commands ----------
    Every one is addressed by the ROW INDEX the pane just painted, and every one
@@ -2473,7 +2481,7 @@ async function bmOpenPath(p, ev) {
    operation moves NAMES and never touches a .md (R4X.2, criterion 6). */
 async function bmApply(cmd, args) {
   try { bmTree = await inv(cmd, args); }
-  catch (err) { say(String(err && err.message || err)); return; }   // a refused move (into its own child) is stated, not swallowed
+  catch (err) { say(I18N.err(err)); return; }   // a refused move (into its own child) is stated, not swallowed
   bmSync();
   renderBm();
 }
@@ -2726,9 +2734,9 @@ function bmDragStart(e, ix) {
    19-crop.png) — so in Obsidian this route cannot move a bookmark back OUT and
    only drag-and-drop can. Drag is goal bmdrag; criterion 2 needs both
    directions through the menu, so opensidian ships the superset and records it. */
-const BM_TOP = "(top level)";
+const bmTop = () => I18N.t("bm-top");
 function bmGroupOpts() {                   // option 0 = the top level, then every group row in pre-order
-  const out = [{ ix: null, title: BM_TOP, depth: 0 }];
+  const out = [{ ix: null, title: bmTop(), depth: 0 }];
   bmTree.forEach((r, i) => { if (r.kind === "g") out.push({ ix: i, title: r.name, depth: r.depth }); });
   return out;
 }
@@ -2818,7 +2826,7 @@ function openBmAdd(gix, vt) {            // vt: the tab whose own menu asked (is
   const view = t.kind === "gg" || (t.kind === "lg" && !!vt) || !!cvp;   // lg via the group row stays a no-op (102-lgitem)
   const nm = view ? null : t.kind ? pvNoteName(t) : t.name;   // issue-48: a plugin view backed by a note (Excalidraw board) = that note
   if (!view && !nm) return;                // local graph from the group row (and any non-note view): no-op
-  const def = t.kind === "gg" ? "Untitled Graph" : t.kind === "lg" ? bmLgTitle(t) : null;
+  const def = t.kind === "gg" ? I18N.t("bm-graph-untitled") : t.kind === "lg" ? bmLgTitle(t) : null;
   const opts = bmGroupOpts();
   const cur = opts.findIndex(o => o.ix === gix);
   bmAdd = { name: nm || def || cvp, opts, view: view ? t : null, def };
@@ -2832,7 +2840,7 @@ function openBmAdd(gix, vt) {            // vt: the tab whose own menu asked (is
   });
   sel.value = String(cur < 0 ? 0 : cur);
   const base = def || bmAdd.name.split("/").pop();
-  $("bmetitle").textContent = "Add bookmark";
+  $("bmetitle").dataset.i18n = "bm-add"; $("bmetitle").textContent = I18N.t("bm-add");
   $("bme-path").value = base;
   $("bme-title").value = "";
   $("bme-title").placeholder = base;
@@ -2848,7 +2856,7 @@ function closeBmAdd() {
   $("bmebox").hidden = true;
   $("bme-trow").hidden = true;             // back to the Edit card's shape
   $("bme-x").hidden = true;
-  $("bmetitle").textContent = "Edit bookmark";
+  $("bmetitle").dataset.i18n = "bm-edit"; $("bmetitle").textContent = I18N.t("bm-edit");
   updateTitle();
 }
 async function bmAddSave() {
@@ -2950,10 +2958,10 @@ async function fmCopy(p) {
     // is not copied (the copy would hold the stale bytes on disk); its view already shows the save error.
     let left;
     try { left = await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before copy:", e); left = [p]; }
-    if (Array.isArray(left) && left.includes(p)) { say("The drawing could not be saved, so it was not copied"); return null; }
+    if (Array.isArray(left) && left.includes(p)) { say(I18N.t("excal-copy-unsaved")); return null; }
   }
   let np;
-  try { np = await inv("copy_file", { path: p }); } catch (err) { say(String(err && err.message || err)); return null; }
+  try { np = await inv("copy_file", { path: p }); } catch (err) { say(I18N.err(err)); return null; }
   await refreshTree();
   // the copy opens in a NEW tab (as cvCopy -> openCanvas does), never replacing the tab the user is in
   if (/\.md$/i.test(np)) await openNewTab(np.replace(/\.md$/i, ""));
@@ -2963,7 +2971,7 @@ async function fmCopy(p) {
 /* #611 Open in default app (consent dialog on every open, Rust file_open_default) / Show in system explorer (the
    file's folder, Rust file_reveal): a refusal or a Deny is shown, never swallowed */
 function fmShell(cmd, p) {
-  return inv(cmd, { path: p }).catch(err => say(String(err && err.message || err)));
+  return inv(cmd, { path: p }).catch(err => say(I18N.err(err)));
 }
 function fileMenuRows(R, p, where, o) {
   o = o || {};
@@ -2986,7 +2994,7 @@ function fileMenuRows(R, p, where, o) {
   }), null, "rename");
   const del = label => item(label,
     run(() => askDeletePath(p)), null, "delete");   // #345: danger, every type; #726: every type has a delete
-  const merge = () => { if (k === "md") item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)", "mergeFile"); };
+  const merge = () => { if (k === "md") item(I18N.m("Merge entire file with..."), null, whySoon(), "mergeFile"); };   // no command concatenates one note into another (a suggester with four modifier behaviours)
   const copyPath = () => item(I18N.m("Copy path"), run(() => fopsCopyPaths([p])), null, "copyPath");   // #579: clip_set_text
   const history = () => { if (frOn()) item(I18N.m("Open version history"), run(() => FR.open(p)), null, "fileVersionHistory"); };   // goal fh098: File recovery (absent while it is off)
   const system = () => {
@@ -2997,7 +3005,7 @@ function fileMenuRows(R, p, where, o) {
     const ot = open("tab"), os = open("split"), why = I18N.m("This file type has no view in this app");
     item(I18N.m("Open in new tab"), ot, ot ? null : why, "openInNewTab");
     item(I18N.m("Open to the right"), os, os ? null : why, "openToRight");
-    item(I18N.m("Open in new window"), null, DIS_WIN, "openNewWindow");
+    item(I18N.m("Open in new window"), null, whySoon(), "openNewWindow");
     sep();
     item(I18N.m("Make a copy"), run(() => k === "canvas" ? cvCopy(p) : fmCopy(p)), null, "makeCopy");   // #611: every type (copy_file: binary-safe)
     move();
@@ -3024,7 +3032,7 @@ function fileMenuRows(R, p, where, o) {
   copyPath();
   sep();
   history();
-  item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list", "openLinkedView");
+  item(I18N.m("Open linked view"), null, whySoon(), "openLinkedView");   // no submenu panels in ctxmenu; four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline)
   sep();
   system();
   item(I18N.m("Reveal file in navigation"), run(() => bmReveal(k === "md" ? nm : p)), null, "revealFileInNavigation");   // WIRED: bmReveal (R38.28)
@@ -3218,7 +3226,7 @@ const errStr = e => String((e && e.message) || e);
 function saveFailed(name, e) {
   saveErr = String(name).replace(/[\[\]|]/g, "").slice(0, 60);
   const b = $("saveerr");
-  b.textContent = "Save failed — " + name + ": " + errStr(e).slice(0, 120);
+  b.textContent = I18N.t("err-save-failed", { name, err: I18N.err(e).slice(0, 200) });
   b.hidden = false;
   updateTitle();
 }
@@ -3327,21 +3335,22 @@ function mkGroup() {
     // Obsidian's titlebar variant is NOT copied: our titlebar is a gated surface
     // (phases hdrdragwm/wmframe) — divergence recorded in the recon README.
     '<div class="tabbar workspace-tab-header-container"><div class="navbtns">' +
-      '<button class="navbtn navback" title="Navigate back" disabled>' +
+      '<button class="navbtn navback" title="Navigate back" data-i18n-title="nav-back" disabled>' +
         lucideSvg("chevron-left") + '</button>' +
-      '<button class="navbtn navfwd" title="Navigate forward" disabled>' +
+      '<button class="navbtn navfwd" title="Navigate forward" data-i18n-title="nav-fwd" disabled>' +
         lucideSvg("chevron-right") + '</button>' +
     '</div><div class="tabs workspace-tab-header-container-inner"></div>' +
     '<button class="modebtn" hidden></button>' +   // graphhdr: born hidden — updateModeBtn shows it once a NOTE is active (a split with no tab never renders tabs)
     // graphhdr REQ-5: Obsidian's ⋮ "More options" (lucide-more-vertical) at the header's
     // right end on EVERY main-area view kind; its menu depends on the kind (hdrMenu).
-    '<button class="morebtn" title="More options" aria-label="More options">' +
+    '<button class="morebtn" title="More options" aria-label="More options" data-i18n-title="intro-more" data-i18n-aria-label="intro-more">' +
       lucideSvg("ellipsis-vertical") + '</button></div>' +
     '<div class="content">' +
       '<canvas class="graph" hidden></canvas>' +
       '<div class="ac" hidden></div>' +
       '<div class="status status-bar" hidden><span class="st-bl"></span><span class="st-wc"></span><span class="st-cc"></span></div>' +
     '</div>';
+  I18N.apply(pane);
   g.pane = pane;
   const q = s => pane.querySelector(s);
   g.tabsEl = q(".tabs"); g.modebtn = q(".modebtn"); g.morebtn = q(".morebtn"); g.content = q(".content");
@@ -3384,7 +3393,7 @@ function mkView(g) {
               lines: null, rowSrc: null, undo: [], redo: [], lpActive: null, lpLines: 0 };
   const ed = document.createElement("textarea");
   ed.className = "editor"; ed.spellcheck = false; ed.style.display = "none";
-  ed.placeholder = "# write markdown, link with [[Note]]";
+  ed.placeholder = I18N.t("ed-placeholder");
   const lp = document.createElement("div"); lp.className = "lp";
   const pv = document.createElement("div"); pv.className = "preview markdown-rendered";   // stock reading-view root class: a theme's .markdown-rendered rules reach it (AnuPpuccin: .internal-link decoration none)
   lp.classList.toggle("is-readable-line-width", rlwOn); pv.classList.toggle("is-readable-line-width", rlwOn);   // minimalmargin
@@ -3613,11 +3622,11 @@ function wsLeaf(t) {
   }
   if (t.kind === "gg")                       // F1: state is EMPTY in Obsidian
     return { id: wsIdOf(t, "lid"), type: "leaf",
-             state: { type: "graph", state: {}, icon: WS_GICON, title: "Graph view" } };
+             state: { type: "graph", state: {}, icon: WS_GICON, title: I18N.t("graph-view") } };
   if (t.kind === "lg")                       // F2: main-area lg is bound to its stored file
     return { id: wsIdOf(t, "lid"), type: "leaf",
              state: { type: "localgraph", state: { file: wsPathOut(t.center), options: wsLgOpts(t) },
-                      icon: WS_GICON, title: "Graph of " + titleOf(t.center) } };
+                      icon: WS_GICON, title: I18N.t("graph-of", { name: titleOf(t.center) }) } };
   // R28.9: the per-tab view mode, in Obsidian's two orthogonal bits (see modeBits).
   // Without it every tab that was READING comes back as an editor.
   const st = t.read
@@ -3857,7 +3866,7 @@ function wsGraphIn(leaf, have) {
   const ls = leaf.state, st = ls.state && typeof ls.state === "object" ? ls.state : {};
   let t;
   if (ls.type === "graph") {                         // F1: nothing to bind, nothing to check
-    t = { kind: "gg", name: "Graph view", mode: "source", hist: [], hpos: -1 };
+    t = { kind: "gg", name: I18N.t("graph-view"), mode: "source", hist: [], hpos: -1 };
   } else {
     const c = wsPathIn(st.file);
     // a local graph of a note that is gone is dropped like that note's tab
@@ -3865,7 +3874,7 @@ function wsGraphIn(leaf, have) {
     if (typeof c !== "string" || !c || !have.has(c)) { wsDropped++; return null; }
     const o = st.options && typeof st.options === "object" && !Array.isArray(st.options) ? st.options : {};
     const d = Number.isInteger(o.localJumps) ? Math.min(5, Math.max(1, o.localJumps)) : 1;
-    t = { kind: "lg", name: "Graph of " + c.split("/").pop(), center: c, depth: d,
+    t = { kind: "lg", name: lgName(c), center: c, depth: d,
           inc: o.localBacklinks !== false, out: o.localForelinks !== false, inter: o.localInterlinks === true,
           opts: o, mode: "source", hist: [], hpos: 0 };
   }
@@ -4150,7 +4159,7 @@ async function wsmOp(op, name, extra) {
     wsmErr = "";
     return true;
   } catch (e) {
-    wsmErr = errStr(e) || String(e);
+    wsmErr = I18N.err(e);
     say(wsmErr, "wsm");
     return false;
   } finally {
@@ -4165,7 +4174,7 @@ function wsmLayout() {
 }
 async function wsmSave(name) {
   const n = String(name || "").trim();
-  if (!n) { wsmErr = "workspace name is empty"; say(wsmErr, "wsm"); updateTitle(); return false; }
+  if (!n) { wsmErr = I18N.t("ws-err-empty"); say(wsmErr, "wsm"); updateTitle(); return false; }
   const ok = await wsmOp("save", n, { layout: wsmLayout() });
   if (ok) wsmSaves++;
   updateTitle();
@@ -4175,10 +4184,10 @@ async function wsmLoad(name) {
   if (!state || !vaultPath) return false;
   let doc = null;
   try { doc = await inv("wsm_get", { name }); } catch (e) { doc = null; }
-  if (!doc || typeof doc !== "object") { wsmErr = "no workspace named " + name; say(wsmErr, "wsm"); updateTitle(); return false; }
+  if (!doc || typeof doc !== "object") { wsmErr = I18N.t("ws-err-none", { name }); say(wsmErr, "wsm"); updateTitle(); return false; }
   for (const h of groups()) {
     try { await flushSave(h); } catch (e) { /* reads dirty below */ }
-    if (bufDirty(h)) { wsmErr = "unsaved changes in " + (curOf(h) || "a pane") + ": workspace not loaded"; say(wsmErr, "wsm"); updateTitle(); return false; }
+    if (bufDirty(h)) { wsmErr = curOf(h) ? I18N.t("ws-err-dirty", { name: curOf(h) }) : I18N.t("ws-err-dirty-pane"); say(wsmErr, "wsm"); updateTitle(); return false; }
   }
   for (const h of groups()) {               // retire the panes being replaced (collapseGroup's teardown)
     if (h.sim) cancelAnimationFrame(h.sim);
@@ -4211,7 +4220,7 @@ function wsmRender() {
   const box = $("wsmlist");
   box.textContent = "";
   $("wsmempty").hidden = wsmNames.length > 0;
-  $("wsmempty").textContent = wsmBad ? "workspaces.json could not be read; it is left untouched" : "No saved workspace layouts.";
+  $("wsmempty").textContent = wsmBad ? I18N.t("ws-bad-file") : I18N.t("ws-none");
   for (const n of wsmNames) {
     const row = document.createElement("div");
     row.className = "wsmrow" + (n === wsmActive ? " is-active" : "");
@@ -4229,14 +4238,14 @@ function wsmRender() {
       continue;
     }
     const nm = document.createElement("button");
-    nm.className = "wsmname"; nm.textContent = n; nm.title = "Load";
+    nm.className = "wsmname"; nm.textContent = n; nm.title = I18N.t("ws-load");
     nm.onclick = async () => { wsmClose(); await wsmLoad(n); };
     const rn = document.createElement("button");
-    rn.className = "wsmbtn wsmrn"; rn.title = "Rename"; rn.setAttribute("aria-label", "Rename");
+    rn.className = "wsmbtn wsmrn"; rn.title = I18N.t("menu-rename"); rn.setAttribute("aria-label", I18N.t("menu-rename"));
     rn.innerHTML = lucideSvg("pen-line");
     rn.onclick = () => { wsmRen = n; wsmRender(); updateTitle(); };
     const dl = document.createElement("button");
-    dl.className = "wsmbtn wsmdel"; dl.title = "Delete"; dl.setAttribute("aria-label", "Delete");
+    dl.className = "wsmbtn wsmdel"; dl.title = I18N.t("menu-delete"); dl.setAttribute("aria-label", I18N.t("menu-delete"));
     dl.innerHTML = lucideSvg("trash");
     dl.onclick = () => wsmOp("delete", n);
     row.append(nm, rn, dl);
@@ -5421,7 +5430,7 @@ async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibl
   // (unlinked: the new leaf is a plain tab). It used to fall through to mkTab and
   // open a NOTE named "Graph view".
   if (src && src.kind === "gg")
-    return splitWith(g, dir, { kind: "gg", name: "Graph view", mode: "source", hist: [], hpos: -1 });
+    return splitWith(g, dir, { kind: "gg", name: I18N.t("graph-view"), mode: "source", hist: [], hpos: -1 });
   if (src && src.kind === "lg")
     return splitWith(g, dir, { kind: "lg", name: src.name, center: src.center, depth: src.depth,
                                inc: src.inc, out: src.out, inter: src.inter, opts: src.opts, mode: "source", hist: [], hpos: 0 });
@@ -5658,7 +5667,9 @@ for (const ev of ["mousedown", "click"])
     inv("open_external", { url: a.getAttribute("href") }).catch(err => console.warn("open_external:", err));
   }, true);
 
-const DIS_WIN = "Missing subsystem: a second OS window — single-window tauri app, and no backend command creates one";
+// the reason a disabled menu row shows. The technical why stays in a comment at the row; "Open/Move in new window" rows:
+// single-window tauri app, no backend command creates a second OS window for a tab.
+function whySoon() { return I18N.t("why-soon"); }
 /* ---------- R38: THE TAB CONTEXT MENU — Obsidian 1.13.7's list, measured ----------
    THE SPEC is docs/requirements.md §36 (R38) + docs/recon-tabmenu/README.md's
    WIRED / NOT WIRED split: 28 rows in 9 groups on an ACTIVE NOTE tab, 11 on a
@@ -5786,7 +5797,7 @@ function tabMenu(e, g, i, hdr) {
     for (const h of groups()) for (const t of h.tabs) {
       if (t === tab) continue;
       any = true;
-      userRow(t.kind === "gg" ? "Graph" : t.name.split("/").pop(), s => item(s, () => { closeMenu(); linkTabs(tab, t); }));
+      userRow(t.kind === "gg" ? I18N.t("graph-short") : t.name.split("/").pop(), s => item(s, () => { closeMenu(); linkTabs(tab, t); }));
     }
     if (!any) item(I18N.m("(no other tabs)"));
   });
@@ -5822,7 +5833,7 @@ function tabMenu(e, g, i, hdr) {
   if (i !== g.active) { placeMenu(m, e.clientX, e.clientY); return; }
   sep();
   }                                      // !hdr: the close group is a TAB verb — Obsidian's ⋮ has none
-  const pinRow = () => item(tab.pinned ? "Unpin" : "Pin", () => { closeMenu(); togglePin(g, tab); }, undefined, undefined, undefined, tab.pinned ? "unpin" : "pin");   // WIRED (R38.7)
+  const pinRow = () => item(tab.pinned ? I18N.m("Unpin") : I18N.m("Pin"), () => { closeMenu(); togglePin(g, tab); }, undefined, undefined, undefined, tab.pinned ? "unpin" : "pin");   // WIRED (R38.7)
   const linkRow = () => isLinked(g, tab, i)
     ? item(I18N.m("Unlink tab"), () => { closeMenu(); unlinkTab(g, tab); }, undefined, undefined, undefined, "unlink")             // WIRED: R6.8, unchanged — Obsidian's wording in Obsidian's slot
     : item(I18N.m("Link with tab..."), pick, undefined, undefined, undefined, "link");
@@ -5834,11 +5845,11 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
+      item(I18N.m("Move to new window"), null, whySoon(), undefined, undefined, "moveToNewWindow");
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
-    item(I18N.m("Open in new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
+    item(I18N.m("Open in new window"), null, whySoon(), undefined, undefined, "openNewWindow");
     sep();
     // Rename: in the tab header (tabRenStart: note-backed board, canvas, drawing); a viewer tab renames its explorer row
     fileMenuRows(fmR(fp), fp, "tab", { hdr, rename: () => { closeMenu(); focusGroup(g); tabRenStart(g, tab).then(ok => { if (!ok) exRenStart("file", fp); }); } });
@@ -5852,34 +5863,34 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
+      item(I18N.m("Move to new window"), null, whySoon(), undefined, undefined, "moveToNewWindow");
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
     sep();
-    item(I18N.m("Copy screenshot"), null, "Missing subsystem: canvas-to-clipboard — no programmatic clipboard write exists in this tree (ui/editor.js writes only inside real copy events) and the graph view has no canvas-to-PNG step", undefined, undefined, "copy");
+    item(I18N.m("Copy screenshot"), null, whySoon(), undefined, undefined, "copy");   // no image clipboard write here, and the graph view has no canvas-to-PNG step
     // #611: every view with a file behind it took the file block above (fp); what is left has no file to bookmark
     // issue #31 (D1/D2): a graph TAB opens stock's Add bookmark modal ("Untitled Graph"); the ⋮ header keeps its
     // pinned shape (graphhdr REQ-10: global inert row, local no row) — the tab menu carries the verb
     if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); }, undefined, undefined, undefined, "bookmark");
     else if (!hdr || tab.kind !== "lg")
-      item(I18N.m("Bookmark..."), null, "Not bookmarkable: this view has no file behind it (stock offers no bookmark for it either)", undefined, undefined, "bookmark");
+      item(I18N.m("Bookmark..."), null, I18N.t("why-nobookmark"), undefined, undefined, "bookmark");
     place();
     return;
   }
   // ---- group 2 (5 rows) ----
   if (!hdr) { pinRow(); linkRow(); }
-  item(I18N.m("Backlinks in document"), null, "Missing subsystem: an in-document backlinks section, appended to the BOTTOM OF THE NOTE PANE; ours is a right-sidebar pane (R27), a different surface", undefined, undefined, "backlinksInDocument");
+  item(I18N.m("Backlinks in document"), null, whySoon(), undefined, undefined, "backlinksInDocument");   // an in-document section at the bottom of the note; ours is a right-sidebar pane (R27)
   // #179: both rows are TOGGLES, as stock 1.13.7: the checked Reading view goes back to editing in the
   // sub-mode it left from (tab.src untouched), the checked Source mode goes back to Live Preview.
   item(I18N.m("Reading view"), () => { closeMenu(); setMode(g, tab.mode === "reading" ? (tab.src ? "source" : "livepreview") : "reading"); }, null, tab.mode === "reading", undefined, "readingView");     // WIRED: setMode (R38.10)
   item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source", undefined, "sourceMode");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
   // ---- group 3 (4 rows) ----
   sep();
-  if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
+  if (!hdr) item(I18N.m("Move to new window"), null, whySoon(), undefined, undefined, "moveToNewWindow");
   item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
   item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");         // WIRED: R6.2 (R38.13)
-  item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct", undefined, undefined, "openNewWindow");
+  item(I18N.m("Open in new window"), null, whySoon(), undefined, undefined, "openNewWindow");   // this row COPIES the tab where the one above MOVES it (measured): the two stay distinct
   // ---- groups 4-9: the file block, #611 fileMenuRows (the same block every file tab gets) ----
   sep();
   fileMenuRows(fmR(wsPathOut(tab.name)), wsPathOut(tab.name), "tab", {
@@ -6139,8 +6150,8 @@ function updateModeBtn(g) {
   g.morebtn.hidden = !tb;                // #614: the empty tab's ⋮ held only the two splits; no split from an empty tab = no row = no button
   // graphhdr REQ-3: Obsidian's three-line tooltip for the CURRENT mode
   g.modebtn.title = m === "reading"
-    ? "Current view: reading\nClick to edit\n" + MODNAME + "+Click to open to the right"
-    : "Current view: editing\nClick to read\n" + MODNAME + "+Click to open to the right";
+    ? [I18N.t("mode-tip-reading"), I18N.t("mode-tip-toedit"), I18N.t("mode-tip-right", { mod: MODNAME })].join("\n")
+    : [I18N.t("mode-tip-editing"), I18N.t("mode-tip-toread"), I18N.t("mode-tip-right", { mod: MODNAME })].join("\n");
 }
 
 function applyMode(g, keep) {  // exactly ONE of lp / preview fills the pane
@@ -6562,13 +6573,13 @@ function tabBmName(tab) {
   return tab.kind ? pvNoteName(tab) : (tab.name || null);
 }
 function tabBmWhy(tab) {                     // -> null (bookmarkable) or {code, msg}
-  if (!tab) return { code: "view", msg: "nothing to bookmark" };
+  if (!tab) return { code: "view", msg: I18N.t("bm-drag-nothing") };
   const cvp = fileTabPath(tab), pvn = pvNoteName(tab);   // issue #31: canvas / graph / board tabs are views with an item; #140: so is an image / PDF / audio viewer tab (by its path)
-  if (cvp) return bmHasPath(cvp) ? { code: "dup", msg: "\"" + cvp.split("/").pop() + "\" is already bookmarked" } : null;
+  if (cvp) return bmHasPath(cvp) ? { code: "dup", msg: I18N.t("bm-drag-dup", { name: cvp.split("/").pop() }) } : null;
   if (tab.kind === "gg" || tab.kind === "lg") return null;   // a graph item is never a duplicate (bm_add_view_at)
-  if (pvn) return bmCache.includes(pvn) ? { code: "dup", msg: "\"" + pvn.split("/").pop() + "\" is already bookmarked" } : null;
-  if (tab.kind || !tab.name) return { code: "view", msg: "Only a note tab can be bookmarked by drag" };
-  if (bmCache.includes(tab.name)) return { code: "dup", msg: "\"" + tab.name.split("/").pop() + "\" is already bookmarked" };
+  if (pvn) return bmCache.includes(pvn) ? { code: "dup", msg: I18N.t("bm-drag-dup", { name: pvn.split("/").pop() }) } : null;
+  if (tab.kind || !tab.name) return { code: "view", msg: I18N.t("bm-drag-only-note") };
+  if (bmCache.includes(tab.name)) return { code: "dup", msg: I18N.t("bm-drag-dup", { name: tab.name.split("/").pop() }) };
   return null;
 }
 function tabDragStart(e, g, i) {
@@ -6726,7 +6737,7 @@ function nDropDecide(z, x, y) {            // -> {kind, g, ix} or null
   }
   return null;
 }
-const nDropName = nd => nd.kind === "strip" ? "new tab" : nd.kind === "edge" ? "split right" : "split down";
+const nDropName = nd => nd.kind === "strip" ? I18N.t("drop-new-tab") : nd.kind === "edge" ? I18N.t("drop-split-right") : I18N.t("drop-split-down");
 function nDropShow(prev, nd) {             // -> nd; repaints the target outline and [ndrop:] only on a change
   const key = d => d ? d.kind + "@" + d.ix : "";
   if (key(prev) === key(nd)) return prev;
@@ -7095,7 +7106,7 @@ function renameThenAsk(old, nn) {        // perfhunt: rename = move + bookkeepin
 async function renameThenAsk0(old, nn, sp) {
   let blast;
   try { blast = await inv("move_note", { old, new: nn }); }
-  catch (err) { say(String(err && err.message || err)); updateTitle(); return false; }
+  catch (err) { say(I18N.err(err)); updateTitle(); return false; }
   await applyRename(old, nn);
   let links = blast && blast.links || 0, files = blast && blast.files || 0;
   // goal cv-journeys: a canvas whose FILE cards name the note links to it (CV-141 canvas_io links) — it counts in
@@ -7151,8 +7162,8 @@ function titleCheck() {
   const name = titling.name;
   const dir = name.includes("/") ? name.slice(0, name.lastIndexOf("/") + 1) : "";
   let msg = "";
-  if (t && TITLE_ILLEGAL.test(t)) msg = 'File name cannot contain any of these characters: \\ / : * ? " < > |';
-  else if (t && t !== titling.orig && notesCache.includes(dir + t)) msg = "There's already a file with the same name";
+  if (t && TITLE_ILLEGAL.test(t)) msg = I18N.t("fname-chars");
+  else if (t && t !== titling.orig && notesCache.includes(dir + t)) msg = I18N.t("fname-dup");
   if (msg) { if (msg !== noticeTxt) say(msg, "title"); return false; }
   if (noticeSrc === "title") say("", "title");
   return true;
@@ -7164,8 +7175,9 @@ function onTitleInput() { titleCheck(); updateTitle(); }
    files); the SINGULAR form was never observed, so the n!==1 pluralisation is
    OURS and is flagged as such in docs/requirements.md R34.5. */
 const ulSentence = (links, files) =>
-  "This will affect " + links + (links === 1 ? " link" : " links") +
-  " in " + files + (files === 1 ? " file" : " files") + ".";
+  links === 1
+    ? (files === 1 ? I18N.t("ul-affect-one-one", { links: String(links), files: String(files) }) : I18N.t("ul-affect-one-other", { links: String(links), files: String(files) }))
+    : (files === 1 ? I18N.t("ul-affect-other-one", { links: String(links), files: String(files) }) : I18N.t("ul-affect-other-other", { links: String(links), files: String(files) }));
 
 function openUpdateLinks(old, nn, links, files) {
   ulPending = { old, nn, links, files };
@@ -7187,9 +7199,9 @@ function runUpdateLinks(old, nn) {          // perfhunt: rename_links = link rew
 }
 async function runUpdateLinks0(old, nn) {    // the CONSENTED half, and the only caller of update_links
   try { await inv("update_links", { old, new: nn }); }
-  catch (err) { say(String(err && err.message || err)); }
+  catch (err) { say(I18N.err(err)); }
   // goal cv-files CV-143: canvas file cards follow the note too — same consent, canvas_io relink (ui/plugins/canvas-files.js)
-  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, nn, { inv, app: PLG && PLG.app }); } catch (err) { say("Canvas file cards not updated — " + String(err && err.message || err)); }
+  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, nn, { inv, app: PLG && PLG.app }); } catch (err) { say(I18N.t("err-canvas-cards", { err: I18N.err(err) })); }
   // Bookkeeping ONLY, deliberately: the rewrite changed text in OTHER notes, and
   // reloading them here would discard any unsaved buffer they hold (some group's
   // dirty tab is not this rename's business). F2's rename does the same and no
@@ -7205,7 +7217,7 @@ async function ulAnswer(kind) {
   if (kind === "no") return;                 // renamed file, stale links — Obsidian's shape (R34.2)
   if (kind === "always") {
     try { await inv("set_link_consent", { on: true }); }   // R34.8: remembered in the VAULT
-    catch (err) { say(String(err && err.message || err)); }
+    catch (err) { say(I18N.err(err)); }
   }
   await runUpdateLinks(old, nn);
 }
@@ -7278,11 +7290,8 @@ function ulTok() {
    other notes for the purpose of rewriting them, and it does not, but the
    number on screen must still come from the same index everything else reads,
    not from a private walk that can disagree with the pane one panel away. */
-const delSentence = (files, lines) =>
-  files ? "Its links break in " + files + (files === 1 ? " note" : " notes") +
-          " (" + lines + (lines === 1 ? " line" : " lines") +
-          "). Those notes are not edited — their links go faded."
-        : "No other note links to it.";
+const delSentence = (files, lines) =>   // fnum / lnum choose the plural form, files / lines are what is shown
+  files ? I18N.t("del-links-break", { files: String(files), lines: String(lines), fnum: files, lnum: lines }) : I18N.t("del-no-other-note-links");
 
 async function askDelete(nm) {
   let bl = [];
@@ -7293,7 +7302,7 @@ async function askDelete(nm) {
 }
 function openDelete(nm, files, lines, file) {   // file (#726): not a note, so no link count is stated
   delPending = { name: nm, files, lines, file: !!file };
-  $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
+  $("delq").textContent = I18N.t("del-ask", { name: nm });
   $("delsay").textContent = file ? "" : delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
@@ -7319,14 +7328,14 @@ async function delAnswer(kind) {
   if (batch) { await fopsDeleteRun(batch); return; }
   if (cv) { await cvTrash(nm); return; }
   if (fl) {                                   // #726: any other file row
-    try { await fileTrash(nm); } catch (err) { say(String(err && err.message || err)); return; }
+    try { await fileTrash(nm); } catch (err) { say(I18N.err(err)); return; }
     await refreshTree();
     await refreshBm();
     updateTitle();
     return;
   }
   try { await inv("delete_note", { name: nm }); }
-  catch (err) { say(String(err && err.message || err)); return; }
+  catch (err) { say(I18N.err(err)); return; }
   await afterDelete(nm);
 }
 /* #726 — DELETE FOR EVERY FILE TYPE. An image, PDF, audio, video, drawing, .base, .txt or any other listed file is
@@ -7456,9 +7465,9 @@ async function loadActive(g) {
     }
     g.unkEl.innerHTML = "";
     const h = document.createElement("div"); h.className = "unkt";
-    h.textContent = "No view for “" + t.utype + "” here";
+    h.textContent = I18N.t("view-none", { type: String(t.utype) });
     const p = document.createElement("div");
-    p.textContent = "This tab is kept in the layout unchanged, so the app that made it finds it again.";
+    p.textContent = I18N.t("view-none-kept");
     g.unkEl.append(h, p);
     g.unkEl.hidden = false;
     renderTabs(g);
@@ -7602,7 +7611,7 @@ async function lgFollow(src) {
     const t = h.active >= 0 ? h.tabs[h.active] : null;
     if (!t || t.kind !== "lg" || t.linkId !== src.id || t.center === n) continue;
     t.center = n;
-    t.name = "Graph of " + n.split("/").pop();
+    t.name = lgName(n);
     h.graphSettled = false;         // census: old node coords are stale until the re-filtered sim settles
     renderTabs(h);
     if (h.graphRefresh) await h.graphRefresh();
@@ -8659,11 +8668,11 @@ function exRenCheck() {                    // the inline title's refusals (title
   if (!exRen) return true;
   const t = exRen.inp.value.replace(/[\r\n]+/g, " ").trim();
   let msg = "";
-  if (t && TITLE_ILLEGAL.test(t)) msg = 'File name cannot contain any of these characters: \\ / : * ? " < > |';
-  else if (t && t !== exRen.orig && exRen.kind === "note" && notesCache.includes(exRenDir(exRen.path) + t)) msg = "There's already a file with the same name";
+  if (t && TITLE_ILLEGAL.test(t)) msg = I18N.t("fname-chars");
+  else if (t && t !== exRen.orig && exRen.kind === "note" && notesCache.includes(exRenDir(exRen.path) + t)) msg = I18N.t("fname-dup");
   // excal-ux B2: a file keeps its extension; the taken name is checked against the listed files (move_file's O_EXCL
   // is what actually refuses, against any other writer too)
-  else if (t && t !== exRen.orig && exRen.kind === "file" && treeOthers.includes(exRenDir(exRen.path) + t + exRen.path.slice(exRenDir(exRen.path).length + fileStem(exRen.path).length))) msg = "There's already a file with the same name";
+  else if (t && t !== exRen.orig && exRen.kind === "file" && treeOthers.includes(exRenDir(exRen.path) + t + exRen.path.slice(exRenDir(exRen.path).length + fileStem(exRen.path).length))) msg = I18N.t("fname-dup");
   if (msg) { if (msg !== noticeTxt) say(msg, "exren"); return false; }
   if (noticeSrc === "exren") say("", "exren");
   return true;
@@ -8968,14 +8977,14 @@ async function moveNoteTo(nm, folder) {
   const base = nm.split("/").pop();
   const nn = folder ? folder + "/" + base : base;
   if (nn === nm) return;
-  if (notesCache.includes(nn)) { say("There's already a file with the same name"); return; }
+  if (notesCache.includes(nn)) { say(I18N.t("fname-dup")); return; }
   await act("note_move", { to_root: !folder, depth: nn.split("/").length }, async () => {
     // the bytes of any open buffer of THIS note land before the file moves —
     // a debounced save that fires after the rename would write the old path
     for (const g of groups()) if (curOf(g) === nm) await flushSave(g);
     let blast;
     try { blast = await inv("move_note", { old: nm, new: nn }); }
-    catch (err) { say(String(err && err.message || err)); updateTitle(); return; }
+    catch (err) { say(I18N.err(err)); updateTitle(); return; }
     await applyRename(nm, nn);        // tabs, history, MRU, bookmarks, tree — the ONE post-move choke point
     // [mv:<old>><new>/<files that link in>] — the radius is REPORTED, never
     // acted on (R24.6). A phase can assert "2 notes link here and were still
@@ -9000,10 +9009,10 @@ async function fileRetarget(old, np) {
   // excal_io write refuses a path that no longer exists)
   if (isEx && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before move:", e); }
   try { await inv("move_file", { old, new: np }); }
-  catch (err) { say(String(err && err.message || err)); await refreshTree(); return false; }
+  catch (err) { say(I18N.err(err)); await refreshTree(); return false; }
   if (PLGMM) try { PLGMM(old, np); } catch (e) { console.error("[plugin] mediaMoved:", e); }   // the file model + open views follow
   if (isEx) exRetarget(old, np);           // excal-ux B2: without the file model, the open drawing views follow here
-  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say("Canvas file cards not updated — " + String(err && err.message || err)); }
+  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say(I18N.t("err-canvas-cards", { err: I18N.err(err) })); }
   if (treeFileFocus && treeFileFocus.p === old) treeFileFocus.p = np;
   await refreshTree();
   await refreshBm();                       // move_file moved the file's bookmark
@@ -9083,7 +9092,7 @@ async function fopsPlan(paths, folder, asName) {   // asName: a single folder re
 async function fopsMoveOne(op, consent) {
   if (op.kind === "note") {
     const o = wsPathIn(op.old), n = wsPathIn(op.new);
-    try { await inv("move_note", { old: o, new: n }); } catch (err) { return String(err && err.message || err); }
+    try { await inv("move_note", { old: o, new: n }); } catch (err) { return I18N.err(err); }
     await applyRename(o, n);
     if (consent) try { await inv("update_links", { old: o, new: n }); } catch (err) { console.warn("[fops] update_links:", err); }
     return null;
@@ -9100,7 +9109,7 @@ async function fopsMove(paths, folder, asName) {
   try { consent = !!(await inv("link_consent")); } catch (_) {}
   let ok = 0, fail = null;
   for (const d of plan.mk) {
-    try { await inv("create_dir", { name: d }); } catch (err) { fail = d + ": " + String(err && err.message || err); break; }
+    try { await inv("create_dir", { name: d }); } catch (err) { fail = d + ": " + I18N.err(err); break; }
   }
   if (!fail) for (const op of plan.ops) {
     const e = await fopsMoveOne(op, consent);
@@ -9154,12 +9163,12 @@ async function fopsDeleteRun(plan) {
   for (const op of plan.ops) {
     if (op.kind === "canvas") {
       await cvCloseLeaves(op.old);
-      try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + I18N.err(err); break; }
     } else if (op.kind === "file") {
-      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      try { await fileTrash(op.old); } catch (err) { fail = op.old + ": " + I18N.err(err); break; }
     } else {
       const nm = wsPathIn(op.old);
-      try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + I18N.err(err); break; }
       await afterDelete(nm);
     }
     ok++;
@@ -9182,7 +9191,7 @@ async function fopsBookmark(paths) {
       if (dirs.has(p)) { if (!bmTree.some(r => r.folder && r.name === p)) await inv("toggle_bookmark", { name: p, folder: true }); }
       else if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await inv("toggle_bookmark", { name: nm }); }
       else if (!bmHasPath(p)) await inv("toggle_bookmark", { name: p, path: true });
-    } catch (err) { say(String(err && err.message || err), "fops"); }
+    } catch (err) { say(I18N.err(err), "fops"); }
   }
   await refreshBm();
   fopsTok = "bookmark|n=" + paths.length + "|ok=" + paths.length + "|err=-";
@@ -9193,7 +9202,7 @@ let fopsClip = "";
 async function fopsCopyPaths(paths) {
   const txt = paths.join("\n");
   try { await inv("clip_set_text", { text: txt }); fopsClip = txt; fopsTok = "copy|n=" + paths.length + "|ok=" + paths.length + "|err=-"; }
-  catch (err) { fopsTok = "copy|n=" + paths.length + "|ok=0|err=" + String(err && err.message || err); say(String(err && err.message || err), "fops"); }
+  catch (err) { fopsTok = "copy|n=" + paths.length + "|ok=0|err=" + String(err && err.message || err); say(I18N.err(err), "fops"); }
   updateTitle();
 }
 /* Rename... / F2 on ONE folder: the rename prompt (#rnbox, as a canvas row uses it), then the same composed move into
@@ -10155,7 +10164,7 @@ function openModal(kind, src) {
   mdEdSel = kind === "cp" ? edSelSnap() : null;   // BEFORE minput.focus() takes the selection
   modalKind = kind; mdSrc = src;
   $("minput").value = "";
-  $("minput").placeholder = kind === "qs" ? (qsCreateOff ? "Open note..." : "Find or create a note...") : kind === "wsl" ? "Type the name of a workspace layout..." : kind === "mv" ? "Type a folder" : "Run command...";
+  $("minput").placeholder = kind === "qs" ? (qsCreateOff ? I18N.t("ph-open-note") : I18N.t("ph-find-create")) : kind === "wsl" ? I18N.t("ph-ws-name") : kind === "mv" ? I18N.t("ph-folder") : I18N.t("ph-run-cmd");
   qsFoot(kind === "qs");
   $("modal").hidden = false;
   mdFilter();
@@ -10281,7 +10290,7 @@ async function qsCreateNote(name, how = "cur") {
   let target = name;
   if (!qsCreateOff) {
     try { target = await inv("qs_new_name", { query: name, active: qsActiveNote() }); }
-    catch (e) { const m = errStr(e); if (m) say(m, "qs"); return; }   // stock c11: notice, no file
+    catch (e) { const m = I18N.err(e); if (m) say(m, "qs"); return; }   // stock c11: notice, no file
     hit = ci(target);
     if (hit) return await qsOpenHow(hit, how);
   }
@@ -10290,13 +10299,13 @@ async function qsCreateNote(name, how = "cur") {
   if (r === "ok") await tplCreated(target);   // goal tpl-ui: the Templates trigger
   await qsOpenHow(target, how);         // "exists" (racing writer) -> open it, untouched
 }
-const QS_FOOT = [["↑↓", "to navigate"], ["↵", "to open"], ["ctrl ↵", "to open in new tab"],
-  ["ctrl alt ↵", "to open to the right"], ["shift ↵", "to create"], ["esc", "to dismiss"]].map(([command, purpose]) => ({ command, purpose }));
+const qsFootRows = () => [["↑↓", I18N.t("qs-foot-nav")], ["↵", I18N.t("qs-foot-open")], ["ctrl ↵", I18N.t("qs-foot-newtab")],
+  ["ctrl alt ↵", I18N.t("qs-foot-right")], ["shift ↵", I18N.t("qs-foot-create")], ["esc", I18N.t("qs-foot-dismiss")]].map(([command, purpose]) => ({ command, purpose }));
 function qsFoot(on) {                   // stock's static instructions row (r1 c00..c02), switcher only
   const f = $("mfoot");
   if (!f) return;
   f.hidden = !on || qsCreateOff;
-  if (!f.hidden) qsModal.setInstructions(QS_FOOT);   // every open: a plugin's addition lasts one open, as stock
+  if (!f.hidden) qsModal.setInstructions(qsFootRows());   // every open: a plugin's addition lasts one open, as stock
 }
 /* audit #10 (measured on the 20k-embed note): one title publish costs ~170 ms
    when the note in live preview is huge (the census reads layout across the
@@ -10321,11 +10330,11 @@ function renderModal() {
     if (mdNew) {
       d.className = "mrow sel";
       // stock r1 c01: the row IS the typed text, hint "Enter to create" (accent)
-      const l = document.createElement("span"); l.textContent = qsCreateOff ? 'Create "' + mdNew + '"' : mdNew;
-      const h = document.createElement("span"); h.className = "mhint mcreate"; h.textContent = qsCreateOff ? "Shift+Enter" : "Enter to create";
+      const l = document.createElement("span"); l.textContent = qsCreateOff ? I18N.t("qs-create", { name: mdNew }) : mdNew;
+      const h = document.createElement("span"); h.className = "mhint mcreate"; h.textContent = qsCreateOff ? "Shift+Enter" : I18N.t("qs-enter-create");
       d.append(l, h);
       d.onmousedown = async e => { e.preventDefault(); const n = mdNew; closeModal(); await qsCreateNote(n, modKey(e) ? (e.altKey ? "right" : "tab") : "cur"); };
-    } else { d.className = "mempty"; d.textContent = "No matches"; }
+    } else { d.className = "mempty"; d.textContent = I18N.t("qs-none"); }
     box.appendChild(d);
     return mdTitleSoon();
   }
@@ -10456,7 +10465,7 @@ if (PLG) {
       this.renderer = { worker };
     }
     getViewType() { return this.gType; }
-    getDisplayText() { return this.gType === "graph" ? "Graph view" : "Local graph"; }
+    getDisplayText() { return this.gType === "graph" ? I18N.t("graph-view") : I18N.t("graph-local"); }
   }
   // page-preview: there is no page preview here, so it is not enabled
   Object.assign(PLG.app.internalPlugins.plugins, {
@@ -10744,8 +10753,7 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   if (!rb || !CANVAS) return null;
   const b = document.createElement("button");
   b.id = "cvribbonbtn";
-  b.title = "Create new canvas";
-  b.setAttribute("aria-label", "Create new canvas");
+  i18nTip(b, "ui-ribbon-canvas");
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v4"/></svg>';   // BESPOKE glyph (not Lucide), drawn for this app
   b.hidden = true;
   b.addEventListener("click", () => cmdNewCanvas(cvNewCanvasFolder()));
@@ -10757,7 +10765,7 @@ function cvRibbonSync() { if (cvRibbonBtn) cvRibbonBtn.hidden = !(CANVAS && CANV
    for the community Excalidraw plugin); off -> a plain .excalidraw opens nothing, as any unknown type. */
 function excalOn() { try { return !!(EXCAL && EXCAL.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe if a row is built before EXCAL exists
 async function openExcal(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
-  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  if (!excalOn()) { say(I18N.t("off-excalidraw"), "excalidraw"); return null; }
   if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: EXCAL.VIEW, state: { file: path }, active: true });
@@ -10838,15 +10846,15 @@ CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," +
    written back by the view itself (excalidraw.js debounced save; flushed on close, vault switch and quit). */
 async function cmdNewExcal() {
   if (!state) return null;
-  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  if (!excalOn()) { say(I18N.t("off-excalidraw"), "excalidraw"); return null; }
   /* goal excal-settings: Settings > Core plugins > Excalidraw: folder (created if missing, mkdir_p from the vault fd),
      template, filename prefix + date (settings.js fileName; defaults keep "Drawing <id>" at the root) */
   const xc = window.__osExcalCfg;
   const folder = xc ? String(xc.get("folder") || "").replace(/^\/+|\/+$/g, "") : "";
   let body;
   try { body = await EXCAL.newFileText({ template: xc ? String(xc.get("templateFilePath") || "") : "" }); }
-  catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
-  if (folder) { try { await inv("create_dir", { name: folder }); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; } }
+  catch (e) { say(I18N.err(e), "excalidraw"); return null; }
+  if (folder) { try { await inv("create_dir", { name: folder }); } catch (e) { say(I18N.err(e), "excalidraw"); return null; } }
   const dated = !!(xc && xc.get("drawingFilenameDateTime"));
   for (let i = 0; i < 100; i += i ? 1 : 2) {
     const id = newFileId(i);
@@ -10854,7 +10862,7 @@ async function cmdNewExcal() {
     const base = xc ? xc.fileName(dated ? "" : id) + (dated && i ? "-" + i : "") : "Drawing " + id;
     const p = (folder ? folder + "/" : "") + base + ".excalidraw";
     try { await inv("excal_io", { op: "create", path: p, data: body }); }
-    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
+    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(I18N.err(e), "excalidraw"); return null; }
     await refreshTree();
     if (await openExcal(p, null, "tab")) { try { excalFocusShown(); } catch (_) {} }   // the new drawing takes the keyboard, like a new note
     // excal-ux B1: its explorer row is the active one and is scrolled into view, as a new note's
@@ -10863,7 +10871,7 @@ async function cmdNewExcal() {
     updateTitle();
     return p;
   }
-  say("Could not find a free name for the new drawing", "excalidraw");
+  say(I18N.t("excal-no-free-name"), "excalidraw");
   return null;
 }
 var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: no existing button moves
@@ -10871,8 +10879,7 @@ var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: n
   if (!rb) return null;
   const b = document.createElement("button");
   b.id = "wsmribbonbtn";
-  b.title = "Manage workspace layouts";
-  b.setAttribute("aria-label", "Manage workspace layouts");
+  i18nTip(b, "ws-title");
   b.innerHTML = lucideSvg("panels-top-left");
   b.addEventListener("click", () => wsmOpenModal(false));
   rb.appendChild(b);
@@ -10890,8 +10897,7 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
   if (!rb || !EXCAL) return null;
   const b = document.createElement("button");
   b.id = "exribbonbtn";
-  b.title = "Create new drawing";
-  b.setAttribute("aria-label", "Create new drawing");
+  i18nTip(b, "excal-cmd-create");
   b.innerHTML = lucideSvg("pen-tool");
   b.hidden = true;
   b.addEventListener("click", () => cmdNewExcal());
@@ -10914,7 +10920,7 @@ async function bsCreate(folder) {         // -> the new vault path, or null (ref
   if (!basesOn()) { say(BS_OFF(), "bases"); return null; }
   let p;
   try { p = await inv("bases_create", { folder: String(folder || "").replace(/^\/+|\/+$/g, "") }); }
-  catch (e) { say(String(e && e.message || e), "bases"); return null; }
+  catch (e) { say(I18N.err(e), "bases"); return null; }
   await refreshTree();
   return p;
 }
@@ -11010,16 +11016,15 @@ let AREC = null;
   const btn = rb ? document.createElement("button") : null;
   if (btn) {
     btn.id = "arribbonbtn";
-    btn.title = "Start/stop recording";
-    btn.setAttribute("aria-label", "Start/stop recording");
+    i18nTip(btn, "ui-ribbon-audio");
     btn.innerHTML = lucideSvg("mic");
     btn.hidden = true;
     btn.addEventListener("click", () => { if (st.rec) stop(); else start(); });
     rb.appendChild(btn);
   }
   const ind = document.createElement("div");
-  ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.textContent = "Recording";
-  ind.title = "Stop recording"; ind.addEventListener("click", () => stop());
+  ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.dataset.i18n = "ui-recording"; ind.textContent = I18N.t("ui-recording");
+  ind.dataset.i18nTitle = "ui-recording-stop"; ind.title = I18N.t("ui-recording-stop"); ind.addEventListener("click", () => stop());
   document.body.appendChild(ind);
   const paint = () => {
     if (btn) { btn.hidden = !st.on; btn.classList.toggle("is-active", !!st.rec); }
@@ -11032,26 +11037,26 @@ let AREC = null;
   const errName = m => (/^([A-Za-z]+Error): /.exec(m) || [])[1] || "";
   async function start() {
     if (!st.on || st.rec || st.busy) return;
-    if (!IV || !MR) return note("Audio recording is not available: this window has no media capture.");
+    if (!IV || !MR) return note(I18N.t("ar-no-capture"));
     if (!(typeof MR.isTypeSupported === "function" && MR.isTypeSupported(MIME)))
-      return note("Audio recording is not available: GStreamer opusenc/webmmux missing.");
+      return note(I18N.t("ar-no-gst"));
     st.busy = true; st.err = "";
     let msg = "";   // a failed start's notice shows AFTER busy is cleared: the notice never appears with the recorder still busy
     try {
       const token = await tokP;
-      if (!token) { msg = "Audio recording is not available in this window."; return; }
+      if (!token) { msg = I18N.t("ar-not-here"); return; }
       try { await call("audio_rec_start", { token }); }
       catch (e) {
         const m = errStr(e), n = errName(m);
-        if (n === "NotFoundError" || n === "OverconstrainedError" || n === "NotReadableError") msg = "No microphone is connected.";
+        if (n === "NotFoundError" || n === "OverconstrainedError" || n === "NotReadableError") msg = I18N.t("ar-no-mic");
         else if (n === "NotAllowedError" || n === "SecurityError") {
           st.denied++;
           // #295: Settings › Security › Microphone off (or lockdown) names the switch; a Cancel in the native consent does not
           const off = /\((Settings › Security › [^)]*)\)/.exec(m);
-          msg = off ? "Microphone access was denied: the microphone is off (" + off[1] + ")." : "Microphone access was denied.";
+          msg = off ? I18N.t("ar-denied-off", { where: off[1] }) : I18N.t("ar-denied");
         }
-        else if (n === "NotSupportedError") msg = "Audio recording is not available: " + m.slice(n.length + 2);
-        else msg = "Audio recorder: " + m;
+        else if (n === "NotSupportedError") msg = I18N.t("ar-unavailable", { err: m.slice(n.length + 2) });
+        else msg = I18N.t("ar-err", { err: m });
         return;
       }
       st.rec = { t0: Date.now() }; st.t0 = st.rec.t0;
@@ -11067,15 +11072,15 @@ let AREC = null;
       // the recorder webview stops, hands its recording over and is closed (its microphone with it); Rust saves
       let a;
       try { a = await call("audio_rec_stop", { token, note: nm, tm: tmNow() }); }
-      catch (e) { return note("Recording not saved — " + errStr(e)); }
+      catch (e) { return note(I18N.t("ar-not-saved", { err: I18N.err(e) })); }
       finally { st.rec = null; paint(); }
-      if (!a) return note("Nothing was recorded: the microphone sent no audio.");
+      if (!a) return note(I18N.t("ar-nothing"));
       st.saved++; st.last = a.path;
       await refreshTree();
       // stock: the active markdown view gets "\n" + embed + "\n" in place of its selection; otherwise only the file
       if (t && fg() === g && g.tabs[g.active] === t && !t.kind && t.mode !== "reading")
         edEdit((v, s, e2) => { const x = "\n" + a.text + "\n"; return [v.slice(0, s) + x + v.slice(e2), s + x.length, s + x.length]; });
-      else say("Recording saved: " + a.path, "audio-recorder");
+      else say(I18N.t("ar-saved", { path: a.path }), "audio-recorder");
     } finally { st.busy = false; paint(); }
   }
   const plugin = {
@@ -11174,8 +11179,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
     if (rb) {
       btn = document.createElement("button");
       btn.id = "dnribbonbtn";
-      btn.title = "Open today's daily note";
-      btn.setAttribute("aria-label", "Open today's daily note");
+      i18nTip(btn, "ui-ribbon-daily");
       btn.innerHTML = lucideSvg("calendar");
       btn.hidden = true;
       btn.addEventListener("click", () => { dnOpenToday("ribbon").catch(e => console.error("[daily-notes] ribbon:", e)); });
@@ -11194,7 +11198,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
       if (!plugin._loaded) await plugin.load();
       if (!state) return;   // before the vault is known there is no core-plugins.json to write (boot reads it)
       onGen++;
-      cq = cq.then(() => vinv("core-plugins", { "daily-notes": !!on })).catch(e => say("Core plugins: " + errStr(e), "daily-notes"));
+      cq = cq.then(() => vinv("core-plugins", { "daily-notes": !!on })).catch(e => say(I18N.t("err-core-plugins", { err: I18N.err(e) }), "daily-notes"));
       await cq;
     }
     const plugin = {
@@ -11223,7 +11227,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
         wq = wq.then(() => vinv("daily-notes", p)).then(v => {
           if (v && typeof v === "object") { for (const k of Object.keys(file)) delete file[k]; Object.assign(file, v); syncOpts(); sync(); }
         }, e => {   // refused (e.g. a folder with ".."): the file is unchanged, so the options go back to what it holds
-          st.err = errStr(e); say("Daily notes settings: " + st.err, "daily-notes");
+          st.err = I18N.err(e); say(I18N.t("err-dn-settings", { err: st.err }), "daily-notes");
           return vinv("daily-notes").then(v => { for (const k of Object.keys(file)) delete file[k]; if (v && typeof v === "object") Object.assign(file, v); syncOpts(); sync(); }, () => {});
         });
         return wq;
@@ -11295,19 +11299,19 @@ async function dnNames() { try { return await inv("list_notes"); } catch (_) { r
 async function dnOpenToday(via) {
   if (!state || !dnOn()) return null;
   let moment;
-  try { moment = await dnMoment(); } catch (e) { dnErr("Daily notes: " + errStr(e)); return null; }
+  try { moment = await dnMoment(); } catch (e) { dnErr(I18N.t("err-dn", { err: I18N.err(e) })); return null; }
   const m = moment(), fmt = dnFmt(), dir = dnDir();
   const name = dnPath((dir ? dir + "/" : "") + m.format(fmt));
-  if (dnBadPath(name)) { dnErr("Daily notes: the folder or date format points outside the vault (" + name + "), no note created"); return null; }
+  if (dnBadPath(name)) { dnErr(I18N.t("dn-outside", { path: name })); return null; }
   const names = await dnNames();
   if (!names.includes(name)) {
     let body = "";
     const tpl = dnTpl();
     if (tpl) {
-      if (dnBadPath(tpl) || !names.includes(tpl)) dnErr("Failed to read the daily note template '" + tpl + "'");
+      if (dnBadPath(tpl) || !names.includes(tpl)) dnErr(I18N.t("dn-tpl-failed", { name: tpl }));
       else {
         try { body = dnFill(await inv("read_note", { name: tpl }), m, base(name), fmt); }
-        catch (e) { dnErr("Failed to read the daily note template '" + tpl + "': " + errStr(e)); body = ""; }
+        catch (e) { dnErr(I18N.t("dn-tpl-failed", { name: tpl }) + ": " + I18N.err(e)); body = ""; }
       }
     }
     const r = await createNote(name, body);   // O_EXCL: "exists" = someone made it meanwhile -> open it, untouched
@@ -11322,7 +11326,7 @@ async function dnOpenToday(via) {
 async function dnStep(dir) {   // -1 previous / +1 next existing daily note
   if (!state || !dnOn()) return null;
   let moment;
-  try { moment = await dnMoment(); } catch (e) { dnErr("Daily notes: " + errStr(e)); return null; }
+  try { moment = await dnMoment(); } catch (e) { dnErr(I18N.t("err-dn", { err: I18N.err(e) })); return null; }
   const fmt = dnFmt(), d = dnDir(), pre = d ? d + "/" : "";
   const day = n => { if (pre && !n.startsWith(pre)) return null; const x = moment(n.slice(pre.length), fmt, true); return x.isValid() ? x.startOf("day").valueOf() : null; };
   const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
@@ -11381,7 +11385,7 @@ function cvNewCanvasFolder() {
 }
 // open a .canvas file in a canvas tab of the focused group (the view type must be registered: core plugin on)
 async function openCanvas(path, how) {     // how: "split" -> a new pane to the right (CVR-A-083 Open to the right), "here" -> the active tab (#169)
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say(I18N.t("off-canvas"), "canvas"); return null; }
   // #169: "here" = the active tab (an explorer PLAIN click, like openPdf's plain click); anything else but "split" = a new tab
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: "canvas", state: { file: path }, active: true });
@@ -11427,7 +11431,7 @@ const PDFV = (() => {
   return { PdfView };
 })();
 async function openPdf(path, ev, how) {   // how: undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split" (PR #57 review: the bookmark menu)
-  if (!PDFV) { say("The PDF view is not available", "pdf"); return null; }
+  if (!PDFV) { say(I18N.t("off-pdf"), "pdf"); return null; }
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "tab" || nt ? "tab" : false);
   await leaf.setViewState({ type: "pdf", state: { file: path }, active: true });
@@ -11459,7 +11463,7 @@ const IMGV = (() => {
   class ImageView extends PLG.X.ItemView {
     constructor(leaf) { super(leaf); this.navigation = true; this.icon = "lucide-image"; this.path = null; this.img = null; this.contentEl.classList.add("image-view"); }
     getViewType() { return "image"; }
-    getDisplayText() { return this.path ? base(this.path) : "Image"; }
+    getDisplayText() { return this.path ? base(this.path) : I18N.t("view-image"); }
     getState() { return this.path ? { file: this.path } : {}; }
     async setState(st) {
       const p = st && typeof st.file === "string" ? st.file.replace(/^\/+/, "") : "";
@@ -11500,7 +11504,7 @@ const IMGV = (() => {
   return { ImageView };
 })();
 async function openImage(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
-  if (!IMGV) { say("The image view is not available", "img"); return null; }
+  if (!IMGV) { say(I18N.t("off-image"), "img"); return null; }
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "tab" || nt ? "tab" : false);
   await leaf.setViewState({ type: "image", state: { file: path }, active: true });
@@ -11535,7 +11539,7 @@ const AUDV = (() => {
   class AudioView extends PLG.X.ItemView {
     constructor(leaf) { super(leaf); this.navigation = true; this.icon = "lucide-file-audio"; this.path = null; this.box = null; this.contentEl.classList.add("audio-view"); }
     getViewType() { return "audio"; }
-    getDisplayText() { return this.path ? base(this.path) : "Audio"; }
+    getDisplayText() { return this.path ? base(this.path) : I18N.t("view-audio"); }
     getState() { return this.path ? { file: this.path } : {}; }
     async setState(st) {
       const p = st && typeof st.file === "string" ? st.file.replace(/^\/+/, "") : "";
@@ -11565,7 +11569,7 @@ const AUDV = (() => {
   return { AudioView };
 })();
 async function openAudio(path, ev, how) {   // issue #140 — how: as openPdf (undefined = by the event | "tab" | "split")
-  if (!AUDV) { say("The audio view is not available", "audio"); return null; }
+  if (!AUDV) { say(I18N.t("off-audio"), "audio"); return null; }
   const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "tab" || nt ? "tab" : false);
   await leaf.setViewState({ type: "audio", state: { file: path }, active: true });
@@ -11644,12 +11648,12 @@ function audvTok() {
    unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say(I18N.t("off-canvas"), "canvas"); return null; }
   const dir = folder ? String(folder).replace(/\/+$/, "") : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
   let p;
   try { p = await inv("canvas_io", { op: "new", path: dir, data: body }); }
-  catch (e) { say(String(e && e.message || e), "canvas"); return null; }
+  catch (e) { say(I18N.err(e), "canvas"); return null; }
   if (typeof p !== "string" || !p) return null;
   await refreshTree();
   /* goal cvf-create CVR-A-002: the new board takes the CURRENT tab (the active note / board goes), unless that
@@ -11669,17 +11673,17 @@ async function cmdNewCanvas(folder) {
    created O_EXCL through canvas_io, then opened. */
 async function cvCopy(p) {
   let body;
-  try { body = await inv("canvas_io", { op: "read", path: p }); } catch (err) { say(String(err && err.message || err), "canvas"); return null; }
+  try { body = await inv("canvas_io", { op: "read", path: p }); } catch (err) { say(I18N.err(err), "canvas"); return null; }
   const base = p.replace(/\.canvas$/i, "");
   for (let i = 1; i < 100; i++) {
     const np = base + " " + i + ".canvas";
     try { await inv("canvas_io", { op: "create", path: np, data: body }); }
-    catch (err) { if (/EEXIST/.test(String(err && err.message || err))) continue; say(String(err && err.message || err), "canvas"); return null; }
+    catch (err) { if (/EEXIST/.test(String(err && err.message || err))) continue; say(I18N.err(err), "canvas"); return null; }
     await refreshTree();
     await openCanvas(np);
     return np;
   }
-  say("Could not find a free name for the copy", "canvas");
+  say(I18N.t("copy-no-free-name"), "canvas");
   return null;
 }
 /* CVR-A-083 Move file to: canvas_io rename into <folder>/ (same file name; never over an existing entry).
@@ -11706,7 +11710,7 @@ async function cvRetarget(old, np) {
   const ls = cvLeavesOf(old);
   for (const l of ls) { try { if (l.view.flush) await l.view.flush(true); } catch (_) {} }
   try { await inv("canvas_io", { op: "rename", path: old, data: np }); }
-  catch (err) { say(String(err && err.message || err), "canvas"); await refreshTree(); return false; }
+  catch (err) { say(I18N.err(err), "canvas"); await refreshTree(); return false; }
   await refreshTree();
   await refreshBm();                       // issue #31: rust moved any bookmark of the old path (canvas_io rename)
   for (const l of ls) { try { await l.setViewState({ type: "canvas", state: Object.assign({}, l.view.getState(), { file: np }) }); } catch (err) { console.error("[canvas] retarget:", err); } }
@@ -12056,7 +12060,7 @@ function cvBacklinkRows(box, cvb) {   // one row per canvas + one line per link 
 async function cvTrash(p) {
   await cvCloseLeaves(p);
   try { await inv("canvas_io", { op: "trash", path: p }); }
-  catch (err) { say(String(err && err.message || err), "canvas"); }
+  catch (err) { say(I18N.err(err), "canvas"); }
   await refreshTree();
   updateTitle();
 }
@@ -12200,11 +12204,11 @@ function folderMenuFull(item, sep, f) {
   if (basesOn()) item(I18N.m("New base"), () => { cmdNewBase(f).catch(e => console.error("[bases] new:", e)); }, null, "newBase");   // goal bases-p2 BASES-UI-3: right after New canvas
   else item(I18N.m("New base"), null, BS_OFF(), "newBase");
   sep();
-  item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend", "makeCopy");
+  item(I18N.m("Make a copy"), null, whySoon(), "makeCopy");   // no folder copy command in the backend
   item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]), null, "moveFolderTo");   // #579: composed from the per-file moves (fopsMove)
-  item(I18N.m("Search in folder"), null, "Missing subsystem: the search pane has no path: scope from a menu", "searchInFolder");
+  item(I18N.m("Search in folder"), null, whySoon(), "searchInFolder");   // the search pane has no path: scope from a menu
   sep();
-  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(String(err && err.message || err), "fops")); await refreshBm(); }, null, "removeBookmark");
+  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(I18N.err(err), "fops")); await refreshBm(); }, null, "removeBookmark");
   else item(I18N.m("Bookmark"), () => fopsBookmark([dir]), null, "bookmark");   // #579: a folder item (stock {"type":"folder","path"})
   item(I18N.m("Copy path"), () => fopsCopyPaths([dir]), null, "copyPath");   // #579: clip_set_text
   sep();
@@ -12408,13 +12412,13 @@ async function attachDrop(src, at) {
   const cvb = window.CanvasDrop ? window.CanvasDrop.claim(at) : null;
   if (cvb) return window.CanvasDrop.attach(cvb, src, at, { inv, call: attachCall, refresh: refreshTree, say: dropSay, update: updateTitle });
   if (at) dropAt(at);              // osdrop: a real drop inserts at the drop point
-  if (!state || !fg()) return dropSay("open a note first");
+  if (!state || !fg()) return dropSay(I18N.t("drop-need-note"));
   const g = fg(), t = g.active >= 0 ? g.tabs[g.active] : null;
-  if (!t || t.kind) return dropSay("open a note first");
-  if (t.mode === "reading") { dropTok = "ro"; dropSay("switch to editing (" + MODNAME + "+E) to attach a file"); return updateTitle(); }
+  if (!t || t.kind) return dropSay(I18N.t("drop-need-note"));
+  if (t.mode === "reading") { dropTok = "ro"; dropSay(I18N.t("drop-need-edit", { keys: MODNAME + "+E" })); return updateTitle(); }
   let a;
   try { a = await attachCall(t.name, src); }
-  catch (e) { dropTok = "err"; dropSay(errStr(e)); return updateTitle(); }
+  catch (e) { dropTok = "err"; dropSay(I18N.err(e)); return updateTitle(); }
   // R29.11: both renderers resolve ![[x.png]] against the index list, and the
   // LP engine reads its own copy (imgsCache) — a file copied but not re-listed
   // paints as a MISSING image. Refresh BEFORE the insert so the first render
@@ -12426,7 +12430,7 @@ async function attachDrop(src, at) {
   // past the pdf row (caret below the view, scrollTop 0); stock shows the embed
   if (a.text && isLp(t.mode)) requestAnimationFrame(() => { const cm = Ed.cm(g); if (cm) Ed.revealPos(cm, cm.state.selection.main.head); });
   dropTok = a.copied.length + "/" + a.refused.length;
-  dropSay(a.refused.concat(a.kept || []).join("\n"));
+  dropSay(a.refused.concat(a.kept || []).map(I18N.err).join("\n"));
   updateTitle();
 }
 /* ---------- gh-paste (GitHub #19): paste an image -------------------------
@@ -12484,7 +12488,7 @@ function attachPaste(g, e) {
     if (!b) return updateTitle();
     let a;
     try { a = await inv("paste_image", { note: t.name, mime: "image/png", data: b64Bytes(new Uint8Array(await b.arrayBuffer())), tm }); }
-    catch (err) { pasteR++; dropSay(errStr(err)); return updateTitle(); }
+    catch (err) { pasteR++; dropSay(I18N.err(err)); return updateTitle(); }
     pasteN++;
     await refreshTree();     // R29.11: the LP image list must know the file before the embed renders
     if (fg() === g && g.tabs[g.active] === t) edEdit((v, s, e2) => [v.slice(0, s) + a.text + v.slice(e2), s + a.text.length, s + a.text.length]);
@@ -12844,7 +12848,7 @@ async function themeInject(name, preview) {
   } catch (e) {
     if (seq !== themeSeq) return;
     themeRemove();                           // stale css must not keep painting
-    say(String(e), "theme");                 // R6: the refusal names the file
+    say(I18N.err(e), "theme");                 // R6: the refusal names the file
   }
 }
 function themeRemove() {
@@ -12867,7 +12871,7 @@ function themeRemove() {
 async function chooseVaultTheme(name) {
   clearTimeout(themePrevT);
   try { await inv("set_css_theme", { name }); }
-  catch (e) { say(String(e), "theme"); themePreview(null); return; }
+  catch (e) { say(I18N.err(e), "theme"); themePreview(null); return; }
   themePrev = null;
   vaultTheme = name;
   { const t = effTheme(); if (t) await themeInject(t); else themeRemove(); }
@@ -12915,7 +12919,7 @@ async function snipInject(label) {
     snipEls.set(label, el);
     if (r.message) say(r.message, "snip");   // R4X.4: the strip is LOUD, one string, authored in themefs.rs
   } catch (e) {
-    say(String(e), "snip");               // R6: the refusal names the file and the reason (backend string)
+    say(I18N.err(e), "snip");               // R6: the refusal names the file and the reason (backend string)
   }
 }
 /* item 6, the hot-reload path: re-read -> re-sanitize -> re-inject that ONE
@@ -12938,7 +12942,7 @@ async function snipReinject(label) {
     if (r.message) say(r.message, "snip");
   } catch (e) {
     snipRemove(label);
-    say(String(e), "snip");
+    say(I18N.err(e), "snip");
   }
 }
 function snipRemove(label) {
@@ -12990,7 +12994,7 @@ async function loadVaultCss() {
     const s = await inv("theme_seed_report");
     if (typeof s.default_theme === "string") DEFAULT_THEME = s.default_theme;
     vaultSeedTok = "w" + s.wrote.length + "k" + s.kept.length + "f" + s.failed.length;
-    for (const f of s.failed) say("theme seed failed — " + f, "theme");  // R6: loud
+    for (const f of s.failed) say(I18N.t("err-theme-seed", { name: String(f) }), "theme");  // R6: loud
   } catch { vaultSeedTok = "-"; }
   // apply ONLY what the predicate lists: an empty, absent or unlisted cssTheme
   // paints the default theme (effTheme; an unlisted dir already said WHY above)
@@ -13046,7 +13050,7 @@ async function onVaultCssChanged(ch) {
 async function toggleSnippet(label) {
   const on = !vaultSnipsOn.includes(label);
   try { await inv("set_snippet_enabled", { label, on }); }
-  catch (e) { say(String(e), "snip"); return; }
+  catch (e) { say(I18N.err(e), "snip"); return; }
   if (on) { vaultSnipsOn.push(label); await snipInject(label); }
   else { vaultSnipsOn = vaultSnipsOn.filter(l => l !== label); snipRemove(label); }
   renderSnipCtl();                       // the settings control follows the state, like renderPaletteCtl
@@ -13123,7 +13127,7 @@ async function qfsLoad() {                // vault entry / switch: the vault's o
   qfsApply();
 }
 function qfsPersist(args) {
-  qfsSave = qfsSave.then(() => inv("set_quickfont", args)).catch(e => say("font size not saved — " + errStr(e), "theme"));
+  qfsSave = qfsSave.then(() => inv("set_quickfont", args)).catch(e => say(I18N.t("err-fontsize", { err: I18N.err(e) }), "theme"));
 }
 function qfsSetAction(on) {               // the Settings ▸ Appearance toggle
   qfsAct = !!on;
@@ -13198,11 +13202,11 @@ function qfsSet(n) {
    of the default stack (REQ-9). Edited in an in-Settings sub-page (REQ-3..7)
    reached from the three chevron rows; every edit applies live and writes
    at once (REQ-10). */
-const FONT_KINDS = [["interface", "Interface font", "interfaceFontFamily"],
-                    ["text", "Text font", "textFontFamily"],
-                    ["monospace", "Monospace font", "monospaceFontFamily"]];
+const FONT_KINDS = [["interface", "set-appearance-interface-font", "interfaceFontFamily"],
+                    ["text", "set-appearance-text-font", "textFontFamily"],
+                    ["monospace", "set-appearance-monospace-font", "monospaceFontFamily"]];
 const FONT_BY_KEY = Object.fromEntries(FONT_KINDS.map(k => [k[2], k]));
-const FONT_NOTDET = "This font is not detected on your system.";
+const fontNotDet = () => I18N.t("font-notdet");
 let fontVal = { interface: "", text: "", monospace: "" };   // raw file strings, verbatim
 let fontFams = null;                 // D2 candidates (fc-list + bundled), fetched on first chooser open
 let fontSave = Promise.resolve();    // writes serialised, like qfsSave
@@ -13246,7 +13250,7 @@ function fontSet(kind, names) {      // live apply + immediate write (REQ-10, RE
   fontVal[kind] = names.join(",");
   fontApply();
   const value = fontVal[kind];
-  fontSave = fontSave.then(() => inv("set_font", { kind, value })).catch(e => say("font not saved — " + errStr(e), "theme"));
+  fontSave = fontSave.then(() => inv("set_font", { kind, value })).catch(e => say(I18N.t("err-font", { err: I18N.err(e) }), "theme"));
 }
 function fontRerender() { renderFontSel(); renderFontCands(); updateTitle(); }
 function fontSetR(kind, names) { fontSet(kind, names); fontRerender(); }
@@ -13256,7 +13260,7 @@ function fontDetected(n) {
 }
 function fontRowValue(kind) {        // REQ-2
   const n = fontNames(fontVal[kind]);
-  return n.length === 0 ? "" : n.length === 1 ? n[0] : n.length + " fonts";
+  return n.length === 0 ? "" : n.length === 1 ? n[0] : I18N.t("font-count", { count: String(n.length) });
 }
 /* BESPOKE glyphs (not Lucide): the 16-grid font-picker glyphs */
 const FSVG = {
@@ -13275,16 +13279,16 @@ async function showFontPage(kind) {  // REQ-3: a sub-page INSIDE Settings
   if (!fontFams) { try { fontFams = await inv("font_families"); } catch { fontFams = ["Inter", "Source Code Pro"]; } }
   if (!settingsOpen) return;
   fontPage = kind; fontQuery = "";
-  const label = FONT_KINDS.find(k => k[0] === kind)[1];
+  const label = I18N.t(FONT_KINDS.find(k => k[0] === kind)[1]);
   const pg = $("spage"); pg.innerHTML = ""; pg.className = "rows fontpage";
   const hd = fel("div", "fhead");
-  const back = fel("button", "fback"); back.id = "fback"; back.innerHTML = FSVG.back; back.title = "Back";
+  const back = fel("button", "fback"); back.id = "fback"; back.innerHTML = FSVG.back; back.title = I18N.t("tpl-back");
   back.onclick = fontBack;
   hd.append(back, fel("div", "ftitle", label));
   const desc = fel("div", "sdesc fdesc"); desc.id = "fdesc";
   const sel = fel("div", "scard fselcard"); sel.id = "fsel";
   const sc = fel("div", "scard fsearchcard");
-  const inp = fel("input", "fsearch"); inp.id = "fsearch"; inp.placeholder = "Enter font name...";
+  const inp = fel("input", "fsearch"); inp.id = "fsearch"; inp.placeholder = I18N.t("font-ph");
   inp.spellcheck = false; inp.autocomplete = "off";
   inp.oninput = () => { fontQuery = inp.value; renderFontCands(); updateTitle(); };
   const cands = fel("div", "fcands"); cands.id = "fcands";
@@ -13305,18 +13309,18 @@ function fontBack() {
 function renderFontSel() {           // REQ-4 description + REQ-7 selected rows
   const names = fontNames(fontVal[fontPage]);
   $("fdesc").textContent = names.length
-    ? "The first font from this list that is available on your system will be applied."
-    : "No custom font is applied right now. Add one below.";
+    ? I18N.t("font-desc-list")
+    : I18N.t("font-desc-none");
   const box = $("fsel"); box.innerHTML = ""; box.hidden = !names.length;
   names.forEach((n, i) => {
     const row = fel("div", "frow fselrow"); row.dataset.i = i;
     const info = fel("div", "sinfo");
     const nm = fel("div", "slabel fname", n); nm.style.fontFamily = fontCss(n) || "inherit";
     info.appendChild(nm);
-    if (!fontDetected(n)) info.appendChild(fel("div", "sdesc", FONT_NOTDET));
-    const del = fel("button", "fbtn fdel"); del.innerHTML = FSVG.del; del.title = "Delete";
+    if (!fontDetected(n)) info.appendChild(fel("div", "sdesc", fontNotDet()));
+    const del = fel("button", "fbtn fdel"); del.innerHTML = FSVG.del; del.title = I18N.t("menu-delete");
     del.onclick = () => { const v = fontNames(fontVal[fontPage]); v.splice(i, 1); fontSetR(fontPage, v); };
-    const grip = fel("span", "fbtn fgrip"); grip.innerHTML = FSVG.grip; grip.title = "Drag to rearrange";
+    const grip = fel("span", "fbtn fgrip"); grip.innerHTML = FSVG.grip; grip.title = I18N.t("drag-rearrange");
     grip.onmousedown = ev => {       // D4: press on a handle, release over another row = move there
       ev.preventDefault();
       const up = e2 => {
@@ -13343,7 +13347,7 @@ function renderFontCands() {         // REQ-5/6: alphabetical, selected hidden, 
   if (q && !(fontFams || []).some(f => f.toLowerCase() === ql)) {
     const row = fel("div", "frow fcand ftyped");
     const info = fel("div", "sinfo");
-    info.append(fel("div", "slabel fname", q), fel("div", "sdesc", FONT_NOTDET));
+    info.append(fel("div", "slabel fname", q), fel("div", "sdesc", fontNotDet()));
     row.appendChild(info); row.dataset.name = q;
     row.onclick = () => add(q);
     list.appendChild(row);
@@ -13363,7 +13367,7 @@ function renderFontCands() {         // REQ-5/6: alphabetical, selected hidden, 
    (REQ-17) — through qfsSet, the same setter Ctrl+wheel uses (REQ-19). */
 function fszCtl() {
   const d = fel("div", "sctl slider live");
-  const rs = fel("button", "fbtn freset"); rs.id = "sfszreset"; rs.innerHTML = FSVG.reset; rs.title = "Restore default";
+  const rs = fel("button", "fbtn freset"); rs.id = "sfszreset"; rs.innerHTML = FSVG.reset; rs.title = I18N.t("restore-default");
   const val = fel("span", "val"); val.id = "sfszval";
   const r = fel("input", "frange"); r.id = "sfsz"; r.type = "range";
   r.min = QFS_MIN; r.max = QFS_MAX; r.step = 1;
@@ -13457,13 +13461,13 @@ function accLoad(raw) { accRaw = String(raw || ""); accApply(); }
 function accSet(v) {                 // commit (change) / reset: apply, write, repaint
   if (v === accRaw) return false;
   accRaw = v; accApply(); accSync();
-  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say("accent color not saved — " + errStr(e), "theme"));
+  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say(I18N.t("err-accent", { err: I18N.err(e) }), "theme"));
   updateTitle();
   return true;
 }
 function accCtl() {
   const d = fel("div", "sctl color live");
-  const rs = fel("button", "fbtn freset"); rs.id = "saccreset"; rs.innerHTML = FSVG.reset; rs.title = "Restore default";
+  const rs = fel("button", "fbtn freset"); rs.id = "saccreset"; rs.innerHTML = FSVG.reset; rs.title = I18N.t("restore-default");
   const i = fel("input", "accsw"); i.id = "sacc"; i.type = "color";
   i.onclick = ev => { ev.preventDefault(); accPk ? accPickClose(true) : accPickOpen(); };   // never the native dialog
   i.onkeydown = ev => { if (!accPk && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ev.stopPropagation(); accPickOpen(); } };
@@ -13946,7 +13950,7 @@ function cpItems() {
   const themes = vaultThemesScan.listed.map(n => [n, n]);
   return CMDS.filter(c => !c.when || c.when()).map(c => ({ label: c.name, hint: hkChords(c).map(chordLabel).join(", "), run: c.run }))
     .concat(themes.map(([label, name]) => ({
-      label: "Use theme: " + label,
+      label: I18N.t("cmd-use-theme", { name: label }),
       hint: "",
       theme: name,                         // #769: the arrows preview it (mdThemeFollow)
       run: () => chooseVaultTheme(name),
@@ -13963,7 +13967,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
   hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
-    if (tb.kind === "lg" && tb.center === old) { tb.center = nn; tb.name = "Graph of " + nn.split("/").pop(); }   // #760: a local graph follows the new name of its note, linked or not
+    if (tb.kind === "lg" && tb.center === old) { tb.center = nn; tb.name = lgName(nn); }   // #760: a local graph follows the new name of its note, linked or not
     if (tb.kind) continue;
     if (tb.name === old) { tb.name = nn; if (tb.view) setInlineTitle(tb.view, nn); }   // #20: the rendered title follows the FILE, in every retained view
     if (tb.hist) for (const e of tb.hist) if (e.n === old) e.n = nn;
@@ -13983,7 +13987,7 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
        entry lingers until then). */
     if (PLGNW) try { PLGNW(nn, true); } catch (e) { console.error("[plugin] noteWritten:", e); }
     try { await window.__osCanvasFiles.relink(old, nn, { inv, app: PLG && PLG.app }); }
-    catch (err) { say("Canvas file cards not updated — " + String(err && err.message || err)); }
+    catch (err) { say(I18N.t("err-canvas-cards", { err: I18N.err(err) })); }
   }
   for (const h of groups()) renderTabs(h);
   await refreshTree();
@@ -14161,7 +14165,7 @@ $("fecabtn").onclick = () => feCollapseAll();   // collapseall R3/R4: explorer h
 $("bmcabtn").onclick = () => bmCollapseAll();   // collapseall R3/R4: bookmarks header, 3rd of 4
 $("bmaddbtn").onclick = () => openBmAdd(null);  // bmcollbtn: header icon 1 = "Bookmark the active tab...", top level preselected (bmactive modal)
 $("bmgrpbtn").onclick = () => bmGroupNew(null); // bmcollbtn: header icon 2 = "New group" at the end of the top level, as the pane-background menu
-$("bmfltbtn").onclick = () => say("Show search filter: not available yet — the bookmarks pane has no filter");   // bmcollbtn: header icon 4, visible for stock order, stated not silent
+$("bmfltbtn").onclick = () => say(I18N.t("ui-bm-filter-say"));   // bmcollbtn: header icon 4, visible for stock order, stated not silent
 $("newfolderbtn").onclick = () => {
   const box = $("fnew");
   box.hidden = !box.hidden;
@@ -14200,32 +14204,32 @@ $("apath").onkeydown = async e => {
              graph.json untouched (R§5) — depth/inc/out stay canonical on t.depth/t.inc/t.out.
    Every slider applies on `input` (stock applies while the thumb is held), reheats, saves. */
 const GF_ROWS = [   // [F key, settings key, label, min, max, step, default, readout decimals]
-  ["center", "centerStrength", "Center force", 0, 1, "any", 0.518713248970312, 2],
-  ["repel", "repelStrength", "Repel force", 0, 20, "any", 10, 2],
-  ["link", "linkStrength", "Link force", 0, 1, "any", 1, 2],
-  ["dist", "linkDistance", "Link distance", 30, 500, 1, 250, 0],
+  ["center", "centerStrength", "gc-f-center", 0, 1, "any", 0.518713248970312, 2],
+  ["repel", "repelStrength", "gc-f-repel", 0, 20, "any", 10, 2],
+  ["link", "linkStrength", "gc-f-link", 0, 1, "any", 1, 2],
+  ["dist", "linkDistance", "gc-f-dist", 30, 500, 1, 250, 0],
 ];
 const GC_SECS = [   // [section key, class, header, collapse key] in stock order (R§1, R§5)
-  ["filter", "mod-filter", "Filters", "collapse-filter"],
-  ["groups", "mod-color-groups", "Groups", "collapse-color-groups"],
-  ["display", "mod-display", "Display", "collapse-display"],
-  ["forces", "mod-forces", "Forces", "collapse-forces"],
+  ["filter", "mod-filter", "gc-filters", "collapse-filter"],
+  ["groups", "mod-color-groups", "gc-groups", "collapse-color-groups"],
+  ["display", "mod-display", "gc-display", "collapse-display"],
+  ["forces", "mod-forces", "gc-forces", "collapse-forces"],
 ];
 const GC_LTOG = [   // local-only Filters toggles: [tab field, options key, label] (R§5.1, R§5.3, R§5.4)
-  ["inc", "localBacklinks", "Incoming links"],
-  ["out", "localForelinks", "Outgoing links"],
-  ["inter", "localInterlinks", "Neighbor links"],   // GC15: default off = only links that cross BFS layers
+  ["inc", "localBacklinks", "gc-inc"],
+  ["out", "localForelinks", "gc-out"],
+  ["inter", "localInterlinks", "gc-inter"],   // GC15: default off = only links that cross BFS layers
 ];
 const GC_FTOG = [   // Filters toggles both graphs share: [settings key, label, default, class] (R§2.2-2.5, R§5.1); Orphans is global only (GC12)
-  ["showTags", "Tags", false, ""],
-  ["showAttachments", "Attachments", false, ""],
-  ["hideUnresolved", "Existing files only", false, ""],
-  ["showOrphans", "Orphans", true, "gc-global"],
+  ["showTags", "gc-tags", false, ""],
+  ["showAttachments", "gc-attachments", false, ""],
+  ["hideUnresolved", "gc-existing", false, ""],
+  ["showOrphans", "gc-orphans", true, "gc-global"],
 ];
 const GC_DROWS = [  // Display sliders (R§4.2-4.4): [d key, settings key, label, min, max, step, default, readout decimals]
-  ["fade", "textFadeMultiplier", "Text fade threshold", -3, 3, 0.1, 0, 2],
-  ["size", "nodeSizeMultiplier", "Node size", 0.1, 5, "any", 1, 2],
-  ["line", "lineSizeMultiplier", "Link thickness", 0.1, 5, "any", 1, 2],
+  ["fade", "textFadeMultiplier", "gc-fade", -3, 3, 0.1, 0, 2],
+  ["size", "nodeSizeMultiplier", "gc-size", 0.1, 5, "any", 1, 2],
+  ["line", "lineSizeMultiplier", "gc-line", 0.1, 5, "any", 1, 2],
 ];
 const GC_DDEF = { arrow: false, fade: 0, size: 1, line: 1 };   // Display defaults (R§4.6): what an unbound graph draws with
 function gcParse(o) {              // settings object (graph.json / local options) -> card state, clamped, stock defaults
@@ -14316,7 +14320,7 @@ function gfSave(patch) {           // coalesced 120 ms: the file holds the value
   gfSaveT = setTimeout(() => {
     const p = gfPatch; gfPatch = {};
     if (v !== vaultPath) return;   // switched under us: the backend would refuse it anyway
-    inv("set_graph_settings", { vault: v, patch: p }).catch(err => say("Graph settings: " + String(err && err.message || err)));
+    inv("set_graph_settings", { vault: v, patch: p }).catch(err => say(I18N.t("err-graph-settings", { err: I18N.err(err) })));
   }, 120);
 }
 // scopes: what a card edits. gg -> graph.json; lg -> the tab's own options (workspace.json)
@@ -14369,33 +14373,34 @@ function gcFetchLg(t, center) {
 
 const gfFmt = (r, x) => r[7] ? x.toFixed(r[7]) : String(Math.round(x));
 const GF_ICON = { reset: svgIcon("lucide-rotate-ccw"), close: svgIcon("lucide-x"), gear: svgIcon("lucide-settings"), chev: svgIcon("right-triangle") };
-const gcSlider = (k, label, lo, hi, step, cls) => '<div class="setting-item mod-slider' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
+const gcSlider = (k, label, lo, hi, step, cls) => '<div class="setting-item mod-slider' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name" data-i18n="' + label + '">' + I18N.t(label) + '</div>' +
   '<div class="gf-ctl"><span class="slider-value"></span><input class="slider" type="range" min="' + lo + '" max="' + hi + '" step="' + step + '"></div></div>';
 // #603: Display ▸ Font. The options are filled by gfFontOpts (textContent/value, never markup)
 const gcFontRow = () => '<div class="setting-item mod-dropdown" data-k="font"><div class="setting-item-name" data-i18n="ui-graph-font">' + chT("ui-graph-font", "Font") + '</div>' +
   '<div class="gf-ctl"><select class="sctl dropdown live gf-font" data-i18n-aria-label="ui-graph-font"></select></div></div>';
-const gcToggle = (k, label, cls) => '<div class="setting-item mod-toggle' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
+const gcToggle = (k, label, cls) => '<div class="setting-item mod-toggle' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name" data-i18n="' + label + '">' + I18N.t(label) + '</div>' +
   '<div class="checkbox-container" role="switch" tabindex="0"></div></div>';
 function gfPanel(g) {              // built once per group, lives in .content beside the canvas; gcBind points it at a scope
   if (g.gfp) return g.gfp;
   const p = document.createElement("div");
   p.className = "graph-controls"; p.hidden = true;
   const body = {
-    filter: '<div class="setting-item mod-search-setting" data-k="search"><input type="search" placeholder="Search files..." spellcheck="false"></div>' +
-            gcSlider("depth", "Depth", 1, 5, 1, "mod-local-jumps gc-local") +
+    filter: '<div class="setting-item mod-search-setting" data-k="search"><input type="search" placeholder="Search files..." data-i18n-placeholder="gc-search" spellcheck="false"></div>' +
+            gcSlider("depth", "gc-depth", 1, 5, 1, "mod-local-jumps gc-local") +
             GC_LTOG.map(r => gcToggle(r[0], r[2], "gc-local")).join("") +
             GC_FTOG.map(r => gcToggle(r[0], r[1], r[3])).join(""),
-    groups: '<div class="gc-groups"></div><div class="graph-color-button-container"><button class="mod-cta gc-newgroup">New group</button></div>',
-    display: gcToggle("showArrow", "Arrows") + GC_DROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join("") + gcFontRow() +
-             '<div class="setting-item gc-animate"><div class="setting-item-control"><button class="gc-animate-btn">Animate</button></div></div>',
+    groups: '<div class="gc-groups"></div><div class="graph-color-button-container"><button class="mod-cta gc-newgroup" data-i18n="menu-new-group">New group</button></div>',
+    display: gcToggle("showArrow", "gc-arrows") + GC_DROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join("") + gcFontRow() +
+             '<div class="setting-item gc-animate"><div class="setting-item-control"><button class="gc-animate-btn" data-i18n="gc-animate">Animate</button></div></div>',
     forces: GF_ROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join(""),
   };
   p.innerHTML =
-    '<div class="gf-btns"><button class="gf-btn mod-reset" aria-label="Restore default settings" title="Restore default settings">' + GF_ICON.reset + '</button>' +
-    '<button class="gf-btn mod-close" aria-label="Close" title="Close">' + GF_ICON.close + '</button></div>' +
-    '<button class="gf-btn mod-open" aria-label="Open graph settings" title="Open graph settings">' + GF_ICON.gear + '</button>' +
+    '<div class="gf-btns"><button class="gf-btn mod-reset" aria-label="Restore default settings" title="Restore default settings" data-i18n-aria-label="gc-reset" data-i18n-title="gc-reset">' + GF_ICON.reset + '</button>' +
+    '<button class="gf-btn mod-close" aria-label="Close" title="Close" data-i18n-aria-label="ui-close" data-i18n-title="ui-close">' + GF_ICON.close + '</button></div>' +
+    '<button class="gf-btn mod-open" aria-label="Open graph settings" title="Open graph settings" data-i18n-aria-label="gc-open" data-i18n-title="gc-open">' + GF_ICON.gear + '</button>' +
     GC_SECS.map(([k, cls, h]) => '<div class="tree-item graph-control-section ' + cls + '" data-s="' + k + '"><div class="gf-head"><span class="collapse-icon">' + GF_ICON.chev + '</span>' +
-      '<header class="graph-control-section-header">' + h + '</header></div><div class="gf-body">' + body[k] + '</div></div>').join("");
+      '<header class="graph-control-section-header" data-i18n="' + h + '">' + I18N.t(h) + '</header></div><div class="gf-body">' + body[k] + '</div></div>').join("");
+  I18N.apply(p);                     // the static texts of this markup, in the UI language
   p.onmousedown = e => e.stopPropagation();
   p.onwheel = e => e.stopPropagation();
   const q = s => p.querySelector(s), sc = () => g.gcScope;
@@ -14600,10 +14605,12 @@ function gcGroupsRender(g) {       // rows <- scope; a row whose query box has f
   const same = rows.length === G.length && G.every((r, i) => rows[i].querySelector('input[type="text"]').value === r.query &&
     rows[i].querySelector('input[type="color"]').value === gcHex(r.rgb));
   if (same) return;
-  box.innerHTML = G.map((r, i) => '<div class="graph-color-group" data-i="' + i + '"><input type="text" placeholder="Enter query..." spellcheck="false">' +
-    '<input type="color" aria-label="Click to change color&#10;Drag to reorder groups"><div class="clickable-icon gc-del" aria-label="Delete group" title="Delete group">' + GF_ICON.close + '</div></div>').join("");
+  box.innerHTML = G.map((r, i) => '<div class="graph-color-group" data-i="' + i + '"><input type="text" placeholder="Enter query..." data-i18n-placeholder="gc-query" spellcheck="false">' +
+    '<input type="color"><div class="clickable-icon gc-del" aria-label="Delete group" title="Delete group" data-i18n-aria-label="gc-group-del" data-i18n-title="gc-group-del">' + GF_ICON.close + '</div></div>').join("");
+  I18N.apply(box);
   box.querySelectorAll(".graph-color-group").forEach((row, i) => {
     row.querySelector('input[type="text"]').value = G[i].query;
+    row.querySelector('input[type="color"]').setAttribute("aria-label", I18N.t("gc-group-color") + "\n" + I18N.t("gc-group-drag"));
     row.querySelector('input[type="color"]').value = gcHex(G[i].rgb);
   });
 }
@@ -14797,7 +14804,7 @@ async function ggOpen(bmRef) {      // R9.7: GLOBAL graph as a main tab; bmRef =
   const i = g.tabs.findIndex(t => t.kind === "gg");
   if (i >= 0) g.active = i;        // one graph-view tab per group, refocus it
   else {
-    g.tabs.push({ kind: "gg", name: "Graph view", mode: "source",
+    g.tabs.push({ kind: "gg", name: I18N.t("graph-view"), mode: "source",
                   hist: [], hpos: -1 });
     g.active = g.tabs.length - 1;
   }
@@ -14844,7 +14851,7 @@ async function startGraph(g, cfg) {
     cv.hidden = true; if (g.glcv) g.glcv.hidden = true;
     let ph = g.cvOffEl;
     if (!ph) { ph = g.cvOffEl = document.createElement("div"); ph.className = "graph-secoff"; ph.dataset.sec = "canvas"; cv.parentNode.insertBefore(ph, cv.nextSibling); }
-    ph.textContent = "Graph view needs HTML canvas — " + (window.opensidianCanvasOff || "HTML canvas is off (Settings › Security › HTML canvas)");
+    ph.textContent = I18N.t("graph-needs-canvas", { why: window.opensidianCanvasOff || I18N.t("graph-canvas-off") });
     ph.hidden = false;
     g.graphRenderer = null; g.graphGlWhy = "canvas-off";   // census [gl:none] [glsec:canvas-off]
     console.warn("[sec] graph not drawn: " + ph.textContent);
@@ -16002,7 +16009,7 @@ async function lgOrphanOpen(g, t, n, e) {
 }
 async function lgRecenter(g, t, n) {   // a local graph tab takes a new centre outside its link
   t.center = n;
-  t.name = "Graph of " + n.split("/").pop();
+  t.name = lgName(n);
   if (g.tabs[g.active] === t) {
     g.graphSettled = false;            // census: old node coords are stale until the re-filtered sim settles
     if (g.graphRefresh) await g.graphRefresh();
@@ -16018,7 +16025,7 @@ async function showLocalGraph(g, t) {  // t = the localgraph tab (kind:"lg")
   // same source -> the frame the user left (positions, motion, pan, zoom, depth). t.gk.c is the centre
   // its N[] was built for (startGraph keeps it current across in-place refreshes).
   const lk = groups().find(x => x.id === t.linkId), lt = lk && lk.active >= 0 ? lk.tabs[lk.active] : null;
-  if (lt && !lt.kind && lt.name && lt.name !== t.center) { t.center = lt.name; t.name = "Graph of " + lt.name.split("/").pop(); }
+  if (lt && !lt.kind && lt.name && lt.name !== t.center) { t.center = lt.name; t.name = lgName(lt.name); }
   if (t.gk && t.gk.c !== t.center) delete t.gk;
   cancelAnimationFrame(g.sim);         // the sim is restarted, but from the tab's KEPT layout + camera (lgkeep = ggkeep's t.gk)
   await startGraph(g, {
@@ -16056,7 +16063,7 @@ async function cmdLocalGraph() {       // R7.2: local graph of focused note -> n
   if (!center || lgNoGraph(g)) return;
   lgT0 = perf.now();                   // perfhunt: graph_open kind:lg = click -> first sim frame (handed to the new group in startGraph)
   await flushSave(g);
-  const t = { kind: "lg", name: "Graph of " + center.split("/").pop(),
+  const t = { kind: "lg", name: lgName(center),
               center, depth: 1, inc: true, out: true, linkId: g.id,
               mode: "source", hist: [], hpos: 0 };
   t.linkTab = t0;                      // bug-graph #13: closing THIS tab unlinks the graph (unlinkTab)
@@ -16191,7 +16198,7 @@ async function pOpenNew(p) {
   if (vaultPath) return openVault(p, false);
   pErr("");
   try { await inv("open_vault_window", { path: p, replace: false }); }
-  catch (err) { pErr(String(err)); }
+  catch (err) { pErr(I18N.err(err)); }
 }
 /* #577 the row menu: from the ⋮ button, a right-click on the row, or the Menu key / Shift+F10.
    Open (Enter), Open in New Window, | Show in Files, Copy Path, | Rename... (F2), Remove from List.
@@ -16264,19 +16271,19 @@ function pSay(msg) { $("p-note").textContent = msg; $("p-note").dataset.kind = "
 async function pReveal(p) {
   pErr("");
   try { await inv("reveal_vault", { path: p }); }
-  catch (err) { pErr(String(err)); }
+  catch (err) { pErr(I18N.err(err)); }
 }
 async function pCopy(p) {
   pErr("");
   try { await inv("clip_set_text", { text: p }); pSay(I18N.t("intro-copied")); }
-  catch (err) { pErr(String(err)); }
+  catch (err) { pErr(I18N.err(err)); }
 }
 /* Remove from List: the entry only (Rust forget_vault: a config edit; the folder is never touched) */
 async function pForget(li) {
   const p = li.dataset.path, rows = pRows(), i = rows.indexOf(li);
   pErr("");
   try { await inv("forget_vault", { path: p }); }
-  catch (err) { pErr(String(err)); return; }
+  catch (err) { pErr(I18N.err(err)); return; }
   await loadRecent();
   pSay(I18N.t("intro-forgot", { name: vaultName(p) }));
   const left = pRows(); (left[Math.min(i, left.length - 1)] || $("p-search")).focus();
@@ -16304,7 +16311,7 @@ function pRename(li) {
       busy = true; pErr("");
       let np;
       try { np = await inv("rename_vault", { path: p, name: to }); }
-      catch (err) { busy = false; pErr(String(err)); inp.focus(); inp.select(); return; }
+      catch (err) { busy = false; pErr(I18N.err(err)); inp.focus(); inp.select(); return; }
       end(false);
       await loadRecent();
       pSay(I18N.t("intro-renamed", { name: vaultName(np) }));
@@ -16319,10 +16326,10 @@ function pRename(li) {
    like Open Folder does — the same pick_vault / open_vault_window and their vault rules */
 async function pDrop(src) {
   pErr("");
-  if (!src || !src.ticket) return pErr("drop a folder from your file manager");
+  if (!src || !src.ticket) return pErr(I18N.t("intro-drop-folder"));
   let p;
   try { p = await inv("drop_vault", { ticket: src.ticket }); }
-  catch (err) { pErr(String(err)); return; }
+  catch (err) { pErr(I18N.err(err)); return; }
   return openVault(p, true);
 }
 function pRows(all) { return [...$("p-recent").children].filter(li => all || !li.hidden); }
@@ -16388,9 +16395,9 @@ async function enterMode(m) {
   $("p-actions").style.display = "none";
   $("p-sub").hidden = false;
   $("p-name").hidden = m !== "create";
-  $("p-go").textContent = m === "create" ? "Create vault" : "Open this folder";
+  $("p-go").textContent = m === "create" ? I18N.t("intro-go-create") : I18N.t("intro-go-open");
   $("p-gonew").hidden = !vaultPath;          // vaultbleed: open/create in a NEW window, keep this one
-  $("p-gonew").textContent = m === "create" ? "Create in new window" : "Open in new window";
+  $("p-gonew").textContent = m === "create" ? I18N.t("intro-gonew-create") : I18N.t("intro-newwin");
   pErr("");
   await browseTo(await inv("home_dir"));
   if (OS_WIN) return winFolderMode(m);
@@ -16412,8 +16419,8 @@ async function enterMode(m) {
      create: the dialog chooses the PARENT folder; the name is typed. */
 async function winBrowse() {
   let p = null;
-  try { p = await inv("pick_folder", { title: pmode === "create" ? "Choose where to create the vault" : "Open folder as vault", start: bpath || null }); }
-  catch (err) { pErr(String(err)); return null; }
+  try { p = await inv("pick_folder", { title: pmode === "create" ? I18N.t("intro-dlg-create") : I18N.t("intro-dlg-open"), start: bpath || null }); }
+  catch (err) { pErr(I18N.err(err)); return null; }
   if (p) { bpath = p; $("p-path").value = p; pErr(""); }
   return p;
 }
@@ -16423,7 +16430,7 @@ async function winFolderMode(m) {
   let b = $("p-browse");
   if (!b) {
     b = document.createElement("button");
-    b.id = "p-browse"; b.type = "button"; b.textContent = "Browse…";
+    b.id = "p-browse"; b.type = "button"; b.textContent = I18N.t("intro-browse");
     b.style.cssText = "align-self:flex-start;margin-top:8px";   // layout only; colours come from the picker's button rule
     b.onclick = winBrowse;
     $("p-dirs").after(b);
@@ -16452,7 +16459,7 @@ async function openVault(p, replace) {
   pErr("");
   if (!vaultPath) {
     try { vaultPath = await inv("pick_vault", { path: p }); }
-    catch (err) { pErr(String(err)); return; }
+    catch (err) { pErr(I18N.err(err)); return; }
     $("picker").hidden = true; pkUnder(false);
     await enterVault();
     return;
@@ -16469,7 +16476,7 @@ async function openVault(p, replace) {
     if (lost.length) {
       document.body.inert = false;
       console.error("[vaultwin] switch refused: unsaved " + lost.join(", "));
-      pErr("Not switching: " + lost.join(", ") + " could not be saved to this vault (see the banner). This window stays open with the edit.");
+      pErr(I18N.t("intro-lost", { names: lost.join(", ") }));
       return;
     }
   }
@@ -16478,7 +16485,7 @@ async function openVault(p, replace) {
   // stays on screen but takes no input: an edit typed now would land after
   // the flush above and die with the process.
   try { await inv("open_vault_window", { path: p, replace }); }
-  catch (err) { document.body.inert = false; pErr(String(err)); return; }
+  catch (err) { document.body.inert = false; pErr(I18N.err(err)); return; }
   $("picker").hidden = true; pkUnder(false);
 }
 async function pickerGo(replace) {
@@ -16492,7 +16499,7 @@ async function pickerGo(replace) {
         return;
       }
       p = await inv("create_vault_dir", { parent: bpath, name: $("p-name").value });
-    } catch (err) { pErr(String(err)); return; }
+    } catch (err) { pErr(I18N.err(err)); return; }
   }
   await openVault(p, replace);
 }
@@ -16763,7 +16770,7 @@ async function onVaultChanged(c) {
 TAURI.event.listen("vault-changed", e => onVaultChanged(e.payload));
 TAURI.event.listen("vault-css-changed", e => onVaultCssChanged(e.payload));  // themefs item 6: hot reload
 TAURI.event.listen("security-webgl", () => window.opensidianGraphGl());   // #144 toggle 5: security_set moved the effective WebGL value
-TAURI.event.listen("security-clip", e => say(String(e.payload || ""), "secclip"));   // #144 toggle 9: the native gate swallowed a clipboard key / middle-click
+TAURI.event.listen("security-clip", e => say(I18N.err(String(e.payload || "")), "secclip"));   // #144 toggle 9: the native gate swallowed a clipboard key / middle-click
 // R31.1: a real OS drop arrives here, from Rust, never from a DOM drop event.
 // osdrop: the payload is [offer, x, y] (xdnd.rs), x/y physical px in the webview; #280: the
 // offer is {ticket, names} — a one-shot ticket attach_files consumes, never the paths
@@ -16838,11 +16845,11 @@ function sgearTok() {
   bootNote = await inv("boot_notice").catch(() => null);
   vaultPath = await inv("vault_get");
   if (vaultPath) await enterVault(); else showPicker();
-  if (bootNote) { if (vaultPath) say(bootNote, "vaultarg"); else {
+  if (bootNote) { if (vaultPath) say(I18N.err(bootNote), "vaultarg"); else {
     // the BOOT picker's window stays untitled by the census (no 'panes:', see
     // loadRecent) — so the reason is published as "opensidian [vault:-]
     // [vargerr:...]" only, never the pane census
-    pErr(bootNote); const pt = CENSUS_ON ? "Opensidian" + vargTok() : "Opensidian"; /* census-gate */ document.title = pt; pushTitle(pt); } }
+    pErr(I18N.err(bootNote)); const pt = CENSUS_ON ? "Opensidian" + vargTok() : "Opensidian"; /* census-gate */ document.title = pt; pushTitle(pt); } }
   // R30 / T2: the table AND the nav DOM are warmed off the open path — the nav is
   // 19 entries that never change, so building it at boot into the hidden modal
   // takes the only unavoidable DOM work out of the open keystroke. The pane stays
@@ -17105,6 +17112,7 @@ const sRowId = r => "set-" + r.tab + "-" + I18N.slug(String(r.label).replace(/ [
 const sVerArg = r => { const v = / ([0-9][0-9.]*)$/.exec(String(r.label)); return v ? { v: v[1] } : null; };
 const sLabelT = r => I18N.tk(sRowId(r), r.label, sVerArg(r));
 const sDescT = r => I18N.tk(sRowId(r) + "-desc", r.desc);
+const sValT = (r, v) => I18N.tk(sRowId(r) + "-o-" + I18N.slug(v), v);   // a value or button of the table: "Ask each time", "Choose"
 const sSecT = s => I18N.tk("ssec-" + I18N.slug(s), s);
 function buildSettingsNav() {
   const nav = $("snav");
@@ -17150,16 +17158,16 @@ function showSettingsPage(id) {
   if (pane !== "hotkeys") {
     if (!rows.length) {                     // fallback only: since goal/noplugins every nav pane has rows
       const d = document.createElement("div"); d.className = "sempty";
-      d.textContent = (e ? e.entry : pane) + " — nothing to configure yet.";
+      d.textContent = I18N.t("set-pane-empty", { name: e ? e.entry : pane });
       pg.appendChild(d);
     } else buildSettingsRows(pg, rows, pane);
     return updateTitle();                   // [spane:] follows the pane that is actually built
   }
   const bar = document.createElement("div"); bar.id = "hkbar";
   const inp = document.createElement("input");
-  inp.id = "hkfilter"; inp.placeholder = "Filter..."; inp.spellcheck = false; inp.autocomplete = "off";
+  inp.id = "hkfilter"; inp.placeholder = I18N.t("hk-filter"); inp.spellcheck = false; inp.autocomplete = "off";
   inp.oninput = renderHk;
-  const clr = document.createElement("span"); clr.id = "hkclear"; clr.innerHTML = ICON_XCIRC; clr.title = "Clear";
+  const clr = document.createElement("span"); clr.id = "hkclear"; clr.innerHTML = ICON_XCIRC; clr.title = I18N.t("fr-set-clear");
   clr.onclick = () => { inp.value = ""; renderHk(); inp.focus(); };
   bar.append(inp, clr);
   const chips = document.createElement("div"); chips.id = "hkchips";
@@ -17180,7 +17188,7 @@ function showSettingsPage(id) {
    Row geometry (row height per description line, card inset, separator,
    controls at the card's right edge) lives in style.css under R30. The palette stays opensidian's
    dark theme — that delta is recorded in R30. */
-const SDIS_TITLE = "Not implemented yet";
+const sdisTitle = () => I18N.t("set-disabled");
 /* ACTION rows (goal/settings-general): a row whose control runs an app action
    instead of writing a config key. settings.rs ACTIONS names them (enabled like a
    backed row); every action named there has its handler HERE — pinned by
@@ -17188,7 +17196,7 @@ const SDIS_TITLE = "Not implemented yet";
    the system browser through open_external, the same Rust choke point (scheme
    re-checked, xdg-open) the a.ext link gate uses. [sact:<action>:<n>] counts
    presses so a phase can assert the click reached the handler. */
-const sOpenExt = url => inv("open_external", { url }).catch(err => say("Open: " + String(err && err.message || err)));
+const sOpenExt = url => inv("open_external", { url }).catch(err => say(I18N.t("err-open", { err: I18N.err(err) })));
 const SACT = {
   help: () => sOpenExt("https://www.opensidian.org"),
   check_updates: (r, d) => sCheckUpdates(d),
@@ -17234,17 +17242,18 @@ function sCheckUpdates(d) {
     }
   }).catch(err => {
     sUpd = { status: "error", latest: "" };
-    out.textContent = I18N.tk("update-error", "Could not check for updates: " + String(err && err.message || err), { error: String(err && err.message || err) });
+    out.textContent = I18N.tk("update-error", "Could not check for updates: " + String(err && err.message || err), { error: I18N.err(err) });
     out.dataset.status = "error";
   }).finally(() => { sUpdBusy = false; updateTitle(); });
 }
+const SACT_TEXT = { help: "intro-m-open", check_updates: "set-general-version-action" };
 const sactN = {};
 function sactCtl(r) {
   const d = document.createElement("div");
   d.className = "sctl button live"; d.dataset.act = r.action;
   const b = document.createElement("span"); b.className = "sbtn"; b.tabIndex = 0;
   b.setAttribute("role", "button");
-  b.textContent = r.default_shown === "-" ? r.action : r.default_shown;
+  b.textContent = SACT_TEXT[r.action] ? I18N.t(SACT_TEXT[r.action]) : r.default_shown;
   const run = ev => {
     ev.preventDefault(); ev.stopPropagation();
     sactN[r.action] = (sactN[r.action] || 0) + 1;
@@ -17379,7 +17388,7 @@ function updAutoCtl() {
   d.onclick = () => {
     const on = updAuto.on === false;
     updAuto.on = on; paint();
-    inv("update_auto_set", { on }).catch(err => say("Settings: " + String(err && err.message || err)));
+    inv("update_auto_set", { on }).catch(err => say(I18N.t("err-settings", { err: I18N.err(err) })));
   };
   return d;
 }
@@ -17401,7 +17410,7 @@ function updAutoCtl() {
    popup. The text is the live count, the shape Obsidian's own row shows
    ("0 enabled"); toggling goes through toggleSnippet(), the same function the
    injection path uses, so the pane and the <head> cannot disagree. */
-const snipCtlLabel = () => vaultSnipsOn.length + " enabled";
+const snipCtlLabel = () => I18N.t("set-appearance-css-snippets-enabled", { count: String(vaultSnipsOn.length), num: vaultSnipsOn.length });
 function snipCtl() {
   const d = document.createElement("div");
   d.className = "sctl dropdown live";
@@ -17440,7 +17449,7 @@ function slbCtl() {
     ev.preventDefault(); ev.stopPropagation();
     const want = !slbOn;
     try { await inv("set_strict_line_breaks", { on: want }); }
-    catch (err) { say("Strict line breaks: " + String(err && err.message || err)); return; }
+    catch (err) { say(I18N.t("err-strict-breaks", { err: I18N.err(err) })); return; }
     slbOn = want;
     d.classList.toggle("on", slbOn); d.setAttribute("aria-checked", String(slbOn));
     for (const g of groups()) {
@@ -17486,7 +17495,7 @@ function fhCtl() {
     busy = true;
     const want = !fhOn;
     try { await inv("set_fold_heading", { on: want }); }
-    catch (err) { say("Fold heading: " + String(err && err.message || err)); return; }
+    catch (err) { say(I18N.t("err-fold-heading", { err: I18N.err(err) })); return; }
     finally { busy = false; }
     fhOn = want;
     d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
@@ -17523,7 +17532,7 @@ function vimCtl() {
     const want = !vimOn;
     if (want && !(await vimConfirm())) { busy = false; return; }   // ON is gated by the ":q!" question (stock RECON C1); OFF is instant
     try { await inv("set_vim_mode", { on: want }); }
-    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + String(err && err.message || err)); return; }
+    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + I18N.err(err)); return; }
     finally { busy = false; }
     vimOn = want;
     d.classList.toggle("on", vimOn); d.setAttribute("aria-checked", String(vimOn));
@@ -17644,8 +17653,8 @@ const themeCtlLabel = () => effTheme() || "none";
    A live dropdown like Themes: the app's own .ctxmenu (census [menu:Visible|Hidden|Source]),
    the pick is written by merge (main.rs set_props_mode) and every open editor rebuilds its
    Properties block at once (Props.setMode -> Props.refresh). */
-const PROPS_MODES = [["visible", "Visible"], ["hidden", "Hidden"], ["source", "Source"]];
-const propsModeLabel = () => (PROPS_MODES.find(m => window.Props && m[0] === Props.mode) || PROPS_MODES[0])[1];
+const PROPS_MODES = [["visible", "propsdoc-visible"], ["hidden", "propsdoc-hidden"], ["source", "propsdoc-source"]];
+const propsModeLabel = () => I18N.t((PROPS_MODES.find(m => window.Props && m[0] === Props.mode) || PROPS_MODES[0])[1]);
 function propsModeCtl() {
   const d = document.createElement("div");
   d.className = "sctl dropdown live";
@@ -17661,11 +17670,11 @@ function propsModeCtl() {
     m.className = "ctxmenu"; m.dataset.menu = "propsdoc";
     for (const [k, label] of PROPS_MODES) {
       const it = document.createElement("div");
-      it.textContent = label;
+      it.textContent = I18N.t(label);
       it.onmousedown = e => e.stopPropagation();
       it.onclick = async e => {
         e.stopPropagation(); closeMenu();
-        try { await Props.setMode(k); } catch (err) { say("Properties in document: " + String(err && err.message || err)); return; }
+        try { await Props.setMode(k); } catch (err) { say(I18N.t("err-props-doc", { err: I18N.err(err) })); return; }
         d.textContent = propsModeLabel();
         for (const g of groups()) {
           if (isReading(g)) await preview(g);
@@ -17696,7 +17705,7 @@ function propsModeCtl() {
    comes from win_rect (GDK window state + gdk_screen_is_composited, read live), re-asked after a
    resize settles and on focus. Census [wcr:<setting>,<radius px read off body's COMPUTED
    clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
-const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
+const wcLabel = () => I18N.t((WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1]);
 let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
 function wcPaint() {
   wrzPaint();
@@ -17757,13 +17766,13 @@ function wcCtl() {
     m.className = "ctxmenu"; m.dataset.menu = "wincorner";
     for (const [k, label] of WC_MODES) {
       const it = document.createElement("div");
-      it.textContent = label;
+      it.textContent = I18N.t(label);
       it.onmousedown = e => e.stopPropagation();
       it.onclick = e => {
         e.stopPropagation(); closeMenu();
         wcSet = k; d.textContent = wcLabel();
         wcPaint();                         // immediate: the corners follow the pick, no restart
-        fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say("window corners not saved — " + errStr(err), "theme"));
+        fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say(I18N.t("err-corners", { err: I18N.err(err) }), "theme"));
       };
       m.appendChild(it);
     }
@@ -17886,7 +17895,7 @@ function csCtl() {
         csSet = n; d.textContent = csLabel(n);
         csApply();                         // immediate: every open editor follows the pick, no restart
         updateTitle();                     // census [scs:] reads the new label now (closeMenu refreshed it BEFORE the pick)
-        fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say("cursor style not saved — " + errStr(err), "theme"));
+        fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say(I18N.t("err-caret", { err: I18N.err(err) }), "theme"));
       };
       m.appendChild(it);
     });
@@ -17945,7 +17954,7 @@ function openLangMenu(anchor) {
     it.onmousedown = ev => ev.stopPropagation();
     it.onclick = async ev => {
       ev.stopPropagation(); closeMenu();
-      try { await I18N.set(code); } catch (err) { say("Language: " + String(err && err.message || err)); return; }
+      try { await I18N.set(code); } catch (err) { say(I18N.t("err-language", { err: I18N.err(err) })); return; }
       const c = document.getElementById("slang");
       if (c) c.textContent = langCtlLabel();
       updateTitle();
@@ -17991,6 +18000,8 @@ if (window.I18N) I18N.onChange(() => {
   const nav = $("snav");
   if (nav) nav.dataset.built = "0";
   if (settingsOpen && SMODEL) { buildSettingsNav(); showSettingsPage(sPane); }
+  for (const g of groups()) for (const t of g.tabs || []) { if (t.kind === "gg") t.name = I18N.t("graph-view"); else if (t.kind === "lg") t.name = lgName(t.center); }   // graph tab names follow the language
+  for (const g of groups()) renderTabs(g);
   stRetr();                       // #566: the status bar counts (static chrome: I18N.apply, data-i18n*)
   updateTitle();
   if (treeSig) refreshTree();     // #626: the explorer name order follows the UI language's collation
@@ -18045,7 +18056,7 @@ function openSnipMenu(anchor) {
     // absent snippets/ is Obsidian's silent normal (T0): an empty menu entry,
     // deliberately not a notice and not a directory-creating button (yet)
     const it = document.createElement("div");
-    it.textContent = "(no snippets)";
+    it.textContent = I18N.t("set-appearance-css-snippets-none");
     m.appendChild(it);
   }
   for (const label of vaultSnips) {
@@ -18103,7 +18114,7 @@ function sctl(r) {                            // the control cell for one row, o
   const d = document.createElement("div");
   d.className = "sctl " + r.control;
   const parts = (t, cls) => t.split(" / ").forEach(p => {
-    const s = document.createElement("span"); s.className = cls; s.textContent = p; d.appendChild(s);
+    const s = document.createElement("span"); s.className = cls; s.textContent = sValT(r, p); d.appendChild(s);
   });
   switch (r.control) {
     case "none": return null;                 // Obsidian shows label + description and nothing else
@@ -18111,9 +18122,11 @@ function sctl(r) {                            // the control cell for one row, o
       if (/^on\b/.test(v)) d.classList.add("on");       // "on", "on + gear + plus", ...
       d.appendChild(document.createElement("i"));       // the knob
       break;
-    case "dropdown": case "text": case "list":
-      d.textContent = v.length > 48 ? v.slice(0, 47) + "…" : v;
+    case "dropdown": case "text": case "list": {
+      const t = sValT(r, v);
+      d.textContent = t.length > 48 ? t.slice(0, 47) + "…" : t;
       break;
+    }
     case "color": {
       const sw = document.createElement("span"); sw.className = "sw";
       d.appendChild(sw); d.appendChild(document.createTextNode(v.replace(" + reset", "")));
@@ -18185,7 +18198,7 @@ function buildSettingsRows(pg, rows, pane) {
     }
     const row = document.createElement("div");
     row.className = "srow" + (r.enabled ? "" : " dis");
-    if (!r.enabled) { row.setAttribute("aria-disabled", "true"); row.title = SDIS_TITLE; }
+    if (!r.enabled) { row.setAttribute("aria-disabled", "true"); row.title = sdisTitle(); }
     const info = document.createElement("div"); info.className = "sinfo";
     const lb = document.createElement("div"); lb.className = "slabel"; lb.textContent = sLabelT(r);
     const link = r.desc === "(external link row)";   // Obsidian's bare link line, no description
@@ -18214,7 +18227,7 @@ function buildSettingsRows(pg, rows, pane) {
     card.appendChild(row);
   }
 }
-const HKCHIPS = [["all", "All"], ["assigned", "Assigned"], ["mine", "Assigned by me"], ["unassigned", "Unassigned"]];
+const HKCHIPS = [["all", "hk-all"], ["assigned", "hk-assigned"], ["mine", "hk-mine"], ["unassigned", "hk-unassigned"]];
 function hkRows() {                          // fuzzy filter AND active chip
   const q = ($("hkfilter") ? $("hkfilter").value : "").trim();
   const conf = hkConflicts();
@@ -18241,13 +18254,13 @@ function renderHk() {
   const chips = $("hkchips"); chips.innerHTML = "";
   if (confIds.size) {
     const d = document.createElement("span"); d.className = "hkchip conf" + (hkChip === "conflicts" ? " sel" : "");
-    d.textContent = "Conflicts " + confIds.size;
+    d.textContent = I18N.t("hk-conflicts", { count: String(confIds.size) });
     d.onclick = () => { hkChip = "conflicts"; $("hkfilter").value = ""; renderHk(); };
     chips.appendChild(d);
   }
   for (const [k, l] of HKCHIPS) {
     const d = document.createElement("span"); d.className = "hkchip" + (hkChip === k ? " sel" : "");
-    d.textContent = l;
+    d.textContent = I18N.t(l);
     d.onclick = () => { hkChip = k; renderHk(); };
     chips.appendChild(d);
   }
@@ -18259,23 +18272,23 @@ function renderHk() {
     const nm = document.createElement("span"); nm.className = "hkname"; nm.textContent = c.name;
     const keys = document.createElement("span"); keys.className = "hkkeys";
     if (hkRec === c.id) {
-      const k = document.createElement("span"); k.className = "hkkey rec"; k.textContent = "Press hotkey...";
+      const k = document.createElement("span"); k.className = "hkkey rec"; k.textContent = I18N.t("hk-press");
       keys.appendChild(k);
     } else if (!chs.length) {
-      const k = document.createElement("span"); k.className = "hkkey blank"; k.textContent = "Blank";
+      const k = document.createElement("span"); k.className = "hkkey blank"; k.textContent = I18N.t("hk-blank");
       keys.appendChild(k);
     } else for (const ch of chs) {
       const k = document.createElement("span"); k.className = "hkkey" + (conf[ch] ? " conf" : "");
       k.textContent = chordLabel(ch);
-      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = "Remove";   // BESPOKE glyph (not Lucide), drawn for this app
+      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = I18N.t("menu-remove");   // BESPOKE glyph (not Lucide), drawn for this app
       x.onclick = () => { hkSet(c, chs.filter(y => y !== ch)); renderHk(); };
       k.appendChild(x);
       keys.appendChild(k);
     }
-    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = "Restore default";   // BESPOKE glyph (not Lucide), drawn for this app
+    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = I18N.t("restore-default");   // BESPOKE glyph (not Lucide), drawn for this app
     rs.style.visibility = c.id in hkUser ? "visible" : "hidden";
     rs.onclick = () => { delete hkUser[c.id]; hkSave(); renderHk(); };
-    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = "Customize this command";   // BESPOKE glyph (not Lucide), drawn for this app
+    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = I18N.t("hk-customize");   // BESPOKE glyph (not Lucide), drawn for this app
     add.onclick = () => { hkRec = hkRec === c.id ? null : c.id; renderHk(); };
     row.append(nm, keys, rs, add);
     list.appendChild(row);
@@ -18810,21 +18823,22 @@ function fBar(g) {                     // the bar's DOM, built once per pane
      only way "and no more" can be a testable claim rather than a wish. */
   bar.innerHTML =
     '<div class="findrow">' +
-      '<input class="findq" type="text" spellcheck="false" autocomplete="off" placeholder="Find">' +
+      '<input class="findq" type="text" spellcheck="false" autocomplete="off" placeholder="Find" data-i18n-placeholder="find-ph">' +
       '<span class="findcount"></span>' +
-      '<button class="findprev" title="Previous match (Shift+Enter)">' + ICON_UP + '</button>' +
-      '<button class="findnext" title="Next match (Enter)">' + ICON_DOWN + '</button>' +
-      '<button class="findclose" title="Close (Escape)">' + ICON_X + '</button>' +
+      '<button class="findprev" title="Previous match (Shift+Enter)" data-i18n-title="find-prev">' + ICON_UP + '</button>' +
+      '<button class="findnext" title="Next match (Enter)" data-i18n-title="find-next">' + ICON_DOWN + '</button>' +
+      '<button class="findclose" title="Close (Escape)" data-i18n-title="find-close">' + ICON_X + '</button>' +
     '</div>' +
     /* R26.15: the replace row is the SAME bar with a second row revealed, not a
        second widget — that is what makes R26.16 ("replace inherits the find
        query") structural rather than a copy step that can drift. Three children:
        the replacement box, Replace, Replace all. */
     '<div class="reprow" hidden>' +
-      '<input class="repq" type="text" spellcheck="false" autocomplete="off" placeholder="Replace">' +
-      '<button class="repone" title="Replace this match (Enter)">Replace</button>' +
-      '<button class="repall" title="Replace all matches">Replace all</button>' +
+      '<input class="repq" type="text" spellcheck="false" autocomplete="off" placeholder="Replace" data-i18n-placeholder="acs-key-replace">' +
+      '<button class="repone" title="Replace this match (Enter)" data-i18n="acs-key-replace" data-i18n-title="find-rep-one">Replace</button>' +
+      '<button class="repall" title="Replace all matches" data-i18n="find-rep-all" data-i18n-title="find-rep-all-tip">Replace all</button>' +
     '</div>';
+  I18N.apply(bar);
   const inp = bar.querySelector(".findq");
   inp.addEventListener("input", () => {          // R26.3: the count follows the query, per keystroke
     fState(g).q = inp.value;

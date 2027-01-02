@@ -80,9 +80,13 @@ fn census_reports_image_cards_as_full_detail() {
 
 #[test]
 fn threshold_description_names_images() {
-    let st = ui("plugins/settings.js");
-    assert!(st.contains("Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default)."));
-    assert!(!st.contains("Below this zoom level cards show only their outline"));
+    // the page takes the text by its id, the words are in the locale file
+    assert!(ui("plugins/settings.js").contains(r#"r(I18N.t("canvas-set-zth"), I18N.t("canvas-set-zth-desc"), [box])"#));
+    let en = ui("../locales/en/main.ftl");
+    assert!(en.contains("\ncanvas-set-zth-desc = Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default).\n"));
+    for src in [en, ui("plugins/settings.js")] {
+        assert!(!src.contains("Below this zoom level cards show only their outline"));
+    }
 }
 
 #[test]

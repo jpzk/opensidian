@@ -995,14 +995,14 @@
     const vDate = v => v == null || v === "" || typeof v === "number" || (typeof v === "string" && isDateStr(v));
     const vStr = v => typeof v === "string", vList = v => typeof v === "string" || Array.isArray(v);
     const widget = (type, icon, label, validate, extra) => Object.assign({
-      type, icon, name: () => label, validate,
+      type, icon, name: () => I18N.t(label), validate,
       render(containerEl, value, ctx) {
         if (!window.Props || typeof window.Props.renderWidget !== "function") throw unsupported(TYPES_WHY);
         if (!containerEl || typeof containerEl.appendChild !== "function") throw new TypeError("render: containerEl is not an element");
         return window.Props.renderWidget(type, containerEl, value, ctx);
       },
     }, extra);
-    const UNKNOWN_W = widget("unknown", "lucide-file-question", "Unknown", () => false);
+    const UNKNOWN_W = widget("unknown", "lucide-file-question", "ptype-unknown", () => false);
     function inferType(v) {
       if (typeof v === "number") return "number";
       if (typeof v === "boolean") return "checkbox";
@@ -1024,17 +1024,17 @@
         this.properties = {}; this.assignedWidgets = {};
         this.registeredTypeWidgets = {};
         for (const w of [
-          widget("aliases", "lucide-forward", "Aliases", vList, { reservedKeys: ["aliases"] }),
-          widget("checkbox", "lucide-check-square", "Checkbox", v => typeof v === "boolean"),
-          widget("date", "lucide-calendar", "Date", vDate),
-          widget("datetime", "lucide-clock", "Date & time", vDate),
-          widget("file", "lucide-file", "File", vStr, { reservedKeys: [] }),
-          widget("folder", "lucide-folder", "Folder", vStr, { reservedKeys: [] }),
-          widget("multitext", "lucide-list", "List", vList),
-          widget("number", "lucide-binary", "Number", v => typeof v === "number"),
-          widget("property", "lucide-info", "Property", vStr, { reservedKeys: [] }),
-          widget("tags", "lucide-tags", "Tags", vList, { reservedKeys: ["tags"] }),
-          widget("text", "lucide-text", "Text", vStr),
+          widget("aliases", "lucide-forward", "ptype-aliases", vList, { reservedKeys: ["aliases"] }),
+          widget("checkbox", "lucide-check-square", "bases-ptype-checkbox", v => typeof v === "boolean"),
+          widget("date", "lucide-calendar", "bases-ptype-date", vDate),
+          widget("datetime", "lucide-clock", "bases-ptype-datetime", vDate),
+          widget("file", "lucide-file", "ptype-file", vStr, { reservedKeys: [] }),
+          widget("folder", "lucide-folder", "ptype-folder", vStr, { reservedKeys: [] }),
+          widget("multitext", "lucide-list", "bases-ptype-multitext", vList),
+          widget("number", "lucide-binary", "bases-ptype-number", v => typeof v === "number"),
+          widget("property", "lucide-info", "ptype-property", vStr, { reservedKeys: [] }),
+          widget("tags", "lucide-tags", "ui-tags", vList, { reservedKeys: ["tags"] }),
+          widget("text", "lucide-text", "bases-ptype-text", vStr),
         ]) this.registeredTypeWidgets[w.type] = w;
         Object.defineProperty(this, "_ver", { value: { built: "", assigned: 0 }, writable: true });
         this.setAssigned(DEFAULT_TYPES);
@@ -1231,11 +1231,11 @@
         const { Modal, ButtonComponent } = K;
         let done = false;
         const m = new Modal(K.app);
-        m.setTitle(file instanceof TFolder ? "Move folder to trash?" : "Move file to trash?");
-        m.contentEl.createEl("p", { text: "“" + file.name + "” goes to the vault's .trash folder." });
+        m.setTitle(file instanceof TFolder ? I18N.t("trash-folder-q") : I18N.t("trash-file-q"));
+        m.contentEl.createEl("p", { text: I18N.t("trash-where", { name: file.name }) });
         const row = m.modalEl.createDiv({ cls: "modal-button-container" });
-        new ButtonComponent(row).setButtonText("Cancel").setClass("mod-cancel").onClick(() => m.close());
-        new ButtonComponent(row).setButtonText("Move to trash").setClass("mod-cta").setClass("mod-destructive").onClick(async () => {
+        new ButtonComponent(row).setButtonText(I18N.t("dlg-cancel")).setClass("mod-cancel").onClick(() => m.close());
+        new ButtonComponent(row).setButtonText(I18N.t("trash-go")).setClass("mod-cta").setClass("mod-destructive").onClick(async () => {
           done = true; m.close();
           try { await fileManager.trashFile(file); resolve(true); } catch (e) { console.error("[plugin] promptForDeletion:", e); resolve(false); }
         });
@@ -1328,7 +1328,7 @@
           const isF = file instanceof TFile, ext = isF && file.extension ? "." + file.extension : "";
           const stem = isF ? file.name.slice(0, file.name.length - ext.length) : file.name;
           const m = new Modal(K.app);
-          m.setTitle(isF ? "Rename file" : "Rename folder");
+          m.setTitle(isF ? I18N.t("dlg-rename-file") : I18N.t("dlg-rename-folder"));
           m.modalEl.addClass("mod-file-rename");
           const inp = m.contentEl.createEl("input", { type: "text", cls: "rename-textarea" });
           inp.value = stem; inp.spellcheck = false;
@@ -1337,17 +1337,17 @@
             if (busy) return;
             const nm = inp.value.trim();
             if (!nm || nm === stem) { m.close(); return; }
-            if (/[\\/:]/.test(nm) || nm.startsWith(".")) { new Notice("File name cannot contain any of the following characters: \\ / : (or start with a dot)"); return; }
+            if (/[\\/:]/.test(nm) || nm.startsWith(".")) { new Notice(I18N.t("fname-chars-dot")); return; }
             const par = file.parent && !file.parent.isRoot() ? file.parent.path + "/" : "";
             busy = true;
             try { await fileManager.renameFile(file, par + nm + ext); m.close(); }
-            catch (e) { new Notice("Rename failed: " + String(e && e.message || e)); console.warn("[plugin] promptForFileRename:", e); }
+            catch (e) { new Notice(I18N.t("err-rename", { err: String(e && e.message || e) })); console.warn("[plugin] promptForFileRename:", e); }
             finally { busy = false; }
           };
           inp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } });
           const row = m.modalEl.createDiv({ cls: "modal-button-container" });
-          new ButtonComponent(row).setButtonText("Cancel").setClass("mod-cancel").onClick(() => m.close());
-          new ButtonComponent(row).setButtonText("Save").setCta().onClick(save);
+          new ButtonComponent(row).setButtonText(I18N.t("dlg-cancel")).setClass("mod-cancel").onClick(() => m.close());
+          new ButtonComponent(row).setButtonText(I18N.t("dlg-save")).setCta().onClick(save);
           m.onClose = () => resolve();
           m.open();
           setTimeout(() => { inp.focus(); inp.select(); }, 0);
@@ -1494,7 +1494,7 @@
          otherwise; a refusal is never silent: it raises a Notice and a console warning. */
       openWithDefaultApp(p) {
         const why = e => String(e && e.message || e);
-        const shown = e => { const m = why(e); console.warn("[plugin] openWithDefaultApp(" + JSON.stringify(String(p)) + "): " + m); new K.Notice("Open in default app: " + m); return m; };
+        const shown = e => { const m = why(e); console.warn("[plugin] openWithDefaultApp(" + JSON.stringify(String(p)) + "): " + m); new K.Notice(I18N.t("err-open-default", { err: String(m) })); return m; };
         if (!K.st.trusted) return Promise.resolve(shown("EPERM: restricted mode is on"));
         if (!be) return Promise.resolve(shown("EPERM: no desktop backend"));
         return be.invoke("desk_shell", { op: "vault", target: String(p == null ? "" : p) }).then(() => "", shown);

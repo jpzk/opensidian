@@ -207,7 +207,7 @@
       if (node.isEditing) return;
       for (const o of [...host.querySelectorAll(":scope > .markdown-embed-content, :scope > .canvas-node-placeholder, :scope > .markdown-embed-link")]) o.remove();
       if (src == null) {
-        mk("div", "canvas-node-placeholder", host).textContent = "Unable to find “" + sub.replace(/^#/, "") + "” in " + p.split("/").pop().replace(/\.md$/i, "");
+        mk("div", "canvas-node-placeholder", host).textContent = I18N.t("sub-missing", { sub: sub.replace(/^#/, ""), name: p.split("/").pop().replace(/\.md$/i, "") });
         node._cvf.out = null; node._cvf.md = "none"; ping(ctx); return;
       }
       const out = mk("div", "markdown-embed-content markdown-rendered cvf-note");
@@ -221,7 +221,7 @@
     }).catch(e => {
       console.error("[canvas] note card:", e);
       if (node._cvfSeq !== seq || node._gone || node.isEditing) return;
-      host.textContent = ""; mk("div", "canvas-node-placeholder", host).textContent = p + " — could not be read";
+      host.textContent = ""; mk("div", "canvas-node-placeholder", host).textContent = I18N.t("cv-unreadable", { path: p });
       node._cvf.md = "none"; node._cvfErr = String(e && e.message || e).slice(0, 60); ping(ctx);
     });
     if (child) {
@@ -359,7 +359,7 @@
     node._cvf = { kind: "canvas", s };
     Promise.resolve(G("cvEmbedPaint")(s, link)).catch(e => console.error("[canvas] canvas card:", e)).then(() => {
       if (node._cvfSeq !== seq || node._gone) return;
-      if (!s.isConnected) { host.textContent = ""; mk("div", "canvas-node-placeholder", host).textContent = p + " — could not be read"; }
+      if (!s.isConnected) { host.textContent = ""; mk("div", "canvas-node-placeholder", host).textContent = I18N.t("cv-unreadable", { path: p }); }
       ping(ctx);
     });
     wireOpen(node, ctx);
@@ -517,8 +517,8 @@
     ST.hooked = app;
     app.workspace.on("canvas:node-menu", (menu, node) => {
       if (!menu || !node || !node.data || node.data.type !== "link" || (node.canvas && node.canvas.readonly)) return;
-      menu.addItem(i => i.setTitle("Copy URL").setIcon(MENU_ICON.copyUrl).onClick(() => { copyText(String(node.data.url || "")); refocus(node); }));
-      menu.addItem(i => i.setTitle("Change URL").setIcon(MENU_ICON.changeUrl).onClick(() => changeUrl(node)));
+      menu.addItem(i => i.setTitle(I18N.m("Copy URL")).setIcon(MENU_ICON.copyUrl).onClick(() => { copyText(String(node.data.url || "")); refocus(node); }));
+      menu.addItem(i => i.setTitle(I18N.m("Change URL")).setIcon(MENU_ICON.changeUrl).onClick(() => changeUrl(node)));
     });
   }
 
@@ -546,7 +546,7 @@
     if (!X || !app || typeof X.Modal !== "function") return;
     const m = new X.Modal(app);
     m.modalEl.classList.add("cvf-url-prompt");
-    m.setTitle("Change URL");
+    m.setTitle(I18N.m("Change URL"));
     const input = mk("input", "", m.contentEl);
     input.type = "text"; input.spellcheck = false; input.value = String(node.data.url || "");
     const later = () => setTimeout(() => ping(node._ccCtx || node._cvfCtx || null) || bump(), 0);
@@ -557,7 +557,7 @@
         e.preventDefault();
         const v = String(input.value || "").trim();
         m.close();
-        if (!/^https?:\/\/[^\s/]+/i.test(v)) { notify("Canvas: not a web address — " + v); return; }
+        if (!/^https?:\/\/[^\s/]+/i.test(v)) { notify(I18N.t("cv-not-url", { url: v })); return; }
         if (v !== node.data.url && node.canvas && node.canvas.nodes.get(node.id) === node && !node.canvas.readonly) {
           node.data.url = v; node.renderContent(); node.canvas.requestSave();
         }
@@ -592,8 +592,8 @@
     const box = view.errorEl, p = view.path;
     if (!box) return false;
     const b = mk("button", "cvf-ro-btn", box);
-    b.type = "button"; b.textContent = "Open read-only";
-    b.title = "Show the valid part of this canvas. Nothing is written to the file.";
+    b.type = "button"; b.textContent = I18N.t("cv-open-ro");
+    b.title = I18N.t("cv-open-ro-tip");
     b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openReadOnly(view, clean, skip, p, ctx); });
     ping(ctx);
     return true;
@@ -611,7 +611,7 @@
     box.classList.add("cvf-ro");
     const b = box.querySelector(".cvf-ro-btn"); if (b) b.remove();
     const msg = box.querySelector(".canvas-error-message");
-    if (msg) msg.textContent = "Read-only: " + skip + " edge" + (skip === 1 ? "" : "s") + " naming a missing card " + (skip === 1 ? "is" : "are") + " not shown. The file is never written.";
+    if (msg) msg.textContent = skip === 1 ? I18N.t("cv-ro-skip-one", { count: String(skip) }) : I18N.t("cv-ro-skip-other", { count: String(skip) });
     c.fitted = false;
     requestAnimationFrame(() => { if (view.path === p && c.wrapperEl.getBoundingClientRect().width) { c.fitted = true; c.zoomToFit(); } ping(ctx); });
     ping(ctx);
