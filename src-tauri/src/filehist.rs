@@ -22,7 +22,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::collections::{BTreeMap, BTreeSet};
-use crate::history::{is_note, Config, Entry, HistoryError, Outcome, Reason, Retention, Skip, Store, DAY_MS};
+use crate::history::{is_note, Config, Entry, HistoryError, MadeFor, Outcome, Reason, Retention, Skip, Store, DAY_MS};
 
 /// Where the store of `vault` lives: (app data dir, vault id). `None` =
 /// history disabled for this vault.
@@ -101,8 +101,9 @@ impl Hist {
 
     /// An agent wrote `k` directly (call AFTER the write): every agent write is
     /// a row now, not throttled like a typing user, and the row names the agent
-    /// (`by` = `agent:<name>`) in the journal, the change feed and the modal.
-    pub fn agent_save(&mut self, k: &str, now: u64, by: &str) -> Result<Outcome, HistoryError> {
+    /// (`by` = `agent:<name>`) in the journal, the change feed and the modal. `made_for`: the
+    /// comment it wrote it for (#781).
+    pub fn agent_save(&mut self, k: &str, now: u64, by: &str, made_for: Option<&MadeFor>) -> Result<Outcome, HistoryError> {
         if let Some(st) = self.extras.get_mut(k) {
             *st = extra_stat(self.store.vault_root(), k);
         }
@@ -111,7 +112,7 @@ impl Hist {
         }
         // a user edit still waiting was captured by the snapshot before the write
         self.pending.remove(k);
-        self.store.capture_row_by(k, Reason::OwnSave, now, by)
+        self.store.capture_row_by(k, Reason::OwnSave, now, by, made_for)
     }
 
     /// The watcher saw `k` change (stock A8). A vanished file journals an
@@ -488,8 +489,8 @@ impl FileHist {
         self.hook(vault, locate, "own-save", rel, |h, k, t| h.own_save(k, t));
     }
 
-    pub fn agent_save(&self, vault: &Path, locate: Locate, rel: &Path, by: &str) {
-        self.hook(vault, locate, "agent-save", rel, |h, k, t| h.agent_save(k, t, by));
+    pub fn agent_save(&self, vault: &Path, locate: Locate, rel: &Path, by: &str, made_for: Option<&MadeFor>) {
+        self.hook(vault, locate, "agent-save", rel, |h, k, t| h.agent_save(k, t, by, made_for));
     }
 
     pub fn pre_delete(&self, vault: &Path, locate: Locate, rel: &Path) {

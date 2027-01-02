@@ -951,7 +951,7 @@ fn agent_rows_name_their_writer_across_reopen_and_purge() {
     write(&f, "n.md", b"by the user");
     let u = stored(s.capture_row("n.md", Reason::OwnSave, 1).unwrap());
     write(&f, "n.md", b"by the agent");
-    let a = stored(s.capture_row_by("n.md", Reason::OwnSave, 2, "agent:claude-code").unwrap());
+    let a = stored(s.capture_row_by("n.md", Reason::OwnSave, 2, "agent:claude-code", None).unwrap());
     assert_eq!(u.by, None);
     assert_eq!(a.by.as_deref(), Some("agent:claude-code"));
     // the next plain capture is not attributed
@@ -995,4 +995,33 @@ fn origin_lines_for_other_bytes_or_torn_are_ignored() {
     assert_eq!(s.entries()[0].by, None);
     // the torn tail was cut on open
     assert!(fs::read_to_string(root.join("origin.log")).unwrap().ends_with('\n'));
+}
+
+#[test]
+fn comment_link_of_an_agent_row_survives_reopen_and_goes_with_its_record() {
+    let f = fx("madefor");
+    let mut s = open(&f);
+    write(&f, "n.md", b"one");
+    let one = stored(s.capture_row("n.md", Reason::OwnSave, 1).unwrap()).sha.unwrap();
+    write(&f, "n.md", b"two");
+    let m = MadeFor { comment: "c-00000001".into(), before: one };
+    let e = stored(s.capture_row_by("n.md", Reason::OwnSave, 2, "agent:x", Some(&m)).unwrap());
+    assert_eq!(e.made_for.as_ref(), Some(&m));
+    // the next row has no link, also when it is the agent's
+    write(&f, "n.md", b"three");
+    assert_eq!(stored(s.capture_row_by("n.md", Reason::OwnSave, 3, "agent:x", None).unwrap()).made_for, None);
+    let root = s.root().to_path_buf();
+    drop(s);
+    let mut s = open(&f);
+    assert_eq!(s.entries().iter().map(|e| e.made_for.clone()).collect::<Vec<_>>(), [None, Some(m), None]);
+    assert!(s.entries()[1].by.is_some(), "older builds still find the writer in origin.log");
+    s.purge_version(e.seq).unwrap();
+    assert!(!fs::read_to_string(root.join("comment.log")).unwrap().contains("c-00000001"));
+    drop(s);
+    // a line that is no link is skipped
+    let s = open(&f);
+    let (seq, sha) = (s.entries()[0].seq, s.entries()[0].sha.clone().unwrap());
+    drop(s);
+    fs::write(root.join("comment.log"), format!("{seq}\t{sha}\tc-00000001 nohash\n")).unwrap();
+    assert!(open(&f).entries().iter().all(|e| e.made_for.is_none()));
 }

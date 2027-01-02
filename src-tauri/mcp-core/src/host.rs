@@ -204,6 +204,12 @@ pub trait Host {
         self.write_text(path, text)
     }
 
+    /// [`Host::write_text_if`] for a change made for the comment `comment` (#781), whose
+    /// note is `path`. The app links the two, so the user finds the change in the thread.
+    fn write_for_comment(&mut self, path: &VaultPath, expected_hash: &str, text: &str, _comment: &str) -> Result<(), HostError> {
+        self.write_text_if(path, expected_hash, text)
+    }
+
     /// Create a new file; fails if it exists.
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 

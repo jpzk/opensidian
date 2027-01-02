@@ -21,6 +21,7 @@
      (a fixed switch in the UI, never evaluated text).
    - Inbox: "Send to agent" items per session, with a condition variable for `wait`. */
 use super::{comments, uiask};
+use crate::history::MadeFor;
 use crate::index::Index;
 use opensidian_lib::comments::{author::Author, folder::Folder};
 use opensidian_mcp_core::comments::{self as port, Anchor, Sees};
@@ -145,7 +146,7 @@ impl AppHost {
         }
         let r = crate::canvasfs::op(&self.root, op, &path.as_string(), Some(text));
         if r.is_ok() {
-            crate::FILEHIST.agent_save(&self.root, &crate::hist_locate, &rel, &self.agent);
+            crate::FILEHIST.agent_save(&self.root, &crate::hist_locate, &rel, &self.agent, None);
         }
         r
     }
@@ -183,7 +184,7 @@ impl AppHost {
     }
 
     /// write an EXISTING note or canvas; the caller holds the index lock (`ix`)
-    fn write_with(&self, ix: &mut Index, path: &VaultPath, text: &str) -> Result<(), HostError> {
+    fn write_with(&self, ix: &mut Index, path: &VaultPath, text: &str, made_for: Option<&MadeFor>) -> Result<(), HostError> {
         rel_of(path)?;
         self.recovery_on()?;
         // #781: neither over a comment nor into one
@@ -197,12 +198,41 @@ impl AppHost {
             if !self.exists(path) {
                 return Err(HostError::NotFound(path.as_string()));
             }
-            return crate::write_note_in_by(&self.root, ix, &k, text, Some(self.agent.as_str())).map_err(HostError::Refused);
+            return crate::write_note_in_by(&self.root, ix, &k, text, Some((self.agent.as_str(), made_for))).map_err(HostError::Refused);
         }
         if ext_of(path).as_deref() == Some("canvas") {
             return self.canvas_write("write", path, text).map(|_| ()).map_err(HostError::Refused);
         }
         Err(HostError::Refused(format!("{}: agents write notes and canvases only", path.as_string())))
+    }
+
+    /// compare-and-swap under the index lock: the editor's writers take the same lock, so
+    /// nothing lands between the hash check and the write. `comment`: what it is written for
+    fn swap(&self, path: &VaultPath, expected_hash: &str, text: &str, comment: Option<&str>) -> Result<(), HostError> {
+        let mut g = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        let current = self.read_locked(path)?;
+        let actual = opensidian_mcp_core::hunks::content_hash(&current);
+        let want = expected_hash.trim().to_ascii_lowercase();
+        let want = want.strip_prefix("sha256:").unwrap_or(&want);
+        if actual != want {
+            return Err(HostError::Refused(format!("{} changed since base_hash (now {actual}); read it again", path.as_string())));
+        }
+        let made_for = comment.map(|c| MadeFor { comment: c.to_string(), before: actual });
+        self.write_with(&mut g, path, text, made_for.as_ref())
+    }
+
+    /// #781: `active.comment_id` stays only if that comment is on the active note. The folder
+    /// filter of the agent is applied to the note, so it holds for the comment too.
+    fn checked_comment(&self, mut state: Value) -> Value {
+        let a = &state["active"];
+        let known = match (a["comment_id"].as_str(), a["path"].as_str()) {
+            (Some(id), Some(path)) => self.comment_on(id).is_some_and(|note| format!("{note}.md") == path),
+            _ => false,
+        };
+        if let Some(a) = state["active"].as_object_mut().filter(|_| !known) {
+            a.remove("comment_id");
+        }
+        state
     }
 
     fn history_feed(&self, after: u64, limit: usize) -> Option<(Vec<ChangeRecord>, u64)> {
@@ -266,22 +296,19 @@ impl Host for AppHost {
     fn write_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
         let ix = self.index.clone();
         let mut g = ix.lock().unwrap_or_else(|e| e.into_inner());
-        self.write_with(&mut g, path, text)
+        self.write_with(&mut g, path, text, None)
     }
 
-    /// compare-and-swap under the index lock: the editor's writers take the same lock, so
-    /// nothing lands between the hash check and the write
     fn write_text_if(&mut self, path: &VaultPath, expected_hash: &str, text: &str) -> Result<(), HostError> {
-        let ix = self.index.clone();
-        let mut g = ix.lock().unwrap_or_else(|e| e.into_inner());
-        let current = self.read_locked(path)?;
-        let actual = opensidian_mcp_core::hunks::content_hash(&current);
-        let want = expected_hash.trim().to_ascii_lowercase();
-        let want = want.strip_prefix("sha256:").unwrap_or(&want);
-        if actual != want {
-            return Err(HostError::Refused(format!("{} changed since base_hash (now {actual}); read it again", path.as_string())));
+        self.swap(path, expected_hash, text, None)
+    }
+
+    fn write_for_comment(&mut self, path: &VaultPath, expected_hash: &str, text: &str, comment: &str) -> Result<(), HostError> {
+        self.swap(path, expected_hash, text, Some(comment))?;
+        if let Some(note) = note_key(path) {
+            crate::commentcmd::touched(&note); // the window shows the edit in the thread
         }
-        self.write_with(&mut g, path, text)
+        Ok(())
     }
 
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
@@ -439,7 +466,7 @@ impl Host for AppHost {
     fn workspace_state(&self) -> Value {
         // #718: asked of the page on every call. Nothing is cached, so it cannot be stale or never set.
         match uiask::ask(|ev| self.shared.emit(ev), json!({"kind": "state"}), uiask::STATE_WAIT) {
-            Ok(v) => uiask::clean_state(&v),
+            Ok(v) => self.checked_comment(uiask::clean_state(&v)),
             Err(why) => uiask::no_state(why),
         }
     }

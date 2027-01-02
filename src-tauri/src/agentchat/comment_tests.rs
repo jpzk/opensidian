@@ -6,6 +6,7 @@ use super::super::run::testkit::Rec;
 use super::*;
 use opensidian_lib::comments::api::{Error, Place};
 use opensidian_mcp_core::exec::VaultTools;
+use opensidian_mcp_core::protocol::Decision;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -20,6 +21,8 @@ struct V {
     runs: Arc<Runs>,
     rec: Arc<Rec>,
     cfg: cfg::Cfg,
+    /// the user answers every inline question with Allow once
+    allow: bool,
 }
 
 impl Drop for V {
@@ -52,7 +55,7 @@ impl V {
         fs::write(root.join("trips/hut.md"), HUT).unwrap();
         fs::write(root.join("secret/plan.md"), "Zebra budget.\n").unwrap();
         let ix = Arc::new(Mutex::new(Index::build(&root)));
-        V { root, ix, table: Arc::default(), runs: Arc::new(Runs::new()), rec: Arc::default(), cfg: cfg_with(policy) }
+        V { root, ix, table: Arc::default(), runs: Arc::new(Runs::new()), rec: Arc::default(), cfg: cfg_with(policy), allow: false }
     }
 
     fn user<R>(&self, f: impl FnOnce(&Comments<'_>) -> Result<R, Error>) -> R {
@@ -72,7 +75,7 @@ impl V {
         fs::read_dir(self.root.join("comments")).map_or(0, |d| d.count())
     }
 
-    fn tools(&self) -> Arc<AgentTools> {
+    fn tools(&self, comment: Option<(String, String)>) -> Arc<AgentTools> {
         let c = self.cfg.clone();
         Arc::new(AgentTools::new(Ctx {
             root: self.root.clone(),
@@ -82,10 +85,11 @@ impl V {
             exec: VaultTools::new(),
             cfg: Arc::new(move || c.clone()),
             notify: Arc::new(Quiet),
-            ask: None, // nobody allows anything
+            ask: self.allow.then(|| -> tools::Ask { Arc::new(|_: &tools::Asked<'_>| Decision::AllowOnce) }),
             net: Arc::new(Fake::default()),
             mode: Arc::new(|| ChatMode::Ask),
             model: Some("minimax-m2".into()),
+            comment,
         }))
     }
 
@@ -104,7 +108,7 @@ impl V {
         let a = Ask {
             vault: "v1".into(),
             call,
-            tools: self.tools(),
+            tools: self.tools(Some((format!("{note}.md"), id.to_string()))),
             net: Arc::new(net.clone()),
             emit: self.rec.clone(),
             url: run::completions_url("http://127.0.0.1:9/v1"),
@@ -308,12 +312,49 @@ fn comment_agent_runs_once_at_a_time_in_a_thread() {
     assert_eq!(t.of("v1").len(), 1);
 }
 
+fn edit_call(args: Value) -> Answer {
+    Answer::Ok(vec![fx::calls(&[(0, "a", "note_edit", &[args.to_string().as_str()])])])
+}
+
+/// The model is asked to change the passage and does not name the comment: the edit is in the thread,
+/// with its diff, and the user takes it back.
+#[test]
+fn comment_agent_edit_is_linked_to_the_message_it_answers() {
+    let mut v = V::new("edit", json!({"served": true, "mode": "read"}));
+    let data = v.root.with_extension("data");
+    let _ = fs::remove_dir_all(&data);
+    crate::hist_test_vault(&v.root, &data);
+    let id = v.comment("trips/hut", "The hut opens in May", "first");
+    let asked = v.user(|c| c.reply(&id, "@agent make it June")).id;
+    let edit = json!({"path": "trips/hut.md", "base_hash": opensidian_mcp_core::hunks::content_hash(HUT), "hunks": [{"old_text": "May", "new_text": "June", "mode": "replace"}]});
+    // the user says no: nothing changes, nothing is linked
+    let net = Fake::new(vec![edit_call(edit.clone()), say("Not allowed.")]);
+    v.start(&id, "trips/hut", &asked, &net).unwrap();
+    v.over();
+    assert_eq!(fs::read_to_string(v.root.join("trips/hut.md")).unwrap(), HUT);
+    assert!(crate::commentedit::edits_of(&v.root, "trips/hut", HUT).is_empty());
+    // the user allows it
+    v.allow = true;
+    let net = Fake::new(vec![edit_call(edit), say("Changed May to June.")]);
+    v.start(&id, "trips/hut", &asked, &net).unwrap();
+    assert_eq!(v.over(), None);
+    let now = fs::read_to_string(v.root.join("trips/hut.md")).unwrap();
+    assert_eq!(now, HUT.replace("May", "June"));
+    let l = serde_json::to_value(crate::commentedit::edits_of(&v.root, "trips/hut", &now)).unwrap();
+    assert_eq!((&l[0]["comment"], &l[0]["state"], l.as_array().unwrap().len()), (&json!(asked), &json!("applied"), 1), "{l}");
+    crate::commentedit::revert(&v.root, &v.ix, l[0]["seq"].as_u64().unwrap()).unwrap();
+    assert_eq!(fs::read_to_string(v.root.join("trips/hut.md")).unwrap(), HUT);
+    let (_, t) = v.user(|c| c.thread(&id));
+    assert!(!t.resolved);
+    let _ = fs::remove_dir_all(&data);
+}
+
 /// What the app itself may call, and what still stops it.
 #[test]
 fn comment_agent_app_calls_are_two_tools_inside_the_shared_folders() {
     let v = V::new("appcall", json!({"served": false, "mode": "read", "toolsOff": ["comment_reply"], "exclude": ["secret"]}));
     let (id, hidden) = (v.comment("trips/hut", "The hut opens in May", "?"), v.comment("secret/plan", "Zebra budget", "?"));
-    let t = v.tools();
+    let t = v.tools(None);
     for (tool, args) in [("comment_read", json!({"id": id})), ("comment_reply", json!({"id": id, "text": "hi"}))] {
         let r = t.app_call("s", tool, args.clone());
         assert!(!r.is_error, "{tool}: {}", r.content);

@@ -117,6 +117,10 @@ pub fn clean_state(v: &Value) -> Value {
         if let (Some(x), Some(y), Some(w), Some(h), Some(z)) = (vp["x"].as_f64(), vp["y"].as_f64(), vp["w"].as_f64(), vp["h"].as_f64(), vp["zoom"].as_f64()) {
             a.insert("viewport".into(), json!({"x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "zoom": z}));
         }
+        // #781: the comment the user is at, for the same reason in here
+        if let Some(id) = v["active"]["comment_id"].as_str().filter(|s| opensidian_lib::comments::id::is_id(s)) {
+            a.insert("comment_id".into(), json!(id));
+        }
         if let Some(ids) = v["active"]["selected_ids"].as_array() {
             let ids: Vec<String> = ids.iter().filter_map(Value::as_str).take(MAX_IDS).map(|s| cut(s, 200)).collect();
             a.insert("selected_ids".into(), json!(ids));

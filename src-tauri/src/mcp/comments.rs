@@ -87,6 +87,11 @@ impl AppHost {
         thread(&v, &t, true)
     }
 
+    /// The note the message `id` is on, for this app only: it may be one that is not shared.
+    pub(super) fn comment_on(&self, id: &str) -> Option<String> {
+        self.comments(&|_| true, |c| c.stands_on(id)).ok().map(|(note, _)| note)
+    }
+
     fn done(&self, w: Written) -> Result<port::Written, HostError> {
         touched(&w.note);
         let at = w.at.as_ref().zip(w.points).map(|(a, p)| span(p, a));

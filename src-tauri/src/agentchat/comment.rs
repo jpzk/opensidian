@@ -288,6 +288,7 @@ pub(crate) async fn agentchat_comment_ask(app: tauri::AppHandle, win: tauri::Win
         net: Arc::new(net::Os),
         mode: Arc::new(move || mode),
         model: Some(m.model.clone()),
+        comment: Some((format!("{note}.md"), id.trim().to_string())),
     }));
     let call = Call { thread, note, asked: id.trim().to_string(), picked, model: m.name.clone(), state: "running", error: None };
     let ask = Ask { vault: key.id.clone(), call: call.clone(), tools: agent_tools, net: Arc::new(net::Os), emit, url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), system };

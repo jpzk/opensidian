@@ -141,6 +141,7 @@ impl V {
             net: Arc::new(Fake::default()),
             mode: Arc::new(move || mode),
             model: Some("minimax-m2".into()),
+            comment: None,
         })
     }
 
@@ -789,4 +790,111 @@ fn comments_tools_the_refused_actions_work_for_the_user() {
     v.user(|c| c.delete(&id, true));
     // and an agent that shares the folder sees the comment
     v.mcp("claude-code", "agent:claude-code", Policy::with_mode(Mode::Read)).ok("comment_read", json!({"id": hidden}));
+}
+
+// ---- an edit made for a comment ------------------------------------------------------------
+
+fn edit_args(path: &str, text: &str, old: &str, new: &str, comment: Value) -> Value {
+    json!({"path": path, "base_hash": content_hash(text), "hunks": [{"mode": "replace", "old_text": old, "new_text": new}], "comment_id": comment})
+}
+
+/// The edit is linked to the comment; its diff is there, the revert takes only it back.
+#[test]
+fn comments_tools_edit_for_a_comment_is_linked_with_diff_and_revert() {
+    use crate::commentedit::{diff, edits_of, revert};
+    for i in 0..2 {
+        let v = V::new(&format!("link{i}"), true);
+        let note = v.root.join("trips/hut.md");
+        let id = v.user_comment("trips/hut", "The hut opens in May", "June, please");
+        let a = &mut v.both(Mode::Edit)[i];
+        let r = a.ok("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
+        let june = HUT.replace("May", "June");
+        assert_eq!(r["content_hash"], content_hash(&june));
+        // an edit without the id is no edit for the comment
+        let trail = june.replace("The trail", "A trail");
+        a.ok("note_edit", edit_args("trips/hut.md", &june, "The trail", "A trail", Value::Null));
+        let l = serde_json::to_value(edits_of(&v.root, "trips/hut", &trail)).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 1, "{l}");
+        assert_eq!((&l[0]["comment"], &l[0]["agent"], &l[0]["state"]), (&json!(id), &json!(a.id.trim_start_matches("agent:")), &json!("applied")));
+        let seq = l[0]["seq"].as_u64().unwrap();
+        let d: Vec<String> = diff(&v.root, seq).unwrap().iter().map(|x| format!("{} {}", x.op, x.text)).collect();
+        assert_eq!(d, [format!("del {}", HUT.trim_end()), format!("ins {}", june.trim_end())]);
+        // only the edit for the comment goes, the one after it stays
+        assert_eq!(revert(&v.root, &v.ix, seq).unwrap(), "trips/hut");
+        let now = fs::read_to_string(&note).unwrap();
+        assert_eq!(now, HUT.replace("The trail", "A trail"));
+        assert_eq!(serde_json::to_value(edits_of(&v.root, "trips/hut", &now)).unwrap()[0]["state"], "reverted");
+        assert!(revert(&v.root, &v.ix, seq).is_err(), "twice");
+        assert_eq!(fs::read_to_string(&note).unwrap(), now);
+        assert!(revert(&v.root, &v.ix, seq + 1).is_err(), "a version that was not made for a comment");
+        // the comment itself is as it was, and open
+        assert!(!v.user(|c| c.thread(&id)).1.resolved);
+    }
+}
+
+/// Refused: the note changed since, the comment is on another note, is not there, is on a note that is
+/// not shared, or comments are off. Nothing is written and nothing linked.
+#[test]
+fn comments_tools_edit_for_a_comment_is_refused_and_writes_nothing() {
+    let v = V::new("linkno", true);
+    fs::write(v.root.join("trips/lake.md"), "The lake is cold.\n").unwrap();
+    v.ix.lock().unwrap().upsert("trips/lake", "The lake is cold.\n");
+    let id = v.user_comment("trips/hut", "The hut opens in May", "?");
+    let (lake, hidden) = (v.user_comment("trips/lake", "cold", "?"), v.user_comment("secret/plan", "Zebra budget", "?"));
+    let before = v.disk();
+    for a in &mut v.both(Mode::Edit) {
+        let e = a.err("note_edit", edit_args("trips/hut.md", "an older text", "May", "June", json!(id)));
+        assert!(e.contains("base_hash") || e.contains("changed"), "{e}");
+        let e = a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(lake)));
+        assert!(e.contains("is not on trips/hut.md"), "{e}");
+        let unknown = a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!("c-zzzzzzzz")));
+        let e = a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(hidden)));
+        assert!(!e.contains("secret") && !e.contains("Zebra"), "{e}");
+        assert_eq!(e.replace(&hidden, "ID"), unknown.replace("c-zzzzzzzz", "ID"), "a hidden comment reads like one that is not there");
+        for bad in ["../secret/plan", "c-00000001\t0", "comments/x"] {
+            a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(bad)));
+        }
+    }
+    for a in &mut v.both(Mode::Suggest) {
+        a.err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
+    }
+    let mut p = Policy::with_mode(Mode::Edit);
+    p.comments_off = true;
+    let e = v.mcp("claude-code", "agent:claude-code", p.clone()).err("note_edit", edit_args("trips/hut.md", HUT, "May", "June", json!(id)));
+    assert!(e.contains("switched off"), "{e}");
+    let offers = |p: &Policy| definitions(p).iter().any(|d| d["name"] == "note_edit" && !d["inputSchema"]["properties"]["comment_id"].is_null());
+    assert!(!offers(&p) && offers(&Policy::with_mode(Mode::Edit)));
+    assert_eq!(v.disk(), before);
+    assert!(crate::commentedit::edits_of(&v.root, "trips/hut", HUT).is_empty());
+}
+
+/// "Fix this one": workspace_state names the comment the user is at, if it is on the active note and the
+/// agent may know of it.
+#[test]
+fn comments_tools_workspace_state_names_the_active_comment() {
+    let v = V::new("wsactive", true);
+    let (id, hidden) = (v.user_comment("trips/hut", "The hut opens in May", "?"), v.user_comment("secret/plan", "Zebra budget", "?"));
+    let state = |path: &str, comment: &str, off: bool| {
+        let shared = Arc::new(Shared::default());
+        let page = json!({"active": {"view": "note", "path": path, "comment_id": comment}, "tabs": [], "selection": null});
+        *shared.ui.lock().unwrap() = Some(Box::new(move |ev| {
+            let (id, page) = (ev["ask"].as_str().unwrap().to_string(), page.clone());
+            std::thread::spawn(move || crate::mcp::uiask::agent_ui_answer(id, page));
+            true
+        }));
+        let mut p = Policy::with_mode(Mode::Read);
+        p.exclude.push(VaultPath::parse("secret").unwrap());
+        p.comments_off = off;
+        let mut host = AppHost::new(v.root.clone(), Arc::clone(&v.ix), shared);
+        let mut server = Server::for_vault("c", p, VaultTools::new());
+        server.handle_value(&mut host, json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}}));
+        server.handle_value(&mut host, json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        parse(&result_of(&server.handle_value(&mut host, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "workspace_state", "arguments": {}}}))).content)
+    };
+    assert_eq!(state("trips/hut.md", &id, false)["active"]["comment_id"], json!(id));
+    for (path, comment, off) in [("trips/hut.md", hidden.as_str(), false), ("secret/plan.md", hidden.as_str(), false), ("trips/hut.md", "c-zzzzzzzz", false), ("trips/hut.md", "<b>", false), ("trips/hut.md", id.as_str(), true)] {
+        let s = state(path, comment, off);
+        assert!(!s["_text"].as_str().unwrap().contains("comment_id"), "{s}");
+    }
 }

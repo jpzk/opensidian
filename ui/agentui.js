@@ -61,6 +61,8 @@
     let sel = null;
     if (!t.kind) {
       active.unsaved = bufDirty(g);
+      const c = typeof CMT !== "undefined" && CMT.active(t.name);   // #781: the comment the user is at
+      if (c) active.comment_id = c;
       if (t.mode !== "reading") sel = selection(g, active.path);
     }
     const c = t.utype === "canvas" ? boardOf(t) : null;

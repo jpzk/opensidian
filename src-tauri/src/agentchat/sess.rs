@@ -301,6 +301,7 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
             Arc::new(move || pmode::modes().get(&vid, &r))
         },
         model: Some(m.model.clone()),
+        comment: None,
     });
     let job = run::Job { session: rel.clone(), url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), messages: history_msgs, max_steps: run::MAX_STEPS };
     // claim the session before the message is written, so a second send cannot interleave

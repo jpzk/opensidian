@@ -382,7 +382,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
         ),
         "workspace_state" => (
             "What the user sees",
-            d("The active note or canvas, open tabs, the selection (code points, lines and a short before/after snippet), whether the note has unsaved changes, the canvas viewport and selected ids, and the number of waiting inbox items."),
+            d("The active note or canvas, open tabs, the selection (code points, lines and a short before/after snippet), whether the note has unsaved changes, the comment the user is at (`comment_id` of the active note), the canvas viewport and selected ids, and the number of waiting inbox items."),
             object(&[], &[]),
             out(&[
                 ("active", any_object("Active file, or null.")),
@@ -555,6 +555,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
                 ("path", path()),
                 ("base_hash", base_hash()),
                 ("hunks", hunks("Changes, applied together against base_hash.")),
+                ("comment_id", string("Id of the comment this change is for, if any. It must be on this note; the user then sees the change in its thread.")),
             ], &["path", "base_hash", "hunks"]),
             edit_out(),
         ),
@@ -640,6 +641,15 @@ pub fn definitions(policy: &Policy) -> Vec<Value> {
         .allowed_tools()
         .into_iter()
         .filter_map(tool_definition)
+        .map(|mut d| {
+            // #781: no comments, no argument for one
+            if policy.comments_off && d["name"] == "note_edit" {
+                if let Some(p) = d["inputSchema"]["properties"].as_object_mut() {
+                    p.remove("comment_id");
+                }
+            }
+            d
+        })
         .collect()
 }
 

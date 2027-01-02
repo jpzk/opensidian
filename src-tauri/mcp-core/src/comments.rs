@@ -275,6 +275,20 @@ pub(crate) fn edit(host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Re
     Ok(json!({"comment_id": id, "path": note.as_string()}).into())
 }
 
+/// May an edit of the note `p` be linked to the comment `id`? Only to one on that note which the
+/// agent may know of. The id of any other one is an error.
+pub(crate) fn made_for(host: &dyn Host, cx: &CallCtx<'_>, id: &str, p: &VaultPath) -> Result<(), ToolError> {
+    let policy = cx.policy;
+    if policy.comments_off {
+        return Err(ToolError::Invalid("comments are switched off in this vault; leave out `comment_id`".into()));
+    }
+    let on = host.comment_read(id, &|n| policy.path_visible(n))?.note;
+    if on != *p {
+        return Err(ToolError::Invalid(format!("the comment `{id}` is not on {}; nothing was written", p.as_string())));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

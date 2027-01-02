@@ -1037,7 +1037,10 @@ impl VaultTools {
                 .is_some_and(|p| !cx.policy.path_visible(&p))
         };
         let mut out = Map::new();
-        let active = ws.get("active").cloned().unwrap_or(Value::Null);
+        let mut active = ws.get("active").cloned().unwrap_or(Value::Null);
+        if let Some(a) = active.as_object_mut().filter(|_| cx.policy.comments_off) {
+            a.remove("comment_id");
+        }
         let active_hidden = hidden(&active);
         out.insert(
             "active".into(),
@@ -1370,6 +1373,11 @@ impl VaultTools {
         let base = a.req_str("base_hash")?;
         let hunks = crate::hunks::Hunk::parse_all(a.get("hunks").unwrap_or(&Value::Null))
             .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        // #781: checked before anything is written; a wrong id is an error, not an edit without a link
+        let comment = a.str("comment_id").map(str::trim).filter(|c| !c.is_empty());
+        if let Some(c) = comment {
+            crate::comments::made_for(host, cx, c, &p)?;
+        }
         let text = read_note(host, &p)?;
         let now = host.now_ms();
         let mut st = self.state();
@@ -1379,7 +1387,11 @@ impl VaultTools {
         // text_changed; those whose anchor text is gone turn conflict
         let key = p.as_string();
         host.snapshot(&p, &text).map_err(ToolError::Host)?;
-        host.write_text_if(&p, &content_hash(&text), &applied.text).map_err(ToolError::Host)?;
+        match comment {
+            Some(c) => host.write_for_comment(&p, &content_hash(&text), &applied.text, c),
+            None => host.write_text_if(&p, &content_hash(&text), &applied.text),
+        }
+        .map_err(ToolError::Host)?;
         let edits: Vec<(Range<usize>, usize)> =
             applied.changes.iter().map(|c| (c.base_start..c.base_end, c.new_end - c.new_start)).collect();
         st.record_edits(&p, &applied.text, &edits, direct_origin(cx));

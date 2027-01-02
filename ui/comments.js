@@ -949,5 +949,5 @@ const CMT = (() => {
   }
   /*#census*/if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());/*#/census*/
 
-  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, word, show, can, canSel, any, on: () => on });
+  return Object.freeze({ boot, opened, saved, preview, moved, vaultChanged, render, addSelection, addNote, readPassage, word, show, can, canSel, any, on: () => on, active: n => on && act && thread(n, act) ? act : null });
 })();
