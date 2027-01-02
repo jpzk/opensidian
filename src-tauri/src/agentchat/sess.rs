@@ -139,7 +139,7 @@ pub fn view(vault: &str, path: &str, s: &md::Session) -> Value {
     })
 }
 
-fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
+pub(crate) fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
     let b = vaultfs::read(root, Path::new(rel), cap).map_err(|e| e.to_string())?;
     String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string())
 }

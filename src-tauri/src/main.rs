@@ -12865,6 +12865,7 @@ fn main() {
             settings::settings_model,
             licenses::licenses_list, licenses::licenses_text,
             agentchat::prompts::agentchat_prompts,
+            agentchat::comment::agentchat_comment_ask, agentchat::comment::agentchat_comment_stop, agentchat::comment::agentchat_comment_runs,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
         ])

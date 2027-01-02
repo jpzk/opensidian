@@ -229,6 +229,27 @@ impl AgentTools {
         p
     }
 
+    /// #781: a call the APP makes for a comment the user sent to the agent: reading that thread for the
+    /// request, and posting the answer in it. The user asked for both, so neither asks inline, and the
+    /// mode and the tool switches, which say what the MODEL may do, do not stop them. Everything else of
+    /// `tools/call` holds: the folder filter, the rate limits, the sizes, Comments switched off, and the
+    /// author and model set by the host. The model cannot reach this function.
+    pub fn app_call(&self, session: &str, tool: &str, args: Value) -> ToolOut {
+        if !["comment_read", "comment_reply"].contains(&tool) {
+            return ToolOut::err(format!("{tool} is not a call of the app"));
+        }
+        let mut p = self.policy(&(self.cx.cfg)());
+        p.mode = p.mode.max(Mode::Suggest);
+        p.disabled_tools.remove(tool);
+        let sess = self.sess(session);
+        let mut g = sess.lock().unwrap_or_else(|e| e.into_inner());
+        let Sess { server, host } = &mut *g;
+        server.denied = None;
+        server.set_policy(p); // for this call: vault_call sets the model's policy before each of its calls
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}});
+        result_of(&server.handle_value(host, req))
+    }
+
     fn vault_call(&self, session: &str, call: &Call, args: Value, cancel: &Cancel) -> ToolOut {
         let c = (self.cx.cfg)();
         let vc = c.vault(&self.cx.vault);

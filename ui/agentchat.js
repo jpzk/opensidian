@@ -322,6 +322,7 @@
   /* ---------- events from Rust ---------- */
   function onEv(p) {
     if (!p || typeof p.session !== "string") return;
+    if (p.session.startsWith("comment:")) return;   // #781: the agent called from a comment; ui/comments.js shows it
     const path = p.session, s = st(path), isCur = view === "chat" && cur === path && visible();
     const flush = () => { if (s.live !== null && s.live.text) s.items.push({ kind: "assistant", text: s.live.text }); s.live = null; };
     switch (p.kind) {
