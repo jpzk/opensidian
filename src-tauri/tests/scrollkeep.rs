@@ -326,7 +326,7 @@ fn a_reading_view_written_anew_keeps_its_place() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate("var frames = [], clock = 0, curOf = () => 'N', isReading = () => true; var document = {}; var performance = { now: () => clock }; var requestAnimationFrame = f => { frames.push(f); }, pvQuiet = (P, f) => f();");
     ctx.evaluate(&ui("editsync.js"));
-    for f in ["function ssTopOf(", "function pvRoom(", "function pvPlace(", "function pvBlocks(", "function pvSame(", "function pvLand("] {
+    for f in ["function ssTopOf(", "function pvWrite(", "function pvPlace(", "function pvBlocks(", "function pvSame(", "function pvLand("] {
         let from = main.find(f).unwrap_or_else(|| panic!("{f} in ui/main.js"));
         let len = main[from..].find("\n}\n").expect("end of the function") + 3;
         ctx.evaluate(&main[from..from + len]);
@@ -336,13 +336,25 @@ fn a_reading_view_written_anew_keeps_its_place() {
     if let Some(e) = ctx.exception() { panic!("checks threw: {}", e.to_str()); }
     assert_eq!(r, "OK", "pvPlace and pvLand");
     let p = &main[main.find("async function preview(g, sw)").unwrap()..];
-    let (a, b, c) = (p.find("pvPlace(g, P, pvHtml)").unwrap(), p.find("g.preview.innerHTML = pvHtml").unwrap(), p.find("pvLand(g, P, place)").unwrap());
+    let (a, b, c) = (p.find("pvPlace(g, P, pvHtml)").unwrap(), p.find("pvWrite(P, pvHtml)").unwrap(), p.find("pvLand(g, P, place)").unwrap());
     assert!(a < b && b < c, "preview() notes the place before it writes the DOM and gives it back after");
-    // a held scroll bar thumb: the pane stays as high as it was until the new DOM is in, then the padding is as before
-    assert!(p[a..b].contains("if (place) pvRoom(P);"), "preview() keeps the room before it writes the DOM");
+    // a held scroll bar thumb: every layout sees a pane at least as high as before, and the padding is as it was after it
     assert!(!p[b..c].contains("await "), "nothing waits between the write and the place");
-    let r = ctx.evaluate("var later = [], queueMicrotask = f => later.push(f), P = { scrollHeight: 18060, style: { paddingBottom: \"7px\" } }; pvRoom(P); var held = P.style.paddingBottom; later.forEach(f => f()); held + \" \" + P.style.paddingBottom").map(|v| v.to_str().to_string()).unwrap_or_default();
-    assert_eq!(r, "18060px 7px");
+    let r = ctx.evaluate(r#"(function(){
+      const later = [], kids = [], log = [], rows = () => kids.filter(k => !k.gap).length;
+      globalThis.queueMicrotask = f => later.push(f);
+      const el = o => Object.assign({ style: {}, remove() { kids.splice(kids.indexOf(this), 1); } }, o);
+      document.createElement = () => el({ gap: 1, insertAdjacentHTML(at, h) { kids.splice(kids.indexOf(this), 0, ...h.split("").map(() => el({}))); } });
+      // what a layout sees: the height of the pane, and how many blocks are in it
+      const P = { clientHeight: 500, style: { paddingBottom: "7px" }, get firstChild() { return kids[0]; }, appendChild(e) { kids.push(e); },
+        get scrollHeight() { const g = kids.find(k => k.gap), h = rows() * 300 + (g ? parseFloat(g.style.height) : 0) + parseFloat(P.style.paddingBottom); log.push(rows() + (g ? "+gap" : "") + ":" + h); return h; },
+        set innerHTML(h) { kids.length = 0; h.split("").forEach(() => kids.push(el({}))); log.push("plain"); } };
+      P.innerHTML = "abcd"; pvWrite(P, "xyz"); log.push(P.style.paddingBottom, rows(), kids.length); later.forEach(f => f()); log.push(P.style.paddingBottom);
+      P.innerHTML = "a"; pvWrite(P, "bc");           // nothing to scroll: a plain write
+      return log.join(" ");
+    })()"#).map(|v| v.to_str().to_string()).unwrap_or_default();
+    if let Some(e) = ctx.exception() { panic!("pvWrite threw: {}", e.to_str()); }
+    assert_eq!(r, "plain 4:1207 4+gap:3614 3+gap:3314 1207px 3 3 7px plain 1:307 plain");
 }
 
 /// #672, the text under the wheel or the thumb moves by itself: CM6 corrects scrollTop from its height map, which can be a

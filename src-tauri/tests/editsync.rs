@@ -215,7 +215,7 @@ fn an_external_write_is_a_change_with_an_empty_history() {
         const run = (now, f) => {
             const v = { name: "A.md", _ext: [Ed.HIST.of(Ed.histExt())], _Ld: 1 }, log = [];
             const cm = v.cm = { state: S.EditorState.create({ doc: "a\nb\nc", extensions: v._ext }), setState(s) { cm.state = s; fresh++; }, measure() {},
-                dispatch(t) { const tr = t.state ? t : cm.state.update(t); cm.state = tr.state; if (tr.docChanged) { log.push(tr.annotation(S.Transaction.userEvent)); if (f) folds = f; } } };
+                dispatch(t) { const tr = t.state ? t : cm.state.update(t); cm.state = tr.state; if (tr.docChanged) { log.push(tr.annotation(S.Transaction.userEvent)); if (f && tr.annotation(S.Transaction.userEvent) === "os.sync") folds = f; } } };
             cm.dispatch({ changes: { from: 5, insert: "typed" }, selection: { anchor: 10 }, userEvent: "input.type" });
             C.undo(cm); C.redo(cm); cm.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" }); C.undo(cm);
             const was = [C.undoDepth(cm.state), C.redoDepth(cm.state)]; log.length = 0;

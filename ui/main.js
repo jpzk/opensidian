@@ -9582,12 +9582,20 @@ function pvPlace(g, P, html) {
   was.forEach((s, n) => { const j = to(n); if (now[j] === s && els[n] && els[n].isConnected) hs[j] = els[n].getBoundingClientRect().height; });
   return { at: i < 0 ? -1 : to(i), hs, off: P.getBoundingClientRect().top - (i < 0 ? t : els[i]).getBoundingClientRect().top };   // -1: the Properties above the text
 }
-/* #672: the DOM that goes in starts almost empty (embeds, math), and what runs over it asks for a layout in between: for that moment the note was shorter than
-   the pane, its scroll bar went away, and a thumb held down was dead from then on. So the room stays until the new DOM is in. */
-function pvRoom(P) {
-  const was = P.style.paddingBottom;
-  P.style.paddingBottom = P.scrollHeight + "px";
-  queueMicrotask(() => pvQuiet(P, () => { P.style.paddingBottom = was; }));   // preview() writes without an await: this runs right after it, before any paint
+/* #672: the new html goes into a pane that is scrolled, or whose thumb is held down. The style of what is below a container query (.notepane) is only known after
+   a layout, so a write of innerHTML is laid out once with the old blocks gone and the new ones not there yet: the note was shorter than the pane, its scroll bar
+   went away, and a thumb held down was dead from then on. So a gap as high as the note stands in the pane, laid out, while the blocks are changed, and the
+   padding keeps the room until the embeds have their places, at the end of preview(): a microtask, before any paint. */
+function pvWrite(P, html) {
+  const h = P.scrollHeight, was = P.style.paddingBottom;
+  if (!P.firstChild || h <= P.clientHeight) { P.innerHTML = html; return; }
+  const gap = document.createElement("div");
+  gap.style.height = P.style.paddingBottom = h + "px";
+  P.appendChild(gap); void P.scrollHeight;
+  while (P.firstChild !== gap) P.firstChild.remove();
+  gap.insertAdjacentHTML("beforebegin", html);
+  void P.scrollHeight; gap.remove();
+  queueMicrotask(() => pvQuiet(P, () => { P.style.paddingBottom = was; }));
 }
 // the top-level blocks of rendered html as strings; a template is inert: nothing in it loads or runs
 function pvBlocks(html) {
@@ -9703,8 +9711,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   let [pvHtml, pvL] = await inv("render_view", { content: src });
   mswpMark("render");
   const place = sw ? null : pvPlace(g, P, pvHtml);   // #672: an in-place render keeps the text where it is
-  if (place) pvRoom(P);
-  g.preview.innerHTML = pvHtml;
+  if (!sw && g.preview === P && P._pvOf && P._pvOf.name === curOf(g)) pvWrite(P, pvHtml); else g.preview.innerHTML = pvHtml;   // the same note again: its scroll bar stays
   P._pvOf = { name: curOf(g), html: pvHtml, els: Array.from(g.preview.children) };
   if (hide && g.preview === P && isReading(g)) P.style.display = "";
   // pdfembed: the renderer emits an empty span.pdf-embed (data-* only); the
