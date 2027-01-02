@@ -627,7 +627,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":12"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":13"), "{out}");
     // UI-21 / UI-47 styling: formula numbers right-aligned; a table group heading is one flex row (full width, no cells)
     let css = read("ui/plugins/bases.css");
     assert!(css.contains(".bases-table-cell.mod-number { justify-content: flex-end;"), "UI-21 mod-number right-aligned");
