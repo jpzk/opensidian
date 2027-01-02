@@ -7,7 +7,7 @@
 #
 # Jobs:
 #   test          ubuntu-26.04 (x86_64). packaging/ci/linux-test.sh runs, INSIDE the pinned release
-#                 build container (packaging/ci/fedora-env.sh, fedport 2026-11-28: the digest-pinned
+#                 bundling container (packaging/ci/fedora-env.sh, fedport 2026-11-28: the digest-pinned
 #                 Fedora 44 OCI image + every rpm of packaging/ci/fedora-pkgset.lock.tsv, sha256 + rpm -K
 #                 verified, installed set == lock; sha256-checked Rust 1.98.0 = appimage-build.sh's pins):
 #                   cargo test --locked --no-fail-fast   (src-tauri, = box T0 scope; fails on any red test
@@ -15,6 +15,11 @@
 #                   cargo build --locked --profile devfast
 #                 The host step runs scripts/supply-chain/rust-toolchain.sh --manifest-only first (the pin
 #                 the container's tarball check derives from). Logs are uploaded as an artifact.
+#   bases-aarch64 ubuntu-26.04-arm. linux-test.sh with ONLY=bases: the Bases YAML tests in debug on native
+#                 aarch64 with the default test-thread stack (#785).
+#   glibc-floor   both arches (#668): the release binary compiled with appimage-build.sh step 1 (Debian 13
+#                 container) needs at most glibc 2.41, plus the red fixtures of glibc-floor.sh.
+#                 Dispatched runs also do the counter-test (glibc-counter-test.sh): the published 1.0.1 deb must fail.
 #   supply-chain  .github/workflows/supply-chain.yml via workflow_call, on workflow_dispatch only (a PR
 #                 head tested with pr=<n>): pin-check, cargo audit / deny / vet, vendored JS CVE, glib
 #                 vendor check, VEX check, gate self-tests. On push supply-chain.yml runs by itself.
@@ -142,6 +147,114 @@ jobs:
             ${{ runner.temp }}/linux-test/cargo-build.log
             ${{ runner.temp }}/linux-test/rpm.log
             ${{ runner.temp }}/linux-test/pkgset.tsv
+          if-no-files-found: warn
+          retention-days: 14
+
+  bases-aarch64:
+    # #785: debug stack frames are largest on aarch64; a parser that recursed per nesting level ran out
+    # of the default 2 MiB test-thread stack there while x86_64 stayed green. Same script and pinned
+    # container as job test, reduced to the lib, bases_corpus and bases_fuzz targets.
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: Bases YAML tests (aarch64, debug, default stack)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: free disk
+        run: |
+          echo "head $(git rev-parse HEAD) $(uname -m) RUST_MIN_STACK=${RUST_MIN_STACK-unset}"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} dist manifest pin (scripts/supply-chain/rust-toolchain.sh)
+        run: bash scripts/supply-chain/rust-toolchain.sh --manifest-only
+      - name: packaging/ci/linux-test.sh (ONLY=bases)
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/linux-test
+          ONLY: bases
+        run: |
+          rc=0
+          bash packaging/ci/linux-test.sh "$GITHUB_WORKSPACE" || rc=$?
+          { echo '```'; cat "$OUT/summary.txt" 2>/dev/null || echo "no summary (stage failed before the tests)"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-test-bases-aarch64
+          path: |
+            ${{ runner.temp }}/linux-test/summary.txt
+            ${{ runner.temp }}/linux-test/cargo-test.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # #668: the release binary (slim AppImage, deb, rpm) must start on Debian 13 (glibc 2.41). Compiled with
+  # the release recipe itself (appimage-build.sh step 1), so a base or dependency change that raises the
+  # floor is red here, before a release run. The portable's bundle is checked in release.yml only.
+  glibc-floor:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: release binary needs glibc <= 2.41 (${{ matrix.arch }}, Debian 13 build container)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64,  runner: ubuntu-26.04 }
+          - { arch: aarch64, runner: ubuntu-26.04-arm }
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: glibc-floor.sh turns red on its fixtures
+        run: bash scripts/supply-chain/tests/glibc-floor.test.sh
+      - name: appimage-build.sh STAGE=binary (compile + floor check)
+        shell: bash
+        env:
+          STAGE: binary
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          [ "$(uname -m)" = "$ARCH" ] || { echo "runner is $(uname -m), matrix says $ARCH"; exit 1; }
+          bash packaging/ci/appimage-build.sh "$GITHUB_WORKSPACE" floorcheck 2>&1 | tee "$RUNNER_TEMP/binary-build.log"
+          { echo "### glibc floor of the release binary, $ARCH"; grep -E '^glibc floor:|^needed libraries:|^RESULT:|binary sha256' "$RUNNER_TEMP/binary-build.log"; } >> "$GITHUB_STEP_SUMMARY"
+      # both failures of the published 1.0.1 deb are expected; the step is red when they do NOT happen
+      - name: counter-test (the published 1.0.1 deb fails on Debian 13, glibc-floor.sh rejects it)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          bash packaging/ci/glibc-counter-test.sh "$RUNNER_TEMP"
+          { echo "### counter-test, 1.0.1 deb on Debian 13, $(uname -m)"; grep -E '^PRETTY_NAME|GLIBC_2.43|^START|^RESULT' "$RUNNER_TEMP/glibc-counter-test.log"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: glibc-floor-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/binary-build.log
+            ${{ runner.temp }}/glibc-counter-test.log
+            dist/binary-pkgset-floorcheck-${{ matrix.arch }}.tsv
+            dist/apt-${{ matrix.arch }}.log
           if-no-files-found: warn
           retention-days: 14
 

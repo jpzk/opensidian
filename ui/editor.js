@@ -220,10 +220,6 @@ const Ed = {
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
-        // gh #571: a BLANK item ("- ", Enter at the end of an item) keeps its bullet with the caret at its
-        // END, as a blank task keeps its checkbox (#46/#75): the caret is always there, so a closed range
-        // showed the raw "-" until the first character was typed, then the bullet jumped in.
-        if (!rest && Ed._tk && Ed._tk.length) Ed._tk[Ed._tk.length - 1].blank = true;
         // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
         // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
         // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
@@ -236,7 +232,7 @@ const Ed = {
           Ed.heading(g, hb, rest.slice(lh[0].length));
           b.appendChild(hb); row.appendChild(b);
         } else if (rest) body(rest);
-        // gh #571: a BLANK item gets the #75 caret anchor too: with its marker kept (blank token above) the
+        // gh #571: a BLANK item gets the #75 caret anchor too: with its marker kept (Ed.tokAt) the
         // caret at the marker end otherwise lives in the marker's text, and the first typed character
         // landed INSIDE the marker ("-z " instead of "- z")
         else row.appendChild(Ed.el("span", "tcar"));
@@ -655,12 +651,12 @@ const Ed = {
     const s = window.__osSecurity && window.__osSecurity.get();
     return !(s && s.pageMedia === false);
   },
-  MEDIA_WHY: "(Settings › Security › Render media)",
+  mediaWhy: () => I18N.t("media-why"),
   mediaOffEl(rel) {
     const s = Ed.el("span", "imgmiss secmedia");
     s.dataset.name = String(rel).split("/").pop();
     s.dataset.sec = "vaultMedia";
-    s.dataset.why = Ed.MEDIA_WHY;
+    s.dataset.why = Ed.mediaWhy();
     s.contentEditable = "false";
     return s;
   },
@@ -686,16 +682,16 @@ const Ed = {
       const on = Ed.remoteOn();
       if (on && /^https:\/\//i.test(target)) return Ed.remoteEl(target, alt);
       const s = Ed.el("span", "imgmiss");
-      s.dataset.miss = "remote image";
+      s.dataset.miss = I18N.t("media-remote-image");
       s.dataset.sec = "remoteMedia";
-      s.dataset.why = on ? "(Settings › Security › Load external resources: only https:// addresses load)"
-                         : "(Settings › Security › Load external resources is off)";
+      s.dataset.why = on ? I18N.t("media-why-https")
+                         : I18N.t("media-why-extoff");
       s.contentEditable = "false";
       return s;
     }
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {   // image_html: any other url_scheme -> "remote image" could not be found
       const s = Ed.el("span", "imgmiss");
-      s.dataset.miss = "remote image";
+      s.dataset.miss = I18N.t("media-remote-image");
       s.contentEditable = "false";
       return s;
     }
@@ -846,6 +842,21 @@ const Ed = {
      plain blob: URL exactly as before. Both are blob: URLs (media-src 'self' blob:, csp_by_trust); the bytes are
      the same media_read bytes, read at the same moment (after the press on a restricted page). */
   AUDIO_MSE: { webm: ['audio/webm; codecs="opus"', 'audio/webm; codecs="vorbis"'] },
+  /* #809: a recording an earlier version saved can begin at the computer's uptime instead of 0 (src-tauri/src/webmdur.rs), and
+     the player would wait at 0:00 for sound that starts minutes later. So: the seconds at which a WebM's first Cluster
+     (0x1F43B675) says it begins, by its Timestamp (0xE7) in the file's TimestampScale (0x2AD7B1, else 1 ms); under 1 s is the file's own start. The file is not touched. */
+  audioStart(v) {
+    const num = p => { let t = 0; for (let k = 0; k < (v[p] & 15); k++) t = t * 256 + v[p + 1 + k]; return t; };
+    let ns = 1e6;
+    for (let i = 0, n = Math.min(v.length, 65536) - 24; i < n; i++) {
+      if (v[i] === 0x2A && v[i + 1] === 0xD7 && v[i + 2] === 0xB1) ns = num(i + 3) || ns;
+      if (v[i] !== 0x1F || v[i + 1] !== 0x43 || v[i + 2] !== 0xB6 || v[i + 3] !== 0x75) continue;
+      const p = i + 4 + Math.clz32(v[i + 4]) - 23;   // after the Cluster's size
+      const t = v[p] === 0xE7 ? num(p + 1) * ns / 1e9 : 0;
+      return t < 1 ? 0 : t;
+    }
+    return 0;
+  },
   audioUrl(b, rel, a, s, play) {
     const A = Ed._aud, MS = typeof window !== "undefined" ? window.MediaSource : undefined;
     const ext = rel.slice(rel.lastIndexOf(".") + 1).toLowerCase();
@@ -869,7 +880,7 @@ const Ed = {
       sb.addEventListener("updateend", () => {
         try { if (ms.readyState === "open") ms.endOfStream(); keep = null; } catch (_) { back(); }
       }, { once: true });
-      keep.arrayBuffer().then(buf => { try { sb.appendBuffer(buf); } catch (_) { back(); } }, back);
+      keep.arrayBuffer().then(buf => { try { sb.timestampOffset = -Ed.audioStart(new Uint8Array(buf)); sb.appendBuffer(buf); } catch (_) { back(); } }, back);
     }, { once: true });
     return u;
   },
@@ -914,8 +925,8 @@ const Ed = {
     a.controls = true; a.preload = "metadata"; // as before #139; no src (so no load) until go(); restricted flips it to none below
     a.setAttribute("aria-label", s.dataset.alt || rel);
     // #140: the census ([aud:] / [audv:]) carries the player's readyState; nothing else republishes the window
-    // title when a load lands or fails (the audio view has no editor around it), so these do
-    ["loadedmetadata", "error", "emptied"].forEach(n => a.addEventListener(n, () => { if (typeof updateTitle === "function") updateTitle(); }));
+    // title when a load lands or fails, a length changes (#809) or the sound ends (the audio view has no editor around it), so these do
+    ["loadedmetadata", "durationchange", "play", "pause", "error", "emptied"].forEach(n => a.addEventListener(n, () => { if (typeof updateTitle === "function") updateTitle(); }));
     const go = play => {
       if (s.dataset.st) return;
       s.dataset.st = "loading";
@@ -931,7 +942,7 @@ const Ed = {
       }, e => {
         const why = String(e && e.message || e);
         s.dataset.st = "error"; delete s.dataset.c2p;
-        s.dataset.err = /too large/.test(why) ? "Cannot play: the file is larger than 256 MB." : "Cannot play this file.";
+        s.dataset.err = /too large/.test(why) ? I18N.t("media-too-large") : I18N.t("media-cannot-play");
         if (typeof updateTitle === "function") updateTitle();
       });
     };
@@ -955,8 +966,8 @@ const Ed = {
       if (!b) {
         b = document.createElement("button");
         b.type = "button"; b.className = "audio-c2p";
-        b.title = "Play (restricted vault: the file is read when you press play)";
-        b.setAttribute("aria-label", "Play " + (s.dataset.alt || rel));
+        b.title = I18N.t("media-c2p-title");
+        b.setAttribute("aria-label", I18N.t("media-play-name", { name: s.dataset.alt || rel }));
         s.insertBefore(b, a);
       }
       b.addEventListener("mousedown", ev => ev.preventDefault());   // keep the editor's caret where it is
@@ -1005,7 +1016,7 @@ const Ed = {
     const bar = Ed.el("div", "pdf-toolbar");
     const zo = Ed.el("button", "pdf-zoom-out"), zi = Ed.el("button", "pdf-zoom-in");
     zo.type = zi.type = "button";
-    zo.setAttribute("aria-label", "Zoom out"); zi.setAttribute("aria-label", "Zoom in");
+    zo.setAttribute("aria-label", I18N.t("cmd-window-zoom-out")); zi.setAttribute("aria-label", I18N.t("cmd-window-zoom-in"));
     const cnt = Ed.el("span", "pdf-counter");
     bar.append(cnt, zo, zi);
     const box = Ed.el("div", "pdf-container");
@@ -1022,7 +1033,7 @@ const Ed = {
     zo.onclick = () => setZoom(zoom / 1.25);
     zi.onclick = () => setZoom(zoom * 1.25);
     const setCounter = (cur, of) => {
-      cnt.dataset.counter = cur + " of " + of;
+      cnt.dataset.counter = I18N.t("pdf-counter", { cur: String(cur), of: String(of) });
       s.dataset.cur = String(cur); s.dataset.of = String(parseInt(of, 10) || 0);
       if (typeof xiAgain === "function") xiAgain();        // census [pf:] re-publishes (one rAF)
     };
@@ -1294,8 +1305,10 @@ const Ed = {
   // first column does not open it. Unit-asserted in Ed.selfTest.
   tokAt(toks, lo, hi) {
     // gh #46: a task marker "- [ ] " stays a checkbox with the caret at its END (the task text
-    // start, stock 1.13.7); only a caret strictly inside it reveals the raw marker.
-    const touch = lo === hi ? (t => lo >= t.s && (t.kind === "task" || t.blank ? lo < t.e : lo <= t.e)) : (t => lo < t.e && hi > t.s);
+    // start, stock 1.13.7); only a caret strictly inside it reveals the raw marker. gh #571, #784: a list
+    // marker "- " or "1. " the same (stock 1.15.0). Opened at its end it got narrower and the text moved
+    // left under the pointer, so a second click at the same spot hit a later character.
+    const touch = lo === hi ? (t => lo >= t.s && (t.kind === "task" || t.kind === "li" ? lo < t.e : lo <= t.e)) : (t => lo < t.e && hi > t.s);
     return toks.filter(touch);
   },
   mark(g, l) {                                   // census + autocomplete state
@@ -1783,8 +1796,8 @@ const Ed = {
     // collapsed caret at t.e reveals nothing)
     const bt = Ed.row(g, "- [ ] ", 0)._tok, bset = Ed.tokAt(bt, 6, 6).map(t => t.s + "-" + t.e + ":" + t.kind).join(",") || "-";
     if (bset !== "-") fail("rv75:" + bset);
-    // gh #571: same for a BLANK bullet/numbered item; a non-blank one still opens at its end
-    for (const [s, c, w] of [["- ", 2, "-"], ["\t1. ", 4, "-"], ["- a", 2, "0-2:li"]]) {
+    // gh #571, #784: same for a bullet or numbered item, blank or not; inside the marker it opens
+    for (const [s, c, w] of [["- ", 2, "-"], ["\t1. ", 4, "-"], ["- a", 2, "-"], ["1. a", 3, "-"], ["- a", 1, "0-2:li"]]) {
       const v = Ed.tokAt(Ed.row(g, s, 0)._tok, c, c).map(t => t.s + "-" + t.e + ":" + t.kind).join(",") || "-";
       if (v !== w) fail("rv571:" + JSON.stringify(s) + ":" + v);
     }
@@ -2851,6 +2864,36 @@ Ed.tcarFix = function (view) {
   const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
   if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
 };
+/* #784: the same re-place for an item WITH text. A caret that comes from the left (Home, then Right over the
+   open marker) folds the marker at its end, and CM6 leaves the DOM caret in the marker: painted at the text
+   start, but WebKit typed at the bullet ("-Q a"). Put it into the text: the same document position, which CM6
+   reads as equal. #815: a BLANK item has no text, but style.css shows the space of its marker on the caret row, ending where the first
+   letter will stand: the end of that space. A blank task shows none, see tcarFix. */
+Ed.LI_END = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) (?:\[[^\]\n]\] )?/;
+Ed.bodyCaret = function (view) {
+  const m = view.state.selection.main;
+  if (!m.empty || !view.hasFocus || view.composing) return;
+  const ln = view.state.doc.lineAt(m.head), li = Ed.LI_END.exec(ln.text);
+  if (!li || ln.from + li[0].length !== m.head) return;
+  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
+  const n = sel.anchorNode, el = n.nodeType === 3 ? n.parentElement : n, row = el.closest(".cm-line"), pre = row && row.querySelector(".lpre");
+  // source mode: the marker is text there; a caret in text behind the marker is right already
+  if (!pre || el.closest(".lp.src") || (n.nodeType === 3 && !pre.contains(n))) return;
+  const put = (x, o) => { const r = document.createRange(); r.setStart(x, o); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); };
+  if (m.head === ln.to) {
+    const sp = pre.querySelector(".lisp"), x = sp && sp.getClientRects().length ? sp.lastChild : null;
+    if (x && x.nodeType === 3 && !(n === x && sel.anchorOffset === x.length)) put(x, x.length);
+    return;
+  }
+  const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  for (let x = w.nextNode(); x; x = w.nextNode()) {
+    if (!x.nodeValue.length || pre.contains(x) || !(pre.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    if (!x.parentElement.isContentEditable || !x.parentElement.getClientRects().length) continue;
+    if (view.posAtDOM(x, 0) === m.head) put(x, 0);
+    return;
+  }
+};
 /* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
    DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
    for WebKit: re-added as is (caretRepaint above), it canonicalises to the NEXT line's start. Typing a
@@ -3604,6 +3647,7 @@ Object.assign(Ed, {
       // WebKit (repaint at the new rect + blink restart); CM6 reads it back as equal
       // to its state, so no transaction follows.
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
+      CMv.EditorView.updateListener.of(u => Ed.bodyCaret(u.view)),   // #784
       Ed.lpExt ? Ed.lpExt(v, G) : [],
       // #572: the find/search marks are an OVERLAY. A mark decoration with HIGHER precedence is drawn INSIDE and
       // is split on the boundaries of lower-precedence ones; mounted after Ed.lpExt (= lower) the "sc"/"fd" span
@@ -4370,7 +4414,7 @@ Ed.lpParse = function (g, text, cx) {   // cx: the line's block context (Ed.lpCx
     return c;
   };
   walk(row, 0);
-  const toks = (row._tok || []).map(t => ({ s: t.s, e: t.e, kind: t.kind, blank: !!t.blank,
+  const toks = (row._tok || []).map(t => ({ s: t.s, e: t.e, kind: t.kind,
     mk: t.mks.map(m => at.get(m)).filter(i => i != null) }));
   const spec = n => {
     const attributes = {};
@@ -4404,6 +4448,8 @@ Ed.lpLeaves = function (row) {            // the text-less leaves of a rendered 
 // a task row's marker prefix as Ed.block reads it: indent, any ">" quote levels (">  - [ ] x" is a
 // quoted list row too), a bullet or "N.", then "[c] ". m[0].length = the task text start (gh #46/#75)
 Ed.TASK_RE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) \[[^\]\n]\] /;
+// #784: the column behind the marker of a task or of a BLANK list item ("- ", "1. ", nested too), else -1
+Ed.snapCol = s => { const m = Ed.TASK_RE.exec(s) || /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) $/.exec(s); return m ? m[0].length : -1; };
 /* #278 (selection lag in source mode): the mark decoration of one marker element x (Ed.lpParse els) on a
    build. Live preview hides a marker (.lp .mk) until the selection touches its token, and shows it through
    the .rv twin (.lp .mk.rv). In SOURCE mode every marker is already shown (.lp.src .mk, style.css: each
@@ -4414,6 +4460,15 @@ Ed.TASK_RE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) \[[^\]\n]\] /;
    the marker DOM alone. */
 Ed.lpSrc = v => !!(v && v.lp && v.lp.classList && v.lp.classList.contains("src"));
 Ed.lpMk = (x, rev, src) => (rev && !src ? x.rv : x.d);
+/* #724: the markers to show for a find match at columns [lo, hi) of a line: every marker of each token that has
+   a marker UNDER the match. A match on text that is drawn anyway (a link's label) shows nothing, so the link
+   keeps its rendered form while the search walks over it. */
+Ed.hitMk = function (toks, els, lo, hi) {
+  const out = [];
+  for (const t of toks) if (t.mk.some(i => els[i].s < hi && els[i].e > lo)) out.push(...t.mk);
+  return out;
+};
+Ed.isCurHit = cls => (" " + cls + " ").includes(" fcur ");   // main.js F_CUR
 /* #278 (Ctrl+A in source mode): CM6 re-uses a mark span only for a range that CONTINUES across a line
    break, so two ADJACENT element ranges with equal specs (heading "#" + " ", quote ">" + " ") become two
    sibling spans with identical classes. In source mode nothing tells them apart (no .rv swap there, and
@@ -4505,6 +4560,7 @@ Ed.lpExt = function (v, G) {
     const opq = Ed.lpOpaque ? Ed.lpOpaque(view) : null;
     const frs = Ed.lpFenceRows(doc);   // #331: fence rows take the stock line class HyperMD-codeblock
     const hit = (rs, s, e) => { for (const r of rs) if (s < r[1] && e > r[0]) return true; return false; };
+    const hf = !src && v._hlField ? st.field(v._hlField, false) : null, fd = hf && hf.fd;   // #724: the find bar's marks
     let last = -1;
     for (const { from, to } of view.visibleRanges) {
       let pos = from;
@@ -4523,6 +4579,12 @@ Ed.lpExt = function (v, G) {
             labels.push((ln.number - 1) + "." + t.s + "-" + t.e + ":" + t.kind);
           }
         }
+        // #724: the CURRENT find match may sit in markup live preview folds away (the address of a [text](url) link).
+        // Display:none text has no box, so it was neither marked nor scrolled to: show that token's source, as a caret there does
+        if (fd) fd.between(ln.from, ln.to, (a, b, d) => {
+          if (!Ed.isCurHit(d.spec.class)) return;
+          for (const i of Ed.hitMk(P.toks, P.els, a - ln.from, b - ln.from)) (rv || (rv = new Set())).add(i);
+        });
         const fl = g && g._fl && g._fl.l === ln.number - 1 ? (g._fl.fade ? " navflash fade" : " navflash") : "";
         const whole = ors && ln.length > 0 && ors.some(r => r[0] <= 0 && r[1] >= ln.length);
         // gh #75 (PR #80, fix-75d): WebKitGTK leaves a STALE caret on a blank task row. Typing then deleting the
@@ -4570,7 +4632,7 @@ Ed.lpExt = function (v, G) {
   const plugin = ViewPlugin.fromClass(class {
     constructor(view) { this.decorations = build(view); }
     update(u) {
-      if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.some(t => t.reconfigured || t.effects.some(e => e.is(bust)))) {
+      if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.some(t => t.reconfigured || t.effects.some(e => e.is(bust) || (v._hlFx && e.is(v._hlFx) && e.value.k === "fd")))) {
         const tt = Ed._tt ? performance.now() : 0;
         this.decorations = build(u.view);
         if (tt) Ed.ttAdd("lp_ms", tt);                  // #128 sub-timing: the LP row decorations
@@ -4605,17 +4667,20 @@ Ed.lpExt = function (v, G) {
     // lands in the last visible TEXT node, the indent: col 1, LEFT of the box, so typing puts the
     // text before the marker. Remember the row here; pointerSnap below moves such a caret to the
     // marker end. Clicks ON the box never get here (its own mousedown stops propagation).
+    // #784: a blank bullet or numbered item has no text to hit either: its click landed inside the marker.
+    // A quick double click on a blank item (no word there) selects the space that ends the marker, as in stock 1.15.0.
     mousedown: (e, view) => {
       v._psnap = null;
-      if (e.button !== 0 || e.detail > 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+      if (e.button !== 0 || e.detail > 2 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
       const p = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
       if (p == null) return false;
-      const ln = view.state.doc.lineAt(p), m = Ed.TASK_RE.exec(ln.text);
-      if (!m) return false;
+      const ln = view.state.doc.lineAt(p);
+      const c = Ed.snapCol(ln.text);
+      if (Ed.lpSrc(v) || c < 0 || (e.detail > 1 && ln.length > c)) return false;
       const d = view.domAtPos(ln.from), el = d && d.node && (d.node.nodeType === 1 ? d.node : d.node.parentElement);
-      const row = el && el.closest ? el.closest(".cm-line") : null, box = row && row.querySelector("input.tbox");
+      const row = el && el.closest ? el.closest(".cm-line") : null, box = row && (row.querySelector("input.tbox") || row.querySelector(".mk.lim"));
       const br = box ? box.getBoundingClientRect() : null;
-      if (br && br.width && e.clientX >= br.right) v._psnap = { l: ln.number, t: Date.now() };
+      if (br && br.width && e.clientX >= br.right) v._psnap = { l: ln.number, t: Date.now(), dbl: e.detail > 1 };
       return false;
     },
   });
@@ -4623,12 +4688,13 @@ Ed.lpExt = function (v, G) {
     const ps = v._psnap;
     if (!ps || Date.now() - ps.t > 500 || tr.docChanged || !tr.selection || !tr.isUserEvent("select.pointer")) return tr;
     const s = tr.selection;
-    if (s.ranges.length !== 1 || !s.main.empty) return tr;
+    if (s.ranges.length !== 1 || (!s.main.empty && !ps.dbl)) return tr;
     const ln = tr.newDoc.lineAt(s.main.head);
-    if (ln.number !== ps.l) return tr;
-    const m = Ed.TASK_RE.exec(ln.text);
-    if (!m || s.main.head - ln.from >= m[0].length) return tr;
-    return [tr, { selection: CMs.EditorSelection.cursor(ln.from + m[0].length), sequential: true }];
+    if (ln.number !== ps.l || s.main.anchor < ln.from || s.main.anchor > ln.to) return tr;
+    const c = Ed.snapCol(ln.text);
+    if (ps.dbl) return [tr, { selection: CMs.EditorSelection.range(ln.from + c - 1, ln.from + c), sequential: true }];
+    if (s.main.head - ln.from >= c) return tr;
+    return [tr, { selection: CMs.EditorSelection.cursor(ln.from + c), sequential: true }];
   });
   const taskSnap = CMs.EditorState.transactionFilter.of(tr => {
     if (!v._vmove || Date.now() - v._vmove > 500 || tr.docChanged || !tr.selection || !tr.isUserEvent("select") || tr.isUserEvent("select.pointer")) return tr;

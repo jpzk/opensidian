@@ -11,10 +11,12 @@ agentChat: {
                                              // key absent = never edited: PRESETS are shown, not stored
   models:    [{id, endpoint, model, name}],  // the whitelist the session picker offers
   defaultModel: <model entry id>,
+  commentModel: <model entry id>,            // the model for comments (#781); absent = same as new chats
   prompt:    {mode: "text"|"note", text?, note},
+  webSearch: {base},                         // the SearXNG server of web_search; absent = the tool is off
   vaults: { <filehist::vault_id>: {
       ident,                                 // folder identity the record is bound to
-      folder: "agent",                       // the sessions folder
+      folder: "agent/transcripts",           // the sessions folder
       ownFiles: false,                       // may the Agent's tools write its session files
       defaultMode: "ask",                    // the mode NEW chats start in: ask / read / edit (edit = native consent)
       policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape
@@ -44,7 +46,9 @@ pub const MODEL_ID_MAX: usize = 200;
 pub const PROMPT_MAX: usize = 64 * 1024;
 pub const GRANTS_MAX: usize = 64;
 pub const ID_MAX: usize = 32;
-pub const DEFAULT_FOLDER: &str = "agent";
+/// the folder of the Agent's own files: the default sessions folder, the prompt note, the prompts
+pub const AGENT_DIR: &str = "agent";
+pub const DEFAULT_FOLDER: &str = "agent/transcripts";
 pub const DEFAULT_NOTE: &str = "agent/SYSTEM.md";
 
 /// the local servers a fresh Agent comes with (#761): (id, name, base), each at its default port.
@@ -220,12 +224,49 @@ pub fn default_policy() -> Value {
     json!({"served": false, "mode": Mode::Read.as_str()})
 }
 
+/// The model for an agent called from a comment (#781).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum CommentModel {
+    /// "Same as new chats": the default model
+    #[default]
+    Same,
+    /// This model entry. It may be gone: then the agent is not called. It never turns into
+    /// another model, and not into `Same` either (that could be another provider).
+    Model(String),
+}
+
+/// Why no model can be used for a comment. Nothing is sent then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoModel {
+    /// the chosen model is not configured any more
+    Removed,
+    /// "Same as new chats", but there is no default model
+    NoDefault,
+    /// no model is configured at all
+    NoneConfigured,
+}
+
+impl NoModel {
+    /// how the page is told (`commentModelWhy`, and the error of a refused call)
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NoModel::Removed => "removed",
+            NoModel::NoDefault => "no-default",
+            NoModel::NoneConfigured => "none",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Cfg {
     pub endpoints: Vec<Endpoint>,
     pub models: Vec<ModelEntry>,
     pub default_model: Option<String>,
+    /// the model for an agent called from a comment (#781)
+    pub comment_model: CommentModel,
     pub prompt: Prompt,
+    /// the SearXNG server of websearch.rs; None = no web search (the default)
+    pub web_search: Option<String>,
     pub vaults: BTreeMap<String, VaultCfg>,
 }
 
@@ -350,11 +391,18 @@ impl Cfg {
             }
         }
         let default_model = a["defaultModel"].as_str().filter(|d| models.iter().any(|m| m.id == *d)).map(str::to_string);
+        // not filtered like the default model: one that is gone must be seen as gone
+        let comment_model = match &a["commentModel"] {
+            Value::Null => CommentModel::Same,
+            v => CommentModel::Model(s(v).to_string()),
+        };
         let vaults = a["vaults"]
             .as_object()
             .map(|o| o.iter().filter(|(k, _)| vault_ok(k)).map(|(k, v)| (k.clone(), vault_cfg_of(v))).collect())
             .unwrap_or_default();
-        Cfg { endpoints, models, default_model, prompt: prompt_of(&a["prompt"]), vaults }
+        // a hand-edited address that no request may use counts as off
+        let web_search = norm_base(s(&a["webSearch"]["base"])).ok().filter(|b| super::net::check(b).is_ok());
+        Cfg { endpoints, models, default_model, comment_model, prompt: prompt_of(&a["prompt"]), web_search, vaults }
     }
 
     /// the state as the vault at `key` sees it: a record bound to another folder at the same
@@ -386,6 +434,19 @@ impl Cfg {
 
     pub fn model(&self, id: &str) -> Option<&ModelEntry> {
         self.models.iter().find(|m| m.id == id)
+    }
+
+    /// The model for a comment: the one picked for this request, else the setting. Unlike a chat
+    /// (sess::pick_model) it never falls back to another entry.
+    pub fn model_for_comment(&self, picked: Option<&str>) -> Result<&ModelEntry, NoModel> {
+        if self.models.is_empty() {
+            return Err(NoModel::NoneConfigured);
+        }
+        match (picked, &self.comment_model) {
+            (Some(id), _) => self.model(id).ok_or(NoModel::Removed),
+            (None, CommentModel::Model(id)) => self.model(id).ok_or(NoModel::Removed),
+            (None, CommentModel::Same) => self.default_model.as_deref().and_then(|id| self.model(id)).ok_or(NoModel::NoDefault),
+        }
     }
 
     /// the Agent's policy record of `vault` read as mcp::cfg reads MCP's (its filters, its defaults)
@@ -429,7 +490,11 @@ pub enum Change {
     ModelPut(ModelEntry),
     ModelDel { id: String },
     DefaultModel { id: Option<String> },
+    /// None = same as new chats
+    CommentModel { id: Option<String> },
     Prompt(Prompt),
+    /// the SearXNG server; None = web search off
+    WebSearch { base: Option<String> },
     /// bind the vault's record to its folder identity (Rust only, never from a page)
     Bind { vault: String, ident: String },
     Folder { vault: String, folder: String },
@@ -482,11 +547,24 @@ pub fn validate(c: Change) -> Result<Change, String> {
             }
             Change::DefaultModel { id: i }
         }
+        Change::CommentModel { id: i } => {
+            if let Some(i) = &i {
+                id(i, "model")?;
+            }
+            Change::CommentModel { id: i }
+        }
         Change::Prompt(p) => {
             if p.text.as_ref().is_some_and(|t| t.len() > PROMPT_MAX) {
                 return Err(format!("agent: the system prompt is longer than {PROMPT_MAX} bytes"));
             }
             Change::Prompt(Prompt { note_mode: p.note_mode, text: p.text, note: norm_note(&p.note)? })
+        }
+        Change::WebSearch { base } => {
+            let base = base.map(|b| norm_base(&b)).transpose()?;
+            if let Some(b) = &base {
+                super::net::check(b)?; // the rule every request is held to (no private address)
+            }
+            Change::WebSearch { base }
         }
         Change::Bind { vault: v, ident } => {
             vault(&v)?;
@@ -629,12 +707,26 @@ pub fn apply(v: &mut Value, c: &Change) {
         Change::DefaultModel { id: None } => {
             a.as_object_mut().expect("object").remove("defaultModel");
         }
+        // ModelDel and EndpointDel leave it: a removed model stays the choice until the user makes another
+        Change::CommentModel { id: Some(id) } => {
+            if !has_model(&*a, &id) {
+                return eprintln!("[cfg] refused: agent: model for comments {id:?} is not configured");
+            }
+            a["commentModel"] = json!(id);
+        }
+        Change::CommentModel { id: None } => {
+            a.as_object_mut().expect("object").remove("commentModel");
+        }
         Change::Prompt(p) => {
             let mut o = json!({"mode": if p.note_mode { "note" } else { "text" }, "note": p.note});
             if let Some(t) = p.text {
                 o["text"] = json!(t);
             }
             a["prompt"] = o;
+        }
+        Change::WebSearch { base: Some(b) } => a["webSearch"] = json!({"base": b}),
+        Change::WebSearch { base: None } => {
+            a.as_object_mut().expect("object").remove("webSearch");
         }
         Change::Bind { vault, ident } => {
             let r = rec(a, &vault);
@@ -731,6 +823,13 @@ pub fn report(c: &Cfg, vault: &str, key_set: &dyn Fn(&str) -> bool) -> Value {
         "endpoints": c.endpoints.iter().map(|e| json!({"id": e.id, "name": e.name, "base": e.base, "keySet": key_set(&e.id)})).collect::<Vec<_>>(),
         "models": c.models.iter().map(|m| json!({"id": m.id, "endpoint": m.endpoint, "model": m.model, "name": m.name})).collect::<Vec<_>>(),
         "defaultModel": c.default_model,
+        // the choice (null = same as new chats), the entry it leads to now, and why there is none
+        "commentModel": match &c.comment_model {
+            CommentModel::Same => Value::Null,
+            CommentModel::Model(id) => json!(id),
+        },
+        "commentModelNow": c.model_for_comment(None).ok().map(|m| m.id.clone()),
+        "commentModelWhy": c.model_for_comment(None).err().map(NoModel::as_str),
         "prompt": {
             "mode": if c.prompt.note_mode { "note" } else { "text" },
             "text": c.prompt_text(),
@@ -738,6 +837,7 @@ pub fn report(c: &Cfg, vault: &str, key_set: &dyn Fn(&str) -> bool) -> Value {
             "note": c.prompt.note,
             "defaultText": DEFAULT_PROMPT,
         },
+        "webSearch": c.web_search,
         "folder": vc.folder,
         "ownFiles": vc.own_files,
         "defaultMode": vc.default_mode,
@@ -798,6 +898,22 @@ mod tests {
         assert!(norm_note("agent/SYSTEM.txt").is_err());
     }
 
+    /// #721: agent/transcripts is only the default; a folder the user set (`agent` too) is kept, and the
+    /// settings page falls back to the same default
+    #[test]
+    fn the_default_sessions_folder_is_agent_transcripts_and_a_set_one_is_kept() {
+        assert_eq!(norm_folder(DEFAULT_FOLDER).unwrap(), "agent/transcripts");
+        assert_eq!(DEFAULT_NOTE, "agent/SYSTEM.md");
+        let mut v = json!({});
+        assert_eq!(Cfg::from_cfg(&v).vault(V).folder, "agent/transcripts");
+        for f in ["agent", "chats/ai"] {
+            apply(&mut v, &validate(Change::Folder { vault: V.into(), folder: f.into() }).unwrap());
+            assert_eq!(Cfg::from_cfg(&v).vault(V).folder, f);
+        }
+        let js = include_str!("../../../ui/agentchat-settings.js");
+        assert!(js.contains(&format!("R.folder || {DEFAULT_FOLDER:?}")) && !js.contains("R.folder || \"agent\""));
+    }
+
     #[test]
     fn endpoints_and_models_round_trip_and_cascade() {
         let mut v = json!({KEY: {"endpoints": []}});
@@ -828,6 +944,78 @@ mod tests {
         // a default that is not configured is refused
         apply(&mut v, &Change::DefaultModel { id: Some("m9".into()) });
         assert_eq!(Cfg::from_cfg(&v).default_model, None);
+    }
+
+    /// #781: what a comment is answered with. A chosen model that is gone stays gone.
+    #[test]
+    fn the_model_for_comments_follows_new_chats_or_is_the_chosen_one() {
+        let now = |v: &Value| Cfg::from_cfg(v).model_for_comment(None).map(|m| m.id.clone());
+        let mut v = json!({KEY: {"endpoints": []}});
+        assert_eq!(now(&v), Err(NoModel::NoneConfigured));
+        run(&mut v, &[Change::EndpointPut(ep("e1", "https://a.example/v1")), Change::EndpointPut(ep("e2", "https://b.example/v1")), Change::ModelPut(model("m1", "e1")), Change::ModelPut(model("m2", "e2"))]);
+        assert_eq!(now(&v), Err(NoModel::NoDefault), "no model is chosen, so none is used");
+        apply(&mut v, &Change::DefaultModel { id: Some("m1".into()) });
+        assert_eq!(now(&v), Ok("m1".into()));
+        assert_eq!(report(&Cfg::from_cfg(&v), V, &|_| false)["commentModel"], Value::Null);
+        apply(&mut v, &Change::CommentModel { id: Some("m2".into()) });
+        assert_eq!(v[KEY]["commentModel"], "m2", "next to defaultModel");
+        assert_eq!((now(&v), v[KEY]["defaultModel"].as_str()), (Ok("m2".into()), Some("m1")));
+        // another default changes nothing for a chosen model
+        apply(&mut v, &Change::DefaultModel { id: None });
+        assert_eq!(now(&v), Ok("m2".into()));
+        // a model that is not configured is refused, back to the default
+        run(&mut v, &[Change::CommentModel { id: Some("m9".into()) }]);
+        assert_eq!(now(&v), Ok("m2".into()));
+        run(&mut v, &[Change::DefaultModel { id: Some("m1".into()) }, Change::CommentModel { id: None }]);
+        assert_eq!(now(&v), Ok("m1".into()));
+        assert!(v[KEY].get("commentModel").is_none());
+        assert!(validate(Change::CommentModel { id: Some("../x".into()) }).is_err());
+    }
+
+    /// #781: "never another model or provider silently". Each way to lose the chosen model.
+    #[test]
+    fn a_removed_model_for_comments_is_not_read_as_same_as_new_chats() {
+        let mut full = json!({KEY: {"endpoints": []}});
+        run(
+            &mut full,
+            &[
+                Change::EndpointPut(ep("e1", "https://a.example/v1")),
+                Change::EndpointPut(ep("e2", "https://b.example/v1")),
+                Change::ModelPut(model("m1", "e1")),
+                Change::ModelPut(model("m2", "e2")),
+                Change::DefaultModel { id: Some("m1".into()) },
+                Change::CommentModel { id: Some("m2".into()) },
+            ],
+        );
+        let gone = |v: &Value, how: &str| {
+            let c = Cfg::from_cfg(v);
+            assert_eq!(c.model_for_comment(None), Err(NoModel::Removed), "{how}");
+            let r = report(&c, V, &|_| false);
+            assert!(r["commentModel"].is_string() && r["commentModelNow"].is_null(), "{how}: {r}");
+            assert_eq!(r["commentModelWhy"], "removed", "{how}");
+            // the user can still pick one for this request
+            assert_eq!(c.model_for_comment(Some("m1")).map(|m| m.id.as_str()), Ok("m1"), "{how}");
+        };
+        for c in [Change::ModelDel { id: "m2".into() }, Change::EndpointDel { id: "e2".into() }] {
+            let mut v = full.clone();
+            apply(&mut v, &c);
+            gone(&v, &format!("{c:?}"));
+        }
+        // edited by hand, or an endpoint the filters refuse
+        for (k, x) in [("commentModel", json!("zz")), ("commentModel", json!("")), ("commentModel", json!(5)), ("commentModel", json!({"id": "m1"}))] {
+            let mut v = full.clone();
+            v[KEY][k] = x.clone();
+            gone(&v, &x.to_string());
+        }
+        let mut v = full.clone();
+        v[KEY]["endpoints"][1]["base"] = json!("http://10.0.0.1/v1");
+        gone(&v, "its endpoint is not allowed");
+        // the same with the default model behind "Same as new chats": a chat takes the first model, a comment none
+        let mut v = full.clone();
+        run(&mut v, &[Change::CommentModel { id: None }, Change::ModelDel { id: "m1".into() }]);
+        assert_eq!(Cfg::from_cfg(&v).model_for_comment(None), Err(NoModel::NoDefault));
+        // and a picked one that is not in the list
+        assert_eq!(Cfg::from_cfg(&full).model_for_comment(Some("m9")), Err(NoModel::Removed));
     }
 
     fn ids(v: &Value) -> Vec<String> {
@@ -1130,6 +1318,30 @@ mod tests {
         assert_eq!(c.prompt.note, "agent/ME.md");
         apply(&mut v, &Change::Prompt(Prompt { note_mode: false, text: None, note: DEFAULT_NOTE.into() }));
         assert_eq!(Cfg::from_cfg(&v).prompt_text(), DEFAULT_PROMPT);
+    }
+
+    /// #731
+    #[test]
+    fn web_search_is_off_until_a_server_is_set_and_off_again_when_cleared() {
+        let mut v = json!({});
+        assert_eq!(Cfg::from_cfg(&v).web_search, None);
+        for bad in ["", "http://s.example", "https://192.168.1.5", "https://u:p@s.example", "https://s.example/?q=1", "file:///etc/passwd"] {
+            assert!(validate(Change::WebSearch { base: Some(bad.into()) }).is_err(), "{bad:?} accepted");
+            apply(&mut v, &Change::WebSearch { base: Some(bad.into()) });
+        }
+        assert_eq!(Cfg::from_cfg(&v).web_search, None, "{v}");
+        for bad in ["https://192.168.1.5", "http://s.example", "https://u:p@s.example"] {
+            let mut h = json!({});
+            h[KEY] = json!({"webSearch": {"base": bad}});
+            assert_eq!(Cfg::from_cfg(&h).web_search, None, "hand-edited {bad}");
+        }
+        apply(&mut v, &Change::WebSearch { base: Some("http://127.0.0.1:8888/".into()) });
+        let c = Cfg::from_cfg(&v);
+        assert_eq!(c.web_search.as_deref(), Some("http://127.0.0.1:8888"));
+        assert_eq!(report(&c, V, &|_| false)["webSearch"], "http://127.0.0.1:8888");
+        apply(&mut v, &Change::WebSearch { base: None });
+        assert!(v[KEY].get("webSearch").is_none(), "{v}");
+        assert_eq!(report(&Cfg::from_cfg(&v), V, &|_| false)["webSearch"], Value::Null);
     }
 
     #[test]

@@ -139,12 +139,13 @@
       if (typeof sPane !== "undefined" && sPane === pane) d.classList.add("sel", "is-active");
       n.appendChild(d);
     };
-    // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
+    // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security and Licenses stay last
     const nk = (id, en) => (window.I18N ? I18N.tk(id, en) : en);   // app-i18n: these nav labels are not in the settings table (snav-* / snavh-*)
     entry("core", nk("snav-core", "Core plugins"));
     entry("community", nk("snav-community", "Community plugins"));
     // agent access (MCP) is a core plugin: its row in Core plugins, its page (pane "agent", ui/agent.js) in the Core plugins group below while on
     entry("security", nk("snav-security", "Security"));   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
+    entry("licenses", nk("snav-licenses", "Licenses"));   // #727: Options > Licenses (ui/licenses.js), below Security; stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
     if (cg.length) {
@@ -202,6 +203,13 @@
       updateTitle();
       return true;
     }
+    if (id === "licenses" && window.__osLicenses) {   // #727: Settings › Licenses (ui/licenses.js); not an app.setting tab
+      closeSpMenu(); leaveTab();
+      const pg = clearPage("licenses", "rows");
+      __osLicenses.build(pg);
+      updateTitle();
+      return true;
+    }
     if (id === "agent" && window.__osAgent) {   // MCP: the Settings › MCP pane (ui/agent.js); not an app.setting tab
       closeSpMenu(); leaveTab();
       const pg = clearPage("agent", "rows");
@@ -236,7 +244,7 @@
     try { setting.openTab(t); } catch (e) {
       console.error("[plugin] " + t.id + " settings display:", e);
       const pg = document.getElementById("spage");
-      if (pg && t._pane === undefined) pg.appendChild(el("div", "sempty", "This plugin's settings failed to render: " + (e && e.message || e)));
+      if (pg && t._pane === undefined) pg.appendChild(el("div", "sempty", I18N.t("set-render-failed", { err: I18N.err(e) })));
     }
     if (t._pane === undefined || t._pane === "community") updateTitle();   // main.js's panes update the census themselves
     return true;
@@ -277,20 +285,20 @@
     const c1 = el("div", "scard"); pg.appendChild(c1);
     const rt = toggle(restricted, () => act(() => host.setRestricted(!restricted)));
     rt.id = "cprestrict";
-    row(c1, "Restricted mode", [
-      restricted ? "On: no community plugin code runs in this vault." : "Off: enabled community plugins run with this app's access to your vault.",
-      "Plugins are third-party code. Turn restricted mode off only for plugins you trust."], [rt]);
+    row(c1, I18N.t("cp-restricted"), [
+      restricted ? I18N.t("cp-restricted-on") : I18N.t("cp-restricted-off"),
+      I18N.t("cp-restricted-warn")], [rt]);
     if (browser) {
-      const b = el("button", "cpb-btn cpb-cta", "Browse");
+      const b = el("button", "cpb-btn cpb-cta", I18N.t("cp-browse"));
       b.id = "cpbrowse"; b.type = "button";
       b.onclick = ev => { ev.stopPropagation(); startBrowsing(); };
-      row(c1, "Community plugin list", "Find plugins in the public community list, then install, update or remove them here.", [b]);
+      row(c1, I18N.t("cp-community-list"), I18N.t("cp-community-list-desc"), [b]);
     }
-    pg.appendChild(el("div", "ssec", "Installed plugins"));
+    pg.appendChild(el("div", "ssec", I18N.t("cp-installed")));
     const c2 = el("div", "scard"); pg.appendChild(c2);
     const ids = Object.keys(s.installed).sort((a, b) => String(s.installed[a].name || a).localeCompare(String(s.installed[b].name || b)));
     if (!ids.length) {
-      row(c2, "No community plugins installed", "Copy a plugin folder (main.js + manifest.json) into .obsidian/plugins/ in this vault.", [], true);
+      row(c2, I18N.t("cp-no-installed"), I18N.t("cp-no-installed-desc"), [], true);
     }
     for (const id of ids) {
       const m = s.installed[id] || {};
@@ -298,7 +306,7 @@
       const st = host.status.get(id);
       const ctls = [];
       if (loaded && tabOf(id)) {
-        const g = el("div", "sctl cpgear"); g.innerHTML = GI.gear; g.title = "Options"; g.tabIndex = 0;
+        const g = el("div", "sctl cpgear"); g.innerHTML = GI.gear; g.title = I18N.t("snavh-options"); g.tabIndex = 0;
         g.onclick = ev => { ev.stopPropagation(); showSettingsPage("plg:" + id); };
         ctls.push(g);
       }
@@ -307,7 +315,7 @@
       const pin = (s.pins || {})[id] || "new";
       const held = !restricted && on && !loaded && pin !== "ok" && pin !== "unreadable";
       if (held) {
-        const a = el("button", "cpb-btn cpb-cta", "Review and allow");
+        const a = el("button", "cpb-btn cpb-cta", I18N.t("cp-review-allow"));
         a.type = "button"; a.dataset.pinallow = id;
         a.onclick = ev => { ev.stopPropagation(); act(async () => { await host.allow([id]); if ((host.state().pins || {})[id] === "ok") await host.enable(id); }); };
         ctls.push(a);
@@ -316,13 +324,13 @@
       t.dataset.plugin = id;
       ctls.push(t);
       const pinNote = !held ? "" : pin === "changed"
-        ? "Changed on disk since you allowed it (" + ((s.pinChanged || {})[id] || []).join(", ") + "). Not running: review and allow it."
-        : pin === "damaged" ? "Not running: the record of allowed plugins is damaged" + (s.pinError ? " (" + s.pinError + ")" : "") + ". Review and allow it again."
-        : "New in this vault, not allowed yet. Not running: review and allow it.";
+        ? I18N.t("cp-pin-changed", { list: ((s.pinChanged || {})[id] || []).join(", ") })
+        : pin === "damaged" ? (s.pinError ? I18N.t("cp-pin-damaged-err", { error: String(s.pinError) }) : I18N.t("cp-pin-damaged"))
+        : I18N.t("cp-pin-new");
       const desc = [
-        "Version " + (m.version || "?") + (m.author ? " · By " + m.author : ""),
+        m.author ? I18N.t("cp-version-by", { v: String(m.version || "?"), author: String(m.author) }) : I18N.t("set-general-version", { v: String(m.version || "?") }),
         m.description || "",
-        pinNote || (st && st.state === "failed" ? "Failed to load: " + String(st.error || "") : (restricted && on ? "Enabled, not running: restricted mode is on." : "")),
+        pinNote || (st && st.state === "failed" ? I18N.t("cp-load-failed", { error: String(st.error || "") }) : (restricted && on ? I18N.t("cp-enabled-restricted") : "")),
       ];
       const r = row(c2, String(m.name || id), desc, ctls, restricted);
       r.dataset.plugin = id;
@@ -351,7 +359,7 @@
   function buildCore(pg) {
     const sb = el("input", "sctl text live cpc-search");
     sb.id = "cpcsearch"; sb.type = "search"; sb.spellcheck = false; sb.autocomplete = "off";
-    sb.placeholder = "Search plugins..."; sb.setAttribute("aria-label", "Search plugins"); sb.value = coreQ;
+    sb.placeholder = I18N.t("core-search-ph"); sb.setAttribute("aria-label", I18N.t("core-search-aria")); sb.value = coreQ;
     sb.onmousedown = ev => ev.stopPropagation();
     sb.onkeydown = ev => { if (ev.key === "Escape") { sb.blur(); return; } ev.stopPropagation(); };   // Escape still closes Settings
     sb.oninput = () => { coreQ = sb.value; coreFilter(); if (typeof updateTitle === "function") updateTitle(); };
@@ -361,13 +369,13 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : cid === AGENT_CHAT ? setAgentChatOn(!on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "os-comments" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : cid === AGENT_CHAT ? setAgentChatOn(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
       if (pid) {
-        const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = "Options"; g.tabIndex = 0;
-        g.setAttribute("role", "button"); g.setAttribute("aria-label", "Options"); g.dataset.coregear = cid;
+        const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = I18N.t("snavh-options"); g.tabIndex = 0;
+        g.setAttribute("role", "button"); g.setAttribute("aria-label", I18N.t("snavh-options")); g.dataset.coregear = cid;
         const og = cid === "daily-notes" ? openDailySettings : cid === "file-recovery" ? openFrSettings : () => showSettingsPage(pid);   // the first two remember the pane to come back to
         g.onclick = ev => { ev.stopPropagation(); og(); };
         g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); og(); } };
@@ -396,32 +404,32 @@
   let saList = null, saSeq = 0, saBusy = false, saLast = null;
   function buildAllowed(pg) {
     if (typeof inv !== "function") return;
-    const sec = el("div", "ssec", "Allowed programs"); sec.id = "cpallowh";
+    const sec = el("div", "ssec", I18N.t("cp-allowed")); sec.id = "cpallowh";
     const note = el("div", "sdesc cpa-note"); note.id = "cpallownote";
     const card = el("div", "scard"); card.id = "cpallow";
     pg.append(sec, note, card);
     const paint = (r, cached) => {
       if (!card.isConnected) return;
-      note.textContent = String(r && r.note || "");
+      note.textContent = r && r.note ? I18N.t("cp-allowed-note") : "";   // i18n.rs checks that the English text is consent.rs ALWAYS_NOTE
       card.innerHTML = "";
       const gs = Array.isArray(r && r.grants) ? r.grants : [];
-      if (!gs.length) row(card, "No programs are always allowed", "Answer “Always allow this program” in a plugin's run dialog to add one here.", [], true);
+      if (!gs.length) row(card, I18N.t("cp-allowed-none"), I18N.t("cp-allowed-none-desc"), [], true);
       for (const g of gs) {
         const dt = new Date(Number(g.added) * 1000); // a hand-edited u64 past the JS date range = Invalid Date, not a throw
         const day = g.added && !isNaN(dt.getTime()) ? dt.toISOString().slice(0, 10) : "?";
-        const st = g.status === "outdated" ? "Outdated: the plugin or the program changed, this grant is not used" : g.status === "unknown" ? "Cannot be checked from this window" : "";
-        const b = el("button", "cpb-btn cpa-revoke", "Revoke"); b.type = "button";
+        const st = g.status === "outdated" ? I18N.t("cp-outdated") : g.status === "unknown" ? I18N.t("cp-unknown") : "";
+        const b = el("button", "cpb-btn cpa-revoke", I18N.t("agent-revoke")); b.type = "button";
         b.onclick = ev => { ev.stopPropagation(); revokeAllowed(g); };
         const r2 = row(card, String(g.program || "?"), [
-          "Plugin " + String(g.plugin || "?") + (g.pluginVersion ? " (version " + g.pluginVersion + ")" : "") + " · Vault " + String(g.vault || "?"),
-          "Allowed " + day, st], [b]);
+          I18N.t(g.pluginVersion ? "cp-grant-plugin-version" : "cp-grant-plugin", { plugin: String(g.plugin || "?"), version: String(g.pluginVersion || ""), vault: String(g.vault || "?") }),
+          I18N.t("cp-grant-allowed", { date: day }), st], [b]);
         r2.dataset.grant = String(g.plugin) + "|" + String(g.program);
         r2.dataset.status = String(g.status || "");
       }
       saList = gs; if (!cached) { saLast = r; saSeq++; } updateTitle();
     };
     if (saLast) paint(saLast, true);
-    inv("spawn_allow_list").then(r => paint(r, false), e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
+    inv("spawn_allow_list").then(r => paint(r, false), e => { note.textContent = I18N.t("cp-allowed-error", { error: I18N.err(e) }); });
   }
   async function revokeAllowed(g) {
     if (saBusy) return; saBusy = true;
@@ -431,11 +439,13 @@
     if (settingsOpen && sPane === "community") rebuild();
   }
   // #116: stock lists the core plugins a-z (Audio recorder above Canvas); its description is stock's
+  const CORE_NAME = { calendar: "cal-name", excalidraw: "excal-core-name" };   // names that had an id before; the others are core-<id>-name
   const CORE_DESC = {
     "audio-recorder": ["Audio recorder", "Record audio notes and save them as attachments."],
     bases: ["Bases", "Open .base files as a table of your notes and files (read-only for now). Off by default."],   // goal bases-p2: a-z first; OFF by default (feature flag until P5)
     calendar: ["Calendar", "A month calendar of your notes in the right sidebar."],   // goal cal-core: a-z between Audio recorder and Canvas; ON by default (no stored record), an explicit off is kept
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
+    "os-comments": ["Comments", "Comment on passages and on whole notes, in the right sidebar."],   // #781: ui/comments.js; ON by default, no options page; localized in coreList (ui-comments, cmt-core-desc)
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-on: on by default (no core-plugins.json key)
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
@@ -478,7 +488,7 @@
   async function setAgentChatOn(on) {
     const a = chatApi(); if (!a) return;
     try { const v = await vinv("core-plugins", { [AGENT_CHAT]: !!on }); if (v && typeof v === "object") cvc.core = v; }
-    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    catch (e) { say_(I18N.t("err-core-plugins", { err: I18N.err(e) })); }
     await a.refresh();
     if (!on && typeof settingsOpen !== "undefined" && settingsOpen && sPane === "agentchat") showCorePane("core");
   }
@@ -501,7 +511,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : id === AGENT_CHAT ? agentChatCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || id === AGENT_CHAT || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === AGENT_CHAT && window.I18N ? [I18N.tk("agc-nav", "Agent"), I18N.tk("agc-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === AGENT_CHAT && window.I18N ? [I18N.tk("agc-nav", "Agent"), I18N.tk("agc-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "os-comments" && window.I18N ? [I18N.tk("ui-comments", "Comments"), I18N.tk("cmt-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : [I18N.tk(CORE_NAME[id] || "core-" + id + "-name", CORE_DESC[id][0]), I18N.tk(id === "excalidraw" ? "excal-core-desc" : "core-" + id + "-desc", CORE_DESC[id][1])])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -558,7 +568,7 @@
     Object.assign(cvc.canvas, p);
     cvEmit(keys);
     cvQ = cvQ.then(() => vinv("canvas", p)).then(v => { if (v && typeof v === "object") cvc.canvas = v; },
-      e => say_("Canvas settings: " + String(e && e.message || e)));
+      e => say_(I18N.t("err-canvas-settings", { err: I18N.err(e) })));
     return cvQ;
   }
   Object.defineProperty(window, "__osCanvasCfg", { value: Object.freeze({
@@ -592,7 +602,7 @@
     for (const f of exc.subs) { try { f(keys); } catch (e) { console.error("[excalidraw] cfg listener:", e); } }
     exQ = exQ.then(() => vinv("excalidraw", p)).then(v => { if (v && typeof v === "object") exc.cfg = v; },
       e => {   // refused (settings.rs): say why and show what the file still holds
-        try { if (typeof say === "function") say("Excalidraw settings: " + String(e && e.message || e), "excalidraw"); } catch (_) {}
+        try { if (typeof say === "function") say(I18N.t("err-excal-settings", { err: I18N.err(e) }), "excalidraw"); } catch (_) {}
         return vinv("excalidraw").then(v => { exc.cfg = v && typeof v === "object" ? v : {}; rebuildExcalPage(); }, () => {});
       });
     return exQ;
@@ -614,7 +624,7 @@
     await (on ? p.enable() : p.disable());
     cvc.core.canvas = !!on;
     try { const v = await vinv("core-plugins", { canvas: !!on }); if (v && typeof v === "object") cvc.core = v; }
-    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    catch (e) { say_(I18N.t("err-core-plugins", { err: I18N.err(e) })); }
   }
   /* #116: any other core plugin's switch (Audio recorder): its enable()/disable() and the same
      core-plugins.json write ({"<id>": bool}, foreign keys merged by settings.rs) */
@@ -629,7 +639,7 @@
     const id = CORE_KEY[cid] || cid;   // goal bases-p2: Bases persists under our own key
     cvc.core[id] = !!on;
     try { const v = await vinv("core-plugins", { [id]: !!on }); if (v && typeof v === "object") cvc.core = v; }
-    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    catch (e) { say_(I18N.t("err-core-plugins", { err: I18N.err(e) })); }
   }
   /* boot: once main.js knows the vault (vaultPath, a bare global), read both files; a core-plugins.json
      that names canvas decides on/off for THIS vault (stock: per vault), else the app-wide choice stays */
@@ -643,6 +653,9 @@
       cvc.core = core && typeof core === "object" ? core : {};
       cvc.loaded = true;
       cvEmit(Object.keys(CV_DEF));
+      // #781: Comments is per vault and ON by default; first, so that its marks do not wait for the other plugins
+      const cp = host.app.internalPlugins && host.app.internalPlugins.plugins && host.app.internalPlugins.plugins["os-comments"], cOn = CORE_SPLIT.vaultOn(cvc.core, "os-comments", true);
+      if (cp && coreGen === g0 && !!cp.enabled !== cOn) await (cOn ? cp.enable() : cp.disable());
       const p = canvasPlugin();
       if (p && typeof cvc.core.canvas === "boolean" && !!p.enabled !== cvc.core.canvas) {
         try { await (cvc.core.canvas ? p.enable() : p.disable()); } catch (e) { console.error("[canvas] core-plugins.json:", e); }
@@ -744,29 +757,29 @@
     const c = el("div", "scard"); pg.appendChild(c);
     let n = 0;
     const r = (label, desc, ctls) => { n++; return row(c, label, desc, ctls); };
-    r("Default location for new canvas files", "Where a new canvas goes when you create one from the palette or the ribbon.",
-      [dropdown("loc", "newFileLocation", [["same", "Same folder as current file", "current"], ["root", "Vault folder"], ["folder", "In the folder specified below"]])]);
+    r(I18N.t("canvas-set-loc"), I18N.t("canvas-set-loc-desc"),
+      [dropdown("loc", "newFileLocation", [["same", I18N.t("canvas-set-loc-same"), "current"], ["root", I18N.t("canvas-set-loc-root")], ["folder", I18N.t("canvas-set-loc-folder")]])]);
     if (cvGet("newFileLocation") === "folder") {
       const f = el("input", "sctl text live");
-      f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = "Example: folder/sub";
+      f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = I18N.t("canvas-set-ph");
       f.value = String(cvGet("newFileFolderPath") || ""); f.dataset.cvsp = "locf";
       f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
       f.onmousedown = ev => ev.stopPropagation();
       f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };   // Escape still closes Settings
       f.onchange = () => { cvSet({ newFileFolderPath: f.value.trim().replace(/^\/+|\/+$/g, "") }); if (typeof updateTitle === "function") updateTitle(); };
       f.oninput = () => { if (typeof updateTitle === "function") updateTitle(); };
-      r("Folder for new canvas files", "New canvas files are created in this folder.", [f]);
+      r(I18N.t("canvas-set-folder"), I18N.t("canvas-set-folder-desc"), [f]);
     }
-    r("Default mouse wheel behavior", "What a plain mouse wheel does on a board. Hold Ctrl for the other one.",
-      [dropdown("wheel", "defaultWheelBehavior", [["pan", "Pan the board"], ["zoom", "Zoom the board"]])]);
-    r("Default Ctrl + Drag behavior", "What a Ctrl + drag on an empty part of the board does.",
-      [dropdown("cdrag", "defaultModDragBehavior", [["menu", "Show the add menu"], ["text", "Add a text card"], ["note", "Add a note from the vault"],
-        ["media", "Add media from the vault"], ["web", "Add a web page"], ["group", "Create a group"]])]);
-    r("Show card names", "When to show a file card's name above it.",
-      [dropdown("names", "showCardNames", [["always", "Always"], ["hover", "On hover"], ["never", "Never"]])]);
+    r(I18N.t("canvas-set-wheel"), I18N.t("canvas-set-wheel-desc"),
+      [dropdown("wheel", "defaultWheelBehavior", [["pan", I18N.t("cvh-pan")], ["zoom", I18N.t("canvas-set-wheel-zoom")]])]);
+    r(I18N.t("canvas-set-cdrag"), I18N.t("canvas-set-cdrag-desc"),
+      [dropdown("cdrag", "defaultModDragBehavior", [["menu", I18N.t("canvas-set-cdrag-menu")], ["text", I18N.t("canvas-set-cdrag-text")], ["note", I18N.t("canvas-set-cdrag-note")],
+        ["media", I18N.t("canvas-set-cdrag-media")], ["web", I18N.t("canvas-set-cdrag-web")], ["group", I18N.t("canvas-set-cdrag-group")]])]);
+    r(I18N.t("canvas-set-names"), I18N.t("canvas-set-names-desc"),
+      [dropdown("names", "showCardNames", [["always", I18N.t("excal-opt-pen-always")], ["hover", I18N.t("canvas-set-names-hover")], ["never", I18N.t("excal-opt-pen-never")]])]);
     const tg = (ctl, key) => { const t = toggle(!!cvGet(key), () => { cvSet({ [key]: !cvGet(key) }); rebuildCanvasPage(); }); t.dataset.cvsp = ctl; return t; };
-    r("Snap to grid", "Moved and resized cards line up with the board's grid.", [tg("grid", "snapToGrid")]);
-    r("Snap to objects", "Moved and resized cards line up with the edges and centres of nearby cards.", [tg("obj", "snapToObjects")]);
+    r(I18N.t("menu-snap-to-grid"), I18N.t("canvas-set-grid-desc"), [tg("grid", "snapToGrid")]);
+    r(I18N.t("menu-snap-to-objects"), I18N.t("canvas-set-obj-desc"), [tg("obj", "snapToObjects")]);
     const s = el("input", "cvsp-range"); s.type = "range"; s.min = "0"; s.max = "400"; s.step = "10";
     s.value = String(cvGet("zoomThreshold")); s.dataset.cvsp = "zth"; s.title = s.value + "%";
     s.style.cssText = "width:160px;accent-color:var(--accent-mauve, currentColor);cursor:pointer";
@@ -774,12 +787,12 @@
     s.onmousedown = ev => ev.stopPropagation();
     s.onkeydown = ev => { if (ev.key !== "Escape") ev.stopPropagation(); };   // arrows/Home/End stay on the slider; Escape closes Settings
     s.oninput = () => { val.textContent = s.value + "%"; s.title = s.value + "%"; cvSet({ zoomThreshold: Number(s.value) }); if (typeof updateTitle === "function") updateTitle(); };
-    const rs = iconBtn("cvsp-reset", SVG(lucideBody("rotate-ccw")), "Restore default", () => {
+    const rs = iconBtn("cvsp-reset", SVG(lucideBody("rotate-ccw")), I18N.t("restore-default"), () => {
       cvSet({ zoomThreshold: CV_DEF.zoomThreshold }); rebuildCanvasPage();
     });
     rs.dataset.cvsp = "zthreset";
     const box = el("div", "sctl"); box.append(val, s, rs);
-    r("Zoom threshold for hiding card content", "Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default).", [box]);
+    r(I18N.t("canvas-set-zth"), I18N.t("canvas-set-zth-desc"), [box]);
     sRowsShown = n; sEnabledShown = n;
   }
   function showCorePane(id) {
@@ -821,14 +834,14 @@
     };
     const pv = el("b", "dnsp-pv", dnPreview(cfg.get("format")));
     const fd = el("div", "sdesc");
-    fd.append("For more syntax, refer to the moment.js format reference. Your current syntax looks like this: ", pv);
-    const fr = row(c, "Date format", [], [text("fmt", "format", "YYYY-MM-DD")]);
+    fd.append(I18N.t("daily-set-fmt-desc") + " ", pv);
+    const fr = row(c, I18N.t("tpl-set-date"), [], [text("fmt", "format", "YYYY-MM-DD")]);
     fr.querySelector(".sinfo").appendChild(fd);
-    row(c, "New file location", "New daily notes will be placed here.", [text("folder", "folder", "Example: folder 1/folder 2")]);
-    row(c, "Template file location", "Choose the file to use as a template.", [text("tpl", "template", "Example: folder/note")]);
+    row(c, I18N.t("daily-set-loc"), I18N.t("daily-set-loc-desc"), [text("folder", "folder", I18N.t("cal-ph-dir"))]);
+    row(c, I18N.t("daily-set-tpl"), I18N.t("daily-set-tpl-desc"), [text("tpl", "template", I18N.t("cal-ph-tpl"))]);
     const tg = toggle(cfg.get("autorun") === true, () => { cfg.set({ autorun: !(cfg.get("autorun") === true) }); rebuildDailyPage(); });
     tg.dataset.dnsp = "autorun";
-    row(c, "Open daily note on startup", "Open your daily note automatically whenever you open this vault.", [tg]);
+    row(c, I18N.t("daily-set-autorun"), I18N.t("daily-set-autorun-desc"), [tg]);
     sRowsShown = 4; sEnabledShown = 4;
     if (typeof window.moment !== "function") {   // restricted mode: moment comes with the plugin's first use; the preview follows
       const s = document.createElement("script"); s.src = "vendor/moment.min.js";
@@ -1026,14 +1039,16 @@
       };
       return f;
     };
-    row(c, "Snapshot interval", "Minimal interval in minutes between two snapshots.", [num("int", "intervalMinutes", 525600, 0)]);
-    row(c, "History length", "Number of days the snapshots are kept for.", [num("keep", "keepDays", 36500, 1)]);
-    const view = el("button", "cpb-btn fr-view", "View"); view.type = "button"; view.dataset.frsp = "view";
+    row(c, I18N.t("fr-set-interval"), I18N.t("fr-set-interval-desc"), [num("int", "intervalMinutes", 525600, 0)]);
+    // #781: the second line once the vault has comments: their versions outlive the history length
+    const kept = typeof CMT !== "undefined" && CMT.any() && I18N.tk("cmt-kept", "The versions that open comments were written on are kept longer, until the comment is resolved or deleted. Clearing the history removes them too.");
+    row(c, I18N.t("fr-set-keep"), [I18N.t("fr-set-keep-desc"), kept], [num("keep", "keepDays", 36500, 1)]);
+    const view = el("button", "cpb-btn fr-view", I18N.t("fr-set-view")); view.type = "button"; view.dataset.frsp = "view";
     view.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.open(null); };
-    row(c, "Snapshots", "View and restore saved snapshots.", [view]);
-    const clr = el("button", "cpb-btn mod-warning fr-clear", "Clear"); clr.type = "button"; clr.dataset.frsp = "clear";
+    row(c, I18N.t("fr-set-snaps"), I18N.t("fr-set-snaps-desc"), [view]);
+    const clr = el("button", "cpb-btn mod-warning fr-clear", I18N.t("fr-set-clear")); clr.type = "button"; clr.dataset.frsp = "clear";
     clr.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.clearAll(); };
-    row(c, "Clear history", "Delete all snapshots.", [clr]);
+    row(c, I18N.t("fr-clear-title"), I18N.t("fr-set-clear-hist-desc"), [clr]);
     sRowsShown = 4; sEnabledShown = 4;
   }
   function frTok() {

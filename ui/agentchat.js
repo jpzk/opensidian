@@ -36,7 +36,8 @@
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
   const byId = id => document.getElementById(id);
   const icon = n => (typeof lucideSvg === "function" ? lucideSvg(n) : "");
-  const errStr = e => String(e && e.message || e || "");
+  /* only for the places that show an error: the text in the UI language where i18n.js knows it (I18N.err) */
+  const errStr = e => { const s = String(e && e.message || e || ""); return I18 && typeof I18.err === "function" ? I18.err(s) : s; };
   const notice = m => { try { if (typeof say === "function") say(m, "agent"); } catch (_) {} };
   const census = () => { try { if (typeof updateTitle === "function") updateTitle(); } catch (_) {} };
 
@@ -61,6 +62,7 @@
     }
     return s;
   }
+  const AC = window.__osAgentComplete;   // #714: the [[ list of the prompt box (agentcomplete.js)
   const visible = () => typeof sidePane !== "undefined" && sidePane === "agent";
   const ACTS = new Map();   // agent-ux: named press+release actions (pressAct, below)
   let downAct = "", actAt = 0;
@@ -90,6 +92,7 @@
     if (enabled && visible()) paint();
     try { if (window.__osPluginSettings) window.__osPluginSettings.tabsChanged(); } catch (_) {}   // the Core plugins nav group lists Settings › Agent while on
     census();
+    if (typeof CMT !== "undefined") CMT.agentChanged();   // #781: the comment fields show the model
     return cfg;
   }
 
@@ -260,12 +263,14 @@
     const s = st(cur), path = cur;
     if (s.running) return;
     const m = modelByName(s.model) || defModel();
-    s.items.push({ kind: "user", text });
+    const said = { kind: "user", text };
+    s.items.push(said);
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
     ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; follow = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
+      if (r && r.text) { said.text = r.text; if (cur === path && view === "chat") paint(); }   // #723: "/name" was sent as its saved prompt
     } catch (e) {
       s.running = false;
       s.items.push({ kind: "error", text: errStr(e) });
@@ -319,6 +324,7 @@
   /* ---------- events from Rust ---------- */
   function onEv(p) {
     if (!p || typeof p.session !== "string") return;
+    if (p.session.startsWith("comment:")) return;   // #781: the agent called from a comment; ui/comments.js shows it
     const path = p.session, s = st(path), isCur = view === "chat" && cur === path && visible();
     const flush = () => { if (s.live !== null && s.live.text) s.items.push({ kind: "assistant", text: s.live.text }); s.live = null; };
     switch (p.kind) {
@@ -386,7 +392,7 @@
         for (const t of s.items) if (t.kind === "tool" && !t.done) { t.done = true; t.error = true; }
         if (p.end === "cancelled") s.items.push({ kind: "info", text: tr("agc-stopped", "Stopped.") });
         else if (p.end === "max_steps") s.items.push({ kind: "error", text: tr("agc-max-steps", "The agent reached its step limit for this message.") });
-        else if (p.end === "error" || p.end === "no_tools") s.items.push({ kind: "error", text: String(p.error || p.end) });
+        else if (p.end === "error" || p.end === "no_tools") s.items.push({ kind: "error", text: errStr(p.error || p.end) });
         if (!isCur) s.unread = true;
         if (s.pendModel) { const id = s.pendModel; s.pendModel = ""; setModel(id, path); }   // the choice made while it ran
         break;
@@ -416,6 +422,7 @@
     pane.dataset.mode = view === "chat" && cur ? st(cur).mode : "";
     if (view === "chat" && cur) paintChat(pane, renVal, keepTop); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
     if (keepId) { const n = byId(keepId); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+    if (AC) AC.sync();
     census();
   }
   function btn(cls, ic, title, f) {
@@ -564,7 +571,7 @@
   }
   function emptyState() {
     const d = el("div", "agc-es");
-    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("sparkle"); d.appendChild(tile);
+    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("astroid"); d.appendChild(tile);
     d.appendChild(el("div", "agc-es-title", tr("agc-es-title", "What should we work on?")));
     const vname = String(typeof vaultPath !== "undefined" && vaultPath ? vaultPath : "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
     const s = st(cur);
@@ -718,8 +725,9 @@
     ta.placeholder = s.items.length ? tr("agc-input-ph", "Ask the agent…") : tr("agc-input-ph-new", "Ask anything about your notes…");
     ta.value = s.draft || "";
     ta.oninput = () => { s.draft = ta.value; fitInput(ta); };
-    ta.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
+    ta.onkeydown = ev => { if (AC && AC.key(ev)) return; if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
     f.appendChild(ta);
+    if (AC) AC.bind(ta, f, cur);
     if (pop) f.appendChild(popover(pop, s));
     const row = el("div", "agc-frow");
     const ms = models(), curM = modelByName(s.model) || defModel();
@@ -825,7 +833,9 @@
     const row = el("div", "agc-cbtns");
     const path = cur;
     const b = (cls, id, en, ans) => { const x = el("button", cls, tr(id, en)); x.disabled = !!c.busy; x.onclick = ev => { ev.stopPropagation(); answer(path, c, ans); }; return x; };
-    row.append(b("agc-allow mod-cta", "agc-allow-once", "Allow once", "allow_once"), b("agc-decline", "agc-decline", "Decline", "decline"), b("agc-always", "agc-always-allow", "Always allow", "always_allow"));
+    row.append(b("agc-allow mod-cta", "agc-allow-once", "Allow once", "allow_once"), b("agc-decline", "agc-decline", "Decline", "decline"));
+    // no grants (web_search): it asks every time, Rust refuses an "always" (perm.rs)
+    if (c.grants && c.grants.length) row.append(b("agc-always", "agc-always-allow", "Always allow", "always_allow"));
     d.appendChild(row);
     return d;
   }

@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text", "area", "cur", "err", "keys", "links", "max", "mod", "names", "new", "note", "of", "old", "px", "query", "shown", "side", "size", "sub", "total", "type", "when", "where", "why", "num", "lines", "fnum", "lnum"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -344,6 +344,64 @@ mod tests {
         }
         assert!(painted > 50, "only {painted} painted rows");
         assert!(bad.is_empty(), "{} settings strings not extracted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The value and button texts of the settings table (ui/main.js sValT): `set-<row>-o-<value>`. Each id must still
+    /// belong to a row whose value is exactly the English text, else the row silently falls back to English.
+    #[test]
+    fn settings_values_are_extracted() {
+        let m = crate::settings::model();
+        let mut want = std::collections::BTreeMap::new();
+        for r in &m.rows {
+            for v in r.default_shown.split(" / ") {
+                want.insert(format!("set-{}-{}-o-{}", r.tab, slug(r.label), slug(v)), v);
+            }
+        }
+        // the base color scheme list is not built from the table; base_color_scheme_options_... below checks its ids
+        let ids: Vec<_> = keys(ftl("en").unwrap())
+            .unwrap()
+            .into_iter()
+            .filter(|k| k.starts_with("set-") && k.contains("-o-") && !k.starts_with("set-appearance-base-color-scheme-o-"))
+            .collect();
+        assert!(ids.len() >= 12, "{ids:?}");
+        for id in ids {
+            assert_eq!(en(&id, &[]).as_deref(), want.get(&id).copied(), "{id}");
+        }
+    }
+
+    /// Settings > Community plugins shows the warning of the native "Always allow" question in the user's language
+    #[test]
+    fn allowed_programs_note_is_the_consent_note() {
+        assert_eq!(en("cp-allowed-note", &[]).as_deref(), Some(crate::consent::ALWAYS_NOTE));
+    }
+
+    /// Russian and Arabic need more than one / other: the number picks the form of "note" and "line"
+    #[test]
+    fn delete_dialog_uses_the_plural_forms() {
+        let say = |lang: &str, files: i32, lines: i32| {
+            let mut a = FluentArgs::new();
+            for (k, v) in [("files", files), ("lines", lines)] {
+                a.set(k, FluentValue::from(v.to_string()));
+            }
+            a.set("fnum", FluentValue::from(files));
+            a.set("lnum", FluentValue::from(lines));
+            let b = bundle(lang).unwrap();
+            let mut errs = vec![];
+            let s = b.format_pattern(b.get_message("del-links-break").unwrap().value().unwrap(), Some(&a), &mut errs).into_owned();
+            assert!(errs.is_empty(), "{lang}: {errs:?}");
+            s.replace(['\u{2068}', '\u{2069}'], "")
+        };
+        for (lang, files, lines, part) in [
+            ("en", 1, 2, "in 1 note (2 lines)."),
+            ("ru", 1, 1, "в 1 заметке (1 строка)."),
+            ("ru", 3, 4, "в 3 заметках (4 строки)."),
+            ("ru", 21, 11, "в 21 заметке (11 строк)."),
+            ("ar", 2, 2, "في 2 ملاحظتين (2 سطران)."),
+            ("ar", 3, 11, "في 3 ملاحظات (11 سطرًا)."),
+        ] {
+            let s = say(lang, files, lines);
+            assert!(s.contains(part), "{lang} {files}/{lines}: {s}");
+        }
     }
 
     #[test]
@@ -667,7 +725,7 @@ mod tests {
     fn agent_chat_strings_are_extracted() {
         let args: &[(&str, &str)] = &[("n", "N"), ("error", "E"), ("name", "N"), ("v", "V"), ("path", "P"), ("date", "D"), ("vault", "V"), ("text", "T")];
         let (mut n, mut bad) = (0, vec![]);
-        for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js"))] {
+        for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js")), ("agentcomplete.js", include_str!("../../ui/agentcomplete.js"))] {
             for pre in ["agc-", "acs-", "agent-"] {
                 for part in js.split(&format!("tr(\"{pre}")).skip(1) {
                     let Some((id, tail)) = part.split_once('"') else { continue };
@@ -738,6 +796,25 @@ mod tests {
                 if *code != "en" {
                     assert_ne!(Some(&t), en(id, &[]).as_ref(), "{code} {id} is the English text");
                 }
+            }
+        }
+    }
+    /* #727: Settings › Licenses paints every string through tr("lic-…", English) (ui/licenses.js) and its nav
+       entry through nk("snav-licenses", …): each fallback is the en message, and no locale carries the English text */
+    #[test]
+    fn licenses_page_strings_are_extracted_and_translated() {
+        let js = include_str!("../../ui/licenses.js");
+        let args: &[(&str, &str)] = &[("n", "7"), ("error", "E")];
+        for (id, lit) in [("lic-intro", None), ("lic-search", None), ("lic-none", None), ("lic-count", Some("Components: ")), ("lic-error", Some("The licenses could not be read: "))] {
+            let want = format_in("en", id, args).unwrap_or_else(|| panic!("no en {id}"));
+            let lit = lit.unwrap_or(want.as_str());
+            assert!(want.starts_with(lit) && js.contains(&format!("tr(\"{id}\", \"{lit}\"")), "{id}: the fallback in ui/licenses.js is not {want:?}");
+        }
+        assert!(include_str!("../../ui/plugins/settings.js").contains("nk(\"snav-licenses\", \"Licenses\")"));
+        for id in ["snav-licenses", "lic-intro", "lic-search", "lic-count", "lic-none", "lic-error"] {
+            for (code, _, _) in LANGS.iter().filter(|l| l.0 != "en") {
+                let t = format_in(code, id, args).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert_ne!(Some(t), format_in("en", id, args), "{code} {id} is the English text");
             }
         }
     }
@@ -813,6 +890,23 @@ mod tests {
         assert!(bad.is_empty(), "{} Security page strings not extracted:\n{}", bad.len(), bad.join("\n"));
     }
 
+    /// "Properties in document": the description tells the user which option to pick, so it quotes the option by the
+    /// name the list shows (case aside), in every language
+    #[test]
+    fn properties_in_document_names_its_source_option_as_the_list_does() {
+        let mut bad = vec![];
+        for (lang, _, _) in LANGS {
+            let (opt, desc) = (tr(lang, "propsdoc-source", &[]), tr(lang, "set-editor-properties-in-document-desc", &[]));
+            let quoted = [('"', '"'), ('“', '”'), ('„', '“'), ('«', '»'), ('「', '」')].iter().any(|(a, b)| {
+                desc.split(*a).skip(1).any(|r| r.split(*b).next().is_some_and(|q| q.trim().to_lowercase() == opt.to_lowercase()))
+            });
+            if !quoted {
+                bad.push(format!("{lang}: option {opt:?}, description {desc:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
     /* coordinator (08:43Z): a string that names a settings path (X › Y › Z) uses the SAME words
        its own locale uses for X, Y and Z. PATHS declares, per message, the ids of its components;
        every en message containing "›" must be declared here, and in every language the message
@@ -826,6 +920,14 @@ mod tests {
         ("bases-set-net-forced", &["settings-name", "snav-security", "sec-remotemedia"]),
         // "Lockdown mode › also turn off the clipboard": a sub-option of Lockdown mode
         ("sec-lockdownclipboard", &["sec-lockdown"]),
+        // i18n-audit: the notices and placeholders that name a switch
+        ("off-excalidraw", &["settings-name", "snav-core"]),
+        ("off-canvas", &["settings-name", "snav-core"]),
+        ("graph-canvas-off", &["settings-name", "snav-security", "sec-canvas"]),
+        ("media-why", &["settings-name", "snav-security", "sec-vaultmedia"]),
+        ("media-why-https", &["settings-name", "snav-security", "sec-remotemedia"]),
+        ("media-why-extoff", &["settings-name", "snav-security", "sec-remotemedia"]),
+        ("cv-media-off", &["settings-name", "snav-security", "sec-vaultmedia"]),
     ];
     #[test]
     fn path_references_use_the_same_locale_labels_as_the_ids_they_name() {
@@ -837,7 +939,7 @@ mod tests {
         let mut bad = vec![];
         for lang in LANGS.iter().map(|l| l.0) {
             for (msg, comps) in PATHS {
-                let have = tr(lang, msg, &[]);
+                let have = tr(lang, msg, &[("name", "x")]); // cv-media-off names the file; a message without { $name } ignores it
                 let want = comps.iter().map(|c| tr(lang, c, &[])).collect::<Vec<_>>().join(" › ");
                 let want = if comps.len() == 1 { format!("{want} › ") } else { want };
                 if !have.contains(&want) {
@@ -1299,6 +1401,82 @@ mod tests {
                 let id = format!("bases-filter-op-{}", o.key());
                 assert_eq!(format_in("en", &id, &[]).as_deref(), Some(o.label()), "{id}");
             }
+        }
+    }
+
+    /// I18N.err() (ui/i18n.js) finds a refusal of the Rust side by the English er-* text. When a text in src-tauri/src
+    /// changes, its er-* message must change with it, else every language silently shows English again.
+    #[test]
+    fn rust_errors_the_window_translates_are_still_written_like_that() {
+        fn literals(line: &str, out: &mut Vec<String>) {
+            let (mut c, mut cur) = (line.chars(), None::<String>);
+            while let Some(x) = c.next() {
+                match (x, &mut cur) {
+                    ('"', Some(s)) => {
+                        out.push(std::mem::take(s));
+                        cur = None;
+                    }
+                    ('"', None) => cur = Some(String::new()),
+                    ('\\', Some(s)) => s.extend(c.next()),
+                    (_, Some(s)) => s.push(x),
+                    _ => {}
+                }
+            }
+        }
+        fn walk(d: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
+                    std::fs::read_to_string(&p).unwrap().lines().for_each(|l| literals(l, out));
+                }
+            }
+        }
+        /// "a { $x } b" against the literal "a {n:?} b": the fixed parts in order, both ends fixed
+        fn fits(parts: &[&str], lit: &str) -> bool {
+            let (first, last) = (parts[0], parts[parts.len() - 1]);
+            if parts.len() == 1 {
+                return lit == first;
+            }
+            let Some(mut rest) = lit.strip_prefix(first).and_then(|r| r.strip_suffix(last)) else { return false };
+            for p in &parts[1..parts.len() - 1] {
+                let Some(i) = rest.find(p) else { return false };
+                rest = &rest[i + p.len()..];
+            }
+            true
+        }
+        let mut lits = vec![];
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut lits);
+        let (mut n, mut gone) = (0, vec![]);
+        for (id, text) in ftl("en").unwrap().lines().filter_map(|l| l.split_once(" = ")).filter(|(id, _)| id.starts_with("er-")) {
+            n += 1;
+            if let Some(os) = id.strip_prefix("er-os-") {
+                // the operating system's words, not ours; Linux only, other systems word them differently
+                if cfg!(target_os = "linux") && std::io::Error::from_raw_os_error(os.parse().unwrap()).to_string() != text {
+                    gone.push(id);
+                }
+                continue;
+            }
+            // canvasfs.rs err() adds the operation and the path behind the reason
+            let text = text.strip_suffix(", { $type } '{ $path }'").unwrap_or(text);
+            let mut parts = vec![];
+            let mut rest = text;
+            while let Some(i) = rest.find("{ $") {
+                parts.push(&rest[..i]);
+                rest = &rest[i + rest[i..].find('}').unwrap() + 1..];
+            }
+            parts.push(rest);
+            if !lits.iter().any(|l| fits(&parts, l)) {
+                gone.push(id);
+            }
+        }
+        assert!(n >= 70, "only {n} er-* messages");
+        assert!(gone.is_empty(), "no text in src-tauri/src matches these en messages any more: {gone:?}");
+        // the two switches a refusal names, as ui/i18n.js ERR_SEC looks them up
+        for (f, id) in [("linkedVaults", "sec-linkedvaults"), ("appClipboard", "sec-appclipboard")] {
+            assert_eq!(crate::security::named(f), format!("(Settings › Security › {})", tr("en", id, &[])));
+            assert!(include_str!("../../ui/i18n.js").contains(&format!("\"{}\": \"{id}\"", tr("en", id, &[]))));
         }
     }
 }

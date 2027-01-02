@@ -24,7 +24,7 @@ for other arguments.
 - Always allow -> state Confirming; the command shows ONE native consent window (consent.rs,
   default Cancel); only its Allow stores the grants (cfg Change::GrantAdd) + the audit line
   `[agentchat] grant <vault> <grant>` + a toast, then Decision::AllowAlways. Cancel = nothing
-  stored, the card stays.
+  stored, the card stays. A request without grants (websearch.rs) refuses this answer.
 
 Nothing here is ever read from a session file or the vault.
 */
@@ -187,6 +187,8 @@ impl Table {
                 e.stop.poke();
                 Ok(Step::Done)
             }
+            // a request without grants (web_search) has nothing to store: it asks every time
+            Answer::AlwaysAllow if e.grants.is_empty() => Err(reject("this request has no permanent grant")),
             Answer::AlwaysAllow => {
                 e.state = State::Confirming;
                 Ok(Step::Confirm { vault: e.vault.clone(), tool: e.tool.clone(), target: e.target.clone(), grants: e.grants.clone() })
@@ -343,6 +345,14 @@ pub fn diff_preview(tool: &str, args: &Value) -> Option<String> {
     } else if let Some(c) = args.get("content").and_then(Value::as_str) {
         out.push_str(&format!("+++ {path} (new)\n"));
         lines('+', c, &mut out);
+    } else if let (true, Some(t)) = (matches!(tool, "note_comment" | "comment_reply" | "comment_edit"), args.get("text").and_then(Value::as_str)) {
+        // #781: a comment, with the passage it is on
+        let on = args.get("id").and_then(Value::as_str).unwrap_or(path);
+        out.push_str(&format!("{on}\n"));
+        if let Some(a) = args.get("anchor_text").and_then(Value::as_str) {
+            lines('>', a, &mut out);
+        }
+        lines('+', t, &mut out);
     } else if tool == "note_propose_move" {
         let to = args.get("to").and_then(Value::as_str).unwrap_or("");
         out.push_str(&format!("{path} -> {to}\n"));
@@ -697,6 +707,20 @@ mod tests {
         assert!(t.confirmed(&n, Some(true)).is_err(), "nothing left to confirm");
     }
 
+    /// #731: a request without grants (web_search) cannot be answered with Always allow
+    #[test]
+    fn always_allow_is_refused_when_there_is_nothing_to_grant() {
+        let t = leak(Table::new(TTL));
+        let (h, rec, _s) = ask_on(t, "s1", args());
+        let (n, hash) = card_of(&rec);
+        t.lock()[0].grants.clear();
+        assert!(t.answer("main", "s1", &n, &hash, Answer::AlwaysAllow).is_err());
+        assert!(!t.confirming(&n));
+        assert_eq!(t.waiting("s1"), 1, "the card stays");
+        assert_eq!(t.answer("main", "s1", &n, &hash, Answer::AllowOnce), Ok(Step::Done));
+        assert_eq!(h.join().unwrap(), Decision::AllowOnce);
+    }
+
     #[test]
     fn a_failed_store_still_runs_the_call_once() {
         let t = leak(Table::new(TTL));
@@ -729,6 +753,10 @@ mod tests {
     fn diff_preview_covers_create_move_and_is_bounded() {
         let c = diff_preview("note_create", &json!({"path": "N.md", "content": "a\nb"})).unwrap();
         assert!(c.contains("+++ N.md (new)\n+ a\n+ b\n"), "{c}");
+        let c = diff_preview("note_comment", &json!({"path": "A.md", "anchor_text": "apples", "text": "ripe?"})).unwrap();
+        assert_eq!(c, "A.md\n> apples\n+ ripe?\n");
+        let c = diff_preview("comment_reply", &json!({"id": "c-k7m2qx9d", "text": "yes"})).unwrap();
+        assert_eq!(c, "c-k7m2qx9d\n+ yes\n");
         let m = diff_preview("note_propose_move", &json!({"path": "A.md", "to": "B.md"})).unwrap();
         assert_eq!(m, "A.md -> B.md\n");
         assert_eq!(diff_preview("command_run", &json!({"id": "x"})), None);

@@ -15,7 +15,7 @@
 #   3. runs `opensidian --mcp` and sends initialize; the app asks the first-connect
 #      question in a native dialog, which this script answers by pressing Allow with
 #      xdotool (a real key press on the real dialog — there is no bypass).
-#   4. tools/list (Suggest => 20 tools), note_read of a vault note, note_propose_edit
+#   4. tools/list (Suggest => 24 tools), note_read of a vault note, note_propose_edit
 #      (the note's sha256 on disk must be unchanged), and note_edit, which Suggest mode
 #      refuses: the app asks in a native dialog, this script presses Deny, and the call
 #      gets an isError result naming Edit mode.
@@ -117,7 +117,7 @@ send("notifications/initialized", notify=True)
 r = reply(send("tools/list"))
 names = [t["name"] for t in r["result"]["tools"]]
 log(f"tools/list: {len(names)} tools: {' '.join(names)}")
-check(len(names) == 20, "tools/list in Suggest mode lists 20 tools")
+check(len(names) == 24, "tools/list in Suggest mode lists 24 tools")
 
 r = reply(send("tools/call", {"name": "note_read", "arguments": {"path": "smoke.md"}}))
 res = r["result"]; sc = res.get("structuredContent", {})

@@ -6,8 +6,8 @@
    and the field is emptied at once. Every change that widens what the Agent may do or moves a key is
    asked in a NATIVE window by Rust (Cancel changes nothing); this page only redraws from the answer.
    Sections (#648 settings steer): a) endpoints (radio = active, Edit, Add with an optional key),
-   a2) New chats (default model + refresh, default permission mode), then Advanced: e), b), c), d).
-   b) models (whitelist, default, Fetch /models helper), c) system
+   a2) New chats (default model + refresh, default permission mode), then Advanced: e), b2), b), c), d).
+   b) models (whitelist, default, Fetch /models helper), b2) web search server (empty = off), c) system
    prompt (text + Reset, or a vault note), d) sessions folder (+ the offer to move existing sessions),
    e) tools / permissions (MCP's rows over the Agent's OWN policy, one change = one native window) and
    the permanent grants made from chat, each revocable. Advanced starts folded (#710) and has no Save
@@ -52,6 +52,7 @@
   }
   async function refresh() { R = await inv("agentchat_cfg_get"); return R; }
   const msg = e => String(e && e.message || e);
+  const shown = s => (I18 && typeof I18.err === "function" ? I18.err(s) : s);   // where an error is SHOWN: in the UI language if i18n.js knows it; the log keeps the English one
   // one call at a time -> R (every write command returns the fresh report). A press while another
   // press waits for its system window is dropped; the save of a field (`at` = its key) never is, and a
   // press right after one waits for it. args may be a function: read when the call starts
@@ -92,7 +93,7 @@
       if (ev.key === "Enter" && i.tagName === "INPUT" && !ev.isComposing) { ev.preventDefault(); save(); }
     };
   }
-  const errRow = (info, k) => { if (err && errAt === k) { const e = el("div", "sdesc agenterr", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); e.setAttribute("role", "alert"); e.dataset.acserr = k; info.appendChild(e); } };
+  const errRow = (info, k) => { if (err && errAt === k) { const e = el("div", "sdesc agenterr", tr("acs-error", "Could not change Agent settings: " + err, { error: shown(err) })); e.setAttribute("role", "alert"); e.dataset.acserr = k; info.appendChild(e); } };
 
   function toggle(on, onclick, label) {
     const t = el("div", "sctl toggle live" + (on ? " on" : ""));
@@ -241,6 +242,7 @@
       });
     };
     r.appendChild(ctl(rf, sel));
+    commentModel(card);
     [r] = row(card, tr("acs-defmode", "Default permission mode"), tr("acs-defmode-desc", "New chats start in this mode. You can change it per chat from the composer."));
     r.dataset.acs = "defmode";
     const ms = el("select", "dropdown acs-sel"); ms.dataset.acsin = "defmode"; ms.setAttribute("aria-label", tr("acs-defmode", "Default permission mode"));
@@ -248,6 +250,28 @@
     ms.value = R.defaultMode || "ask";
     ms.onchange = () => setCfg({ defaultMode: ms.value });
     r.appendChild(ctl(ms));
+  }
+
+  /* #781: the model an agent is called with from a comment. A chosen model that was removed is shown as
+     removed and stays so until the user picks again: it never turns into another one (cfg.rs CommentModel).
+     Not there while the core plugin Comments is off. */
+  const commentsOn = () => typeof CMT !== "undefined" && CMT.on();
+  function commentModel(card) {
+    if (!commentsOn()) return;
+    const name = tr("acs-cmtmodel", "Default model for comments"), why = R.commentModelWhy;
+    const [r, info] = row(card, name, tr("acs-cmtmodel-desc", "Used when you call the agent from a comment."));
+    r.dataset.acs = "cmtmodel";
+    const no = why === "removed" ? tr("acs-cmtmodel-gone", "The chosen model was removed. The agent is not called from comments until you pick another one.")
+      : why === "no-default" ? tr("acs-cmtmodel-nodef", "New chats have no default model. Pick one there or here.") : "";
+    if (no) { const e = el("div", "sdesc agenterr", no); e.setAttribute("role", "status"); info.appendChild(e); }
+    const sel = el("select", "dropdown acs-sel"), opt = (v, t) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); };
+    sel.dataset.acsin = "cmtmodel"; sel.setAttribute("aria-label", name);
+    if (why === "removed") opt("gone", tr("acs-cmtmodel-removed", "Removed model"));
+    opt("", tr("acs-cmtmodel-same", "Same as new chats"));
+    for (const m of R.models || []) opt("m:" + m.id, m.name + " · " + epName(m.endpoint));
+    sel.value = why === "removed" ? "gone" : R.commentModel ? "m:" + R.commentModel : "";
+    sel.onchange = () => { if (sel.value !== "gone") setCfg({ commentModel: sel.value ? sel.value.slice(2) : null }); };
+    r.appendChild(ctl(sel));
   }
 
   /* b) models: the only ids a session's picker offers; one default. Fetch /models fills a list to
@@ -292,6 +316,20 @@
     if (fetched[sel.value]) info.appendChild(el("div", "sdesc", tr("acs-fetched", "Models offered: " + n, { n: String(n) })));
   }
 
+  /* b2) web search (#731): the address of a SearXNG server, saved when the field is left; empty = off
+     (the default), the tool is then not offered to the model. Rust checks the address and asks in the
+     chat before every search */
+  function webSearch(pg) {
+    const card = section(pg, "acs-sec-websearch", "Web search");
+    row(card, null, tr("acs-web-desc", "Lets the Agent search the web through a SearXNG server you choose. It asks before every search and sends only the search words. Leave empty to turn it off."));
+    const [r, info] = row(card, tr("acs-web-server", "SearXNG server"), tr("acs-web-server-desc", "https:// address; plain http:// only to this machine. The server must allow the JSON format."));
+    r.dataset.acs = "websearch"; r.dataset.on = R.webSearch ? "1" : "0";
+    const wi = input("websearch", R.webSearch || "", tr("acs-web-server", "SearXNG server"));
+    wi.placeholder = "https://searxng.example.com"; wi.classList.add("acs-mono"); wi.dir = "ltr";   // an address, also in a right-to-left UI
+    autosave(wi, "websearch", "agentchat_cfg_set", () => wi.value.trim() !== (R.webSearch || ""), () => ({ change: { webSearch: wi.value.trim() } }));
+    info.appendChild(ctl(wi)); errRow(info, "websearch");
+  }
+
   /* c) system prompt: the editable text (shipped default + Reset) or a vault note, saved as picked or
      left (#713). The tool schemas are added by Rust and are not part of this text */
   function prompt(pg) {
@@ -327,9 +365,9 @@
   function folder(pg) {
     const card = section(pg, "acs-sec-folder", "Sessions folder");
     const [, info] = row(card, null, tr("acs-folder-desc", "Each chat is saved as a note in this folder."));
-    const fi = input("folder", R.folder || "agent", tr("acs-sec-folder", "Sessions folder"));
+    const fi = input("folder", R.folder || "agent/transcripts", tr("acs-sec-folder", "Sessions folder"));
     let from = null;
-    autosave(fi, "folder", "agentchat_cfg_set", () => fi.value.trim() !== (R.folder || "agent"),
+    autosave(fi, "folder", "agentchat_cfg_set", () => fi.value.trim() !== (R.folder || "agent/transcripts"),
       () => { from = R.folder; return { change: { folder: fi.value.trim() } }; },
       r => { if (r && r.folder && r.folder !== from) { moveFrom = from; moveMsg = ""; } });
     info.appendChild(ctl(fi)); errRow(info, "folder");
@@ -416,22 +454,23 @@
     pg.innerHTML = ""; pg.className = "rows";
     if (!R) {
       pg.appendChild(el("div", "sempty", tr("agent-loading", "Loading…")));
-      refresh().then(rebuild, e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", tr("acs-unavailable", "Agent settings could not be read: " + msg(e), { error: msg(e) }))); });
+      refresh().then(rebuild, e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", tr("acs-unavailable", "Agent settings could not be read: " + msg(e), { error: shown(msg(e)) }))); });
       return;
     }
     if (!R.enabled) { pg.appendChild(el("div", "sempty", tr("acs-off", "The Agent core plugin is off for this vault."))); return; }
-    if (err && !errAt) { const e = el("div", "sdesc agenterr acs-err", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); pg.appendChild(e); }
+    if (err && !errAt) { const e = el("div", "sdesc agenterr acs-err", tr("acs-error", "Could not change Agent settings: " + err, { error: shown(err) })); pg.appendChild(e); }
     endpoints(pg); newChats(pg);
     // Advanced (folded each time the pane is opened, #710; the fold is kept across redraws): the tool policy, the model whitelist, the prompt, the sessions folder
     const adv = el("details", "agentadv acs-adv"); adv.open = keep.advOpen === true; adv.ontoggle = () => { keep.advOpen = adv.open; };
     adv.dataset.acs = "advanced"; adv.appendChild(el("summary", "ssec acs-advsum", tr("agent-advanced", "Advanced"))); pg.appendChild(adv);
-    tools(adv); models(adv); prompt(adv); folder(adv);
+    tools(adv); webSearch(adv); models(adv); prompt(adv); folder(adv);
     if (typeof updateTitle === "function") updateTitle();
   }
 
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js) while the pane is open:
      [acs:<enabled>|e<endpoints>|k<keyed>|m<models>|d<default model id>|p<prompt mode><custom 1|0>|f<folder urlenc>|
-      o<ownFiles>|g<grants>|x<fetched ids>|mv<move offer 1|0>|s<seq>|err<1|0>|dm<default mode>|ae<active endpoint id>] */
+      o<ownFiles>|g<grants>|x<fetched ids>|mv<move offer 1|0>|s<seq>|err<1|0>|dm<default mode>|ae<active endpoint id>|
+      cm<the choice for comments or "same">,<the model id used now, or why there is none>] */
   /*#census-fn*/
   function tok() {
     if (!R || !open()) return "";
@@ -439,7 +478,8 @@
     return " [acs:" + (R.enabled ? 1 : 0) + "|e" + es.length + "|k" + es.filter(e => e.keySet).length + "|m" + (R.models || []).length +
       "|d" + (R.defaultModel || "-") + "|p" + ((R.prompt || {}).mode || "text") + ((R.prompt || {}).custom ? 1 : 0) +
       "|f" + encodeURIComponent(R.folder || "") + "|o" + (R.ownFiles ? 1 : 0) + "|g" + (R.grants || []).length + "|x" + ft +
-      "|mv" + (moveFrom ? 1 : 0) + "|s" + seq + "|err" + (err ? 1 : 0) + "|dm" + (R.defaultMode || "ask") + "|ae" + (activeEp() || "-") + "]";
+      "|mv" + (moveFrom ? 1 : 0) + "|s" + seq + "|err" + (err ? 1 : 0) + "|dm" + (R.defaultMode || "ask") + "|ae" + (activeEp() || "-") +
+      "|cm" + (R.commentModel == null ? "same" : String(R.commentModel).replace(/[^\w-]/g, "") || "?") + "," + (R.commentModelNow || R.commentModelWhy || "-") + "]";
   }
 
   Object.defineProperty(window, "__osAgentChatSettings", { writable: false, configurable: false, value: Object.freeze({
@@ -447,7 +487,7 @@
     build: pg => {
       R = null; err = errAt = ""; moveFrom = null; moveMsg = "";
       // opened anew: Advanced folded, its fields as stored
-      for (const k of ["advOpen", "ptext", "pnote", "folder", "include", "exclude"]) delete keep[k];
+      for (const k of ["advOpen", "websearch", "ptext", "pnote", "folder", "include", "exclude"]) delete keep[k];
       build(pg);
     },
     tok,

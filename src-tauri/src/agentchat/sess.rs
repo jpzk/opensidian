@@ -12,7 +12,7 @@ run and the window keeps the file. Nothing a session file says can grant anythin
 come only from config + the inline answer (perm.rs).
 */
 use super::pmode::{self, ChatMode};
-use super::{cfg, cmds, keys, md, net, perm, run, tools};
+use super::{cfg, cmds, keys, md, net, perm, prompts, run, tools};
 use crate::{vaultfs, Vault};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -139,7 +139,7 @@ pub fn view(vault: &str, path: &str, s: &md::Session) -> Value {
     })
 }
 
-fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
+pub(crate) fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
     let b = vaultfs::read(root, Path::new(rel), cap).map_err(|e| e.to_string())?;
     String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string())
 }
@@ -183,20 +183,22 @@ pub(crate) fn agentchat_sessions(v: tauri::State<'_, Vault>) -> Result<Value, St
     cmds::require_on(&p)?;
     let folder = folder_of(&key);
     let prefix = format!("{folder}/");
-    let names: Vec<String> = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
-    let mut files = Vec::new();
-    for n in names.iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))) {
-        let rel = format!("{n}.md");
-        let Ok(text) = read_text(&p, &rel, FILE_MAX) else { continue };
-        let mtime = std::fs::symlink_metadata(p.join(&rel))
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        files.push((rel, mtime, text));
-    }
-    let mut rows = md::list(files);
+    let mut rows = crate::span_timed!("agentchat_sessions", {
+        let names: Vec<String> = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
+        let mut files = Vec::new();
+        for n in names.iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))) {
+            let rel = format!("{n}.md");
+            let Ok(text) = read_text(&p, &rel, FILE_MAX) else { continue };
+            let mtime = std::fs::symlink_metadata(p.join(&rel))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            files.push((rel, mtime, text));
+        }
+        md::list(files)
+    });
     for r in rows.iter_mut() {
         let path = r["path"].as_str().unwrap_or("").to_string();
         let running = RUNS.running().contains(&path);
@@ -236,7 +238,7 @@ pub(crate) fn agentchat_session_open(v: tauri::State<'_, Vault>, path: String) -
     let (p, key) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
     let rel = session_rel(&folder_of(&key), &path)?;
-    let s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
+    let s = crate::span_timed!("agentchat_session_open", if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() });
     Ok(view(&key.id, &rel, &s))
 }
 
@@ -250,11 +252,18 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     let c = cmds::stored(&key);
     let rel = session_rel(&c.vault(&key.id).folder, &path)?;
     not_running(&rel)?;
-    let text = text.trim().to_string();
-    if text.is_empty() {
+    let typed = text.trim().to_string();
+    if typed.is_empty() {
         return Err("agent: an empty message".into());
     }
-    let mut s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
+    // #723: "/name" -> the note agent/prompts/name.md. The whole text goes into the file and the chat, so the
+    // history the model gets later is what it got now
+    let (expanded, mut s) = crate::span_timed!("agentchat_send", {
+        let index = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
+        let expanded = prompts::expand(&typed, &index, &|rel| prompts::read(&p, rel))?;
+        (expanded, if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() })
+    }, json!({"part": "read"}));
+    let text = expanded.clone().unwrap_or_else(|| typed.clone());
     let m = pick_model(&c, model.as_deref(), &s.meta.model)?.clone();
     let ep = c.endpoint(&m.endpoint).cloned().ok_or("agent: the model's endpoint is gone (Settings › Agent)")?;
     let eid = ep.id.clone();
@@ -268,6 +277,9 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
     s.meta.model = m.name.clone();
     s.meta.endpoint = ep.name.clone();
     s.meta.system_prompt_sha = sha_hex(&system);
+    if expanded.is_some() && s.meta.title.trim().is_empty() {
+        s.meta.title = md::title_of(&typed); // "/summarize …", not the prompt's first line
+    }
     let label = win.label().to_string();
     let inner: Arc<dyn run::Emit> = Arc::new(run::WinEmit { app: app.clone(), label: label.clone() });
     if let Some(w) = warn {
@@ -287,18 +299,21 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
         cfg: Arc::new(move || cmds::stored(&ck)),
         notify: Arc::clone(&notify),
         ask: Some(perm::asker(perm::table(), label, key.id.clone(), Arc::clone(&emit), notify)),
+        net: Arc::new(net::Os),
         mode: {
             let (vid, r) = (key.id.clone(), rel.clone());
             Arc::new(move || pmode::modes().get(&vid, &r))
         },
+        model: Some(m.model.clone()),
+        comment: None,
     });
     let job = run::Job { session: rel.clone(), url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), messages: history_msgs, max_steps: run::MAX_STEPS };
     // claim the session before the message is written, so a second send cannot interleave
     not_running(&rel)?;
     WRITERS.lock().unwrap_or_else(|e| e.into_inner()).insert((key.id.clone(), rel.clone()), Arc::downgrade(&writer));
-    writer.user(&text);
+    crate::span_timed!("agentchat_send", writer.user(&text), json!({"part": "write"}));
     run::spawn(Arc::clone(&RUNS), job, Arc::new(net::Os), Arc::new(agent_tools), emit, Box::new(|_| {}))?;
-    Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name}))
+    Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name, "text": expanded}))
 }
 
 /* Stop a running session. gate: core plugin on; session_rel. */
@@ -324,11 +339,13 @@ pub(crate) fn agentchat_session_model(v: tauri::State<'_, Vault>, path: String, 
         // a new session: nothing to store yet, the first send takes the page's choice
         return Ok(json!({"path": rel, "model": m.name}));
     }
-    let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
-    s.meta.model = m.name.clone();
-    s.meta.endpoint = c.endpoint(&m.endpoint).map(|e| e.name.clone()).unwrap_or_default();
-    s.meta.updated = md::now_iso();
-    md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?;
+    crate::span_timed!("agentchat_session_model", {
+        let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
+        s.meta.model = m.name.clone();
+        s.meta.endpoint = c.endpoint(&m.endpoint).map(|e| e.name.clone()).unwrap_or_default();
+        s.meta.updated = md::now_iso();
+        md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?
+    });
     Ok(json!({"path": rel, "model": m.name}))
 }
 
@@ -375,8 +392,11 @@ pub(crate) async fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: S
         return Err("agent: the session did not stop in time; try again".into());
     }
     let name = rel.trim_end_matches(".md");
-    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
-    crate::delete_note_in(&p, &mut ix, name)
+    // #696: timed after the wait for the run to stop
+    crate::span_timed!("agentchat_session_delete", {
+        let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
+        crate::delete_note_in(&p, &mut ix, name)
+    })
 }
 
 /* Rename a session (agent-ux item 2): only the frontmatter `title` changes — the file keeps its
@@ -392,16 +412,18 @@ pub(crate) fn agentchat_session_rename(v: tauri::State<'_, Vault>, path: String,
     let t = md::clean_title(&title).ok_or("agent: a session name cannot be empty")?;
     if let Some(w) = writer_of(&key.id, &rel) {
         let t2 = t.clone();
-        w.meta(move |m| m.title = t2);
+        crate::span_timed!("agentchat_session_rename", w.meta(move |m| m.title = t2));
         return Ok(json!({"path": rel, "title": t}));
     }
     if !exists(&p, &rel) {
         return Err("agent: send a first message before naming the session".into());
     }
-    let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
-    s.meta.title = t.clone();
-    s.meta.updated = md::now_iso();
-    md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?;
+    crate::span_timed!("agentchat_session_rename", {
+        let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
+        s.meta.title = t.clone();
+        s.meta.updated = md::now_iso();
+        md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?
+    });
     Ok(json!({"path": rel, "title": t}))
 }
 
@@ -453,20 +475,23 @@ pub(crate) fn agentchat_sessions_move(v: tauri::State<'_, Vault>, from: String) 
     }
     vaultfs::mkdir_p(&p, Path::new(&to)).map_err(|e| e.to_string())?;
     let prefix = format!("{from}/");
-    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
-    let names: Vec<String> = ix.names().iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))).cloned().collect();
-    let (mut moved, mut failed) = (0usize, Vec::new());
-    for n in names {
-        if RUNS.running().contains(&format!("{n}.md")) {
-            failed.push(json!({"name": n, "error": "running"}));
-            continue;
+    let (moved, failed) = crate::span_timed!("agentchat_sessions_move", {
+        let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
+        let names: Vec<String> = ix.names().iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))).cloned().collect();
+        let (mut moved, mut failed) = (0usize, Vec::new());
+        for n in names {
+            if RUNS.running().contains(&format!("{n}.md")) {
+                failed.push(json!({"name": n, "error": "running"}));
+                continue;
+            }
+            let new = format!("{to}/{}", &n[prefix.len()..]);
+            match crate::move_note_in(&p, &mut ix, &n, &new) {
+                Ok(_) => moved += 1,
+                Err(e) => failed.push(json!({"name": n, "error": e})),
+            }
         }
-        let new = format!("{to}/{}", &n[prefix.len()..]);
-        match crate::move_note_in(&p, &mut ix, &n, &new) {
-            Ok(_) => moved += 1,
-            Err(e) => failed.push(json!({"name": n, "error": e})),
-        }
-    }
+        (moved, failed)
+    });
     Ok(json!({"moved": moved, "failed": failed}))
 }
 

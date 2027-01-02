@@ -5,6 +5,9 @@
 //! webview; no new crate.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -70,6 +73,7 @@ var document = {
 #[test]
 fn menu_icon_registry_covers_every_requested_mapping() {
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -77,7 +81,7 @@ fn menu_icon_registry_covers_every_requested_mapping() {
 
     let mappings: &[(&str, &str)] = &[
         ("newNote", "edit"), ("newFolder", "folder-open"), ("newCanvas", "layout-dashboard"),
-        ("newBase", "layout-list"), ("tag", "tag"), ("tags", "tags"), ("properties", "tags"),
+        ("newBase", "database"), ("tag", "tag"), ("tags", "tags"), ("properties", "tags"),
         ("openInNewTab", "file-plus"), ("openToRight", "separator-vertical"), ("bookmark", "bookmark"),
         ("fileVersionHistory", "history"), ("rename", "edit-3"), ("delete", "trash-2"),
         ("readingView", "book-open"), ("sourceMode", "code-2"), ("splitRight", "separator-vertical"),
@@ -140,6 +144,7 @@ fn menu_icon_registry_covers_every_requested_mapping() {
 #[test]
 fn omenu_row_uses_the_shared_icon_element_and_keeps_its_title() {
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     install_dom(&ctx);
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -182,8 +187,9 @@ fn omenu_row_uses_the_shared_icon_element_and_keeps_its_title() {
 #[test]
 fn editor_heading_rows_are_six_distinct_iconised_entries() {
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     install_dom(&ctx);
-    ctx.evaluate("var I18N = { m: s => s, tk: (id, fb) => fb }; var navigator = { platform: 'Linux' };");
+    ctx.evaluate("var navigator = { platform: 'Linux' };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
     ctx.evaluate(&read("ui/edmenu.js"));
@@ -264,6 +270,7 @@ fn the_file_selection_menu_labels_are_localized_in_every_locale() {
 #[test]
 fn every_trash_row_is_destructive_and_every_other_row_is_not() {
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -315,8 +322,9 @@ fn the_destructive_rows_are_red_and_their_glyph_takes_the_row_ink() {
 #[test]
 fn the_editor_submenu_headers_carry_their_own_glyphs() {
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     install_dom(&ctx);
-    ctx.evaluate("var I18N = { m: s => s, tk: (id, fb) => fb }; var navigator = { platform: 'Linux' };");
+    ctx.evaluate("var navigator = { platform: 'Linux' };");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
     ctx.evaluate(&read("ui/edmenu.js"));
@@ -344,8 +352,9 @@ fn the_editor_submenu_headers_carry_their_own_glyphs() {
 #[test]
 fn the_note_properties_tags_use_the_shared_tags_glyph() {
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     install_dom(&ctx);
-    ctx.evaluate("var window = { addEventListener() {}, removeEventListener() {} }; var Ed = {}; var I18N = { m: s => s };");
+    ctx.evaluate("var window = { addEventListener() {}, removeEventListener() {} }; var Ed = {};");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
     ctx.evaluate(&read("ui/props-model.js"));
@@ -390,6 +399,7 @@ fn the_settings_nav_keeps_its_604_glyphs() {
     // SNAV_ICON table (pane id -> lucide id, drawn by snavIconEl) instead of the PR's
     // settings* semantic keys / navIconEl, which were not merged.
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } }");
     ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");   // goal pr619-merge: develop's #604 snav block builds its XML parser at load
     ctx.evaluate(&read("ui/icons.js"));
@@ -399,11 +409,11 @@ fn the_settings_nav_keeps_its_604_glyphs() {
         ("general", "lucide-sliders-horizontal"), ("appearance", "lucide-contrast"),
         ("interface", "lucide-panels-top-left"), ("editor", "lucide-pencil-line"),
         ("fileslinks", "lucide-link"), ("hotkeys", "lucide-keyboard"), ("keychain", "lucide-key-round"),
-        ("core", "lucide-package"), ("community", "lucide-plug"), ("security", "lucide-shield-check"),
+        ("core", "lucide-package"), ("community", "lucide-plug"), ("security", "lucide-shield-check"), ("licenses", "lucide-scale"),
         ("core-calendar", "lucide-calendar"), ("core-canvas", "lucide-layout-dashboard"),
         ("core-daily-notes", "lucide-file-text"), ("core-excalidraw", "lucide-pen-tool"),
         ("core-file-recovery", "lucide-rotate-ccw-clock"), ("core-templates", "lucide-copy"),
-        ("agent", "lucide-workflow"),
+        ("agent", "lucide-workflow"), ("agentchat", "lucide-astroid"), ("core-bases", "lucide-database"),
     ];
     for (pane, glyph) in panes {
         let out = ev(&ctx, &format!("SNAV_ICON[{}]", serde_json::to_string(pane).unwrap()));
@@ -423,4 +433,39 @@ fn the_settings_nav_keeps_its_604_glyphs() {
         "the settings nav icon slot is not the shared box");
     assert!(style.contains(".snavi-icon > svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); stroke-width: var(--icon-m-stroke-width, 1.75) }"),
         "the settings nav glyph is not the 16 px / 1.75 stroke box");
+}
+/// #711: Agent ("agentchat") and Bases ("core-bases") had an options pane but no SNAV_ICON row, so the Settings
+/// sidebar drew the community-plugin puzzle for them. Every pane in plugins/settings.js CORE_PANE needs its own row.
+#[test]
+fn every_core_plugin_pane_has_its_own_settings_nav_glyph() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } }");
+    ctx.evaluate("globalThis.DOMParser = globalThis.DOMParser || function () {};");
+    ctx.evaluate(&read("ui/icons.js"));
+    if let Some(e) = ctx.exception() { panic!("ui/icons.js did not load: {}", e.to_str()); }
+
+    let settings = read("ui/plugins/settings.js");
+    let body = settings.split("const CORE_PANE = {").nth(1).expect("CORE_PANE in ui/plugins/settings.js")
+        .split('}').next().unwrap();
+    // `key: "pane"` pairs: the pane id is the quoted text after each ": "
+    let panes: Vec<&str> = body.split(": \"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+    assert!(panes.len() >= 9, "CORE_PANE was not parsed: {panes:?}");
+    assert!(panes.contains(&"agentchat") && panes.contains(&"core-bases"), "CORE_PANE lost Agent or Bases: {panes:?}");
+    let mut seen = std::collections::BTreeSet::new();
+    for pane in &panes {
+        let key = serde_json::to_string(pane).unwrap();
+        assert_eq!(ev(&ctx, &format!("String(Object.prototype.hasOwnProperty.call(SNAV_ICON, {key}))")), "true",
+            "the core plugin pane {pane} has no SNAV_ICON row (it would draw the puzzle fallback)");
+        let glyph = ev(&ctx, &format!("SNAV_ICON[{key}]"));
+        assert_ne!(glyph, "lucide-puzzle", "the core plugin pane {pane} draws the community fallback");
+        assert!(seen.insert(glyph.clone()), "two core plugin panes share {glyph}");
+    }
+}
+/// #711 "use throughout": one glyph per feature on every surface that stands for the plugin itself.
+#[test]
+fn agent_and_bases_draw_their_711_glyph_on_every_surface() {
+    assert!(read("ui/index.html").contains("data-i18n-title=\"agc-tab\" hidden><svg data-lucide=\"astroid\""), "the Agent sidebar tab");
+    assert!(read("ui/agentchat.js").contains("tile.innerHTML = icon(\"astroid\")"), "the agent chat's new-session tile");
+    assert!(read("ui/main.js").contains("b.innerHTML = lucideSvg(\"database\");"), "the Create new base ribbon button");
+    assert!(read("ui/plugins/bases.js").contains("this.icon = \"lucide-database\";"), "the base view's icon");
 }

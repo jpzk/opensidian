@@ -173,7 +173,7 @@ fn i641_plus_button_creates_a_new_note_in_a_new_tab_of_its_pane() {
     let c = javascriptcore::Context::new();
     c.evaluate(r#"
       var LOG = [];
-      var I18N = { m: function (s) { return "m:" + s; } };
+      var I18N = { m: function (s) { return "m:" + s; }, err: function (e) { return String((e && e.message) || e); } };
       function lucideSvg(n) { return "<svg data-lucide='" + n + "'></svg>"; }
       function focusGroup(g) { LOG.push("focus:" + g.id); }
       function cmdNewNote() { LOG.push("newnote"); }

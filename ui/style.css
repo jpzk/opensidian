@@ -360,7 +360,7 @@ body {
   --interactive-normal: var(--color-base-30);   /* #337: stock dark dropdown/button fill = base-30 (Solarized D base02 7,54,66); light block: base-00 */
   --link-color: var(--text-accent);   /* #332: stock links follow the theme accent */
   --link-color-hover: var(--text-accent-hover);
-  --link-decoration: underline;   /* #339: stock default-theme links are underlined (reading view, live preview, canvas cards); every bundled theme sets none itself */
+  --link-decoration: underline;   /* #339: stock default-theme links are underlined (reading view, live preview, canvas cards); every bundled theme sets its own */
   --link-external-color: var(--text-accent);   /* #332 */
   --link-external-decoration: underline;
   --link-unresolved-color: var(--link-color);   /* #321: stock derives the unresolved ink from the link colour */
@@ -969,7 +969,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
           overflow: hidden; text-overflow: ellipsis }
 .outrow:hover { background: var(--bg-surface) }
 .outrow.unresolved { color: var(--text-chrome-dim); font-style: italic; cursor: default }
-.outrow.unresolved::after { content: "unresolved"; margin-inline-start: 6px; font-size: 10px;
+.outrow.unresolved::after { content: var(--i18n-css-unresolved, "unresolved"); margin-inline-start: 6px; font-size: 10px;
                             color: var(--border-strong); font-style: normal }
 .tocrow { display: flex; align-items: center; gap: var(--size-2-1, 2px); padding: 3px 6px 3px 0;
           color: var(--text-chrome-muted); cursor: pointer; white-space: nowrap; overflow: hidden }
@@ -1303,7 +1303,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
          background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px; padding: 16px }
 #p-sub[hidden] { display: none }
 #p-go, #p-gonew { background: var(--pk-accent); color: var(--pk-on-accent); border: 0; border-radius: 5px; padding: 8px 6px; cursor: pointer }
-#p-btns button { width: 132px; flex: 0 0 132px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#p-btns button { min-width: 132px; max-width: 100%; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #p-back, #p-browse { background: var(--pk-btn); color: var(--pk-ink); border: 0; border-radius: 5px;
           padding: 8px 6px; cursor: pointer }
 #p-btns { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap }
@@ -1563,6 +1563,9 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #ul-always { width: 102px }
 #ul-once   { width: 68px }
 #ul-no     { width: 101px }
+/* lang is set for every language but English: a longer label widens its button, and the row wraps */
+html[lang] :is(#ulbtns, #bmebtns) { flex-wrap: wrap }
+html[lang] :is(#ulbtns, #bmebtns) button, html[lang] #wsmsave, html[lang] .graph-controls .gc-animate-btn { width: auto; min-width: 80px; padding: 0 12px; white-space: nowrap }
 #ulbtns button:focus { background: var(--bg-button-default); box-shadow: 0 0 0 2px var(--border-focus-ring) }
 
 /* R24.7 delete confirmation — deliberately the Update-links card's geometry
@@ -1650,12 +1653,16 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
           background: var(--bg-base); color: var(--text-chrome); font: inherit;
           border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; outline: none }
 #bme-path { color: var(--text-chrome-dim) }          /* read-only: the name IS the bookmark (R9.4) */
+#bmecard select { -webkit-appearance: none; appearance: none; padding-inline-end: 24px; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;   /* design audit: the PDF dialog's arrow instead of the native dropdown */
+          background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+          background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50% }
+[dir="rtl"] #bmecard select { background-position: 9px 50%, 13px 50% }
 #bmecard select:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
 #bmebtns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
 #bmebtns button { box-sizing: border-box; height: 30px; width: 101px; border: 0; border-radius: 5px;
                   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500;
                   cursor: pointer; outline: none; padding: 0 }
-#bme-yes { background: var(--accent-blue); color: var(--bg-base) }   /* the accented, non-destructive default, like .ullink */
+#bmebtns #bme-yes { background: var(--interactive-accent); color: var(--text-on-accent) }   /* the accented, non-destructive default; #bmebtns, or the plain rule above wins (design audit) */
 #bmebtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
 /* bmactive: the SAME card in "Add bookmark" mode (recon-bmactive F1, 03-modal.png):
    a Title row between Path and Bookmark group, and an X close top-right.
@@ -1884,7 +1891,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .sctl.toggle.on { background: var(--interactive-accent) }
 .sctl.toggle.on > i { inset-inline-start: calc(var(--toggle-width, 40px) - var(--toggle-thumb-width, 16px) - var(--toggle-border-width, 2px) - 1px); background: var(--bg-base) }
 .sctl.toggle:active > i { opacity: var(--toggle-thumb-opacity-active, 1) }
-.sctl.dropdown { width: 141px; height: 24px; box-sizing: border-box; padding: var(--dropdown-padding, 0 8px); background: var(--dropdown-background, var(--bg-sidebar));
+.sctl.dropdown { min-width: 141px; max-width: 300px; text-overflow: ellipsis; height: 24px; box-sizing: border-box; padding: var(--dropdown-padding, 0 8px); background: var(--dropdown-background, var(--bg-sidebar));
                  border: 0; box-shadow: var(--input-shadow, inset 0 0 0 1px var(--border)); border-radius: 4px;   /* #337: stock border-width 0 (frame = input shadow) */
                  white-space: nowrap; overflow: hidden; font-weight: var(--input-font-weight, inherit); }
 .sctl.dropdown { background-position-x: var(--inset-end, 0%) }   /* own rule: keeps the background shorthand above serialisable in CSSOM */
@@ -1956,7 +1963,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .fsearch:focus { border-color: var(--border-focus-ring) }
 .fcands { max-height: 360px; overflow-y: auto; border-top: 1px solid var(--bg-surface) }
 .sbtn { padding: 4px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 4px; white-space: nowrap }
-.sbtn.acc { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--bg-ribbon) }
+:where(button.sbtn) { color: var(--text-normal); font-family: inherit }   /* design audit: a <button> does not inherit its ink, WebKit gave it black */
+:where(.sbtn.mod-warning) { color: var(--text-error) }
+:is(.sbtn.acc, .sbtn.mod-cta) { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent) }
 /* bug-ui #9: a clickable in Settings shows the hand, never the text I-beam the UA hands a
    <span role=button> (cursor:auto over text). Disabled controls keep the arrow. */
 .sbtn, .supdlink, #sbox [role=button], #sbox button { cursor: pointer }
@@ -2441,6 +2450,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   /* #581: every digit one advance and a floor gap to the text, so "2." sits like "1." at any font size */
   font-variant-numeric: tabular-nums; padding-inline-end: 0.25em }
 .lp .li.ord > .lpre > .mk.lim::before { content: none }
+/* #815: the caret row of an EMPTY item shows the marker's hidden space, pulled back over the marker so that it ends where the text
+   starts and moves nothing. Ed.bodyCaret puts the caret at its end: in the marker WebKit paints it at the last glyph, short of the gap */
+:where(.lp:not(.src) .cm-line:is(.tcr0, .tcr1):not(.tk)) .lpre > .mk.lisp { display: inline-block; width: 1em; margin-inline-start: -1em; text-align: end; white-space: pre }
+.lp.src .lpre > .mk.lisp, .lp .lpre > .mk.lisp.rv { display: inline; width: auto; margin-inline-start: 0 }
+/* #815: behind the quote box (a block) the anchor and what CM6 puts beside it (buffer images, a <br>) opened a second, empty line */
+.lp:not(.src) .bq ~ .tcar, .lp:not(.src) .bq ~ .tcar ~ *, .lp:not(.src) .bq + .cm-widgetBuffer:has(+ .tcar) { display: none }
 .lp .li:not(.ord) > .lpre > .mk.lim { text-align: end }   /* gh #635: a blank item keeps its marker folded with the caret at its end; the transparent "-" glyph sits at the END of the bullet box, so that caret is drawn right of the bullet (WebKit paints it at the glyph end) */
 .lp .tk:not(.ord) > .lpre > .mk.lim { display: none }                           /* a task row draws a checkbox, not a bullet */
 .lp .tk > .lpre > .mk.lim::before { content: none }
@@ -2518,7 +2533,8 @@ body.floorrelayout #main { padding-right: 1px }
         border: 1px solid var(--border-strong); background: var(--bg-base) }
 #anew[hidden] { display: none }
 #apath { width: 100%; box-sizing: border-box; background: var(--bg-sidebar); color: var(--text-chrome);
-         border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; font-size: 13px }
+         border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; font-size: 13px; outline: none }
+#apath:focus { border-color: var(--background-modifier-border-focus, var(--border-focus-ring)) }
 
 /* ---------- R29 IMAGE EMBEDS ---------- */
 /* Both engines emit the same two elements: img.vimg (bytes over the
@@ -2544,7 +2560,7 @@ body.floorrelayout #main { padding-right: 1px }
   display: block; padding: 12px 16px; margin: 8px 0; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px; line-height: 1.4;
   user-select: none }
-.lp .imgmiss::after, .image-view .imgmiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
+.lp .imgmiss::after, .image-view .imgmiss::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-missing, "could not be found.") }
 /* source mode (.lp.src) is raw markdown: markers are all revealed and the
    widget must not paint. With the caret merely ON the row the widget stays,
    exactly like the task checkbox of an edited "- [x] " line (R17.6). */
@@ -2552,7 +2568,7 @@ body.floorrelayout #main { padding-right: 1px }
 /* #144 toggle 1: the banner names the setting that is the cause (live preview paints
    data-why after the R29.4 sentence; reading view carries it as span.secwhy text),
    and an allowed https audio / video player sits like a vault one. */
-.lp .imgmiss[data-why]::after { content: "\201C" attr(data-miss) "\201D" " was blocked. " attr(data-why) }
+.lp .imgmiss[data-why]::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-blocked, "was blocked.") " " attr(data-why) }
 .lp .rmedia, .preview .rmedia { display: block; max-width: 100%; margin: 8px 0 }
 .lp.src .rmedia { display: none }
 /* #144 toggle 4 (Render media) off: "<file> — media rendering is off (Settings › Security ›
@@ -2561,7 +2577,7 @@ body.floorrelayout #main { padding-right: 1px }
 .pdf-view .imgmiss { display: block; padding: 12px 16px; margin: auto; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px; line-height: 1.4; user-select: none }
 .lp .imgmiss.secmedia::after, .image-view .imgmiss.secmedia::after, .audio-view .imgmiss.secmedia::after,
-.pdf-view .imgmiss.secmedia::after { content: attr(data-name) " \2014  media rendering is off " attr(data-why) }
+.pdf-view .imgmiss.secmedia::after { content: attr(data-name) " \2014  " var(--i18n-css-media-off, "media rendering is off") " " attr(data-why) }
 
 /* ---------- R33 frameless window: the app draws its own frame ----------
    tauri.conf.json ships `decorations: false`: there is no WM title bar and no WM
@@ -2661,10 +2677,10 @@ html.wf-nogrip #wrz { display: none }
            background: var(--bg-elevated); box-shadow: 0 2px 8px var(--shadow-popover) }
 .findbar[hidden] { display: none }
 .findrow { display: flex; align-items: center; gap: 4px; min-width: 0 }
-.findq { width: 160px; min-width: 0; padding: 2px 6px; border-radius: 4px;
+:is(.findq, .repq) { width: 160px; min-width: 0; padding: 2px 6px; border-radius: 4px;
          border: 1px solid var(--border); background: var(--bg-base);
          color: var(--text-chrome); font: 12px/1.5 var(--font-interface); outline: none }
-.findq:focus { border-color: var(--border-focus-ring) }
+:is(.findq, .repq):focus { border-color: var(--border-focus-ring) }
 .findcount { min-width: 46px; text-align: center; white-space: nowrap;
              color: var(--text-chrome-muted); font-size: 12px }
 .findbar button { padding: 1px 5px; border: 0; border-radius: 4px; cursor: pointer;
@@ -2737,7 +2753,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .pdf-embed .pdf-page { display: block; flex: 0 0 auto; width: 100%; height: auto; max-width: none;
   margin: 0 auto; background: var(--os-pdf-page-bg) }
 .pdf-embed.mod-broken .pdf-container::before {
-  content: "This PDF could not be rendered."; margin: auto; color: var(--text-chrome-muted); font-size: 14px }
+  content: var(--i18n-css-pdf-broken, "This PDF could not be rendered."); margin: auto; color: var(--text-chrome-muted); font-size: 14px }
 /* stock's missing-file banner is 37 px tall; the R29.4 banner shrunk to match */
 .lp .imgmiss.pdfmiss, .preview .imgmiss.pdfmiss { padding: 8px 16px }
 .lp.src .pdf-embed { display: none }
@@ -2749,7 +2765,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .audio-embed[data-err] > audio { display: none }
 .audio-embed[data-err]::after { content: attr(data-err); display: block; padding: 8px 16px; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px }
-.preview .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
+.preview .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-missing, "could not be found.") }
 .lp.src .audio-embed { display: none }
 /* #139 restricted vault: click-to-play — the player is hidden and nothing is read until the Play button is
    pressed (editor.js audioFill); the button's label is CSS (no text node: the row's textContent is its source) */
@@ -2760,7 +2776,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   background: var(--bg-surface); color: var(--text-chrome-muted); font: inherit; font-size: 14px; text-align: start }
 .audio-embed[data-c2p][data-st="loading"] > .audio-c2p { cursor: progress; opacity: .7 }
 .audio-embed[data-c2p] > .audio-c2p::before { content: "\25B6"; font-size: 12px }
-.audio-embed[data-c2p] > .audio-c2p::after { content: "Play audio (restricted vault: read on click)" }
+.audio-embed[data-c2p] > .audio-c2p::after { content: var(--i18n-css-play-audio, "Play audio (restricted vault: read on click)") }
 /* #116 the Audio recorder's indicator while the mic is open (main.js AREC): ribbon button is-active + a
    status item bottom-right, red dot + "Recording" */
 #arribbonbtn.is-active { color: var(--color-red, var(--os-fb-red)) }
@@ -2802,11 +2818,13 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 #ldcard .ldbtns button { box-sizing: border-box; height: 30px; border: 0; border-radius: 5px; padding: 0 12px;
   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500; cursor: pointer }
 #ldcard .ldbtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
+:is(:root, :root[data-vthemecompat]) :is(#ldcard .ldbtns button:not(.mod-cta), #frconf button:not(.mod-destructive), #bmebtns #bme-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }   /* design audit: the plain answers follow the theme, like #ulbtns above */
+:is(:root, :root[data-vthemecompat]) #ldcard .ldbtns button.mod-cta { background-color: var(--interactive-accent); color: var(--text-on-accent) }
 .ssecrestartbtn { margin-inline-start: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; font-size: 12px; cursor: pointer }
 /* #295 Settings › Security › Microphone: ask | always allow | off (ui/security.js micRow) */
 .ssecmicseg { gap: 4px }
 .ssecmicseg .sbtn { font-size: 13px; color: var(--text-normal) }
-.ssecmicseg .sbtn.acc { color: var(--bg-ribbon) }
+.ssecmicseg .sbtn.acc { color: var(--text-on-accent) }
 .srow.dis .ssecmicseg .sbtn { opacity: .55 }
 /* issue #44: the PDF view (a "pdf" leaf, main.js PDFV) — the same frame, filling the pane */
 .os-pv > .view-content.pdf-view { padding: 0; overflow: hidden; display: flex; flex-direction: column }
@@ -2826,7 +2844,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   min-height: 0; padding: 16px; box-sizing: border-box }
 .audio-view .audio-embed { display: block; width: 100%; max-width: 480px; user-select: none }
 .audio-view .imgmiss { margin: auto }
-.audio-view .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
+.audio-view .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " " var(--i18n-css-missing, "could not be found.") }
 /* census C4 make-md: .app-container (ui/index.html) wraps the app chrome for plugins and
    themes that look it up. goal cp-makemd3: a REAL box, not display:contents — under
    display:contents the editor scrollers lost their bottom range (srclick R25.13c line-83
@@ -3324,6 +3342,23 @@ textarea.templater-prompt-input { min-height: 0 }
 .ostpl-code { font-family: var(--font-monospace, monospace); font-size: .9em }
 .ostpl-credit { margin: 18px 0 8px; text-align: center }
 .ostpl-select { min-width: 120px }
+/* #727 Settings › Licenses (ui/licenses.js): a dense list; a row opens its licence texts below itself */
+.licintro { margin: 0 0 10px }
+#licsearch { width: 100%; color: var(--text-chrome) }
+.liccount { margin: 8px 0 }
+.licrow { min-height: 0; padding-block: 10px; content-visibility: auto; contain-intrinsic-block-size: auto 58px }
+.licrow:focus { outline: none }
+.licrow:focus-visible, .licrow.lickey:focus { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
+.licrow .slabel { overflow-wrap: anywhere }
+.licver { color: var(--text-chrome-muted); margin-inline: 6px }   /* both sides: the <bdi> is always LTR, so "start" is the wrong side in an RTL locale */
+.licchev { margin-inline-end: 0 }
+.licrow[aria-expanded="true"] > .licchev { transform: rotate(180deg) }
+.lictexts { padding: 12px 17px; border-bottom: 1px solid var(--bg-surface) }
+.scard > .lictexts:last-child { border-bottom: 0 }
+.licfile { font-size: 12px; font-weight: var(--font-semibold, 600); color: var(--text-chrome-muted); margin-bottom: 4px }
+.lictext { margin: 0 0 12px; font-family: var(--font-monospace); font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+           color: var(--text-chrome); user-select: text; -webkit-user-select: text; text-align: left }
+.lictext:last-child { margin-bottom: 0 }
 /* goal tpl-parity (PARITY 6.3): <% %> highlighting in edit mode, Templater 2.26.0's computed colours (light / dark).
    Interpolation tags bold teal, execution tags bold amber, properties amber, strings green, operators red,
    punctuation = the text colour; the command in the monospace stack on the editor background */

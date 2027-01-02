@@ -85,6 +85,33 @@
   // a menu row's literal English title -> "menu-<slug>" (call sites with a LITERAL only:
   // a note or folder name must never go through here)
   const m = s => { const k = slug(s); return k ? tk("menu-" + k, s) : s; };
+  /* ERRORS OF THE RUST SIDE. A command refuses in English; that text also goes to logs, to plugins and into
+     comparisons, so it stays as it is. err(e) is for the place that SHOWS it and only there: never compare its
+     result. The table is the English er-* messages themselves: "not a directory: { $path }" is looked for in the
+     text, the found path goes into the same message of the active language. No match: the English text, unchanged.
+     A cargo test (i18n.rs) checks that src-tauri/src still writes every one of them. */
+  const ERR_ARG = { where: "(\\(.+\\))", num: "(\\d+)", size: "(\\d+)", max: "(\\d+)", type: "(\\S+)" };   // any other name: (.+?)
+  const ERR_SEC = { "Open symlinked or mounted vaults": "sec-linkedvaults", "App clipboard": "sec-appclipboard" };
+  let errTab = null;
+  function err(e) {
+    const s = String((e && e.message) || e);
+    if (lang === "en" || typeof cache.en !== "string") return s;
+    const sec = /^\(Settings › Security › (.+)\)$/.exec(s);
+    if (sec) return ERR_SEC[sec[1]] ? "(" + [t("settings-name"), t("snav-security"), t(ERR_SEC[sec[1]])].join(" › ") + ")" : s;
+    if (!errTab) errTab = [...cache.en.matchAll(/^(er-[a-z0-9-]+|fname-dup|ws-err-empty) = (.+)$/gm)].map(([, id, text]) => {
+      const names = [], re = text.split(/\{ \$([a-z]+) \}/).map((p, i) => {
+        if (i % 2 === 0) return p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        names.push(p); return ERR_ARG[p] || "(.+?)"; }).join("");
+      return [id, new RegExp("^" + re + "$", "s"), names]; });
+    for (const [id, re, names] of errTab) {
+      const m = re.exec(s);
+      if (!m) continue;
+      const args = {};
+      names.forEach((n, i) => { args[n] = n === "err" || n === "why" || n === "where" ? err(m[i + 1]) : m[i + 1]; });   // a reason inside a reason
+      return t(id, args);
+    }
+    return s;
+  }
   // "ja-JP" / "zh-Hans-CN" / "ru" -> a code we ship, or null (mirrors i18n.rs match_tag)
   function match(tag) {
     const p = String(tag || "").split(/[.@]/)[0].replace(/_/g, "-").split("-")[0].toLowerCase();
@@ -131,6 +158,18 @@
     // lang= picks the right CJK glyphs (Han unification); English keeps the page as it was (no lang)
     if (code === "en") document.documentElement.removeAttribute("lang"); else document.documentElement.setAttribute("lang", code);
     if (RTL.has(code)) document.documentElement.setAttribute("dir", "rtl"); else document.documentElement.removeAttribute("dir");
+    cssTexts();
+  }
+  /* text that style.css paints (content:) — a custom property per message, as a CSS string.
+     English sets none: the var() fallback in style.css is the English text. */
+  const CSS_TEXT = ["css-missing", "css-blocked", "css-media-off", "css-pdf-broken", "css-play", "css-play-audio", "css-unresolved"];
+  function cssTexts() {
+    const st = document.documentElement.style;
+    for (const id of CSS_TEXT) {
+      const s = lang === "en" ? null : fmt(active, id);
+      if (s == null) st.removeProperty("--i18n-" + id);
+      else st.setProperty("--i18n-" + id, '"' + s.replace(/["\\\n]/g, c => (c === "\n" ? " " : "\\" + c)) + '"');
+    }
   }
   function emit() {
     apply(document);
@@ -162,7 +201,7 @@
   else apply(document);
 
   window.I18N = Object.freeze({
-    t, tk, m, slug, set, apply, match,
+    t, tk, m, err, slug, set, apply, match,
     lang: () => lang,
     dir: () => (RTL.has(lang) ? "rtl" : "ltr"),
     setting: () => setting,

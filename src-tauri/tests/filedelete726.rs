@@ -7,6 +7,8 @@
 
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
 
 fn ui(f: &str) -> String {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui").join(f);
@@ -58,7 +60,6 @@ fn ctx() -> javascriptcore::Context {
     };
     run(r##"
       var LOG = [], FAIL = null, CLOSED = [];
-      var I18N = { m: function (s) { return s; } };
       function inv(cmd, a) {
         a = a || {};
         if (cmd === "list_folders") return Promise.resolve(["dir", "dir/sub"]);
@@ -96,6 +97,7 @@ fn ctx() -> javascriptcore::Context {
       function q() { return $("delbox").hidden ? "-" : $("delq").textContent; }
       function reset() { LOG = []; CLOSED = []; FAIL = null; treeSel = []; treeAnchor = null; delPending = null; $("delbox").hidden = true; }
     "##);
+    i18n_en::load(&c);
     run(src.lines().find(|l| l.starts_with("const treeRowPath = ")).expect("treeRowPath"));
     let sen = src.find("\nconst delSentence = ").expect("delSentence");
     run(&src[sen..sen + src[sen..].find(";\n").expect("end") + 1]);

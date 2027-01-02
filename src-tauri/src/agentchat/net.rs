@@ -44,6 +44,8 @@ pub struct Req<'a> {
     pub key: Option<&'a Key>,
     /// Some = POST application/json; None = GET
     pub body: Option<Vec<u8>>,
+    /// connect, first byte, each read (IO_TIMEOUT_S for a model call)
+    pub io_timeout_s: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -296,8 +298,8 @@ impl Transport for Os {
         let host = url.host_str().unwrap_or("?").to_string();
         let red = |e: String| NetErr::Other(redact(&e, req.key));
         let sess = soup::Session::new();
-        sess.set_timeout(IO_TIMEOUT_S);
-        sess.set_idle_timeout(IO_TIMEOUT_S);
+        sess.set_timeout(req.io_timeout_s);
+        sess.set_idle_timeout(req.io_timeout_s);
         sess.set_user_agent(UA);
         let msg = soup::Message::new(if req.body.is_some() { "POST" } else { "GET" }, url.as_str()).map_err(|_| red(format!("{WHAT}: bad request URL")))?;
         msg.set_flags(soup::MessageFlags::NO_REDIRECT);
@@ -409,7 +411,7 @@ impl Transport for Os {
         let host = url.host_str().unwrap_or("?").to_string();
         let red = |e: String| NetErr::Other(redact(&e, req.key));
         let conf = curl_config(url.as_str(), req.key, req.body.as_deref()).map_err(red)?;
-        let io = IO_TIMEOUT_S.to_string();
+        let io = req.io_timeout_s.to_string();
         let mut c = Command::new("/usr/bin/curl");
         c.arg("-q") // must be first: no ~/.curlrc
             .args(["--silent", "--show-error", "--no-buffer", "--globoff", "--max-redirs", "0", "--include", "--suppress-connect-headers"])

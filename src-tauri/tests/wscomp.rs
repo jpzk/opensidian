@@ -11,6 +11,9 @@
 //! Negative: a detached plugin split (new WorkspaceSplit(ws, dir), not a container) has no component.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -35,6 +38,7 @@ fn ctx() -> javascriptcore::Context {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let src = std::fs::read_to_string(root.join("ui/plugins/views.js")).unwrap();
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     c.evaluate(STUB);
     if let Some(e) = c.exception() { panic!("stub: {}", e.to_str()); }
     c.evaluate(&src);

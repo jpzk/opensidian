@@ -16,8 +16,9 @@
 //! a mass delete are the same Diff.
 //! Frontend receives one tauri event `vault-changed` per tick with changes.
 use crate::index::{notes_of, Index};
+use opensidian_lib::comments::index::is_comment_file;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
@@ -47,6 +48,11 @@ pub struct Change {
     /// `reconcile_with(.., feed: true)` within FEED_MAX_*; never sent to the UI
     #[serde(skip)]
     pub texts: Vec<Fed>,
+    /// #781: index names of the notes whose comments another program changed, sorted. A
+    /// comment file is never in the lists above. Sent as an event of its own
+    /// (`comments-changed`), so the UI does not redraw the file tree for it
+    #[serde(skip)]
+    pub comments: Vec<String>,
     /// Bases P2 (§4.5): non-note files (`.base`, attachments), vault paths
     /// WITH the extension — kept out of the note lists above on purpose
     pub files: FileChange,
@@ -231,6 +237,45 @@ pub fn diff(prev: &Snapshot, cur: &Snapshot) -> Diff {
     d
 }
 
+/// #781: comment files one tick changed, and the notes they were on before
+#[derive(Default)]
+struct Touched {
+    files: Vec<String>,
+    notes: BTreeSet<String>,
+}
+
+impl Touched {
+    /// the notes, asked after the whole tick is in the index: a note may arrive with its comments
+    fn notes(mut self, ix: &Index) -> Vec<String> {
+        self.notes.extend(self.files.iter().filter_map(|n| ix.comment_note(n)).map(str::to_string));
+        self.notes.into_iter().collect()
+    }
+}
+
+/// #781: `n` is a comment file, or was one: put `now` (None = it is gone) into the index.
+/// False = it is a note, nothing done. In `c` a comment file only shows when a note
+/// became one or the other way round.
+fn comment_file(ix: &mut Index, n: &str, now: Option<&str>, t: &mut Touched, c: &mut Change) -> bool {
+    let was = ix.comments().text(n).is_some();
+    let is = now.is_some_and(|s| is_comment_file(n, s));
+    if !was && !is {
+        return false;
+    }
+    t.notes.extend(ix.comment_note(n).map(str::to_string));
+    t.files.push(n.to_string());
+    if is && ix.content(n).is_some() {
+        c.removed.push(n.to_string());
+    }
+    match now {
+        Some(s) => ix.upsert(n, s),
+        None => ix.remove(n),
+    }
+    if !is && now.is_some() {
+        c.added.push(n.to_string());
+    }
+    true
+}
+
 /// disk -> index: apply the fingerprint diff by content. Caller holds the
 /// index lock for the whole call, so a concurrent write_note (which writes +
 /// upserts under that same lock) is either fully before or fully after us.
@@ -261,10 +306,14 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
     // symlink after snapshot() is refused and skipped, like an unreadable one
     let vfs = crate::vaultfs::Vault::open(root).ok();
     let read = |n: &str| vfs.as_ref()?.read_string(Path::new(&format!("{n}.md")), crate::index::MAX_NOTE_BYTES).ok();
+    let mut touched = Touched::default();
     for n in &d.modified {
         let Some(s) = read(n) else { continue };
-        if ix.content(n) == Some(s.as_str()) {
+        if ix.text(n) == Some(s.as_str()) {
             continue; // own write (or a touch): index already has these bytes
+        }
+        if comment_file(ix, n, Some(s.as_str()), &mut touched, &mut c) {
+            continue;
         }
         keep(&mut c, n, ix.content(n), &s);
         ix.upsert(n, &s);
@@ -280,8 +329,11 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
         .filter_map(|n| read(n).map(|s| (n.clone(), s)))
         .collect();
     for (n, s) in &adds {
-        if ix.content(n) == Some(s.as_str()) {
+        if ix.text(n) == Some(s.as_str()) {
             continue; // our own create/rename target
+        }
+        if comment_file(ix, n, Some(s.as_str()), &mut touched, &mut c) {
+            continue;
         }
         /* RENAME PAIRING MUST BE UNAMBIGUOUS (S2). Content is the only link we
            have between a vanished name and a new one, so it must actually
@@ -307,10 +359,14 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
         ix.upsert(n, s);
         c.added.push(n.clone());
     }
+    for n in &d.removed {
+        comment_file(ix, n, None, &mut touched, &mut c);
+    }
     for n in &removed {
         ix.remove(n);
     }
-    c.removed = removed;
+    c.removed.append(&mut removed);
+    c.comments = touched.notes(ix);
     c
 }
 
@@ -322,7 +378,7 @@ pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Chan
 /// is taken out of `cur`: the next tick sees it as added and reads it again.
 /// Caller holds the index lock (the same one reconcile ran under).
 pub fn forget_unread(d: &Diff, ix: &Index, cur: &mut Snapshot) -> Vec<String> {
-    let gone: Vec<String> = d.added.iter().filter(|n| ix.content(n).is_none()).cloned().collect();
+    let gone: Vec<String> = d.added.iter().filter(|n| ix.text(n).is_none()).cloned().collect();
     for n in &gone {
         cur.remove(n);
     }
@@ -347,21 +403,33 @@ pub fn forget_unread(d: &Diff, ix: &Index, cur: &mut Snapshot) -> Vec<String> {
    outside add whose read failed in reconcile), so equal counts do not mean
    equal sets and a ghost hid behind it for good. */
 pub fn sweep_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> {
-    // gone = lstat says it does not exist; any other error (a folder made unreadable) keeps the note, whose
-    // removal would close its tab while the file is still there
-    let gone = |p: &Path| {
-        matches!(fs::symlink_metadata(p), Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))
-    };
     let ghosts: Vec<String> = ix
         .names()
         .iter()
-        .filter(|n| !cur.contains_key(n.as_str()) && gone(&note_file(root, n)))
+        .filter(|n| !cur.contains_key(n.as_str()) && is_gone(&note_file(root, n)))
         .cloned()
         .collect();
     for g in &ghosts {
         ix.remove(g);
     }
     ghosts
+}
+
+/// #781: the same for comment files. Returns the notes they were on.
+pub fn sweep_comment_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> {
+    let ghosts: Vec<String> = ix.comments().names().filter(|n| !cur.contains_key(*n) && is_gone(&note_file(root, n))).map(str::to_string).collect();
+    let mut notes = BTreeSet::new();
+    for g in &ghosts {
+        notes.extend(ix.comment_note(g).map(str::to_string));
+        ix.remove(g);
+    }
+    notes.into_iter().collect()
+}
+
+/// lstat says it does not exist. Any other error (a folder made unreadable) is no answer:
+/// removing the note would close its tab while the file is still there.
+fn is_gone(p: &Path) -> bool {
+    matches!(fs::symlink_metadata(p), Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))
 }
 
 /* ---------- THE WALK GATE (pf-index, #474): walk only when the vault moved ----------
@@ -658,19 +726,31 @@ pub fn others_diff(prev: &Others, cur: &Others) -> FileChange {
         }
     }
     c.removed = prev.keys().filter(|p| !cur.contains_key(*p)).cloned().collect();
-    let key = |p: &str, m: &OtherMeta| (ext_of(p).to_ascii_lowercase(), *m);
-    let mut pairs = Vec::new();
-    for a in &c.added {
-        let ka = key(a, &cur[a]);
-        let olds: Vec<&String> = c.removed.iter().filter(|r| key(r, &prev[*r]) == ka).collect();
-        let twins = c.added.iter().filter(|o| key(o, &cur[*o]) == ka).count();
-        if olds.len() == 1 && twins == 1 {
-            pairs.push((olds[0].clone(), a.clone()));
-        }
+    if c.added.is_empty() || c.removed.is_empty() {
+        return c; // nothing to pair
     }
-    for (o, n) in &pairs {
-        c.removed.retain(|r| r != o);
-        c.added.retain(|a| a != n);
+    // #775: one pass per list. A folder of 20,000 images that moves is 20,000 of each, and
+    // this used to compare every added name with every other added and removed one
+    let key = |p: &str, m: &OtherMeta| (ext_of(p).to_ascii_lowercase(), *m);
+    let pairs: Vec<(String, String)> = {
+        let mut by: HashMap<_, (Vec<&String>, usize)> = HashMap::new();
+        for r in &c.removed {
+            by.entry(key(r, &prev[r])).or_default().0.push(r);
+        }
+        for a in &c.added {
+            by.entry(key(a, &cur[a])).or_default().1 += 1;
+        }
+        let old_of = |a: &String| match by.get(&key(a, &cur[a])) {
+            Some((olds, 1)) if olds.len() == 1 => Some((olds[0].clone(), a.clone())),
+            _ => None,
+        };
+        c.added.iter().filter_map(old_of).collect()
+    };
+    {
+        let olds: HashSet<&String> = pairs.iter().map(|(o, _)| o).collect();
+        let news: HashSet<&String> = pairs.iter().map(|(_, n)| n).collect();
+        c.removed.retain(|r| !olds.contains(r));
+        c.added.retain(|a| !news.contains(a));
     }
     c.renamed = pairs;
     c
@@ -679,11 +759,10 @@ pub fn others_diff(prev: &Others, cur: &Others) -> FileChange {
 /// one tick's non-note change for `root`, against the baseline this process
 /// keeps per vault root (the first call for a root seeds it silently)
 pub fn others_tick(root: &Path) -> FileChange {
-    static BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, Others>> = std::sync::Mutex::new(BTreeMap::new());
     let mut cur = others(root);
-    let mut b = BASE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut b = OTHERS_BASE.lock().unwrap_or_else(|e| e.into_inner());
     let c = match b.get(root) {
-        Some(prev) => {
+        Some((prev, _)) => {
             let mut c = others_diff(prev, &cur);
             // THE S1 GUARD for these files too: a removal is a claim about the disk
             // (a removed open .base empties its leaf), so a claimed one is stat'ed
@@ -718,8 +797,41 @@ pub fn others_tick(root: &Path) -> FileChange {
             FileChange::default()
         }
     };
-    b.insert(root.to_path_buf(), cur);
+    b.insert(root.to_path_buf(), (cur, true));
     c
+}
+
+/// vault root -> (its files at the last walk, true = the index has not followed that walk yet)
+static OTHERS_BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, (Others, bool)>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// #775: the index's image list (`list_images`: the explorer's image and PDF rows, embeds)
+/// follows the last walk of `others_tick`, before the UI hears of the change, so its refresh
+/// reads the new list. What the list learned and no change names (see index::follow_files)
+/// is added to `c`, or the UI would not refresh for it. Once per walk; free when there was none.
+pub fn images_follow(root: &Path, index: &std::sync::Mutex<Index>, c: &mut FileChange) {
+    let mut b = OTHERS_BASE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((files, due)) = b.get_mut(root) {
+        follow_walk(root, files, due, index, c);
+    }
+}
+
+fn follow_walk(root: &Path, files: &Others, due: &mut bool, index: &std::sync::Mutex<Index>, c: &mut FileChange) {
+    if !*due {
+        return;
+    }
+    // the vault could not be opened: the walk stays due, the next tick tries again
+    let Ok(vfs) = crate::vaultfs::Vault::open(root) else { return };
+    *due = false;
+    let on_disk = |p: &str| vfs.p_stat(Path::new(p)).is_ok_and(|s| s.kind == "file");
+    let (joined, left) = crate::index::follow_files(index, files.keys(), on_disk);
+    if joined.is_empty() && left.is_empty() {
+        return;
+    }
+    let known: HashSet<String> = c.added.iter().chain(&c.removed).chain(c.renamed.iter().flat_map(|(o, n)| [o, n])).cloned().collect();
+    c.added.extend(joined.into_iter().filter(|p| !known.contains(p)));
+    c.removed.extend(left.into_iter().filter(|p| !known.contains(p)));
+    c.added.sort();
+    c.removed.sort();
 }
 
 #[cfg(test)]
@@ -741,6 +853,29 @@ mod tests {
     }
     fn w(root: &Path, n: &str, s: &str) {
         fs::write(note_file(root, n), s).unwrap();
+    }
+
+    /// #775 (review): a walk that could not be followed, because the vault did not open at
+    /// that moment, is followed by a later tick, also when no new walk comes
+    #[test]
+    fn a_walk_stays_due_while_the_vault_does_not_open() {
+        let a = tmp("staysdue");
+        let away = a.with_extension("away");
+        let _ = fs::remove_dir_all(&away);
+        let index = std::sync::Mutex::new(Index::build(&a));
+        let images = || index.lock().unwrap().images().to_vec();
+        fs::write(a.join("new.png"), b"x").unwrap();
+        let (files, mut due, mut c) = (others(&a), true, FileChange::default());
+        fs::rename(&a, &away).unwrap();
+        follow_walk(&a, &files, &mut due, &index, &mut c);
+        assert!(due, "the walk was dropped");
+        assert!(images().is_empty() && c.added.is_empty());
+        fs::rename(&away, &a).unwrap();
+        follow_walk(&a, &files, &mut due, &index, &mut c);
+        assert!(!due);
+        assert_eq!(c.added, ["new.png"]);
+        assert_eq!(images(), ["new.png"]);
+        let _ = fs::remove_dir_all(&a);
     }
 
     #[test]
@@ -1276,6 +1411,17 @@ mod tests {
         // a different extension is never the same file
         let c = others_diff(&o(&[("x.base", 1, 10)]), &o(&[("x.png", 1, 10)]));
         assert!(c.renamed.is_empty() && c.added == ["x.png"] && c.removed == ["x.base"]);
+        // a pair next to files that do not pair keeps both lists in order (#775)
+        let c = others_diff(&o(&[("a.png", 1, 1), ("b.png", 2, 2), ("c.png", 3, 3)]), &o(&[("d.png", 4, 4), ("e.png", 2, 2), ("f.png", 5, 5)]));
+        assert_eq!(c.renamed, vec![("b.png".to_string(), "e.png".to_string())]);
+        assert!(c.added == ["d.png", "f.png"] && c.removed == ["a.png", "c.png"], "{c:?}");
+        // #775: a folder of 20,000 images that moves is one pass, not 20,000 x 20,000 compares
+        let many = |d: &str| -> Others { (0..20_000).map(|i| (format!("{d}/{i:05}.png"), (i, 9))).collect() };
+        let (prev, cur) = (many("old"), many("new"));
+        let t = std::time::Instant::now();
+        let c = others_diff(&prev, &cur);
+        assert!(c.renamed.len() == 20_000 && c.added.is_empty() && c.removed.is_empty());
+        assert!(t.elapsed() < Duration::from_secs(10), "20,000 moved files took {:?}", t.elapsed());
         // notes are not listed at all; a dot folder neither
         let root = tmp("others");
         fs::write(root.join("n.md"), "x").unwrap();

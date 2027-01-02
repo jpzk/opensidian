@@ -189,7 +189,7 @@ entry has a reason (`analysis.detail`) and an `opensidian:expires` date.
 - any expiry is in the past, or an entry has no detail.
 
 **Resolved rule:** an entry with `analysis.state = resolved` (fixed in what we ship, e.g. a
-vendored backport; none today, since the glib 0.18.5 backport is gone) must **not** be in either
+vendored backport; today GHSA-2xrw-5p2q-h55j, the js-yaml 4.3.3 fix backported into the mermaid bundle) must **not** be in either
 ignore list. Its detail must name the `scripts/supply-chain/*.sh` that proves the fix.
 
 `vex-osv-config.sh` turns the VEX into an osv-scanner config (`[[IgnoredVulns]]` with id and
@@ -216,7 +216,7 @@ To ignore an advisory: add it to the VEX with reason and expiry, **and** to `den
   with `scope: excluded` and a reason. glib 0.18.5 is explicit with its `.crate` sha256 + pedigree.
   Any non-crates.io source fails closed.
 - `vendor-sbom.sh`: the vendored JS (after `vendor-verify.sh`), including the npm packages inside
-  `mermaid.min.js` (rebuilt from upstream 12.3.0 with es-toolkit 1.53.1: `mermaid/build/package-lock.json`
+  `mermaid.min.js` (rebuilt from upstream 12.3.0 with es-toolkit 1.53.1 and `js-yaml-seq-key.patch`: `mermaid/build/package-lock.json`
   for the esbuild-bundled ones, `vendor-embedded.tsv` for what upstream compiled into its dist) as
   `pkg:npm` components the bundle dependsOn.
 - `flatpak-sbom.sh`: runtime `org.gnome.Platform` 49 and the brotli module, with licenses.
@@ -341,6 +341,11 @@ The draft has 15 CI assets: the ten packages, SHA256SUMS, and `opensidian-<ver>-
 ## Adding or updating a dependency
 
 1. Change `Cargo.toml` and commit the updated `Cargo.lock`.
+   Then run `scripts/supply-chain/crate-licenses.sh` (needs the network; fetches only the changed crates and
+   checks each `.crate` against the lock file) and commit `src-tauri/data/licenses/crates.json`. A licence file
+   it has to take from the upstream repository must have its sha256 in `scripts/supply-chain/crate-licenses-upstream.tsv`;
+   for an unknown one the script stops and prints the row: read the file, add the row, run it again. The JSON feeds
+   Settings › Licenses; `build.rs` stops the build while a locked crate has no licence text there (#727).
 2. Run the checks locally with the latest tools, like CI does, **before** merging (CI only checks
    after landing):
    ```sh
