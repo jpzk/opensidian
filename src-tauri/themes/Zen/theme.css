@@ -1,0 +1,336 @@
+/* Zen for Opensidian, dark and light.
+   Built on the Inset Panel design system: ribbon < chrome < card, no hairlines, quiet until touched. */
+
+body.theme-dark {
+  --ip-surface-ribbon: #1a1a19;
+  --ip-surface-chrome: #232322;
+  --ip-surface-card: #2f2f2d;
+  --ip-surface-tabstrip: #292928;
+  --ip-ink: #e6e5e1;
+  --ip-ink-muted: #b7b5b0;
+  --ip-ink-faint: #9e9c97;
+  --ip-accent: #d3d1ca;
+  --ip-accent-hover: #f0eee8;
+  --ip-on-accent: #1a1a19;
+  --ip-fill-hover: rgba(230,229,225,0.07);
+  --ip-fill-selected: rgba(230,229,225,0.12);
+  --ip-line: #4a4a47;
+  --ip-node: #a3a19c;
+  --ip-edge: #5a5a56;
+  --ip-code: #393937;
+  --ip-red: #d9a8a2;
+  --ip-orange: #d3ae94;
+  --ip-yellow: #c4b88f;
+  --ip-green: #a7c0a3;
+  --ip-cyan: #98bfc1;
+  --ip-blue: #a5b9d1;
+  --ip-purple: #bcb0d0;
+  --ip-pink: #d0abbb;
+  --accent-h: 46.67;
+  --accent-s: 9.28%;
+  --accent-l: 80.98%;
+  --zen-ring: radial-gradient(closest-side, rgba(226,225,218,0.000) 0%, rgba(226,225,218,0.000) 5%, rgba(226,225,218,0.001) 10%, rgba(226,225,218,0.007) 15%, rgba(226,225,218,0.025) 20%, rgba(226,225,218,0.054) 25%, rgba(226,225,218,0.069) 30%, rgba(226,225,218,0.054) 35%, rgba(226,225,218,0.026) 40%, rgba(226,225,218,0.010) 45%, rgba(226,225,218,0.013) 50%, rgba(226,225,218,0.033) 55%, rgba(226,225,218,0.069) 60%, rgba(226,225,218,0.108) 65%, rgba(226,225,218,0.125) 70%, rgba(226,225,218,0.108) 75%, rgba(226,225,218,0.069) 80%, rgba(226,225,218,0.033) 85%, rgba(226,225,218,0.012) 90%, rgba(226,225,218,0.003) 95%, rgba(226,225,218,0.000) 100%);
+}
+
+body.theme-light {
+  --ip-surface-ribbon: #cdcdca;
+  --ip-surface-chrome: #dcdcd9;
+  --ip-surface-card: #f7f7f5;
+  --ip-surface-tabstrip: #e9e9e6;
+  --ip-ink: #2a2a28;
+  --ip-ink-muted: #4c4c49;
+  --ip-ink-faint: #5c5c58;
+  --ip-accent: #3d3d3a;
+  --ip-accent-hover: #111110;
+  --ip-on-accent: #ffffff;
+  --ip-fill-hover: rgba(42,42,40,0.07);
+  --ip-fill-selected: rgba(42,42,40,0.12);
+  --ip-line: #d5d5d2;
+  --ip-node: #777773;
+  --ip-edge: #c3c3bf;
+  --ip-code: #ecece9;
+  --ip-red: #8a4f4a;
+  --ip-orange: #805637;
+  --ip-yellow: #6a602f;
+  --ip-green: #48684a;
+  --ip-cyan: #33686b;
+  --ip-blue: #456284;
+  --ip-purple: #665a80;
+  --ip-pink: #815267;
+  --accent-h: 60;
+  --accent-s: 2.52%;
+  --accent-l: 23.33%;
+  --zen-ring: radial-gradient(closest-side, rgba(255,255,255,0.000) 0%, rgba(255,255,255,0.001) 5%, rgba(255,255,255,0.009) 10%, rgba(255,255,255,0.049) 15%, rgba(255,255,255,0.172) 20%, rgba(255,255,255,0.364) 25%, rgba(255,255,255,0.468) 30%, rgba(255,255,255,0.365) 35%, rgba(255,255,255,0.176) 40%, rgba(255,255,255,0.070) 45%, rgba(255,255,255,0.088) 50%, rgba(255,255,255,0.225) 55%, rgba(255,255,255,0.470) 60%, rgba(255,255,255,0.733) 65%, rgba(255,255,255,0.850) 70%, rgba(255,255,255,0.733) 75%, rgba(255,255,255,0.470) 80%, rgba(255,255,255,0.224) 85%, rgba(255,255,255,0.080) 90%, rgba(255,255,255,0.021) 95%, rgba(255,255,255,0.000) 100%);
+}
+
+/* Everything below is the same in every theme of the set. */
+body.theme-dark, body.theme-light {
+  /* Surfaces: one job each */
+  --background-primary: var(--ip-surface-card);
+  --background-primary-alt: var(--ip-code);
+  --background-secondary: var(--ip-surface-chrome);
+  --background-secondary-alt: var(--ip-surface-tabstrip);
+  --ribbon-background: var(--ip-surface-ribbon);
+  --ribbon-background-collapsed: var(--ip-surface-ribbon);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --os-deco-strip: var(--ip-surface-tabstrip);
+  --os-wframe-bg: var(--ip-surface-chrome);
+  /* Opensidian darkens the sidebar by itself when it matches the note surface. Keep ours. */
+  --os-deco-window: var(--ip-surface-chrome);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --modal-background: var(--ip-surface-card);
+  --code-background: var(--ip-code);
+
+  /* Ink */
+  --text-normal: var(--ip-ink);
+  --text-muted: var(--ip-ink-muted);
+  --text-faint: var(--ip-ink-faint);
+  --tab-text-color-active: var(--ip-ink);
+  --tab-text-color-focused-active: var(--ip-ink);
+  --tab-text-color-focused-active-current: var(--ip-ink);
+  --text-on-accent: var(--ip-on-accent);
+  --text-error: var(--ip-red);
+  --text-warning: var(--ip-orange);
+  --text-success: var(--ip-green);
+
+  /* One accent. Settings > Appearance > Accent color replaces it everywhere: links, buttons, tags, checkboxes, graph, hover. */
+  --ip-accent-text: var(--color-accent);
+  --ip-accent-hover: color-mix(in srgb, var(--color-accent) 76%, var(--ip-ink));
+  --checkbox-marker-color: var(--text-on-accent);
+  --text-accent: var(--ip-accent-text);
+  --text-accent-hover: var(--ip-accent-hover);
+  --interactive-accent: var(--color-accent);
+  --interactive-accent-hover: var(--ip-accent-hover);
+  --interactive-normal: var(--ip-fill-selected);
+  --interactive-hover: var(--ip-line);
+  --link-color: var(--ip-accent-text);
+  --link-color-hover: var(--ip-accent-hover);
+  --link-external-color: var(--ip-accent-text);
+  --link-decoration: none;
+  --link-external-decoration: none;
+  --link-unresolved: var(--ip-ink-muted);
+  --caret-color: var(--color-accent);
+
+  /* Washes and the few lines that remain (inputs, tables, dialogs) */
+  --background-modifier-hover: var(--ip-fill-hover);
+  --background-modifier-active-hover: var(--ip-fill-selected);
+  --nav-item-background-hover: var(--ip-fill-hover);
+  --nav-item-background-active: var(--ip-fill-selected);
+  --background-modifier-border: var(--ip-line);
+  --background-modifier-border-hover: var(--ip-edge);
+  --background-modifier-border-focus: var(--ip-ink-faint);
+  --background-modifier-form-field: var(--ip-surface-card);
+  --border-focus-ring: var(--color-accent);
+  --scrollbar-thumb-bg: var(--ip-line);
+  --divider-color: transparent;
+
+  /* Colour ramp: callouts, code, tags, canvas cards */
+  --color-red: var(--ip-red);
+  --color-orange: var(--ip-orange);
+  --color-yellow: var(--ip-yellow);
+  --color-green: var(--ip-green);
+  --color-cyan: var(--ip-cyan);
+  --color-blue: var(--ip-blue);
+  --color-purple: var(--ip-purple);
+  --color-pink: var(--ip-pink);
+  --color-base-00: var(--ip-surface-card);
+  --color-base-05: var(--ip-surface-tabstrip);
+  --color-base-10: var(--ip-code);
+  --color-base-20: var(--ip-surface-tabstrip);
+  --color-base-25: var(--ip-line);
+  --color-base-30: var(--ip-line);
+  --color-base-35: var(--ip-edge);
+  --color-base-40: var(--ip-edge);
+  --color-base-60: var(--ip-ink-muted);
+  --color-base-50: var(--ip-ink-faint);
+  --color-base-70: var(--ip-ink-muted);
+  --color-base-100: var(--ip-ink);
+  --mono-0: var(--ip-surface-card);
+  --mono-100: var(--ip-ink);
+
+  /* Graph: quiet nodes, accent on the current note and on hover */
+  --graph-node: var(--ip-node);
+  --graph-node-unresolved: var(--ip-edge);
+  --graph-node-focused: var(--color-accent);
+  --graph-node-tag: var(--ip-green);
+  --graph-node-attachment: var(--ip-yellow);
+  --graph-line: var(--ip-edge);
+  --graph-text: var(--ip-ink-muted);
+  --accent-green: var(--color-accent);
+
+  /* Tags, highlights and quotes */
+  --tag-color: var(--ip-accent-text);
+  --tag-color-hover: var(--ip-accent-hover);
+  --tag-background: var(--ip-fill-hover);
+  --tag-background-hover: var(--ip-fill-selected);
+  --tag-bg-hover: var(--ip-fill-selected);
+  --text-highlight-bg: color-mix(in srgb, var(--ip-yellow) 26%, transparent);
+  --callout-quote: var(--ip-ink-muted);
+  --indentation-guide-color: var(--ip-line);
+
+  /* Dialogs, notices and dragging */
+  --background-modifier-message: var(--ip-ink);
+  --text-on-message: var(--ip-surface-card);
+  --bg-button-plain: var(--ip-ink);
+  --background-modifier-error: var(--ip-red);
+  --background-modifier-error-hover: var(--ip-red);
+  --background-modifier-success: var(--ip-green);
+  --bg-hover: var(--ip-fill-selected);
+  --bg-button-default: var(--ip-ink);
+  --bg-banner-error: color-mix(in srgb, var(--ip-red) 7%, var(--ip-surface-card));
+  --text-quiet: var(--ip-ink-muted);
+  --text-chrome-alt: var(--ip-ink);
+  --border-strong: var(--ip-ink-faint);
+  --rule-faint: var(--ip-line);
+  --accent-blue-veil: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  --bm-drop-line: var(--color-accent);
+  --bm-drop-into-bg: var(--ip-fill-selected);
+  --bm-drop-into-fg: var(--ip-ink);
+  --nav-item-color-highlighted: var(--ip-ink);
+  --bm-drop-src-bg: color-mix(in srgb, var(--color-accent) 22%, transparent);
+
+  /* Bases */
+  --bases-cards-background: var(--ip-surface-card);
+  --bases-cards-cover-background: var(--ip-code);
+  --bases-cards-shadow: 0 0 0 1px var(--ip-line);
+  --bases-cards-shadow-hover: 0 0 0 1px var(--ip-edge);
+  --bases-embed-border-color: var(--ip-line);
+  --bases-filter-input-background: var(--ip-fill-hover);
+  --bases-group-heading-property-color: var(--ip-ink-muted);
+  --bases-table-border-color: var(--ip-line);
+  --bases-table-cell-background-active: var(--ip-surface-card);
+  --bases-table-cell-background-disabled: var(--ip-code);
+  --bases-table-cell-background-selected: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  --bases-table-cell-shadow-active: 0 0 0 2px var(--ip-ink-faint);
+  --bases-table-cell-shadow-focus: 0 0 0 2px var(--color-accent);
+  --bases-table-group-background: var(--ip-code);
+  --bases-table-header-background: var(--ip-surface-card);
+  --bases-table-header-background-hover: var(--ip-fill-hover);
+  --bases-table-header-color: var(--ip-ink-muted);
+  --bases-table-summary-background: var(--ip-surface-card);
+  --bases-table-summary-background-hover: var(--ip-fill-hover);
+
+  /* File recovery diff and Templater */
+  --os-diff-del: color-mix(in srgb, var(--ip-red) 16%, transparent);
+  --os-diff-ins: color-mix(in srgb, var(--ip-green) 16%, transparent);
+  --os-diff-del-word: color-mix(in srgb, var(--ip-red) 30%, transparent);
+  --os-diff-ins-word: color-mix(in srgb, var(--ip-green) 30%, transparent);
+  --os-tpl-interp: var(--ip-cyan);
+  --os-tpl-interp-dark: var(--ip-cyan);
+  --os-tpl-exec: var(--ip-yellow);
+  --os-tpl-exec-dark: var(--ip-yellow);
+  --os-tpl-string: var(--ip-green);
+  --os-tpl-operator: var(--ip-red);
+
+  /* Shape and type */
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --clickable-icon-radius: 8px;
+  --nav-item-radius: 6px;
+  --h1-size: 2em;
+  --h1-weight: 500;
+  --h2-size: 1.25em;
+  --h2-weight: 500;
+  --h3-weight: 500;
+  --h4-weight: 500;
+  --h5-weight: 500;
+  --h6-weight: 500;
+
+  /* Quiet until touched. Raise both to 0.75 or more for stricter contrast. */
+  --ip-idle: 0.5;
+  --ip-idle-tab: 0.65;
+}
+
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab:not(.active)) {
+  color: var(--ip-ink);
+  opacity: var(--ip-idle);
+  transition: opacity 0.15s;
+}
+:is(.tab:not(.active), .newtabbtn) {
+  opacity: var(--ip-idle-tab);
+  transition: opacity 0.15s;
+}
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn):is(:hover, :focus-visible, :focus-within) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn) { transition: none; }
+}
+/* The app hard-codes white here, which is unreadable on the pale dark-mode red. */
+body .os-plugin-modal .modal-button-container button.mod-warning { color: var(--ip-surface-card); }
+
+/* Any accent stays readable: as text it is lightened in dark mode or darkened in light mode only when it has to be, and the ink on accent buttons turns black or white to suit. */
+@supports (color: oklch(from red l c h)) {
+  body.theme-dark { --ip-accent-text: oklch(from var(--color-accent) max(l, 0.7) c h); }
+  body.theme-light { --ip-accent-text: oklch(from var(--color-accent) min(l, 0.52) c h); }
+  body.theme-dark, body.theme-light { --text-on-accent: oklch(from var(--interactive-accent) clamp(0.16, (0.6 - l) * 1000, 1) 0 0); }
+}
+
+/* Zen only: wide, blurred ripples opening very slowly behind the window.
+   Their places, sizes and pace are random numbers, rolled when the theme was picked. */
+body { --zen-time: 48s; } /* higher is slower */
+.app-container { background-color: var(--ip-surface-chrome); }
+body #side, body #rside, body #main, body #wframe { background-color: transparent; }
+body #ribbon, body #ribbon:has(~ #side[hidden]) { background-color: color-mix(in srgb, var(--ip-surface-ribbon) 72%, transparent); }
+body.theme-dark, body.theme-light {
+  --os-deco-radius: 16px;
+  --radius-l: 16px;
+  --h1-weight: 400;
+  --h2-weight: 400;
+  --line-height-normal: 1.75;
+  /* With no accent colour, links are marked by a quiet underline. */
+  --link-decoration: underline;
+  --link-external-decoration: underline;
+}
+:is(.preview, .lp) a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.app-container { isolation: isolate; }
+.app-container::before, .app-container::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  width: 820px;
+  height: 820px;
+  margin: -410px 0 0 -410px;
+  pointer-events: none;
+  opacity: 0.6;
+  background: var(--zen-ring);
+  will-change: transform, opacity;
+}
+.app-container::before {
+  left: 109px;
+  top: 81%;
+  animation: zen-ripple calc(var(--zen-time) * 1) linear calc(var(--zen-time) * -0.3) infinite, zen-before calc(var(--zen-time) * 1 * 6) step-end calc(var(--zen-time) * -0.3) infinite;
+}
+@keyframes zen-before {
+  0.0000% { left: 109px; top: 81%; scale: 0.83; }
+  16.6667% { left: 286px; top: 31%; scale: 0.99; }
+  33.3333% { left: 220px; top: 65%; scale: 0.99; }
+  50.0000% { left: 68px; top: 22%; scale: 0.99; }
+  66.6667% { left: 70%; top: 84%; scale: 0.7; }
+  83.3333% { left: 216px; top: 24%; scale: 0.99; }
+  100.0000% { left: 109px; top: 81%; scale: 0.83; }
+}
+.app-container::after {
+  left: 296px;
+  top: 53%;
+  animation: zen-ripple calc(var(--zen-time) * 1.38) linear calc(var(--zen-time) * -0.45) infinite, zen-after calc(var(--zen-time) * 1.38 * 6) step-end calc(var(--zen-time) * -0.45) infinite;
+}
+@keyframes zen-after {
+  0.0000% { left: 296px; top: 53%; scale: 0.62; }
+  16.6667% { left: 150px; top: 85%; scale: 0.79; }
+  33.3333% { left: 262px; top: 47%; scale: 0.77; }
+  50.0000% { left: 251px; top: 85%; scale: 0.92; }
+  66.6667% { left: 37%; top: 11%; scale: 0.83; }
+  83.3333% { left: 44px; top: 77%; scale: 0.93; }
+  100.0000% { left: 296px; top: 53%; scale: 0.62; }
+}
+@keyframes zen-ripple {
+  0% { transform: scale(0.08); opacity: 0; animation-timing-function: ease-in-out; }
+  35% { opacity: 1; animation-timing-function: ease-in-out; }
+  100% { transform: scale(1); opacity: 0; }
+}
+body:not(.window-focused) .app-container::before, body:not(.window-focused) .app-container::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .app-container::before, .app-container::after { animation: none; }
+}
