@@ -10,6 +10,9 @@
 //! type are the harness phase filemenu's job.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -63,9 +66,8 @@ fn line(src: &str, head: &str) -> String {
 fn ctx() -> javascriptcore::Context {
     let src = ui("main.js");
     let c = javascriptcore::Context::new();
+    i18n_en::load(&c);
     let prelude = r#"
-      var I18N = { m: function (s) { return s; } };
-      var DIS_WIN = "single window";
       var Ed = { isPdf: function (p) { return /\.pdf$/i.test(p); },
                  isImg: function (p) { return /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(p); },
                  isAudio: function (p) { return /\.(webm|mp3|wav|m4a|ogg|flac)$/i.test(p); } };

@@ -9,6 +9,9 @@
 //! fails `enter_replaces_the_active_tab`.
 #![cfg(target_os = "linux")]
 
+#[path = "support/i18n_en.rs"]
+mod i18n_en;
+
 use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
@@ -75,6 +78,7 @@ var DONE = '';
 fn ctx() -> javascriptcore::Context {
     let src = main_js();
     let ctx = javascriptcore::Context::new();
+    i18n_en::load(&ctx);
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
     let mk = src.lines().find(|l| l.starts_with("const modKey = ")).expect("const modKey not in ui/main.js");

@@ -267,16 +267,16 @@
       x.addEventListener("click", ev => { ev.stopPropagation(); ev.preventDefault(); fn(); });
       return x;
     };
-    b("del", "Delete", "Delete connection", () => removeEdge(c, id));
-    b("color", "Colour", "Connection colour", () => { S.pop = S.pop === "color" ? null : "color"; paintPin(c); ping(c); });
-    b("dir", "Direction", "Line direction", () => { S.pop = S.pop === "dir" ? null : "dir"; paintPin(c); ping(c); });
-    b("zoom", "Zoom", "Zoom to selection", () => zoomTo(c, id));
-    b("label", "Label", "Edit label", () => openLabel(c, id));
-    if (e.label) b("unlabel", "Remove label", "Remove label", () => { delete e.label; S.pop = null; save(c); });
+    b("del", I18N.t("menu-delete"), I18N.t("cve-delete"), () => removeEdge(c, id));
+    b("color", I18N.t("cve-colour"), I18N.t("cve-colour-tip"), () => { S.pop = S.pop === "color" ? null : "color"; paintPin(c); ping(c); });
+    b("dir", I18N.t("cve-dir"), I18N.t("cve-dir-tip"), () => { S.pop = S.pop === "dir" ? null : "dir"; paintPin(c); ping(c); });
+    b("zoom", I18N.t("cvh-zoom"), I18N.t("menu-zoom-to-selection"), () => zoomTo(c, id));
+    b("label", I18N.t("cve-label"), I18N.m("Edit label"), () => openLabel(c, id));
+    if (e.label) b("unlabel", I18N.t("cve-unlabel"), I18N.t("cve-unlabel"), () => { delete e.label; S.pop = null; save(c); });
     if (S.pop === "hex") {
       const p = el("div", "canvas-edge-popup", S.pin); p.dataset.pop = "hex";
       const inp = el("input", "canvas-edge-hex-input", p);
-      inp.type = "text"; inp.spellcheck = false; inp.maxLength = 7; inp.placeholder = "#rrggbb"; inp.setAttribute("aria-label", "Custom colour");
+      inp.type = "text"; inp.spellcheck = false; inp.maxLength = 7; inp.placeholder = "#rrggbb"; inp.setAttribute("aria-label", I18N.t("cve-custom"));
       inp.value = /^#/.test(e.color || "") ? e.color : "#";
       S.hex = { id, input: inp };
       inp.addEventListener("keydown", ev => {
@@ -295,20 +295,20 @@
       setTimeout(() => { try { inp.focus(); inp.select(); } catch (_) {} }, 0);
     } else if (S.pop === "color") {
       const p = el("div", "canvas-edge-popup", S.pin); p.dataset.pop = "color";
-      const none = b("none", "∅", "No colour", () => setColor(c, id, null), p); none.classList.add("canvas-edge-swatch");
+      const none = b("none", "∅", I18N.t("cve-none"), () => setColor(c, id, null), p); none.classList.add("canvas-edge-swatch");
       const colorOf = S.ctx.colorOf || (() => null);
       for (const k of ["1", "2", "3", "4", "5", "6"]) {
-        const s = b(k, "", "Colour " + k, () => setColor(c, id, k), p); s.classList.add("canvas-edge-swatch");
+        const s = b(k, "", I18N.t("cve-colour-n", { n: String(k) }), () => setColor(c, id, k), p); s.classList.add("canvas-edge-swatch");
         s.style.background = colorOf(k) || ""; if (e.color === k) s.style.borderColor = "var(--text-normal, #ddd)";
       }
-      const cu = b("custom", "+", "Custom colour", () => { S.pop = "hex"; paintPin(c); ping(c); }, p);
+      const cu = b("custom", "+", I18N.t("cve-custom"), () => { S.pop = "hex"; paintPin(c); ping(c); }, p);
       cu.classList.add("canvas-edge-swatch", "mod-custom");
       if (/^#/.test(e.color || "")) { cu.style.background = e.color; cu.style.borderColor = "var(--text-normal, #ddd)"; }
     } else if (S.pop === "dir") {
       const p = el("div", "canvas-edge-popup", S.pin); p.dataset.pop = "dir";
-      b("none", "— None", "Nondirectional", () => setDir(c, id, "none"), p);
-      b("uni", "→ One way", "Unidirectional", () => setDir(c, id, "uni"), p);
-      b("bi", "↔ Both ways", "Bidirectional", () => setDir(c, id, "bi"), p);
+      b("none", "— " + I18N.t("cve-dir-none"), I18N.t("cve-dir-none-tip"), () => setDir(c, id, "none"), p);
+      b("uni", "→ " + I18N.t("cve-dir-uni"), I18N.t("cve-dir-uni-tip"), () => setDir(c, id, "uni"), p);
+      b("bi", "↔ " + I18N.t("cve-dir-bi"), I18N.t("cve-dir-bi-tip"), () => setDir(c, id, "bi"), p);
     }
   }
   function preview(c, a, b, fs) {
@@ -355,7 +355,7 @@
     if (!e || c.readonly) return;
     if (S.label) commitLabel(c);
     const inp = el("input", "canvas-edge-label-input");
-    inp.type = "text"; inp.value = e.label || ""; inp.spellcheck = false; inp.setAttribute("aria-label", "Connection label");
+    inp.type = "text"; inp.value = e.label || ""; inp.spellcheck = false; inp.setAttribute("aria-label", I18N.t("cve-label-aria"));
     S.label = { id, input: inp, done: false };
     inp.addEventListener("keydown", ev => {
       ev.stopPropagation();

@@ -82,7 +82,7 @@
           if (t.textContent !== s) t.textContent = s;
           t.title = s;
         }
-        getDisplayText() { return this.file ? this.file.basename : "No file"; }
+        getDisplayText() { return this.file ? this.file.basename : I18N.t("view-no-file"); }
         getState() { return this.file ? { file: this.file.path } : {}; }
         async setState(state) {
           const p = state && state.file, f = p && d.vault().getAbstractFileByPath(p);
@@ -818,9 +818,9 @@
         const r = recs.get(t); if (r) closeRec(r);
         t.utype = "empty";
         if (!t.lid) t.lid = (t.raw && t.raw.id) || newId();
-        const raw = { id: t.lid, type: "leaf", state: { type: "empty", state: {}, icon: "lucide-file", title: "New tab" } };
+        const raw = { id: t.lid, type: "leaf", state: { type: "empty", state: {}, icon: "lucide-file", title: I18N.m("New tab") } };
         if (t.raw && t.raw.group) raw.group = t.raw.group;
-        t.raw = raw; t.name = "New tab";
+        t.raw = raw; t.name = I18N.m("New tab");
         if (g && activeTab(g) === t && typeof loadActive === "function") await loadActive(g);
         else if (g && typeof renderTabs === "function") renderTabs(g);
         d.touch();
@@ -1241,7 +1241,7 @@
             const r = K.resolveSubpath(this.app.metadataCache.getFileCache(f), this.subpath);
             this.subpathNotFound = !r;
             text = r ? data.slice(r.start.offset, r.end ? r.end.offset : data.length)
-                     : "##### Unable to find “" + this.subpath.replace(/^#/, "") + "” in " + f.basename;
+                     : "##### " + I18N.t("sub-missing", { sub: this.subpath.replace(/^#/, ""), name: f.basename });
           } else this.subpathNotFound = false;
           this.text = text;
         }
@@ -1347,7 +1347,7 @@
       dragFiles(e, files, source) {
         const n = files.length, dt = e.dataTransfer, u = files.map(obsUrl).join("\n");
         dt.setData("text/plain", u); dt.setData("text/uri-list", u);
-        return { type: "files", files, source, title: n + " files", icon: "lucide-files" };
+        return { type: "files", files, source, title: I18N.t("drag-files", { count: String(n) }), icon: "lucide-files" };
       }
       dragFolder(e, folder, source) {
         const root = folder.isRoot ? folder.isRoot() : folder.path === "/", p = root ? "" : folder.path;
@@ -1407,7 +1407,7 @@
         const mv = new MarkdownView(l);   // no editor-api / a background tab: a file-only stand-in
         Object.defineProperty(mv, "file", { configurable: true, get: () => noteFile(l._t || views.activeTab(l._grp)) });
         const gv = new View(l); gv.getViewType = () => views.typeOfTab(l._t);
-        gv.getDisplayText = () => (l._t && l._t.kind === "lg" ? "Graph of " + (l._t.center || "") : "Graph view");
+        gv.getDisplayText = () => (l._t && l._t.kind === "lg" ? I18N.t("graph-of", { name: l._t.center || "" }) : I18N.t("graph-view"));
         const ev = new View(l); ev.getViewType = () => "empty"; ev.navigation = true;   // a main-area view, as stock's empty view
         Object.defineProperty(l, "_v", { value: { mv, gv, ev }, writable: true, configurable: true });
       }
@@ -1663,8 +1663,8 @@
       handleLinkContextMenu(menu, linktext, sourcePath) {   // the link's rows in a context menu
         if (!menu || typeof menu.addItem !== "function") return false;
         const lt = String(linktext || "");
-        menu.addItem(i => i.setTitle("Open in new tab").setIcon("lucide-file-plus").onClick(() => this.openLinkText(lt, sourcePath, "tab")));
-        menu.addItem(i => i.setTitle("Open to the right").setIcon("lucide-separator-vertical").onClick(() => this.openLinkText(lt, sourcePath, "split")));
+        menu.addItem(i => i.setTitle(I18N.m("Open in new tab")).setIcon("lucide-file-plus").onClick(() => this.openLinkText(lt, sourcePath, "tab")));
+        menu.addItem(i => i.setTitle(I18N.m("Open to the right")).setIcon("lucide-separator-vertical").onClick(() => this.openLinkText(lt, sourcePath, "split")));
         const { path } = parseLinktext(lt);
         const f = path ? resolveLink(path, sourcePath) : null;
         if (f instanceof TFile) this.trigger("file-menu", menu, f, "link-context-menu", null);

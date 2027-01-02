@@ -122,6 +122,7 @@
     const ic = document.createElement("span"), name = document.createElement("span"), dir = document.createElement("span");
     ic.className = "agc-acic"; ic.innerHTML = icon(saved ? "text" : rowIcon(p));
     name.className = "agc-acname"; name.textContent = saved ? "/" + p : p.slice(cut + 1).replace(/\.md$/, "");
+    if (saved) name.dir = "auto";   // the slash stands before the name, also in a right-to-left UI (it is neutral: without this it lands behind a Latin name)
     dir.className = "agc-acdir"; dir.textContent = saved ? saved.hint : cut > 0 ? p.slice(0, cut) : "";
     d.append(ic, name, dir);
     d.onmousedown = ev => { ev.preventDefault(); if (ev.button === 0) pick(i); };   // preventDefault: the box keeps the focus

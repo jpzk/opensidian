@@ -52,6 +52,7 @@
   }
   async function refresh() { R = await inv("agentchat_cfg_get"); return R; }
   const msg = e => String(e && e.message || e);
+  const shown = s => (I18 && typeof I18.err === "function" ? I18.err(s) : s);   // where an error is SHOWN: in the UI language if i18n.js knows it; the log keeps the English one
   // one call at a time -> R (every write command returns the fresh report). A press while another
   // press waits for its system window is dropped; the save of a field (`at` = its key) never is, and a
   // press right after one waits for it. args may be a function: read when the call starts
@@ -92,7 +93,7 @@
       if (ev.key === "Enter" && i.tagName === "INPUT" && !ev.isComposing) { ev.preventDefault(); save(); }
     };
   }
-  const errRow = (info, k) => { if (err && errAt === k) { const e = el("div", "sdesc agenterr", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); e.setAttribute("role", "alert"); e.dataset.acserr = k; info.appendChild(e); } };
+  const errRow = (info, k) => { if (err && errAt === k) { const e = el("div", "sdesc agenterr", tr("acs-error", "Could not change Agent settings: " + err, { error: shown(err) })); e.setAttribute("role", "alert"); e.dataset.acserr = k; info.appendChild(e); } };
 
   function toggle(on, onclick, label) {
     const t = el("div", "sctl toggle live" + (on ? " on" : ""));
@@ -453,11 +454,11 @@
     pg.innerHTML = ""; pg.className = "rows";
     if (!R) {
       pg.appendChild(el("div", "sempty", tr("agent-loading", "Loading…")));
-      refresh().then(rebuild, e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", tr("acs-unavailable", "Agent settings could not be read: " + msg(e), { error: msg(e) }))); });
+      refresh().then(rebuild, e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", tr("acs-unavailable", "Agent settings could not be read: " + msg(e), { error: shown(msg(e)) }))); });
       return;
     }
     if (!R.enabled) { pg.appendChild(el("div", "sempty", tr("acs-off", "The Agent core plugin is off for this vault."))); return; }
-    if (err && !errAt) { const e = el("div", "sdesc agenterr acs-err", tr("acs-error", "Could not change Agent settings: " + err, { error: err })); pg.appendChild(e); }
+    if (err && !errAt) { const e = el("div", "sdesc agenterr acs-err", tr("acs-error", "Could not change Agent settings: " + err, { error: shown(err) })); pg.appendChild(e); }
     endpoints(pg); newChats(pg);
     // Advanced (folded each time the pane is opened, #710; the fold is kept across redraws): the tool policy, the model whitelist, the prompt, the sessions folder
     const adv = el("details", "agentadv acs-adv"); adv.open = keep.advOpen === true; adv.ontoggle = () => { keep.advOpen = adv.open; };
