@@ -3,7 +3,7 @@
 # vet-expiry.sh (#304 review) against generated configs (mktemp, read-only on the checkout) and
 # the repository config at fixed dates: a past EXPIRES / "revisit by" is rc=1 naming the crate, the
 # day itself and later dates are rc=0, a marker without a date is rc=1, a block without notes is
-# ignored; the repository's pulldown-cmark 0.13.6 + tokio 1.53.3 exemptions (EXPIRES 2027-02-23) are
+# ignored; the repository's pulldown-cmark 0.13.6 exemption (EXPIRES 2027-02-23) is
 # accepted up to that day and refused the day after.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd); g=$here/vet-expiry.sh
@@ -43,10 +43,10 @@ sed 's/EXPIRES 2027-02-23/EXPIRES 2027-2-3/' "$t/c.toml" > "$t/e.toml"
 want "malformed date"        2026-11-23 "$t/e.toml" 1 '^VET baddate alpha '
 want "bad today"             yesterday  "$t/c.toml" 2
 want "no config"             2026-11-23 "$t/none.toml" 2
-# the repository config: the exemptions the review named
+# the repository config: the exemption the review named that is still there
 repo=$here/../../src-tauri/supply-chain/config.toml
-run 2027-02-23 "$repo"; for c in "pulldown-cmark 0.13.6" "tokio 1.53.3"; do grep -q "^VET [a-z]* $c " "$t/out" && { cat "$t/out"; bad "repo: $c refused on its EXPIRES day"; } || ok "repo: $c valid up to 2027-02-23"; done
+run 2027-02-23 "$repo"; for c in "pulldown-cmark 0.13.6"; do grep -q "^VET [a-z]* $c " "$t/out" && { cat "$t/out"; bad "repo: $c refused on its EXPIRES day"; } || ok "repo: $c valid up to 2027-02-23"; done
 run 2027-02-24 "$repo"
-for c in "pulldown-cmark 0.13.6" "tokio 1.53.3"; do grep -q "^VET expired $c .*: 2027-02-23 (today 2027-02-24)$" "$t/out" && ok "repo: $c refused after its EXPIRES" || { cat "$t/out"; bad "repo: $c not refused after 2027-02-23"; }; done
+for c in "pulldown-cmark 0.13.6"; do grep -q "^VET expired $c .*: 2027-02-23 (today 2027-02-24)$" "$t/out" && ok "repo: $c refused after its EXPIRES" || { cat "$t/out"; bad "repo: $c not refused after 2027-02-23"; }; done
 [ "$rc" = 1 ] || bad "repo after expiry: rc=$rc (want 1)"
 [ $fails = 0 ] && echo "vet-expiry.test: all ok" || { echo "vet-expiry.test: FAILED"; exit 1; }
