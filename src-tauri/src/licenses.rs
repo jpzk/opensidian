@@ -34,12 +34,12 @@ pub fn text(id: usize) -> Option<Value> {
 path and touch no vault, config, process or network (the same in restricted mode and lockdown). */
 #[tauri::command]
 pub async fn licenses_list() -> Value {
-    list()
+    crate::span_timed!("licenses_list", list())
 }
 
 #[tauri::command]
 pub async fn licenses_text(id: usize) -> Result<Value, String> {
-    text(id).ok_or_else(|| "no such entry".into())
+    crate::span_timed!("licenses_text", text(id)).ok_or_else(|| "no such entry".into())
 }
 
 #[cfg(test)]
