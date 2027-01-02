@@ -422,6 +422,7 @@ menu-task-list = Görev listesi
 menu-undo = Geri al
 menu-unlink-tab = Sekme bağlantısını kaldır
 menu-zoom-to-selection = Seçime yakınlaştır
+menu-back-to-previous-view = Önceki görünüme dön
 menu-as-obsidian-url = Obsidian URL'si olarak
 menu-from-system-root = sistem kökünden
 menu-from-vault-folder = kasa klasöründen

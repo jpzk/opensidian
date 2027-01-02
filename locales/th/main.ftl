@@ -422,6 +422,7 @@ menu-task-list = รายการงาน
 menu-undo = เลิกทำ
 menu-unlink-tab = ยกเลิกการลิงก์แท็บ
 menu-zoom-to-selection = ซูมไปยังส่วนที่เลือก
+menu-back-to-previous-view = กลับไปยังมุมมองก่อนหน้า
 menu-as-obsidian-url = เป็น URL ของ Obsidian
 menu-from-system-root = จากรากของระบบ
 menu-from-vault-folder = จากโฟลเดอร์ห้องนิรภัย

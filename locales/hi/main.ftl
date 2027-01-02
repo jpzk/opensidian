@@ -422,6 +422,7 @@ menu-task-list = टास्क सूची
 menu-undo = पूर्ववत करें
 menu-unlink-tab = टैब अनलिंक करें
 menu-zoom-to-selection = चयन पर ज़ूम करें
+menu-back-to-previous-view = पिछले व्यू पर वापस जाएँ
 menu-as-obsidian-url = Obsidian URL के रूप में
 menu-from-system-root = सिस्टम रूट से
 menu-from-vault-folder = वॉल्ट फ़ोल्डर से
