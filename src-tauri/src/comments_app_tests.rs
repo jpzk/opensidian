@@ -120,6 +120,38 @@ fn comments_watch_a_burst_is_one_change_and_no_note_is_reported() {
     assert_eq!((t.on("trips/hut").len(), t.on("Other").len()), (3, 1));
 }
 
+/// With #775: files other programs add in one go. The note and the image are for the explorer,
+/// the comment file is not, and the tick that brings them names the note it is on.
+#[test]
+fn comments_watch_next_to_a_note_and_an_image_from_outside() {
+    let mut t = T::new("explorer");
+    t.outside("trips/hut.md");
+    fs::write(t.root.join("trips/new.md"), "new\n").unwrap();
+    fs::write(t.root.join("trips/map.png"), b"png").unwrap();
+    // what the ticks told the window, until all three are in
+    let (mut comments, mut notes, mut files) = (vec![], vec![], vec![]);
+    for _ in 0..100 {
+        let c = t.tick();
+        assert!(c.removed.is_empty() && c.modified.is_empty() && c.renamed.is_empty(), "{c:?}");
+        comments.extend(c.comments);
+        notes.extend(c.added);
+        files.extend(c.files.added);
+        if !comments.is_empty() && !notes.is_empty() && !files.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!((comments, notes, files), (vec!["trips/hut".to_string()], vec!["trips/new".to_string()], vec!["trips/map.png".to_string()]));
+    // the lists the explorer reads, and the same after a restart
+    let mut fresh = Index::build(&t.root);
+    let mut live = t.v.index.lock().unwrap();
+    for ix in [&mut *live, &mut fresh] {
+        assert_eq!(ix.names(), ["Other", "trips/hut", "trips/new"]);
+        assert_eq!(ix.images(), ["trips/map.png"]);
+        assert_eq!(ix.comments_on("trips/hut").len(), 1);
+    }
+}
+
 #[test]
 fn comments_watch_ignores_our_own_writes() {
     let mut t = T::new("own");
