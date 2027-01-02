@@ -14943,7 +14943,10 @@ mod tests {
         assert!(js.contains("csLoad(cst);"), "the vault's choice is not loaded on entry");
         let ed = include_str!("../../ui/editor.js");
         assert!(ed.contains("v._csI = v._ext.length; v._ext.push(Ed.csMountExt());"), "editor views do not carry the cursor-style compartment");
-        assert_eq!(ed.matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count() + include_str!("../../ui/editsync.js").matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count(), 2, "a fresh state (Ed.setText / EdSync.fresh) drops the current cursor style");
+        assert_eq!(ed.matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count(), 1, "a fresh state (Ed.setText) drops the current cursor style");
+        // #672: a foreign write is a change of the open state, the compartment stays (tests/editsync.rs: a_foreign_write_keeps_what_the_settings_put_in)
+        let sy = include_str!("../../ui/editsync.js");
+        assert!(!sy.contains(".setState(") && !sy.contains("EditorState.create"), "EdSync.fresh builds a new state and drops the current cursor style");
         assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => csTok());"), "no [cst:] census");
         assert!(include_str!("../../ui/style.css").contains(".cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }"), "the native caret is not hidden under a drawn style");
     }

@@ -71,7 +71,8 @@ fn vim_is_wired_live_through_one_compartment() {
     ] {
         assert!(ed.contains(needle), "ui/editor.js lacks: {needle}");
     }
-    assert!(sy.contains("if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();"), "EdSync.fresh keeps the vim compartment");
+    // #672: a foreign write is a change of the open state, the compartment stays (tests/editsync.rs: a_foreign_write_keeps_what_the_settings_put_in)
+    assert!(!sy.contains(".setState(") && !sy.contains("EditorState.create"), "EdSync.fresh keeps the state with its vim compartment");
     // vault entry reads vimMode BEFORE the first editor mounts (a vault saved with vimMode:true opens in vim)
     let a = m.find("async function enterVault()").expect("enterVault");
     let r = a + m[a..].find("await vimRead();").expect("enterVault reads vimMode");

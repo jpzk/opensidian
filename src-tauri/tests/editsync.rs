@@ -259,3 +259,27 @@ fn a_selection_inside_the_replaced_part_becomes_a_caret() {
     let one = r##"0-0 "Xa\nb\none\ntwo\nthree\nfour\nfive\nsix\n" 13-19 "a\nb\none\ntwo\ntXour\nfive\n""##;
     assert_eq!(out, format!("{one} | {one}"));
 }
+
+/// #672: what Settings and plugins put into an open editor (cursor style, Vim, folds, plugin extensions: one compartment each)
+/// is still in it after another process wrote the note, in the value of NOW and not in the one the editor was opened with.
+/// EdSync.fresh has no list of these compartments any more: it must not make a new state.
+#[test]
+fn a_foreign_write_keeps_what_the_settings_put_in() {
+    let c = ctx();
+    let cm6 = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/vendor/codemirror/cm6.js");
+    js(&c, "var window = globalThis; 0");
+    js(&c, &format!("{};0", std::fs::read_to_string(cm6).unwrap()));
+    let out = js(&c, r##"(function(){
+        const S = window.__osModules["@codemirror/state"], C = window.__osModules["@codemirror/commands"];
+        CMs = S; CMc = C; let fresh = 0;
+        globalThis.Ed = { HIST: new S.Compartment(), histExt: () => C.history(), snapOf: () => null, hfLines: () => [] };
+        const F = S.Facet.define(), cs = ["caret", "vim", "fold", "plugin"].map(n => [n, new S.Compartment()]);
+        const v = { name: "A.md", _ext: [Ed.HIST.of(Ed.histExt()), ...cs.map(([n, c]) => c.of(F.of(n + " at the start")))] };
+        const cm = v.cm = { state: S.EditorState.create({ doc: "a\nb", extensions: v._ext }), setState(s) { cm.state = s; fresh++; }, measure() {},
+            dispatch(t) { cm.state = (t.state ? t : cm.state.update(t)).state; } };
+        for (const [n, c] of cs) cm.dispatch({ effects: c.reconfigure(F.of(n + " now")) });
+        EdSync.fresh(v, "a\nnew\nb");
+        return cm.state.doc.toString().replace(/\n/g, "/") + " " + cm.state.facet(F).join(",") + " fresh=" + fresh;
+    })()"##);
+    assert_eq!(out, "a/new/b caret now,vim now,fold now,plugin now fresh=0");
+}
