@@ -514,7 +514,7 @@ const CMT = (() => {
       put(d, icon("astroid"), s, button("stop", tr("agc-stop", "Stop"), () => inv("agentchat_comment_stop", { thread: th.id }).catch(x => say(why(x), "comments"))), l.card ? permAsk(th.id, l.card) : null);
       return d;
     }
-    if (c.state === "stopped") return put(d, icon("square"), el("span", null, tr("cmt-agent-stopped", "The agent was stopped.")), again());
+    if (c.state === "stopped") return put(d, icon("astroid"), el("span", null, tr("cmt-agent-stopped", "The agent was stopped.")), again());
     const e = String(c.error || ""), no = /no model for comments \(([\w-]+)\)/.exec(e), shut = /not shared with the agent/.test(e);
     const t = no ? noModel(no[1]) + " " + tr("cmt-agent-saved", "The agent was not asked. Your comment is saved.") : shut ? tr("cmt-agent-unshared", "This note is not shared with the agent.") : tr("cmt-agent-error", "The agent did not answer: { $error }", { error: clip(e.replace(/^agent: /, ""), 300) });
     return put(d, icon("alert-circle"), el("span", null, t), no || shut ? settingsB() : null, again());
