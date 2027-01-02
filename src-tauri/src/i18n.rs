@@ -357,7 +357,12 @@ mod tests {
                 want.insert(format!("set-{}-{}-o-{}", r.tab, slug(r.label), slug(v)), v);
             }
         }
-        let ids: Vec<_> = keys(ftl("en").unwrap()).unwrap().into_iter().filter(|k| k.starts_with("set-") && k.contains("-o-")).collect();
+        // the base color scheme list is not built from the table; base_color_scheme_options_... below checks its ids
+        let ids: Vec<_> = keys(ftl("en").unwrap())
+            .unwrap()
+            .into_iter()
+            .filter(|k| k.starts_with("set-") && k.contains("-o-") && !k.starts_with("set-appearance-base-color-scheme-o-"))
+            .collect();
         assert!(ids.len() >= 12, "{ids:?}");
         for id in ids {
             assert_eq!(en(&id, &[]).as_deref(), want.get(&id).copied(), "{id}");
