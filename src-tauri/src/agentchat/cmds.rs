@@ -138,6 +138,14 @@ pub(crate) fn change_from_page(v: &Value, vault: &str) -> Result<cfg::Change, St
     if let Some(d) = v.get("defaultModel") {
         return Ok(cfg::Change::DefaultModel { id: d.as_str().map(str::to_string) });
     }
+    if let Some(d) = v.get("commentModel") {
+        // null = same as new chats; anything else that is no id is an error, not that choice
+        return match d {
+            Value::Null => Ok(cfg::Change::CommentModel { id: None }),
+            Value::String(s) => Ok(cfg::Change::CommentModel { id: Some(s.clone()) }),
+            _ => Err("agent: commentModel must be a string or null".into()),
+        };
+    }
     if let Some(p) = v.get("prompt") {
         let text = match &p["text"] {
             Value::Null => None,
@@ -344,6 +352,9 @@ mod tests {
         }
         assert_eq!(change_from_page(&json!({"folder": "chats", "vault": "other"}), "v1").unwrap(), cfg::Change::Folder { vault: "v1".into(), folder: "chats".into() });
         assert_eq!(change_from_page(&json!({"defaultModel": null}), "v1").unwrap(), cfg::Change::DefaultModel { id: None });
+        assert_eq!(change_from_page(&json!({"commentModel": null}), "v1").unwrap(), cfg::Change::CommentModel { id: None });
+        assert_eq!(change_from_page(&json!({"commentModel": "m1"}), "v1").unwrap(), cfg::Change::CommentModel { id: Some("m1".into()) });
+        assert!(change_from_page(&json!({"commentModel": 1}), "v1").is_err());
         assert_eq!(change_from_page(&json!({"defaultMode": "edit", "vault": "other"}), "v1").unwrap(), cfg::Change::DefaultMode { vault: "v1".into(), mode: "edit".into() });
         assert!(cfg::validate(change_from_page(&json!({"defaultMode": "god"}), "v1").unwrap()).is_err(), "a mode outside ask/read/edit");
         assert_eq!(change_from_page(&json!({"webSearch": " https://s.example "}), "v1").unwrap(), cfg::Change::WebSearch { base: Some("https://s.example".into()) });
