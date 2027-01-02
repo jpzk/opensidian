@@ -1208,7 +1208,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
           color: var(--status-bar-text-color, var(--text-chrome-muted)); z-index: var(--layer-status-bar, 5); pointer-events: none }
 .status > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .status[hidden] { display: none }
-.is-popout-window .status { display: none }   /* #763: stock shows no status bar in a pop-out */
+.is-popout-window .content > .status { display: none }   /* #763: stock shows no status bar in a pop-out */
 
 /* vault picker = #577 INTRO SCREEN: it fills the window (no card, no backdrop: #picker IS the screen and
    tracks every resize through inset:0). NO THEMES: its colours are OUR base light/dark tokens written out
@@ -3612,7 +3612,8 @@ html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 
              margin-inline-start: 4px; padding: 5px; border-radius: var(--clickable-icon-radius, 4px);
              color: var(--icon-color, var(--text-chrome-muted)); cursor: pointer }
 .newtabbtn:hover { background: var(--background-modifier-hover, var(--border)); color: var(--icon-color-hover, var(--text-chrome)) }
-/* #763: the tab list of a pop-out strip (ui/popout.js listBtn), in front of the view actions */
+/* #763: the tab list of a pop-out strip (ui/popout.js listBtn), in front of the view actions. Our own sizes: a 16 px icon,
+   as the view actions beside it have, and 8 px at each side, so the 32 px button is as wide as the strip is high */
 .tablistbtn { background: none; border: 0; color: var(--icon-color, var(--text-chrome-muted)); cursor: pointer; padding: 0 8px;
               flex: 0 0 auto; height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
 .tablistbtn:hover { color: var(--icon-color-hover, var(--text-chrome)) }
