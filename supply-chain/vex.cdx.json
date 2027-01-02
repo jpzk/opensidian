@@ -134,6 +134,13 @@
       "name": "cross-spawn",
       "version": "7.0.6",
       "purl": "pkg:npm/cross-spawn@7.0.6"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/js-yaml@4.3.2",
+      "name": "js-yaml",
+      "version": "4.3.2",
+      "purl": "pkg:npm/js-yaml@4.3.2"
     }
   ],
   "vulnerabilities": [
@@ -609,6 +616,40 @@
         {
           "name": "opensidian:expires",
           "value": "2027-01-31"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-2xrw-5p2q-h55j",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-2xrw-5p2q-h55j"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-162278",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-162278"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/js-yaml@4.3.2"
+        }
+      ],
+      "analysis": {
+        "state": "resolved",
+        "detail": "js-yaml 4.3.2 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and WAS reachable from a note: a mermaid fence goes ui/mermaid.js render() -> ui/plugins/api-functions.js renderMermaid -> mermaid.render, which loads the frontmatter of the diagram with js-yaml before it applies maxTextSize; the only gate was the per-vault \"Allow\" button. Fixed in what we ship: ui/vendor/mermaid/build/js-yaml-seq-key.patch backports the js-yaml 4.3.3 fix (a sequence key becomes a string of at most 20 items / 256 characters plus separator and \"...\") and build.sh applies it before bundling. Proof: scripts/supply-chain/vendor-sbom.sh fails unless the bundle contains the text \"binary keys are not supported\", which only the fixed code has (marker of the js-yaml row in vendor-embedded.tsv); scripts/supply-chain/vendor-verify.sh pins the bundle sha256; scripts/supply-chain/tests/mermaid-yaml.test.sh (src-tauri/tests/js/mermaid_yaml.test.mjs) loads such a diagram in the real bundle. The SBOM still says js-yaml 4.3.2, because that is the version upstream compiled in, so scanners keep reporting it. js-yaml 4.3.3 itself (published 2026-12-06) is not used: younger than six weeks until 2027-01-17. Remove this entry and the patch with a mermaid release that carries js-yaml >= 4.3.3.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-02-28"
         }
       ]
     }

@@ -148,7 +148,7 @@ fn i324_negative_spacing_stays_inside_the_callout() {
 // ---------- #348: reading-view ==highlight== is a <mark> painted by --text-highlight-bg ----------
 #[test]
 fn i348_reading_mark_is_rendered_and_painted() {
-    let m = read("src-tauri/src/main.rs");
+    let m = read("src-tauri/src/lib.rs");
     // the renderer pass exists and runs on the final event list, right before push_html
     assert!(m.contains("fn mark_highlights(evs: Vec<Event<'_>>) -> Vec<Event<'_>>"), "mark_highlights pass");
     assert!(m.contains("    let evs = mark_highlights(evs);\n    let mut out = String::new();\n    html::push_html(&mut out, evs.into_iter());"),
@@ -168,7 +168,7 @@ fn i348_negative_mark_paint_is_scoped() {
     let at = c.find(rule).unwrap();
     assert!(c[..at].ends_with("\n.preview "), "the #348 mark rule must be scoped to .preview, not bare / .lp / a pane");
     // the pass never looks inside code: it tracks code/metadata blocks and only splits Text events
-    let m = read("src-tauri/src/main.rs");
+    let m = read("src-tauri/src/lib.rs");
     assert!(m.contains("Event::Start(Tag::CodeBlock(_) | Tag::MetadataBlock(_)) => {\n                code = true;"), "code blocks skipped");
     assert!(m.contains("let Event::Text(t) = ev else { unreachable!(\"cuts only index Text events\") };"), "only Text is split");
 }

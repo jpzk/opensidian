@@ -49,7 +49,7 @@
   let firstShow = true;
   let pop = "";                        // the open composer popover: "" | "model" | "mode"
   let renaming = false;                // the chat header's title is an inline input
-  let stickEnd = false;                // the next paint scrolls the log to its end (the user just sent)
+  let follow = true, logTop = 0, logOwe = 0, logHid = false;   // #716: the log follows its end; the scrollTop last seen; a reading place to get back to; the log was hidden
   const S = new Map();                 // path -> { items, live, running, waiting, unread, model, title, loaded, retry, ... }
 
   function st(path) {
@@ -61,6 +61,7 @@
     }
     return s;
   }
+  const AC = window.__osAgentComplete;   // #714: the [[ list of the prompt box (agentcomplete.js)
   const visible = () => typeof sidePane !== "undefined" && sidePane === "agent";
   const ACTS = new Map();   // agent-ux: named press+release actions (pressAct, below)
   let downAct = "", actAt = 0;
@@ -127,7 +128,7 @@
      suggestions from the open notes) above the composer; nothing is written until the first message.
      A new session starts with the default model and in the mode Rust gave it (Settings › Agent ›
      New chats › Default permission mode, Ask first unless set): a chat's mode never carries over. */
-  async function newSession() {
+  async function newSession(quiet) {
     const d = new Date();
     const tm = { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds(), ms: d.getMilliseconds(), off: -d.getTimezoneOffset(), epoch_ms: d.getTime() };
     try {
@@ -135,11 +136,11 @@
       const s = st(v.path);
       s.items = []; s.loaded = true; s.title = ""; s.pendTitle = ""; s.model = (defModel() || {}).name || ""; s.mode = String(v.mode || "ask");
       cur = v.path; view = "chat"; s.unread = false; pop = ""; renaming = false;
-      paint(); focusInput();
+      paint(); if (quiet !== true) focusInput();
     } catch (e) { lastErr = errStr(e); view = "list"; paint(); }
   }
 
-  async function openSession(path) {
+  async function openSession(path, quiet) {
     const s = st(path);
     cur = path; view = "chat"; s.unread = false; confirmDel = ""; pop = ""; renaming = false; closeDlg();
     if (!s.loaded || (!s.running && s.live === null)) {
@@ -154,12 +155,36 @@
         s.loaded = true;
       } catch (e) { s.items = [{ kind: "error", text: errStr(e) }]; }
     }
-    paint(); focusInput();
+    paint(); if (quiet !== true) focusInput();
   }
   function fromFile(it) {
     if (it.kind === "tool") return { kind: "tool", name: it.name, args: it.args, result: it.result, error: !!it.error, done: true };
     if (it.kind === "perm") return { kind: "permlog", text: it.tool + (it.target ? " " + it.target : "") + " — " + it.outcome };
     return { kind: it.kind, text: it.text || "" };
+  }
+
+  /* #715: the Agent view in the vault's layout (main.js wsSide / wsSidesIn: workspace.json and the saved
+     Workspaces). Saved: the open session's path; {} = the session list, or a new session, which has no file yet.
+     Restored: a layout file is synced and editable, so its path is only matched against the sessions Rust
+     lists; anything else shows the list. A restore never takes the focus and never starts a run. */
+  function wsState() {
+    const s = view === "chat" && cur ? st(cur) : null;
+    return s && (s.items.length || !s.loaded) ? { session: cur } : {};
+  }
+  let wsRun = 0;
+  async function wsRestore(w) {
+    const n = ++wsRun, from = sidePane, stale = () => n !== wsRun || sidePane !== from;   // another layout, or the user picked a tab
+    if (!w) return;
+    if (!cfg) await refresh();
+    if (!enabled || stale()) return;
+    await loadList();
+    if (stale()) return;
+    firstShow = false;
+    if (list.some(r => r.path === w.session)) { if (view !== "chat" || cur !== w.session) await openSession(w.session, true); }
+    else if (!list.length && !lastErr) await newSession(true);
+    else { view = "list"; cur = null; confirmDel = ""; pop = ""; renaming = false; }
+    if (stale()) return;
+    if (visible()) paint(); else setPane("agent");
   }
 
   /* Back paints the list from a FRESH agentchat_sessions: the list kept from the last visit lacks the chat
@@ -236,12 +261,14 @@
     const s = st(cur), path = cur;
     if (s.running) return;
     const m = modelByName(s.model) || defModel();
-    s.items.push({ kind: "user", text });
+    const said = { kind: "user", text };
+    s.items.push(said);
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
-    ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; stickEnd = true; paint();
+    ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; follow = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
+      if (r && r.text) { said.text = r.text; if (cur === path && view === "chat") paint(); }   // #723: "/name" was sent as its saved prompt
     } catch (e) {
       s.running = false;
       s.items.push({ kind: "error", text: errStr(e) });
@@ -381,16 +408,18 @@
     const a = document.activeElement, keepId = a && pane.contains(a) && (a.id === "agc-input" || a.id === "agc-hinput") ? a.id : "";
     const sel = keepId ? [a.selectionStart, a.selectionEnd] : null;
     const ren = byId("agc-hinput"), renVal = renaming && ren ? ren.value : null;
-    // the log sticks to its end (new output scrolls in) unless the user scrolled up in THIS session: then a
+    // the log sticks to its end (new output scrolls in) unless the user scrolled up in THIS session (logMoved): then a
     // repaint (a run event, folding a tool group) keeps the place they are reading
     const ol = pane.querySelector(".agc-log"), same = view === "chat" && cur && pane.dataset.session === cur;
-    const keepTop = same && ol && !stickEnd && ol.scrollHeight - ol.scrollTop - ol.clientHeight > 24 ? ol.scrollTop : null;
-    stickEnd = false;
+    if (!same) { follow = true; logOwe = 0; }
+    else if (ol && ol.clientHeight) logMoved(ol);
+    const keepTop = follow ? 0 : logOwe || (ol && ol.clientHeight && !logHid ? ol.scrollTop : logTop);
     pane.textContent = "";
     pane.dataset.session = view === "chat" && cur ? cur : "";   // the open session (harness phases read it; the page holds it anyway)
     pane.dataset.mode = view === "chat" && cur ? st(cur).mode : "";
     if (view === "chat" && cur) paintChat(pane, renVal, keepTop); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
     if (keepId) { const n = byId(keepId); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+    if (AC) AC.sync();
     census();
   }
   function btn(cls, ic, title, f) {
@@ -482,9 +511,48 @@
     if (s.running) log.appendChild(indicator(s));
     pane.appendChild(log);
     pane.appendChild(inputBox(s));
-    const ta = byId("agc-input"); if (ta) fitInput(ta);   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
-    log.scrollTop = keepTop != null ? keepTop : log.scrollHeight;
+    const ta = byId("agc-input"); if (ta) { fitInput(ta); watchInput(ta); }   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
+    logTop = 0; logOwe = keepTop; logPlace(log);
+    log.addEventListener("scroll", () => { if (log.isConnected && log.clientHeight) logMoved(log); }, { passive: true });
+    log.addEventListener("wheel", ev => logWheel(log, ev), { passive: true });
+    log.addEventListener("load", () => logPlace(log), true);   // an image in a reply got its height
+    if (logRO) { logRO.disconnect(); logRO.observe(log); }
   }
+
+  /* #716: the log FOLLOWS its end (streamed text, tool calls, permission cards) until the user scrolls up,
+     and again once they are back at the end or send a message. What the user did is read from the scroll
+     itself: output only makes the log longer, so a scrollTop that went DOWN is the user. The distance to
+     the end does not tell: a reply that grows by a table is far from its end with nobody touching it. */
+  const LOG_END = 24;   // px from the end that still count as "at the end"
+  function logMoved(l) {
+    if (logHid) return;   // just shown again: its scrollTop is the engine's, not the user's
+    const t = l.scrollTop, end = l.scrollHeight - t - l.clientHeight <= LOG_END;
+    if (t < logTop && !end) { follow = false; logOwe = 0; }
+    else if (t > logTop && end) { follow = true; logOwe = 0; }
+    logTop = t;
+  }
+  // the wheel says it before the first (animated) scroll step, which the next delta would undo
+  function logWheel(l, ev) {
+    if (!(ev.deltaY < 0) || l.scrollTop <= 0) return;
+    const p = ev.target && ev.target.closest ? ev.target.closest(".agc-pre") : null;
+    if (p && p.scrollTop > 0) return;   // it scrolls a tool result inside the log
+    follow = false; logOwe = 0;
+  }
+  // after every change of the log: to its end, or back to the reading place once the log is long enough again
+  // (a repaint starts from plain text, which can be shorter than the rendered markdown)
+  function logPlace(l) {
+    if (!l) return;
+    if (!l.clientHeight) { logHid = true; return; }   // hidden: the ResizeObserver comes back here when it shows
+    if (logHid) { logHid = false; if (!follow && !logOwe) logOwe = logTop; } else logMoved(l);
+    if (follow) l.scrollTop = l.scrollHeight;
+    else if (logOwe) { l.scrollTop = logOwe; if (l.scrollTop >= logOwe - 1) logOwe = 0; }
+    else return;
+    logTop = l.scrollTop;
+  }
+  const logBox = () => document.querySelector("#pane-agent .agc-log");
+  const logRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => logPlace(logBox())) : null;
+  let placeT = 0;   // a long session renders all its messages at once: one placement per frame
+  function logPlaceSoon() { if (!placeT) placeT = requestAnimationFrame(() => { placeT = 0; logPlace(logBox()); }); }
 
   /* agent-ux item 1: the new session's empty state — what the agent can do here and up to three
      suggestions from the open notes; a suggestion fills the input (nothing is sent by itself). */
@@ -500,7 +568,7 @@
   }
   function emptyState() {
     const d = el("div", "agc-es");
-    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("sparkle"); d.appendChild(tile);
+    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("astroid"); d.appendChild(tile);
     d.appendChild(el("div", "agc-es-title", tr("agc-es-title", "What should we work on?")));
     const vname = String(typeof vaultPath !== "undefined" && vaultPath ? vaultPath : "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
     const s = st(cur);
@@ -654,8 +722,9 @@
     ta.placeholder = s.items.length ? tr("agc-input-ph", "Ask the agent…") : tr("agc-input-ph-new", "Ask anything about your notes…");
     ta.value = s.draft || "";
     ta.oninput = () => { s.draft = ta.value; fitInput(ta); };
-    ta.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
+    ta.onkeydown = ev => { if (AC && AC.key(ev)) return; if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
     f.appendChild(ta);
+    if (AC) AC.bind(ta, f, cur);
     if (pop) f.appendChild(popover(pop, s));
     const row = el("div", "agc-frow");
     const ms = models(), curM = modelByName(s.model) || defModel();
@@ -678,25 +747,43 @@
     f.appendChild(row);
     return f;
   }
-  function fitInput(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }   // #648 mock: one line, grows with its text up to max-height (CSS)
+  /* #648 mock: one line, grows with its text up to max-height (CSS). #712: only a text past max-height makes the
+     box scrollable (.agc-over); its 18.85px line height rounds, so 1px of difference is not an overflow. */
+  function fitInput(ta) {
+    const top = ta.scrollTop, foot = ta.parentElement;
+    foot.style.minHeight = foot.offsetHeight + "px";   // held while "auto" collapses the box: a log that got taller for a moment is clamped, which logMoved reads as the user scrolling up
+    ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px";
+    ta.classList.toggle("agc-over", ta.scrollHeight - ta.clientHeight > 1);
+    foot.style.minHeight = "";
+    ta.scrollTop = top;   // "auto" also resets the scroll of a long prompt
+  }
+  // #712: a narrower sidebar wraps the draft into more lines: fit again when the box WIDTH changes (also hidden -> shown)
+  let inputW = -1;
+  const inputRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const ta = byId("agc-input"); if (!ta || ta.clientWidth === inputW) return;
+    inputW = ta.clientWidth; if (inputW) fitInput(ta);
+  }) : null;
+  function watchInput(ta) { if (!inputRO) return; inputRO.disconnect(); inputW = ta.clientWidth; inputRO.observe(ta); }
   function focusInput() { const t = byId("agc-input"); if (t) t.focus({ preventScroll: true }); }
 
-  function bubble(who, text, live) {
+  function bubble(who, text, live, it) {
     const b = el("div", "agc-msg agc-" + who);
     if (who === "user") { b.textContent = text; return b; }
     const md = el("div", "agc-md markdown-rendered"); b.appendChild(md);
-    md.textContent = text;                 // plain text first, the rendered markdown replaces it
-    renderMd(md, text, live);
+    // plain text first, the rendered markdown replaces it; a repaint starts from what was rendered (same height)
+    if (it && typeof it.html === "string") { md.innerHTML = it.html; md.dataset.md = "1"; } else md.textContent = text;
+    renderMd(md, text, live, it);
     return b;
   }
   let rq = 0;
-  function renderMd(node, text, live) {
-    const seq = ++rq; node.dataset.seq = String(seq);
+  function renderMd(node, text, live, it) {
+    const had = it ? it.html : undefined, seq = ++rq; node.dataset.seq = String(seq);
     inv("render", { content: String(text) }).then(html => {
-      if (node.dataset.seq !== String(seq) || !node.isConnected) return;
+      if (it) it.html = html;              // only ever what Rust rendered; asked again on each paint (a link may resolve by now)
+      if (node.dataset.seq !== String(seq) || !node.isConnected || html === had) return;
       node.innerHTML = html;               // Rust render: raw HTML demoted to text, links are the app's own anchors
       node.dataset.md = "1";
-      if (live) { const log = node.closest(".agc-log"); if (log) log.scrollTop = log.scrollHeight; }
+      if (live) logPlace(node.closest(".agc-log")); else logPlaceSoon();
     }, () => {});
   }
   // a delta for the visible session: update the live bubble only (throttled markdown render)
@@ -705,13 +792,13 @@
     const md = liveNode.querySelector(".agc-md"); if (!md) return false;
     if (!md.dataset.md) md.textContent = s.live.text;
     if (!liveT) liveT = setTimeout(() => { liveT = 0; if (s.live !== null && liveNode && liveNode.isConnected) renderMd(md, s.live.text, true); }, 120);
-    const log = liveNode.closest(".agc-log"); if (log) log.scrollTop = log.scrollHeight;
+    logPlace(liveNode.closest(".agc-log"));
     return true;
   }
   function item(it) {
     switch (it.kind) {
       case "user": return bubble("user", it.text);
-      case "assistant": return bubble("assistant", it.text);
+      case "assistant": return bubble("assistant", it.text, false, it);
       case "tool": {
         const d = el("details", "agc-tool" + (it.error ? " agc-terr" : "") + (it.done ? "" : " agc-trun"));
         const sm = el("summary", "agc-tsum");
@@ -743,7 +830,9 @@
     const row = el("div", "agc-cbtns");
     const path = cur;
     const b = (cls, id, en, ans) => { const x = el("button", cls, tr(id, en)); x.disabled = !!c.busy; x.onclick = ev => { ev.stopPropagation(); answer(path, c, ans); }; return x; };
-    row.append(b("agc-allow mod-cta", "agc-allow-once", "Allow once", "allow_once"), b("agc-decline", "agc-decline", "Decline", "decline"), b("agc-always", "agc-always-allow", "Always allow", "always_allow"));
+    row.append(b("agc-allow mod-cta", "agc-allow-once", "Allow once", "allow_once"), b("agc-decline", "agc-decline", "Decline", "decline"));
+    // no grants (web_search): it asks every time, Rust refuses an "always" (perm.rs)
+    if (c.grants && c.grants.length) row.append(b("agc-always", "agc-always-allow", "Always allow", "always_allow"));
     d.appendChild(row);
     return d;
   }
@@ -823,7 +912,7 @@
   })();
 
   Object.defineProperty(window, "__osAgentChat", { value: Object.freeze({
-    refresh, show, tok,
+    refresh, show, tok, wsState, wsRestore,
     cfg: () => cfg, enabled: () => enabled,
   }), writable: false, configurable: false });
 })();

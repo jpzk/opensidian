@@ -282,7 +282,7 @@ fn i611_copy_default_app_and_reveal_are_wired_to_core_commands() {
     assert!(fc.contains("openNewTab(np.replace(") && fc.contains("f(np, null, \"tab\")") && !fc.contains("rowOpen("), "#611: the copy replaces the active tab");
     assert!(fc.contains("left.includes(p)") && fc.find("left.includes(p)") < fc.find("inv(\"copy_file\""), "#611: a drawing that failed to save is still copied");
     assert!(!src.contains("Only a canvas can be copied"), "#611: the canvas-only copy reason is back");
-    let rs = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
+    let rs = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
     for c in ["copy_file", "file_reveal", "file_open_default"] {
         assert!(rs.contains(&format!(" {c}, ")), "#611: {c} is not in the invoke handler");
     }

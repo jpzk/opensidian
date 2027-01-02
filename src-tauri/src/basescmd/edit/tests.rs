@@ -435,3 +435,114 @@ fn bases_kanban_column_create() {
     assert!(new_item(&d, hk, 1, Some("x"), "Inbox", Some(&c(json!("../out")))).is_err(), "a folder column cannot leave the vault");
     let _ = fs::remove_dir_all(&d);
 }
+
+/// #750: "New base" writes a 0-byte file and the UI shows one `Table` view with a `file name` column. That view is
+/// not in the file, so every toolbar change was dropped with "no views". Each case starts from exactly the file
+/// `create` writes, takes the view reference the way the toolbar does (bases_view_conf), and checks what is on disk.
+#[test]
+fn bases_new_base_takes_every_edit() {
+    let _iso = crate::basescmd::test_iso();
+    let d = vault("newbase");
+    fs::write(d.join("a.md"), "---\nstatus: todo\n---\n").unwrap();
+    let table = |more: J| {
+        let mut v = json!({"type": "table", "name": "Table"});
+        for (k, x) in more.as_object().unwrap() { v[k] = x.clone(); }
+        v
+    };
+    let one = |more: J| json!({"views": [table(more)]});
+    type Op = fn(J) -> J;
+    let cases: [(&str, Op, J); 13] = [
+        ("sort", |v| json!({"kind": "sort", "view": v, "sort": [{"property": "file.name", "direction": "DESC"}]}),
+            one(json!({"sort": [{"property": "file.name", "direction": "DESC"}]}))),
+        ("group", |v| json!({"kind": "groupBy", "view": v, "group": {"property": "status", "direction": "ASC"}}),
+            one(json!({"groupBy": {"property": "status", "direction": "ASC"}}))),
+        ("limit", |v| json!({"kind": "limit", "view": v, "limit": 5}), one(json!({"limit": 5}))),
+        ("this-view filter", |v| json!({"kind": "filters", "scope": "view", "view": v, "value": "status == \"todo\""}),
+            one(json!({"filters": "status == \"todo\""}))),
+        ("all-views filter", |_| json!({"kind": "filters", "scope": "global", "value": "status == \"todo\""}),
+            json!({"filters": "status == \"todo\""})),
+        // the `file name` column the view shows stays when another one is added
+        ("add column", |v| json!({"kind": "addColumn", "view": v, "id": "status"}), one(json!({"order": ["file.name", "status"]}))),
+        ("add formula", |v| json!([{"kind": "formula", "name": "Untitled", "expr": ""}, {"kind": "addColumn", "view": v, "id": "formula.Untitled"}]),
+            json!({"formulas": {"Untitled": ""}, "views": [table(json!({"order": ["file.name", "formula.Untitled"]}))]})),
+        ("hide column", |v| json!({"kind": "hideColumn", "view": v, "id": "file.name"}), one(json!({"order": []}))),
+        ("summary", |v| json!({"kind": "summary", "view": v, "col": "file.name", "summary": "Filled"}),
+            one(json!({"summaries": {"file.name": "Filled"}}))),
+        ("layout", |v| json!({"kind": "viewKey", "view": v, "key": "type", "value": "cards"}), one(json!({"type": "cards"}))),
+        ("rename view", |v| json!({"kind": "renameView", "view": v, "name": "Mine"}), one(json!({"name": "Mine"}))),
+        ("duplicate view", |v| json!({"kind": "duplicateView", "view": v, "name": "Table 2"}),
+            json!({"views": [table(json!({})), table(json!({"name": "Table 2"}))]})),
+        // the view the user sees stays next to the new one
+        ("add view", |_| json!({"kind": "addView", "type": "table", "name": "View"}),
+            json!({"views": [table(json!({})), table(json!({"name": "View"}))]})),
+    ];
+    let mut bad = Vec::new();
+    for (what, op, want) in cases {
+        let rel = crate::basescmd::create(&d, "").unwrap();
+        assert_eq!(read(&d, &rel), "", "New base writes an empty file");
+        let hd = h(&d, &rel);
+        let c = conf(&d, hd, None, "UTC", 0.0).unwrap();
+        let r = edit(&d, hd, &op(json!({"index": c["viewIx"], "name": c["view"]}))).unwrap();
+        let got = read(&d, &rel);
+        if r["bytesWritten"] == 0 || semantic(&got) != Ok(json_v(&want)) || !r["def"]["error"].is_null() {
+            bad.push(format!("{what}: {r}\n  on disk {got:?}"));
+        }
+        close(hd);
+    }
+    assert!(bad.is_empty(), "changes of a new base that were not saved:\n{}", bad.join("\n"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// #750: the exact bytes, a second edit on top of the first, the no-op, and a view that is really gone
+#[test]
+fn bases_new_base_written_form() {
+    let _iso = crate::basescmd::test_iso();
+    let d = vault("newform");
+    let rel = crate::basescmd::create(&d, "").unwrap();
+    let hd = h(&d, &rel);
+    let v = json!({"index": 0, "name": "Table"});
+    // nothing to change: the file stays empty
+    let r = edit(&d, hd, &json!({"kind": "limit", "view": v, "limit": null})).unwrap();
+    assert_eq!((r["bytesWritten"].as_u64(), read(&d, &rel).as_str()), (Some(0), ""), "{r}");
+    // another view was removed outside (D-5): still dropped, never written onto the default view
+    let r = edit(&d, hd, &json!({"kind": "limit", "view": {"index": 0, "name": "Gone"}, "limit": 3})).unwrap();
+    assert!(r["dropped"].is_string(), "{r}");
+    assert_eq!(read(&d, &rel), "");
+    edit(&d, hd, &json!({"kind": "sort", "view": v, "sort": [{"property": "file.name", "direction": "DESC"}]})).unwrap();
+    let sorted = "views:\n  - type: table\n    name: Table\n    sort:\n      - property: file.name\n        direction: DESC\n";
+    assert_eq!(read(&d, &rel), sorted);
+    edit(&d, hd, &json!({"kind": "limit", "view": v, "limit": 5})).unwrap();
+    assert_eq!(read(&d, &rel), format!("{sorted}    limit: 5\n"));
+    close(hd);
+    // a base with only a filter has no view in the file either: its bytes stay, the view is added
+    let f = "# mine\nfilters: 'status == \"todo\"'\n";
+    fs::write(d.join("f.base"), f).unwrap();
+    let hf = h(&d, "f.base");
+    edit(&d, hf, &json!({"kind": "limit", "view": v, "limit": 5})).unwrap();
+    assert_eq!(read(&d, "f.base"), format!("{f}views:\n  - type: table\n    name: Table\n    limit: 5\n"));
+    close(hf);
+    // an empty ```base block of a note
+    fs::write(d.join("n.md"), "x\n```base\n```\ny\n").unwrap();
+    let hn = crate::basescmd::open_src(&d, "n.md", 0, None).unwrap()["handle"].as_u64().unwrap();
+    edit(&d, hn, &json!({"kind": "limit", "view": v, "limit": 5})).unwrap();
+    assert_eq!(read(&d, "n.md"), "x\n```base\nviews:\n  - type: table\n    name: Table\n    limit: 5\n```\ny\n");
+    close(hn);
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// #750: the menus of a new base know the view that is shown (Views lists it, Filter offers "This view")
+#[test]
+fn bases_new_base_menus_know_the_view() {
+    let _iso = crate::basescmd::test_iso();
+    let d = vault("newmenus");
+    let rel = crate::basescmd::create(&d, "").unwrap();
+    let hd = h(&d, &rel);
+    let c = conf(&d, hd, None, "UTC", 0.0).unwrap();
+    assert_eq!(c["doc"]["views"], json!([{"type": "table", "name": "Table"}]), "{c}");
+    let f = filter_rows(&d, hd, 0).unwrap();
+    assert_eq!(f["viewName"], "Table", "{f}");
+    assert_eq!(f["view"]["items"], json!([]), "{f}");
+    assert_eq!(read(&d, &rel), "", "opening a menu writes nothing");
+    close(hd);
+    let _ = fs::remove_dir_all(&d);
+}

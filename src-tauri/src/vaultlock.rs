@@ -141,6 +141,7 @@ impl VaultLock {
 }
 
 /// directory the lock files live in (pure: the caller reads the environment)
+#[cfg_attr(target_os = "android", allow(dead_code))] // android: appdirs::lock_dir
 pub fn lock_dir(flatpak_id: Option<OsString>, xdg_runtime: Option<OsString>, home: &Path) -> PathBuf {
     let rt = xdg_runtime.map(PathBuf::from).filter(|p| p.is_absolute());
     match (flatpak_id.filter(|s| !s.is_empty()), rt) {
@@ -184,10 +185,17 @@ pub fn test_lock_dir() -> PathBuf {
 
 #[cfg(not(windows))]
 pub fn user_lock_dir() -> PathBuf {
-    let in_flatpak = Path::new("/.flatpak-info").exists();
-    let id = if in_flatpak { std::env::var_os("FLATPAK_ID") } else { None };
-    let home = user_home();
-    lock_dir(id, std::env::var_os("XDG_RUNTIME_DIR"), &home)
+    // goal android: <app_data_dir>/locks (appdirs.rs) — no $HOME, no XDG
+    #[cfg(target_os = "android")]
+    let d = crate::appdirs::lock_dir();
+    #[cfg(not(target_os = "android"))]
+    let d = {
+        let in_flatpak = Path::new("/.flatpak-info").exists();
+        let id = if in_flatpak { std::env::var_os("FLATPAK_ID") } else { None };
+        let home = user_home();
+        lock_dir(id, std::env::var_os("XDG_RUNTIME_DIR"), &home)
+    };
+    d
 }
 
 /// 09-F5: `X:\...` or `\\?\X:\...` only: no relative, root-relative (`/c/Users/x` from MSYS is
@@ -256,7 +264,7 @@ pub fn win_local_app_data() -> Option<PathBuf> {
         .or_else(|| win_profile().map(|h| h.join("AppData").join("Local")))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 fn user_home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
 }

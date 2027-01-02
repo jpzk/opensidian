@@ -28,7 +28,7 @@
    Pure: no file-system, network or Tauri API (bases/mod.rs rule). */
 
 use super::jsnum::fmt_num;
-use super::schema::{parse_base, BaseError};
+use super::schema::{default_view, parse_base, BaseError};
 use super::yaml::{self, Node, Style, Yaml};
 
 /// a style-free YAML value: what two files "mean" (§6.2 (a))
@@ -216,7 +216,28 @@ fn map_del(m: &mut Vec<(String, V)>, key: &str) { m.retain(|(k, _)| k != key); }
 
 fn view_name(v: &V) -> Option<&str> { v.get("name").and_then(V::as_str) }
 
+/// A base without views (the 0-byte file "New base" writes, no `views`, `views: []`) shows one default view
+/// (schema::parse_base). Put that view into the tree, so an edit of the view on screen has a target and is written
+/// together with it (#750). A tree that has views, or a `views` that is not a list, stays as it is.
+pub fn with_default_view(doc: &mut V) {
+    if matches!(doc, V::Null) {
+        *doc = V::Map(vec![]);
+    }
+    let Some(m) = map_mut(doc) else { return };
+    let none = match m.iter().rev().find(|(k, _)| k == "views") {
+        None | Some((_, V::Null)) => true,
+        Some((_, V::Seq(s))) => s.is_empty(),
+        Some(_) => false,
+    };
+    if none {
+        let v = default_view();
+        let view = V::Map(vec![("type".into(), V::s(&v.kind)), ("name".into(), V::s(&v.name))]);
+        map_set(m, "views", V::Seq(vec![view]), TOP_ORDER);
+    }
+}
+
 fn views_mut(doc: &mut V) -> Result<&mut Vec<V>, WriteError> {
+    with_default_view(doc);
     let Some(m) = map_mut(doc) else { return Err(WriteError::Dropped("no views".into())) };
     match m.iter_mut().rev().find(|(k, _)| k == "views") {
         Some((_, V::Seq(s))) => Ok(s),
@@ -252,9 +273,11 @@ fn view_mut<'a>(doc: &'a mut V, r: &ViewRef) -> Result<&'a mut Vec<(String, V)>,
 
 fn dir(desc: bool) -> V { V::s(if desc { "DESC" } else { "ASC" }) }
 
+/// the view's `order` list. A view without one shows the `file name` column (query::run_rows): the list starts with
+/// it, so adding a column does not take the name column away (#750)
 fn order_mut(view: &mut Vec<(String, V)>) -> Result<&mut Vec<V>, WriteError> {
-    if !view.iter().any(|(k, _)| k == "order") {
-        map_set(view, "order", V::Seq(vec![]), VIEW_ORDER);
+    if !view.iter().any(|(k, v)| k == "order" && !matches!(v, V::Null)) {
+        map_set(view, "order", V::Seq(vec![V::s("file.name")]), VIEW_ORDER);
     }
     match view.iter_mut().rev().find(|(k, _)| k == "order") {
         Some((_, V::Seq(s))) => Ok(s),
@@ -983,7 +1006,10 @@ pub fn apply(src: &str, ops: &[EditOp]) -> Result<String, WriteError> {
     for op in ops {
         let before = semantic(&norm).map_err(|e| WriteError::Parse(BaseError { banner: format!("{} {e}", super::schema::PARSE_PREFIX), line: 1, col: 1 }))?;
         let target = apply_tree(&before, op)?;
-        if target.same(&before) {
+        // the default view of a base without views is not a change by itself (#750)
+        let mut shown = before.clone();
+        with_default_view(&mut shown);
+        if target.same(&before) || target.same(&shown) {
             continue;
         }
         let out = splice(&norm, &target)?;

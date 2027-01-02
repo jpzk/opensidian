@@ -182,7 +182,7 @@ fn page_gate_one_open_cooldown_and_per_minute_cap() {
 #[test]
 fn page_gate_is_not_the_shared_queue() {
     let cfg = include_str!("cfg.rs");
-    let main = include_str!("../main.rs");
+    let main = include_str!("../lib.rs");
     let set = &main[main.find("async fn agent_set(").unwrap()..];
     let set = &set[..set.find("\n}\n").unwrap()];
     assert!(!set.contains("consent::ask_sync(") && !set.contains("consent::admit("), "agent_set has its own limit");

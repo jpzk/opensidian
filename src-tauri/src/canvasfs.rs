@@ -1408,7 +1408,7 @@ mod tests {
     fn excal_export_is_wired_through_excal_io_only() {
         let js = include_str!("../../ui/plugins/excalidraw.js");
         let main_js = include_str!("../../ui/main.js");
-        let main_rs = include_str!("main.rs");
+        let main_rs = include_str!("lib.rs");
         assert!(main_js.contains("exportImage: async (p, dataB64) => {\n          const wrote = await inv(\"excal_io\", { op: \"export\", path: p, data: dataB64 });\n          try { await refreshTree(); }"));
         assert!(main_js.contains("font: rel => inv(\"excal_font\", { path: rel }),"));
         assert!(main_rs[main_rs.find("generate_handler![").unwrap()..].contains("excal_io, excal_font,"), "excal_font not registered");

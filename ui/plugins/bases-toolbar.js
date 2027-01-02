@@ -159,7 +159,8 @@
       c.byId = new Map(c.props.map(p => [p.id, p]));
       // the view's columns: `order` (normalised: bare note keys -> note.<k>)
       const norm = id => /^(file|formula|note)\./.test(String(id)) ? String(id) : "note." + id;
-      c.order = (Array.isArray(c.vdoc.order) ? c.vdoc.order : []).map(norm);
+      // no `order` (a new base, a view just added): the table shows the file name column (#750)
+      c.order = (Array.isArray(c.vdoc.order) ? c.vdoc.order : c.vdoc.order == null ? ["file.name"] : []).map(norm);
       c.norm = norm;
       return c;
     }

@@ -2,7 +2,7 @@
 //! #603 graph label font: the Display ▸ Font selector of the graph settings card. Runs the REAL `gfFontOk` /
 //! `gfFontFam` out of ui/main.js in JavaScriptCore (the webview's engine, the pinned dev-dep rpane.rs / qsenter.rs
 //! use): the stored graph.json opensidianGraphFont is checked AGAIN in the UI with the backend's charset
-//! (src-tauri/src/main.rs graph_font_ok) and only ever reaches ctx.font quoted, in front of the interface stack;
+//! (src-tauri/src/lib.rs graph_font_ok) and only ever reaches ctx.font quoted, in front of the interface stack;
 //! "" (and every refused value) = Default = the interface font as the body resolves it. Structure checks pin
 //! the wiring: the row sits in the Display section, both cards write graph.json directly (no bookmark / workspace
 //! copy), the list is the Appearance chooser's (font_families), the label draw uses the resolved font, an
@@ -113,7 +113,7 @@ fn injection_and_non_strings_fall_back_to_default() {
 #[test]
 fn graph_card_font_selector_is_wired() {
     let src = main_js();
-    let rs = read("src/main.rs");
+    let rs = read("src/lib.rs");
     assert!(rs.contains(r#"const GRAPH_FONT_KEY: &str = "opensidianGraphFont";"#), "backend key renamed?");
     // the row lives in the Display section, between the sliders and Animate
     let disp = src.lines().find(|l| l.trim_start().starts_with("display: gcToggle(\"showArrow\"")).expect("display section");

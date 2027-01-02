@@ -1,0 +1,67 @@
+Backport of js-yaml 4.3.3 (MIT, 2026-12-06) "Limit string length when converting array keys to strings"
+to the js-yaml 4.3.2 that upstream compiled into the mermaid 12.3.0 npm dist: GHSA-2xrw-5p2q-h55j /
+CVE-2026-162278. Source: lib/loader.js of https://github.com/nodeca/js-yaml/compare/4.3.2...4.3.3
+(normalizeKey + storeMappingPair, same logic; const inside the loader closure as in mermaid's chunk).
+Applied by build.sh to node_modules/mermaid. Drop it once a mermaid with js-yaml >= 4.3.3 is vendored.
+
+diff --git a/dist/chunks/mermaid.core/chunk-HPSUCWAI.mjs b/dist/chunks/mermaid.core/chunk-HPSUCWAI.mjs
+index aae6e73..a889647 100644
+--- a/dist/chunks/mermaid.core/chunk-HPSUCWAI.mjs
++++ b/dist/chunks/mermaid.core/chunk-HPSUCWAI.mjs
+@@ -1396,22 +1396,44 @@ function requireLoader() {
+     }
+   }
+   __name(mergeMappings, "mergeMappings");
+-  function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startLineStart, startPos) {
+-    if (Array.isArray(keyNode)) {
+-      keyNode = Array.prototype.slice.call(keyNode);
+-      for (let index = 0, quantity = keyNode.length; index < quantity; index += 1) {
+-        if (Array.isArray(keyNode[index])) {
+-          throwError(state, "nested arrays are not supported inside keys");
+-        }
+-        if (typeof keyNode === "object" && _class(keyNode[index]) === "[object Object]") {
+-          keyNode[index] = "[object Object]";
++  const MAX_SEQ_KEY_ITEMS = 20;
++  const MAX_SEQ_KEY_LENGTH = 256;
++  function normalizeKey(key) {
++    if (Array.isArray(key)) {
++      let result = "";
++      for (let index = 0; index < key.length; index++) {
++        if (index === MAX_SEQ_KEY_ITEMS || result.length === MAX_SEQ_KEY_LENGTH) return result + "...";
++        let item = key[index];
++        if (Array.isArray(item)) return null;
++        if (index > 0) result += ",";
++        const remaining = MAX_SEQ_KEY_LENGTH - result.length;
++        if (item === null || item === void 0) {
++          item = "";
++        } else if (typeof item === "object") {
++          const cls = _class(item);
++          if (cls === "[object Object]") item = "[object Object]";
++          else if (cls === "[object Uint8Array]") item = "[Binary]";
+         }
++        const part = String(item);
++        if (part.length > remaining) return result + part.slice(0, remaining) + "...";
++        result += part;
+       }
++      return result;
++    }
++    if (typeof key === "object" && key !== null) {
++      const cls = _class(key);
++      if (cls === "[object Object]") return "[object Object]";
++      if (cls === "[object Uint8Array]") return null;
+     }
+-    if (typeof keyNode === "object" && _class(keyNode) === "[object Object]") {
+-      keyNode = "[object Object]";
++    return String(key);
++  }
++  __name(normalizeKey, "normalizeKey");
++  function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startLineStart, startPos) {
++    const normalizedKey = normalizeKey(keyNode);
++    if (normalizedKey === null) {
++      throwError(state, Array.isArray(keyNode) ? "nested arrays are not supported inside keys" : "binary keys are not supported");
+     }
+-    keyNode = String(keyNode);
++    keyNode = normalizedKey;
+     if (_result === null) {
+       _result = {};
+     }

@@ -158,7 +158,7 @@ fn commands(src: &str) -> Vec<(String, String)> {
 
 #[test]
 fn page_never_gets_the_token() {
-    let main = include_str!("../main.rs");
+    let main = include_str!("../lib.rs");
     let cfg = include_str!("cfg.rs");
     let ui = include_str!("../../../ui/agent.js");
     let agent: Vec<_> = commands(main).into_iter().filter(|(n, _)| n.starts_with("agent_")).collect();

@@ -255,7 +255,7 @@ mod imp {
     }
 
     /// the uid (and, on Linux and macOS, the pid) of the process at the other end
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn peer(s: &UnixStream) -> io::Result<(u32, Option<u32>)> {
         let mut c = libc::ucred { pid: 0, uid: 0, gid: 0 };
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -267,7 +267,7 @@ mod imp {
         Ok((c.uid, (c.pid > 0).then_some(c.pid as u32)))
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     pub fn peer(s: &UnixStream) -> io::Result<(u32, Option<u32>)> {
         let (mut uid, mut gid): (libc::uid_t, libc::gid_t) = (0, 0);
         // SAFETY: uid and gid are valid out pointers
@@ -290,7 +290,7 @@ mod imp {
         (r == 0 && len as usize == std::mem::size_of::<libc::pid_t>() && pid > 0).then_some(pid as u32)
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
     fn peer_pid(_s: &UnixStream) -> Option<u32> {
         None
     }

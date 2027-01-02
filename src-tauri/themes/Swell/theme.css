@@ -1,0 +1,306 @@
+/* Swell for Opensidian, dark and light.
+   Built on the Inset Panel design system: ribbon < chrome < card, no hairlines, quiet until touched. */
+
+body.theme-dark {
+  --ip-surface-ribbon: #061114;
+  --ip-surface-chrome: #0d1c20;
+  --ip-surface-card: #182a2e;
+  --ip-surface-tabstrip: #132428;
+  --ip-ink: #dfeaeb;
+  --ip-ink-muted: #a1aeae;
+  --ip-ink-faint: #849091;
+  --ip-accent: #8adac4;
+  --ip-accent-hover: #abead8;
+  --ip-on-accent: #061114;
+  --ip-fill-hover: rgba(223,234,235,0.07);
+  --ip-fill-selected: rgba(223,234,235,0.12);
+  --ip-line: #38494c;
+  --ip-node: #93a1a3;
+  --ip-edge: #48585b;
+  --ip-code: #223437;
+  --ip-red: #eea099;
+  --ip-orange: #e7a77c;
+  --ip-yellow: #cab76f;
+  --ip-green: #91c892;
+  --ip-cyan: #64cacf;
+  --ip-blue: #88bcf2;
+  --ip-purple: #c0aaec;
+  --ip-pink: #e69ec0;
+  --accent-h: 163.5;
+  --accent-s: 51.95%;
+  --accent-l: 69.8%;
+}
+
+body.theme-light {
+  --ip-surface-ribbon: #c4d4d8;
+  --ip-surface-chrome: #dae5e8;
+  --ip-surface-card: #f4f8f9;
+  --ip-surface-tabstrip: #e8eff1;
+  --ip-ink: #192930;
+  --ip-ink-muted: #3b515a;
+  --ip-ink-faint: #475d66;
+  --ip-accent: #0d6060;
+  --ip-accent-hover: #0c5252;
+  --ip-on-accent: #ffffff;
+  --ip-fill-hover: rgba(25,41,48,0.07);
+  --ip-fill-selected: rgba(25,41,48,0.12);
+  --ip-line: #d1d7d9;
+  --ip-node: #6c787c;
+  --ip-edge: #bfc6c9;
+  --ip-code: #e9eeef;
+  --ip-red: #9f4d48;
+  --ip-orange: #97541f;
+  --ip-yellow: #786407;
+  --ip-green: #347238;
+  --ip-cyan: #0a7074;
+  --ip-blue: #2c67a0;
+  --ip-purple: #72589d;
+  --ip-pink: #974c72;
+  --accent-h: 180.0;
+  --accent-s: 76.15%;
+  --accent-l: 21.37%;
+}
+
+/* Everything below is the same in every theme of the set. */
+body.theme-dark, body.theme-light {
+  /* Surfaces: one job each */
+  --background-primary: var(--ip-surface-card);
+  --background-primary-alt: var(--ip-code);
+  --background-secondary: var(--ip-surface-chrome);
+  --background-secondary-alt: var(--ip-surface-tabstrip);
+  --ribbon-background: var(--ip-surface-ribbon);
+  --ribbon-background-collapsed: var(--ip-surface-ribbon);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --os-deco-strip: var(--ip-surface-tabstrip);
+  --os-wframe-bg: var(--ip-surface-chrome);
+  /* Opensidian darkens the sidebar by itself when it matches the note surface. Keep ours. */
+  --os-deco-window: var(--ip-surface-chrome);
+  --os-deco-ribbon: var(--ip-surface-ribbon);
+  --modal-background: var(--ip-surface-card);
+  --code-background: var(--ip-code);
+
+  /* Ink */
+  --text-normal: var(--ip-ink);
+  --text-muted: var(--ip-ink-muted);
+  --text-faint: var(--ip-ink-faint);
+  --tab-text-color-active: var(--ip-ink);
+  --tab-text-color-focused-active: var(--ip-ink);
+  --tab-text-color-focused-active-current: var(--ip-ink);
+  --text-on-accent: var(--ip-on-accent);
+  --text-error: var(--ip-red);
+  --text-warning: var(--ip-orange);
+  --text-success: var(--ip-green);
+
+  /* One accent. Settings > Appearance > Accent color replaces it everywhere: links, buttons, tags, checkboxes, graph, hover. */
+  --ip-accent-text: var(--color-accent);
+  --ip-accent-hover: color-mix(in srgb, var(--color-accent) 76%, var(--ip-ink));
+  --checkbox-marker-color: var(--text-on-accent);
+  --text-accent: var(--ip-accent-text);
+  --text-accent-hover: var(--ip-accent-hover);
+  --interactive-accent: var(--color-accent);
+  --interactive-accent-hover: var(--ip-accent-hover);
+  --interactive-normal: var(--ip-fill-selected);
+  --interactive-hover: var(--ip-line);
+  --link-color: var(--ip-accent-text);
+  --link-color-hover: var(--ip-accent-hover);
+  --link-external-color: var(--ip-accent-text);
+  --link-decoration: none;
+  --link-external-decoration: none;
+  --link-unresolved: var(--ip-ink-muted);
+  --caret-color: var(--color-accent);
+
+  /* Washes and the few lines that remain (inputs, tables, dialogs) */
+  --background-modifier-hover: var(--ip-fill-hover);
+  --background-modifier-active-hover: var(--ip-fill-selected);
+  --nav-item-background-hover: var(--ip-fill-hover);
+  --nav-item-background-active: var(--ip-fill-selected);
+  --background-modifier-border: var(--ip-line);
+  --background-modifier-border-hover: var(--ip-edge);
+  --background-modifier-border-focus: var(--ip-ink-faint);
+  --background-modifier-form-field: var(--ip-surface-card);
+  --border-focus-ring: var(--color-accent);
+  --scrollbar-thumb-bg: var(--ip-line);
+  --divider-color: transparent;
+
+  /* Colour ramp: callouts, code, tags, canvas cards */
+  --color-red: var(--ip-red);
+  --color-orange: var(--ip-orange);
+  --color-yellow: var(--ip-yellow);
+  --color-green: var(--ip-green);
+  --color-cyan: var(--ip-cyan);
+  --color-blue: var(--ip-blue);
+  --color-purple: var(--ip-purple);
+  --color-pink: var(--ip-pink);
+  --color-base-00: var(--ip-surface-card);
+  --color-base-05: var(--ip-surface-tabstrip);
+  --color-base-10: var(--ip-code);
+  --color-base-20: var(--ip-surface-tabstrip);
+  --color-base-25: var(--ip-line);
+  --color-base-30: var(--ip-line);
+  --color-base-35: var(--ip-edge);
+  --color-base-40: var(--ip-edge);
+  --color-base-60: var(--ip-ink-muted);
+  --color-base-50: var(--ip-ink-faint);
+  --color-base-70: var(--ip-ink-muted);
+  --color-base-100: var(--ip-ink);
+  --mono-0: var(--ip-surface-card);
+  --mono-100: var(--ip-ink);
+
+  /* Graph: quiet nodes, accent on the current note and on hover */
+  --graph-node: var(--ip-node);
+  --graph-node-unresolved: var(--ip-edge);
+  --graph-node-focused: var(--color-accent);
+  --graph-node-tag: var(--ip-green);
+  --graph-node-attachment: var(--ip-yellow);
+  --graph-line: var(--ip-edge);
+  --graph-text: var(--ip-ink-muted);
+  --accent-green: var(--color-accent);
+
+  /* Tags, highlights and quotes */
+  --tag-color: var(--ip-accent-text);
+  --tag-color-hover: var(--ip-accent-hover);
+  --tag-background: var(--ip-fill-hover);
+  --tag-background-hover: var(--ip-fill-selected);
+  --tag-bg-hover: var(--ip-fill-selected);
+  --text-highlight-bg: color-mix(in srgb, var(--ip-yellow) 26%, transparent);
+  --callout-quote: var(--ip-ink-muted);
+  --indentation-guide-color: var(--ip-line);
+
+  /* Dialogs, notices and dragging */
+  --background-modifier-message: var(--ip-ink);
+  --text-on-message: var(--ip-surface-card);
+  --bg-button-plain: var(--ip-ink);
+  --background-modifier-error: var(--ip-red);
+  --background-modifier-error-hover: var(--ip-red);
+  --background-modifier-success: var(--ip-green);
+  --bg-hover: var(--ip-fill-selected);
+  --bg-button-default: var(--ip-ink);
+  --bg-banner-error: color-mix(in srgb, var(--ip-red) 7%, var(--ip-surface-card));
+  --text-quiet: var(--ip-ink-muted);
+  --text-chrome-alt: var(--ip-ink);
+  --border-strong: var(--ip-ink-faint);
+  --rule-faint: var(--ip-line);
+  --accent-blue-veil: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  --bm-drop-line: var(--color-accent);
+  --bm-drop-into-bg: var(--ip-fill-selected);
+  --bm-drop-into-fg: var(--ip-ink);
+  --nav-item-color-highlighted: var(--ip-ink);
+  --bm-drop-src-bg: color-mix(in srgb, var(--color-accent) 22%, transparent);
+
+  /* Bases */
+  --bases-cards-background: var(--ip-surface-card);
+  --bases-cards-cover-background: var(--ip-code);
+  --bases-cards-shadow: 0 0 0 1px var(--ip-line);
+  --bases-cards-shadow-hover: 0 0 0 1px var(--ip-edge);
+  --bases-embed-border-color: var(--ip-line);
+  --bases-filter-input-background: var(--ip-fill-hover);
+  --bases-group-heading-property-color: var(--ip-ink-muted);
+  --bases-table-border-color: var(--ip-line);
+  --bases-table-cell-background-active: var(--ip-surface-card);
+  --bases-table-cell-background-disabled: var(--ip-code);
+  --bases-table-cell-background-selected: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  --bases-table-cell-shadow-active: 0 0 0 2px var(--ip-ink-faint);
+  --bases-table-cell-shadow-focus: 0 0 0 2px var(--color-accent);
+  --bases-table-group-background: var(--ip-code);
+  --bases-table-header-background: var(--ip-surface-card);
+  --bases-table-header-background-hover: var(--ip-fill-hover);
+  --bases-table-header-color: var(--ip-ink-muted);
+  --bases-table-summary-background: var(--ip-surface-card);
+  --bases-table-summary-background-hover: var(--ip-fill-hover);
+
+  /* File recovery diff and Templater */
+  --os-diff-del: color-mix(in srgb, var(--ip-red) 16%, transparent);
+  --os-diff-ins: color-mix(in srgb, var(--ip-green) 16%, transparent);
+  --os-diff-del-word: color-mix(in srgb, var(--ip-red) 30%, transparent);
+  --os-diff-ins-word: color-mix(in srgb, var(--ip-green) 30%, transparent);
+  --os-tpl-interp: var(--ip-cyan);
+  --os-tpl-interp-dark: var(--ip-cyan);
+  --os-tpl-exec: var(--ip-yellow);
+  --os-tpl-exec-dark: var(--ip-yellow);
+  --os-tpl-string: var(--ip-green);
+  --os-tpl-operator: var(--ip-red);
+
+  /* Shape and type */
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --clickable-icon-radius: 8px;
+  --nav-item-radius: 6px;
+  --h1-size: 2em;
+  --h1-weight: 500;
+  --h2-size: 1.25em;
+  --h2-weight: 500;
+  --h3-weight: 500;
+  --h4-weight: 500;
+  --h5-weight: 500;
+  --h6-weight: 500;
+
+  /* Quiet until touched. Raise both to 0.75 or more for stricter contrast. */
+  --ip-idle: 0.5;
+  --ip-idle-tab: 0.65;
+}
+
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab:not(.active)) {
+  color: var(--ip-ink);
+  opacity: var(--ip-idle);
+  transition: opacity 0.15s;
+}
+:is(.tab:not(.active), .newtabbtn) {
+  opacity: var(--ip-idle-tab);
+  transition: opacity 0.15s;
+}
+:is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn):is(:hover, :focus-visible, :focus-within) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.navbtn, .modebtn, .morebtn, #sgear, #rtoggle, #wframe button, .stab, .tab, .newtabbtn) { transition: none; }
+}
+/* The app hard-codes white here, which is unreadable on the pale dark-mode red. */
+body .os-plugin-modal .modal-button-container button.mod-warning { color: var(--ip-surface-card); }
+
+/* Any accent stays readable: as text it is lightened in dark mode or darkened in light mode only when it has to be, and the ink on accent buttons turns black or white to suit. */
+@supports (color: oklch(from red l c h)) {
+  body.theme-dark { --ip-accent-text: oklch(from var(--color-accent) max(l, 0.7) c h); }
+  body.theme-light { --ip-accent-text: oklch(from var(--color-accent) min(l, 0.52) c h); }
+  body.theme-dark, body.theme-light { --text-on-accent: oklch(from var(--interactive-accent) clamp(0.16, (0.6 - l) * 1000, 1) 0 0); }
+}
+
+/* Swell only: soft ocean swells drifting behind the window. */
+body.theme-dark { --wave-near: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='900' viewBox='0 0 260 900' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%238adac4'%3E%3Cdefs%3E%3Cpath id='p0' d='M-616 60q65 -10.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p0' stroke-width='57.6' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='54.4' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='51.2' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='48.0' stroke-opacity='0.004'/%3E%3Cuse href='%23p0' stroke-width='44.8' stroke-opacity='0.005'/%3E%3Cuse href='%23p0' stroke-width='41.6' stroke-opacity='0.007'/%3E%3Cuse href='%23p0' stroke-width='38.4' stroke-opacity='0.009'/%3E%3Cuse href='%23p0' stroke-width='35.2' stroke-opacity='0.012'/%3E%3Cuse href='%23p0' stroke-width='32.0' stroke-opacity='0.015'/%3E%3Cuse href='%23p0' stroke-width='28.8' stroke-opacity='0.018'/%3E%3Cuse href='%23p0' stroke-width='25.6' stroke-opacity='0.021'/%3E%3Cuse href='%23p0' stroke-width='22.4' stroke-opacity='0.023'/%3E%3Cuse href='%23p0' stroke-width='19.2' stroke-opacity='0.025'/%3E%3Cuse href='%23p0' stroke-width='16.0' stroke-opacity='0.025'/%3E%3Cuse href='%23p0' stroke-width='12.8' stroke-opacity='0.023'/%3E%3Cuse href='%23p0' stroke-width='9.6' stroke-opacity='0.019'/%3E%3Cuse href='%23p0' stroke-width='6.4' stroke-opacity='0.014'/%3E%3Cuse href='%23p0' stroke-width='3.2' stroke-opacity='0.008'/%3E%3Cdefs%3E%3Cpath id='p1' d='M-712 129q65 -15.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p1' stroke-width='61.8' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='58.3' stroke-opacity='0.002'/%3E%3Cuse href='%23p1' stroke-width='54.9' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='51.5' stroke-opacity='0.005'/%3E%3Cuse href='%23p1' stroke-width='48.0' stroke-opacity='0.007'/%3E%3Cuse href='%23p1' stroke-width='44.6' stroke-opacity='0.010'/%3E%3Cuse href='%23p1' stroke-width='41.2' stroke-opacity='0.014'/%3E%3Cuse href='%23p1' stroke-width='37.7' stroke-opacity='0.018'/%3E%3Cuse href='%23p1' stroke-width='34.3' stroke-opacity='0.024'/%3E%3Cuse href='%23p1' stroke-width='30.9' stroke-opacity='0.029'/%3E%3Cuse href='%23p1' stroke-width='27.5' stroke-opacity='0.034'/%3E%3Cuse href='%23p1' stroke-width='24.0' stroke-opacity='0.039'/%3E%3Cuse href='%23p1' stroke-width='20.6' stroke-opacity='0.042'/%3E%3Cuse href='%23p1' stroke-width='17.2' stroke-opacity='0.043'/%3E%3Cuse href='%23p1' stroke-width='13.7' stroke-opacity='0.041'/%3E%3Cuse href='%23p1' stroke-width='10.3' stroke-opacity='0.036'/%3E%3Cuse href='%23p1' stroke-width='6.9' stroke-opacity='0.027'/%3E%3Cuse href='%23p1' stroke-width='3.4' stroke-opacity='0.014'/%3E%3Cdefs%3E%3Cpath id='p2' d='M-741 237q65 -20.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p2' stroke-width='65.9' stroke-opacity='0.003'/%3E%3Cuse href='%23p2' stroke-width='62.3' stroke-opacity='0.002'/%3E%3Cuse href='%23p2' stroke-width='58.6' stroke-opacity='0.004'/%3E%3Cuse href='%23p2' stroke-width='54.9' stroke-opacity='0.006'/%3E%3Cuse href='%23p2' stroke-width='51.3' stroke-opacity='0.010'/%3E%3Cuse href='%23p2' stroke-width='47.6' stroke-opacity='0.014'/%3E%3Cuse href='%23p2' stroke-width='44.0' stroke-opacity='0.019'/%3E%3Cuse href='%23p2' stroke-width='40.3' stroke-opacity='0.026'/%3E%3Cuse href='%23p2' stroke-width='36.6' stroke-opacity='0.033'/%3E%3Cuse href='%23p2' stroke-width='33.0' stroke-opacity='0.042'/%3E%3Cuse href='%23p2' stroke-width='29.3' stroke-opacity='0.050'/%3E%3Cuse href='%23p2' stroke-width='25.6' stroke-opacity='0.058'/%3E%3Cuse href='%23p2' stroke-width='22.0' stroke-opacity='0.064'/%3E%3Cuse href='%23p2' stroke-width='18.3' stroke-opacity='0.067'/%3E%3Cuse href='%23p2' stroke-width='14.7' stroke-opacity='0.065'/%3E%3Cuse href='%23p2' stroke-width='11.0' stroke-opacity='0.058'/%3E%3Cuse href='%23p2' stroke-width='7.3' stroke-opacity='0.044'/%3E%3Cuse href='%23p2' stroke-width='3.7' stroke-opacity='0.024'/%3E%3Cdefs%3E%3Cpath id='p3' d='M-702 366q65 -25.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p3' stroke-width='70.1' stroke-opacity='0.004'/%3E%3Cuse href='%23p3' stroke-width='66.2' stroke-opacity='0.003'/%3E%3Cuse href='%23p3' stroke-width='62.3' stroke-opacity='0.005'/%3E%3Cuse href='%23p3' stroke-width='58.4' stroke-opacity='0.008'/%3E%3Cuse href='%23p3' stroke-width='54.5' stroke-opacity='0.012'/%3E%3Cuse href='%23p3' stroke-width='50.6' stroke-opacity='0.018'/%3E%3Cuse href='%23p3' stroke-width='46.7' stroke-opacity='0.025'/%3E%3Cuse href='%23p3' stroke-width='42.8' stroke-opacity='0.035'/%3E%3Cuse href='%23p3' stroke-width='38.9' stroke-opacity='0.045'/%3E%3Cuse href='%23p3' stroke-width='35.0' stroke-opacity='0.056'/%3E%3Cuse href='%23p3' stroke-width='31.2' stroke-opacity='0.068'/%3E%3Cuse href='%23p3' stroke-width='27.3' stroke-opacity='0.080'/%3E%3Cuse href='%23p3' stroke-width='23.4' stroke-opacity='0.089'/%3E%3Cuse href='%23p3' stroke-width='19.5' stroke-opacity='0.094'/%3E%3Cuse href='%23p3' stroke-width='15.6' stroke-opacity='0.094'/%3E%3Cuse href='%23p3' stroke-width='11.7' stroke-opacity='0.085'/%3E%3Cuse href='%23p3' stroke-width='7.8' stroke-opacity='0.066'/%3E%3Cuse href='%23p3' stroke-width='3.9' stroke-opacity='0.036'/%3E%3Cdefs%3E%3Cpath id='p4' d='M-595 511q65 -30.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p4' stroke-width='74.3' stroke-opacity='0.004'/%3E%3Cuse href='%23p4' stroke-width='70.1' stroke-opacity='0.004'/%3E%3Cuse href='%23p4' stroke-width='66.0' stroke-opacity='0.006'/%3E%3Cuse href='%23p4' stroke-width='61.9' stroke-opacity='0.010'/%3E%3Cuse href='%23p4' stroke-width='57.8' stroke-opacity='0.016'/%3E%3Cuse href='%23p4' stroke-width='53.6' stroke-opacity='0.023'/%3E%3Cuse href='%23p4' stroke-width='49.5' stroke-opacity='0.033'/%3E%3Cuse href='%23p4' stroke-width='45.4' stroke-opacity='0.045'/%3E%3Cuse href='%23p4' stroke-width='41.3' stroke-opacity='0.059'/%3E%3Cuse href='%23p4' stroke-width='37.1' stroke-opacity='0.074'/%3E%3Cuse href='%23p4' stroke-width='33.0' stroke-opacity='0.090'/%3E%3Cuse href='%23p4' stroke-width='28.9' stroke-opacity='0.106'/%3E%3Cuse href='%23p4' stroke-width='24.8' stroke-opacity='0.119'/%3E%3Cuse href='%23p4' stroke-width='20.6' stroke-opacity='0.127'/%3E%3Cuse href='%23p4' stroke-width='16.5' stroke-opacity='0.128'/%3E%3Cuse href='%23p4' stroke-width='12.4' stroke-opacity='0.118'/%3E%3Cuse href='%23p4' stroke-width='8.3' stroke-opacity='0.094'/%3E%3Cuse href='%23p4' stroke-width='4.1' stroke-opacity='0.053'/%3E%3Cdefs%3E%3Cpath id='p5' d='M-681 670q65 -35.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p5' stroke-width='78.4' stroke-opacity='0.004'/%3E%3Cuse href='%23p5' stroke-width='74.1' stroke-opacity='0.004'/%3E%3Cuse href='%23p5' stroke-width='69.7' stroke-opacity='0.007'/%3E%3Cuse href='%23p5' stroke-width='65.4' stroke-opacity='0.012'/%3E%3Cuse href='%23p5' stroke-width='61.0' stroke-opacity='0.020'/%3E%3Cuse href='%23p5' stroke-width='56.6' stroke-opacity='0.030'/%3E%3Cuse href='%23p5' stroke-width='52.3' stroke-opacity='0.042'/%3E%3Cuse href='%23p5' stroke-width='47.9' stroke-opacity='0.058'/%3E%3Cuse href='%23p5' stroke-width='43.6' stroke-opacity='0.076'/%3E%3Cuse href='%23p5' stroke-width='39.2' stroke-opacity='0.096'/%3E%3Cuse href='%23p5' stroke-width='34.9' stroke-opacity='0.117'/%3E%3Cuse href='%23p5' stroke-width='30.5' stroke-opacity='0.138'/%3E%3Cuse href='%23p5' stroke-width='26.1' stroke-opacity='0.156'/%3E%3Cuse href='%23p5' stroke-width='21.8' stroke-opacity='0.169'/%3E%3Cuse href='%23p5' stroke-width='17.4' stroke-opacity='0.174'/%3E%3Cuse href='%23p5' stroke-width='13.1' stroke-opacity='0.164'/%3E%3Cuse href='%23p5' stroke-width='8.7' stroke-opacity='0.133'/%3E%3Cuse href='%23p5' stroke-width='4.4' stroke-opacity='0.078'/%3E%3Cdefs%3E%3Cpath id='p6' d='M-699 840q65 -40.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p6' stroke-width='82.6' stroke-opacity='0.005'/%3E%3Cuse href='%23p6' stroke-width='78.0' stroke-opacity='0.005'/%3E%3Cuse href='%23p6' stroke-width='73.4' stroke-opacity='0.009'/%3E%3Cuse href='%23p6' stroke-width='68.8' stroke-opacity='0.015'/%3E%3Cuse href='%23p6' stroke-width='64.2' stroke-opacity='0.024'/%3E%3Cuse href='%23p6' stroke-width='59.7' stroke-opacity='0.037'/%3E%3Cuse href='%23p6' stroke-width='55.1' stroke-opacity='0.054'/%3E%3Cuse href='%23p6' stroke-width='50.5' stroke-opacity='0.074'/%3E%3Cuse href='%23p6' stroke-width='45.9' stroke-opacity='0.098'/%3E%3Cuse href='%23p6' stroke-width='41.3' stroke-opacity='0.124'/%3E%3Cuse href='%23p6' stroke-width='36.7' stroke-opacity='0.151'/%3E%3Cuse href='%23p6' stroke-width='32.1' stroke-opacity='0.179'/%3E%3Cuse href='%23p6' stroke-width='27.5' stroke-opacity='0.206'/%3E%3Cuse href='%23p6' stroke-width='22.9' stroke-opacity='0.228'/%3E%3Cuse href='%23p6' stroke-width='18.4' stroke-opacity='0.241'/%3E%3Cuse href='%23p6' stroke-width='13.8' stroke-opacity='0.238'/%3E%3Cuse href='%23p6' stroke-width='9.2' stroke-opacity='0.205'/%3E%3Cuse href='%23p6' stroke-width='4.6' stroke-opacity='0.127'/%3E%3C/g%3E%3C/svg%3E"); --wave-far: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='380' height='900' viewBox='0 0 380 900' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%235fb3c4'%3E%3Cdefs%3E%3Cpath id='p0' d='M-992 60q95 -10.0 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p0' stroke-width='84.6' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='79.9' stroke-opacity='0.001'/%3E%3Cuse href='%23p0' stroke-width='75.2' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='70.5' stroke-opacity='0.003'/%3E%3Cuse href='%23p0' stroke-width='65.8' stroke-opacity='0.004'/%3E%3Cuse href='%23p0' stroke-width='61.1' stroke-opacity='0.005'/%3E%3Cuse href='%23p0' stroke-width='56.4' stroke-opacity='0.006'/%3E%3Cuse href='%23p0' stroke-width='51.7' stroke-opacity='0.008'/%3E%3Cuse href='%23p0' stroke-width='47.0' stroke-opacity='0.010'/%3E%3Cuse href='%23p0' stroke-width='42.3' stroke-opacity='0.012'/%3E%3Cuse href='%23p0' stroke-width='37.6' stroke-opacity='0.013'/%3E%3Cuse href='%23p0' stroke-width='32.9' stroke-opacity='0.014'/%3E%3Cuse href='%23p0' stroke-width='28.2' stroke-opacity='0.015'/%3E%3Cuse href='%23p0' stroke-width='23.5' stroke-opacity='0.015'/%3E%3Cuse href='%23p0' stroke-width='18.8' stroke-opacity='0.014'/%3E%3Cuse href='%23p0' stroke-width='14.1' stroke-opacity='0.011'/%3E%3Cuse href='%23p0' stroke-width='9.4' stroke-opacity='0.008'/%3E%3Cuse href='%23p0' stroke-width='4.7' stroke-opacity='0.004'/%3E%3Cdefs%3E%3Cpath id='p1' d='M-844 180q95 -17.5 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p1' stroke-width='90.9' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='85.8' stroke-opacity='0.002'/%3E%3Cuse href='%23p1' stroke-width='80.8' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='75.7' stroke-opacity='0.004'/%3E%3Cuse href='%23p1' stroke-width='70.7' stroke-opacity='0.006'/%3E%3Cuse href='%23p1' stroke-width='65.6' stroke-opacity='0.009'/%3E%3Cuse href='%23p1' stroke-width='60.6' stroke-opacity='0.012'/%3E%3Cuse href='%23p1' stroke-width='55.5' stroke-opacity='0.015'/%3E%3Cuse href='%23p1' stroke-width='50.5' stroke-opacity='0.019'/%3E%3Cuse href='%23p1' stroke-width='45.4' stroke-opacity='0.023'/%3E%3Cuse href='%23p1' stroke-width='40.4' stroke-opacity='0.027'/%3E%3Cuse href='%23p1' stroke-width='35.3' stroke-opacity='0.031'/%3E%3Cuse href='%23p1' stroke-width='30.3' stroke-opacity='0.033'/%3E%3Cuse href='%23p1' stroke-width='25.2' stroke-opacity='0.033'/%3E%3Cuse href='%23p1' stroke-width='20.2' stroke-opacity='0.031'/%3E%3Cuse href='%23p1' stroke-width='15.1' stroke-opacity='0.027'/%3E%3Cuse href='%23p1' stroke-width='10.1' stroke-opacity='0.020'/%3E%3Cuse href='%23p1' stroke-width='5.0' stroke-opacity='0.011'/%3E%3Cdefs%3E%3Cpath id='p2' d='M-779 366q95 -25.0 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p2' stroke-width='97.1' stroke-opacity='0.003'/%3E%3Cuse href='%23p2' stroke-width='91.7' stroke-opacity='0.002'/%3E%3Cuse href='%23p2' stroke-width='86.3' stroke-opacity='0.004'/%3E%3Cuse href='%23p2' stroke-width='80.9' stroke-opacity='0.006'/%3E%3Cuse href='%23p2' stroke-width='75.5' stroke-opacity='0.009'/%3E%3Cuse href='%23p2' stroke-width='70.1' stroke-opacity='0.013'/%3E%3Cuse href='%23p2' stroke-width='64.7' stroke-opacity='0.018'/%3E%3Cuse href='%23p2' stroke-width='59.3' stroke-opacity='0.024'/%3E%3Cuse href='%23p2' stroke-width='53.9' stroke-opacity='0.030'/%3E%3Cuse href='%23p2' stroke-width='48.6' stroke-opacity='0.038'/%3E%3Cuse href='%23p2' stroke-width='43.2' stroke-opacity='0.045'/%3E%3Cuse href='%23p2' stroke-width='37.8' stroke-opacity='0.052'/%3E%3Cuse href='%23p2' stroke-width='32.4' stroke-opacity='0.057'/%3E%3Cuse href='%23p2' stroke-width='27.0' stroke-opacity='0.059'/%3E%3Cuse href='%23p2' stroke-width='21.6' stroke-opacity='0.058'/%3E%3Cuse href='%23p2' stroke-width='16.2' stroke-opacity='0.051'/%3E%3Cuse href='%23p2' stroke-width='10.8' stroke-opacity='0.038'/%3E%3Cuse href='%23p2' stroke-width='5.4' stroke-opacity='0.021'/%3E%3Cdefs%3E%3Cpath id='p3' d='M-798 589q95 -32.5 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p3' stroke-width='103.4' stroke-opacity='0.004'/%3E%3Cuse href='%23p3' stroke-width='97.6' stroke-opacity='0.003'/%3E%3Cuse href='%23p3' stroke-width='91.9' stroke-opacity='0.005'/%3E%3Cuse href='%23p3' stroke-width='86.1' stroke-opacity='0.008'/%3E%3Cuse href='%23p3' stroke-width='80.4' stroke-opacity='0.012'/%3E%3Cuse href='%23p3' stroke-width='74.6' stroke-opacity='0.018'/%3E%3Cuse href='%23p3' stroke-width='68.9' stroke-opacity='0.025'/%3E%3Cuse href='%23p3' stroke-width='63.2' stroke-opacity='0.033'/%3E%3Cuse href='%23p3' stroke-width='57.4' stroke-opacity='0.043'/%3E%3Cuse href='%23p3' stroke-width='51.7' stroke-opacity='0.055'/%3E%3Cuse href='%23p3' stroke-width='45.9' stroke-opacity='0.067'/%3E%3Cuse href='%23p3' stroke-width='40.2' stroke-opacity='0.078'/%3E%3Cuse href='%23p3' stroke-width='34.5' stroke-opacity='0.088'/%3E%3Cuse href='%23p3' stroke-width='28.7' stroke-opacity='0.095'/%3E%3Cuse href='%23p3' stroke-width='23.0' stroke-opacity='0.095'/%3E%3Cuse href='%23p3' stroke-width='17.2' stroke-opacity='0.087'/%3E%3Cuse href='%23p3' stroke-width='11.5' stroke-opacity='0.069'/%3E%3Cuse href='%23p3' stroke-width='5.7' stroke-opacity='0.038'/%3E%3Cdefs%3E%3Cpath id='p4' d='M-901 840q95 -40.0 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p4' stroke-width='109.6' stroke-opacity='0.005'/%3E%3Cuse href='%23p4' stroke-width='103.5' stroke-opacity='0.004'/%3E%3Cuse href='%23p4' stroke-width='97.4' stroke-opacity='0.006'/%3E%3Cuse href='%23p4' stroke-width='91.3' stroke-opacity='0.010'/%3E%3Cuse href='%23p4' stroke-width='85.2' stroke-opacity='0.016'/%3E%3Cuse href='%23p4' stroke-width='79.2' stroke-opacity='0.023'/%3E%3Cuse href='%23p4' stroke-width='73.1' stroke-opacity='0.033'/%3E%3Cuse href='%23p4' stroke-width='67.0' stroke-opacity='0.045'/%3E%3Cuse href='%23p4' stroke-width='60.9' stroke-opacity='0.060'/%3E%3Cuse href='%23p4' stroke-width='54.8' stroke-opacity='0.076'/%3E%3Cuse href='%23p4' stroke-width='48.7' stroke-opacity='0.094'/%3E%3Cuse href='%23p4' stroke-width='42.6' stroke-opacity='0.112'/%3E%3Cuse href='%23p4' stroke-width='36.5' stroke-opacity='0.130'/%3E%3Cuse href='%23p4' stroke-width='30.4' stroke-opacity='0.144'/%3E%3Cuse href='%23p4' stroke-width='24.4' stroke-opacity='0.151'/%3E%3Cuse href='%23p4' stroke-width='18.3' stroke-opacity='0.146'/%3E%3Cuse href='%23p4' stroke-width='12.2' stroke-opacity='0.121'/%3E%3Cuse href='%23p4' stroke-width='6.1' stroke-opacity='0.072'/%3E%3C/g%3E%3C/svg%3E"); --wave-strength: 0.085; }
+body.theme-light { --wave-near: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='900' viewBox='0 0 260 900' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%232f8f95'%3E%3Cdefs%3E%3Cpath id='p0' d='M-616 60q65 -10.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p0' stroke-width='57.6' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='54.4' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='51.2' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='48.0' stroke-opacity='0.004'/%3E%3Cuse href='%23p0' stroke-width='44.8' stroke-opacity='0.005'/%3E%3Cuse href='%23p0' stroke-width='41.6' stroke-opacity='0.007'/%3E%3Cuse href='%23p0' stroke-width='38.4' stroke-opacity='0.009'/%3E%3Cuse href='%23p0' stroke-width='35.2' stroke-opacity='0.012'/%3E%3Cuse href='%23p0' stroke-width='32.0' stroke-opacity='0.015'/%3E%3Cuse href='%23p0' stroke-width='28.8' stroke-opacity='0.018'/%3E%3Cuse href='%23p0' stroke-width='25.6' stroke-opacity='0.021'/%3E%3Cuse href='%23p0' stroke-width='22.4' stroke-opacity='0.023'/%3E%3Cuse href='%23p0' stroke-width='19.2' stroke-opacity='0.025'/%3E%3Cuse href='%23p0' stroke-width='16.0' stroke-opacity='0.025'/%3E%3Cuse href='%23p0' stroke-width='12.8' stroke-opacity='0.023'/%3E%3Cuse href='%23p0' stroke-width='9.6' stroke-opacity='0.019'/%3E%3Cuse href='%23p0' stroke-width='6.4' stroke-opacity='0.014'/%3E%3Cuse href='%23p0' stroke-width='3.2' stroke-opacity='0.008'/%3E%3Cdefs%3E%3Cpath id='p1' d='M-712 129q65 -15.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p1' stroke-width='61.8' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='58.3' stroke-opacity='0.002'/%3E%3Cuse href='%23p1' stroke-width='54.9' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='51.5' stroke-opacity='0.005'/%3E%3Cuse href='%23p1' stroke-width='48.0' stroke-opacity='0.007'/%3E%3Cuse href='%23p1' stroke-width='44.6' stroke-opacity='0.010'/%3E%3Cuse href='%23p1' stroke-width='41.2' stroke-opacity='0.014'/%3E%3Cuse href='%23p1' stroke-width='37.7' stroke-opacity='0.018'/%3E%3Cuse href='%23p1' stroke-width='34.3' stroke-opacity='0.024'/%3E%3Cuse href='%23p1' stroke-width='30.9' stroke-opacity='0.029'/%3E%3Cuse href='%23p1' stroke-width='27.5' stroke-opacity='0.034'/%3E%3Cuse href='%23p1' stroke-width='24.0' stroke-opacity='0.039'/%3E%3Cuse href='%23p1' stroke-width='20.6' stroke-opacity='0.042'/%3E%3Cuse href='%23p1' stroke-width='17.2' stroke-opacity='0.043'/%3E%3Cuse href='%23p1' stroke-width='13.7' stroke-opacity='0.041'/%3E%3Cuse href='%23p1' stroke-width='10.3' stroke-opacity='0.036'/%3E%3Cuse href='%23p1' stroke-width='6.9' stroke-opacity='0.027'/%3E%3Cuse href='%23p1' stroke-width='3.4' stroke-opacity='0.014'/%3E%3Cdefs%3E%3Cpath id='p2' d='M-741 237q65 -20.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p2' stroke-width='65.9' stroke-opacity='0.003'/%3E%3Cuse href='%23p2' stroke-width='62.3' stroke-opacity='0.002'/%3E%3Cuse href='%23p2' stroke-width='58.6' stroke-opacity='0.004'/%3E%3Cuse href='%23p2' stroke-width='54.9' stroke-opacity='0.006'/%3E%3Cuse href='%23p2' stroke-width='51.3' stroke-opacity='0.010'/%3E%3Cuse href='%23p2' stroke-width='47.6' stroke-opacity='0.014'/%3E%3Cuse href='%23p2' stroke-width='44.0' stroke-opacity='0.019'/%3E%3Cuse href='%23p2' stroke-width='40.3' stroke-opacity='0.026'/%3E%3Cuse href='%23p2' stroke-width='36.6' stroke-opacity='0.033'/%3E%3Cuse href='%23p2' stroke-width='33.0' stroke-opacity='0.042'/%3E%3Cuse href='%23p2' stroke-width='29.3' stroke-opacity='0.050'/%3E%3Cuse href='%23p2' stroke-width='25.6' stroke-opacity='0.058'/%3E%3Cuse href='%23p2' stroke-width='22.0' stroke-opacity='0.064'/%3E%3Cuse href='%23p2' stroke-width='18.3' stroke-opacity='0.067'/%3E%3Cuse href='%23p2' stroke-width='14.7' stroke-opacity='0.065'/%3E%3Cuse href='%23p2' stroke-width='11.0' stroke-opacity='0.058'/%3E%3Cuse href='%23p2' stroke-width='7.3' stroke-opacity='0.044'/%3E%3Cuse href='%23p2' stroke-width='3.7' stroke-opacity='0.024'/%3E%3Cdefs%3E%3Cpath id='p3' d='M-702 366q65 -25.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p3' stroke-width='70.1' stroke-opacity='0.004'/%3E%3Cuse href='%23p3' stroke-width='66.2' stroke-opacity='0.003'/%3E%3Cuse href='%23p3' stroke-width='62.3' stroke-opacity='0.005'/%3E%3Cuse href='%23p3' stroke-width='58.4' stroke-opacity='0.008'/%3E%3Cuse href='%23p3' stroke-width='54.5' stroke-opacity='0.012'/%3E%3Cuse href='%23p3' stroke-width='50.6' stroke-opacity='0.018'/%3E%3Cuse href='%23p3' stroke-width='46.7' stroke-opacity='0.025'/%3E%3Cuse href='%23p3' stroke-width='42.8' stroke-opacity='0.035'/%3E%3Cuse href='%23p3' stroke-width='38.9' stroke-opacity='0.045'/%3E%3Cuse href='%23p3' stroke-width='35.0' stroke-opacity='0.056'/%3E%3Cuse href='%23p3' stroke-width='31.2' stroke-opacity='0.068'/%3E%3Cuse href='%23p3' stroke-width='27.3' stroke-opacity='0.080'/%3E%3Cuse href='%23p3' stroke-width='23.4' stroke-opacity='0.089'/%3E%3Cuse href='%23p3' stroke-width='19.5' stroke-opacity='0.094'/%3E%3Cuse href='%23p3' stroke-width='15.6' stroke-opacity='0.094'/%3E%3Cuse href='%23p3' stroke-width='11.7' stroke-opacity='0.085'/%3E%3Cuse href='%23p3' stroke-width='7.8' stroke-opacity='0.066'/%3E%3Cuse href='%23p3' stroke-width='3.9' stroke-opacity='0.036'/%3E%3Cdefs%3E%3Cpath id='p4' d='M-595 511q65 -30.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p4' stroke-width='74.3' stroke-opacity='0.004'/%3E%3Cuse href='%23p4' stroke-width='70.1' stroke-opacity='0.004'/%3E%3Cuse href='%23p4' stroke-width='66.0' stroke-opacity='0.006'/%3E%3Cuse href='%23p4' stroke-width='61.9' stroke-opacity='0.010'/%3E%3Cuse href='%23p4' stroke-width='57.8' stroke-opacity='0.016'/%3E%3Cuse href='%23p4' stroke-width='53.6' stroke-opacity='0.023'/%3E%3Cuse href='%23p4' stroke-width='49.5' stroke-opacity='0.033'/%3E%3Cuse href='%23p4' stroke-width='45.4' stroke-opacity='0.045'/%3E%3Cuse href='%23p4' stroke-width='41.3' stroke-opacity='0.059'/%3E%3Cuse href='%23p4' stroke-width='37.1' stroke-opacity='0.074'/%3E%3Cuse href='%23p4' stroke-width='33.0' stroke-opacity='0.090'/%3E%3Cuse href='%23p4' stroke-width='28.9' stroke-opacity='0.106'/%3E%3Cuse href='%23p4' stroke-width='24.8' stroke-opacity='0.119'/%3E%3Cuse href='%23p4' stroke-width='20.6' stroke-opacity='0.127'/%3E%3Cuse href='%23p4' stroke-width='16.5' stroke-opacity='0.128'/%3E%3Cuse href='%23p4' stroke-width='12.4' stroke-opacity='0.118'/%3E%3Cuse href='%23p4' stroke-width='8.3' stroke-opacity='0.094'/%3E%3Cuse href='%23p4' stroke-width='4.1' stroke-opacity='0.053'/%3E%3Cdefs%3E%3Cpath id='p5' d='M-681 670q65 -35.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p5' stroke-width='78.4' stroke-opacity='0.004'/%3E%3Cuse href='%23p5' stroke-width='74.1' stroke-opacity='0.004'/%3E%3Cuse href='%23p5' stroke-width='69.7' stroke-opacity='0.007'/%3E%3Cuse href='%23p5' stroke-width='65.4' stroke-opacity='0.012'/%3E%3Cuse href='%23p5' stroke-width='61.0' stroke-opacity='0.020'/%3E%3Cuse href='%23p5' stroke-width='56.6' stroke-opacity='0.030'/%3E%3Cuse href='%23p5' stroke-width='52.3' stroke-opacity='0.042'/%3E%3Cuse href='%23p5' stroke-width='47.9' stroke-opacity='0.058'/%3E%3Cuse href='%23p5' stroke-width='43.6' stroke-opacity='0.076'/%3E%3Cuse href='%23p5' stroke-width='39.2' stroke-opacity='0.096'/%3E%3Cuse href='%23p5' stroke-width='34.9' stroke-opacity='0.117'/%3E%3Cuse href='%23p5' stroke-width='30.5' stroke-opacity='0.138'/%3E%3Cuse href='%23p5' stroke-width='26.1' stroke-opacity='0.156'/%3E%3Cuse href='%23p5' stroke-width='21.8' stroke-opacity='0.169'/%3E%3Cuse href='%23p5' stroke-width='17.4' stroke-opacity='0.174'/%3E%3Cuse href='%23p5' stroke-width='13.1' stroke-opacity='0.164'/%3E%3Cuse href='%23p5' stroke-width='8.7' stroke-opacity='0.133'/%3E%3Cuse href='%23p5' stroke-width='4.4' stroke-opacity='0.078'/%3E%3Cdefs%3E%3Cpath id='p6' d='M-699 840q65 -40.0 130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0t130 0'/%3E%3C/defs%3E%3Cuse href='%23p6' stroke-width='82.6' stroke-opacity='0.005'/%3E%3Cuse href='%23p6' stroke-width='78.0' stroke-opacity='0.005'/%3E%3Cuse href='%23p6' stroke-width='73.4' stroke-opacity='0.009'/%3E%3Cuse href='%23p6' stroke-width='68.8' stroke-opacity='0.015'/%3E%3Cuse href='%23p6' stroke-width='64.2' stroke-opacity='0.024'/%3E%3Cuse href='%23p6' stroke-width='59.7' stroke-opacity='0.037'/%3E%3Cuse href='%23p6' stroke-width='55.1' stroke-opacity='0.054'/%3E%3Cuse href='%23p6' stroke-width='50.5' stroke-opacity='0.074'/%3E%3Cuse href='%23p6' stroke-width='45.9' stroke-opacity='0.098'/%3E%3Cuse href='%23p6' stroke-width='41.3' stroke-opacity='0.124'/%3E%3Cuse href='%23p6' stroke-width='36.7' stroke-opacity='0.151'/%3E%3Cuse href='%23p6' stroke-width='32.1' stroke-opacity='0.179'/%3E%3Cuse href='%23p6' stroke-width='27.5' stroke-opacity='0.206'/%3E%3Cuse href='%23p6' stroke-width='22.9' stroke-opacity='0.228'/%3E%3Cuse href='%23p6' stroke-width='18.4' stroke-opacity='0.241'/%3E%3Cuse href='%23p6' stroke-width='13.8' stroke-opacity='0.238'/%3E%3Cuse href='%23p6' stroke-width='9.2' stroke-opacity='0.205'/%3E%3Cuse href='%23p6' stroke-width='4.6' stroke-opacity='0.127'/%3E%3C/g%3E%3C/svg%3E"); --wave-far: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='380' height='900' viewBox='0 0 380 900' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%234a8fb0'%3E%3Cdefs%3E%3Cpath id='p0' d='M-992 60q95 -10.0 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p0' stroke-width='84.6' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='79.9' stroke-opacity='0.001'/%3E%3Cuse href='%23p0' stroke-width='75.2' stroke-opacity='0.002'/%3E%3Cuse href='%23p0' stroke-width='70.5' stroke-opacity='0.003'/%3E%3Cuse href='%23p0' stroke-width='65.8' stroke-opacity='0.004'/%3E%3Cuse href='%23p0' stroke-width='61.1' stroke-opacity='0.005'/%3E%3Cuse href='%23p0' stroke-width='56.4' stroke-opacity='0.006'/%3E%3Cuse href='%23p0' stroke-width='51.7' stroke-opacity='0.008'/%3E%3Cuse href='%23p0' stroke-width='47.0' stroke-opacity='0.010'/%3E%3Cuse href='%23p0' stroke-width='42.3' stroke-opacity='0.012'/%3E%3Cuse href='%23p0' stroke-width='37.6' stroke-opacity='0.013'/%3E%3Cuse href='%23p0' stroke-width='32.9' stroke-opacity='0.014'/%3E%3Cuse href='%23p0' stroke-width='28.2' stroke-opacity='0.015'/%3E%3Cuse href='%23p0' stroke-width='23.5' stroke-opacity='0.015'/%3E%3Cuse href='%23p0' stroke-width='18.8' stroke-opacity='0.014'/%3E%3Cuse href='%23p0' stroke-width='14.1' stroke-opacity='0.011'/%3E%3Cuse href='%23p0' stroke-width='9.4' stroke-opacity='0.008'/%3E%3Cuse href='%23p0' stroke-width='4.7' stroke-opacity='0.004'/%3E%3Cdefs%3E%3Cpath id='p1' d='M-844 180q95 -17.5 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p1' stroke-width='90.9' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='85.8' stroke-opacity='0.002'/%3E%3Cuse href='%23p1' stroke-width='80.8' stroke-opacity='0.003'/%3E%3Cuse href='%23p1' stroke-width='75.7' stroke-opacity='0.004'/%3E%3Cuse href='%23p1' stroke-width='70.7' stroke-opacity='0.006'/%3E%3Cuse href='%23p1' stroke-width='65.6' stroke-opacity='0.009'/%3E%3Cuse href='%23p1' stroke-width='60.6' stroke-opacity='0.012'/%3E%3Cuse href='%23p1' stroke-width='55.5' stroke-opacity='0.015'/%3E%3Cuse href='%23p1' stroke-width='50.5' stroke-opacity='0.019'/%3E%3Cuse href='%23p1' stroke-width='45.4' stroke-opacity='0.023'/%3E%3Cuse href='%23p1' stroke-width='40.4' stroke-opacity='0.027'/%3E%3Cuse href='%23p1' stroke-width='35.3' stroke-opacity='0.031'/%3E%3Cuse href='%23p1' stroke-width='30.3' stroke-opacity='0.033'/%3E%3Cuse href='%23p1' stroke-width='25.2' stroke-opacity='0.033'/%3E%3Cuse href='%23p1' stroke-width='20.2' stroke-opacity='0.031'/%3E%3Cuse href='%23p1' stroke-width='15.1' stroke-opacity='0.027'/%3E%3Cuse href='%23p1' stroke-width='10.1' stroke-opacity='0.020'/%3E%3Cuse href='%23p1' stroke-width='5.0' stroke-opacity='0.011'/%3E%3Cdefs%3E%3Cpath id='p2' d='M-779 366q95 -25.0 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p2' stroke-width='97.1' stroke-opacity='0.003'/%3E%3Cuse href='%23p2' stroke-width='91.7' stroke-opacity='0.002'/%3E%3Cuse href='%23p2' stroke-width='86.3' stroke-opacity='0.004'/%3E%3Cuse href='%23p2' stroke-width='80.9' stroke-opacity='0.006'/%3E%3Cuse href='%23p2' stroke-width='75.5' stroke-opacity='0.009'/%3E%3Cuse href='%23p2' stroke-width='70.1' stroke-opacity='0.013'/%3E%3Cuse href='%23p2' stroke-width='64.7' stroke-opacity='0.018'/%3E%3Cuse href='%23p2' stroke-width='59.3' stroke-opacity='0.024'/%3E%3Cuse href='%23p2' stroke-width='53.9' stroke-opacity='0.030'/%3E%3Cuse href='%23p2' stroke-width='48.6' stroke-opacity='0.038'/%3E%3Cuse href='%23p2' stroke-width='43.2' stroke-opacity='0.045'/%3E%3Cuse href='%23p2' stroke-width='37.8' stroke-opacity='0.052'/%3E%3Cuse href='%23p2' stroke-width='32.4' stroke-opacity='0.057'/%3E%3Cuse href='%23p2' stroke-width='27.0' stroke-opacity='0.059'/%3E%3Cuse href='%23p2' stroke-width='21.6' stroke-opacity='0.058'/%3E%3Cuse href='%23p2' stroke-width='16.2' stroke-opacity='0.051'/%3E%3Cuse href='%23p2' stroke-width='10.8' stroke-opacity='0.038'/%3E%3Cuse href='%23p2' stroke-width='5.4' stroke-opacity='0.021'/%3E%3Cdefs%3E%3Cpath id='p3' d='M-798 589q95 -32.5 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p3' stroke-width='103.4' stroke-opacity='0.004'/%3E%3Cuse href='%23p3' stroke-width='97.6' stroke-opacity='0.003'/%3E%3Cuse href='%23p3' stroke-width='91.9' stroke-opacity='0.005'/%3E%3Cuse href='%23p3' stroke-width='86.1' stroke-opacity='0.008'/%3E%3Cuse href='%23p3' stroke-width='80.4' stroke-opacity='0.012'/%3E%3Cuse href='%23p3' stroke-width='74.6' stroke-opacity='0.018'/%3E%3Cuse href='%23p3' stroke-width='68.9' stroke-opacity='0.025'/%3E%3Cuse href='%23p3' stroke-width='63.2' stroke-opacity='0.033'/%3E%3Cuse href='%23p3' stroke-width='57.4' stroke-opacity='0.043'/%3E%3Cuse href='%23p3' stroke-width='51.7' stroke-opacity='0.055'/%3E%3Cuse href='%23p3' stroke-width='45.9' stroke-opacity='0.067'/%3E%3Cuse href='%23p3' stroke-width='40.2' stroke-opacity='0.078'/%3E%3Cuse href='%23p3' stroke-width='34.5' stroke-opacity='0.088'/%3E%3Cuse href='%23p3' stroke-width='28.7' stroke-opacity='0.095'/%3E%3Cuse href='%23p3' stroke-width='23.0' stroke-opacity='0.095'/%3E%3Cuse href='%23p3' stroke-width='17.2' stroke-opacity='0.087'/%3E%3Cuse href='%23p3' stroke-width='11.5' stroke-opacity='0.069'/%3E%3Cuse href='%23p3' stroke-width='5.7' stroke-opacity='0.038'/%3E%3Cdefs%3E%3Cpath id='p4' d='M-901 840q95 -40.0 190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0t190 0'/%3E%3C/defs%3E%3Cuse href='%23p4' stroke-width='109.6' stroke-opacity='0.005'/%3E%3Cuse href='%23p4' stroke-width='103.5' stroke-opacity='0.004'/%3E%3Cuse href='%23p4' stroke-width='97.4' stroke-opacity='0.006'/%3E%3Cuse href='%23p4' stroke-width='91.3' stroke-opacity='0.010'/%3E%3Cuse href='%23p4' stroke-width='85.2' stroke-opacity='0.016'/%3E%3Cuse href='%23p4' stroke-width='79.2' stroke-opacity='0.023'/%3E%3Cuse href='%23p4' stroke-width='73.1' stroke-opacity='0.033'/%3E%3Cuse href='%23p4' stroke-width='67.0' stroke-opacity='0.045'/%3E%3Cuse href='%23p4' stroke-width='60.9' stroke-opacity='0.060'/%3E%3Cuse href='%23p4' stroke-width='54.8' stroke-opacity='0.076'/%3E%3Cuse href='%23p4' stroke-width='48.7' stroke-opacity='0.094'/%3E%3Cuse href='%23p4' stroke-width='42.6' stroke-opacity='0.112'/%3E%3Cuse href='%23p4' stroke-width='36.5' stroke-opacity='0.130'/%3E%3Cuse href='%23p4' stroke-width='30.4' stroke-opacity='0.144'/%3E%3Cuse href='%23p4' stroke-width='24.4' stroke-opacity='0.151'/%3E%3Cuse href='%23p4' stroke-width='18.3' stroke-opacity='0.146'/%3E%3Cuse href='%23p4' stroke-width='12.2' stroke-opacity='0.121'/%3E%3Cuse href='%23p4' stroke-width='6.1' stroke-opacity='0.072'/%3E%3C/g%3E%3C/svg%3E"); --wave-strength: 0.12; }
+body { --wave-time: 26s; } /* higher is slower */
+/* One layer behind the whole window. Sidebars, gaps and icon bar are see-through; note cards sit on top. */
+.app-container { isolation: isolate; background-color: var(--ip-surface-chrome); }
+body #side, body #rside, body #main, body #wframe { background-color: transparent; }
+body #ribbon, body #ribbon:has(~ #side[hidden]) { background-color: color-mix(in srgb, var(--ip-surface-ribbon) 72%, transparent); }
+.app-container::before, .app-container::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  top: -16px;
+  bottom: -16px;
+  left: 0;
+  pointer-events: none;
+  opacity: var(--wave-strength); /* raise or lower to taste */
+  background-repeat: repeat-x;
+  will-change: transform;
+}
+.app-container::before {
+  right: -380px;
+  background-image: var(--wave-far);
+  background-size: 380px 100%;
+  animation: swell-far calc(var(--wave-time) * 2) linear infinite, swell-bob 11s ease-in-out infinite alternate;
+}
+.app-container::after {
+  right: -260px;
+  background-image: var(--wave-near);
+  background-size: 260px 100%;
+  animation: swell-near var(--wave-time) linear infinite, swell-bob 7s ease-in-out infinite alternate-reverse;
+}
+@keyframes swell-near { to { transform: translateX(-260px); } }
+@keyframes swell-far { from { transform: translateX(-380px); } to { transform: translateX(0); } }
+@keyframes swell-bob { from { translate: 0 -7px; } to { translate: 0 7px; } }
+body:not(.window-focused) .app-container::before, body:not(.window-focused) .app-container::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .app-container::before, .app-container::after { animation: none; }
+}

@@ -73,7 +73,7 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
     assert_eq!(js.matches("classList.add(\"os-mac\")").count(), 2, "one setter per line");
     assert!(adds[0].starts_with("if (OS_MAC) document.documentElement.classList.add(\"os-mac\");"), "{}", adds[0]);
     assert!(adds[1].starts_with("inv(\"mac_chrome_probe\").then(v => { if (v) { document.documentElement.classList.add(\"os-mac\");"), "{}", adds[1]);
-    let rs = repo("src-tauri/src/main.rs");
+    let rs = repo("src-tauri/src/lib.rs");
     assert!(rs.contains("fn mac_chrome_probe() -> bool {\n    census::COMPILED && std::env::var(\"OPENSIDIAN_MAC_CHROME\").as_deref() == Ok(\"1\") // census-rel: test-only, never in a release build\n}"),
             "the hook is env-gated (and census-gated: never in a release build) and nothing else");
     let html = repo("ui/index.html");
@@ -111,7 +111,7 @@ fn mac_dock_image_is_the_gray_tile_icon() {
     let m = repo("src-tauri/src/macos.rs");
     assert!(m.contains("pub const DOCK_ICON_PNG: &[u8] = include_bytes!(\"../icons/macos-1024.png\");"));
     assert!(m.contains("setApplicationIconImage: &*img"));
-    let main = repo("src-tauri/src/main.rs");
+    let main = repo("src-tauri/src/lib.rs");
     let at = main.find("if let tauri::RunEvent::Ready = &_ev {").expect("Ready handler");
     assert!(main[..at].trim_end().ends_with("#[cfg(target_os = \"macos\")]"), "Dock icon must be macOS-only");
     assert!(main[at..at + 200].contains("macos::dock_icon(macos::DOCK_ICON_PNG)"));

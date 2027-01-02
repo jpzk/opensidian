@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#![cfg_attr(target_os = "android", allow(dead_code))] // goal android: desktop-only path, compiled out of run()
 /* rename migration. THE ONE TABLE, old -> new (all rows: same rule below):
 
    goal opensidian (operator 2026-09-30: "change all names from rustidian to
@@ -843,7 +844,7 @@ mod tests {
         let app_before = fs::read(v.join(".obsidian/appearance.json")).unwrap();
         let rep = crate::builtins::seed_builtin_themes(&v);
         assert!(rep.failed.is_empty(), "{rep:?}");
-        assert_eq!(rep.wrote.len(), crate::builtins::BUILTIN_THEMES.len(), "the new four are added: {rep:?}");
+        assert_eq!(rep.wrote.len(), crate::builtins::BUILTIN_THEMES.len(), "every built-in is added: {rep:?}");
         for n in LEGACY {
             assert!(!rep.wrote.iter().chain(&rep.kept).any(|w| w == n), "seeding must not even consider {n}");
         }

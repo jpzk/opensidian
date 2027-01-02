@@ -44,6 +44,8 @@
   const T = window.__TAURI__;
   const invoke = T && T.core && T.core.invoke ? T.core.invoke.bind(T.core) : null;
   const listen = T && T.event && T.event.listen ? T.event.listen.bind(T.event) : null;   // item 5: vault-changed for the plugin vault model
+  /* android merge: android-excali derived the plugin base from convertFileSrc; develop's origin
+     detection below yields the same http://opensidian-plugin.localhost/ on the Android WebView. */
   /* WebView2/Android: wry registers custom protocols as http(s)://<scheme>.localhost/
      (WebView2Feedback#73). Linux/macOS keep <scheme>://localhost/. Detect the page
      origin so one UI tree works on every host. Exposed for images (editor / canvas). */
@@ -147,7 +149,7 @@
      (main.js top-level bindings, __TAURI_INTERNALS__). See security.md. */
   let sealed = false;
   /* top5-func: data: URLs for plugin code, installed once right before the first plugin script
-     (seal), so a restricted page never has it. The page CSP is NOT touched (font-src 'self',
+     (seal), so a restricted page never has it. The page CSP is NOT touched here (font-src 'self' data: is the config's,
      connect-src ipc:/self stay). A data: URL carries its bytes inline: decoding it in-page reads
      nothing from anywhere and grants nothing a plugin cannot already do (atob + new
      FontFace(name, bytes) is allowed under any CSP). Excalidraw ships its fonts as data: URLs —

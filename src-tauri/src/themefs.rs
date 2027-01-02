@@ -172,6 +172,23 @@ pub fn set_quickfont(root: &Path, size: Option<i64>, action: Option<bool>) -> Re
     write_appearance(root, &m)
 }
 
+/// android-p2a M12.5: Settings > Interface > Full screen is Obsidian mobile's `autoFullScreen` in the vault's
+/// appearance.json. A missing (or non-bool) key reads as ON, stock's default.
+pub fn auto_full_screen(root: &Path) -> bool {
+    read_appearance(root).ok().and_then(|m| m.get("autoFullScreen").and_then(|v| v.as_bool())).unwrap_or(true)
+}
+
+/// Write `autoFullScreen` as a bool, every other key kept in its place; an
+/// unparseable file is refused, never overwritten; an unchanged value is skipped.
+pub fn set_auto_full_screen(root: &Path, on: bool) -> Result<(), String> {
+    let mut m = read_appearance(root)?;
+    if m.get("autoFullScreen") == Some(&Value::Bool(on)) {
+        return Ok(());
+    }
+    m.insert("autoFullScreen".into(), Value::Bool(on));
+    write_appearance(root, &m)
+}
+
 // ---------------------------------------------------------------------------
 // goal fontset (docs/fontset/recon.md REQ-8/11/13/14, D1/D3): the three
 // font rows. Keys in the SAME appearance.json, each a ","-joined string of
@@ -2123,12 +2140,12 @@ mod tests {
 
     #[test]
     fn themefs_derivdef_builtins_drive_the_bridge_and_the_derived_defaults() {
-        // goal themes4: the built-ins are upstream themes now. None of them
+        // goal themes4: the first four are upstream themes. No built-in
         // declares our own --bg-elevated (the old in-house three did, which is
         // what this test used to pin) — what each DOES declare is
-        // --background-primary and NOT --modal-background, so (a) the bridge
+        // --background-primary, so (a) the bridge
         // carries --bg-base, i.e. the theme moves our chrome, and (b) the
-        // derived-default sheet derives --modal-background from it, i.e. the
+        // derived-default sheet derives --modal-background from it (the 16 of issue #800 set it themselves), i.e. the
         // theme reaches our elevated surfaces (palette, switcher, settings).
         // A built-in for which either stops holding is a red test here, not a
         // half-themed window found by a screenshot.
@@ -2141,7 +2158,8 @@ mod tests {
                 t.name
             );
             assert!(
-                derived_defaults_css(&s.css).contains("--modal-background: var(--background-primary);"),
+                declares(&s.css, "--modal-background")
+                    || derived_defaults_css(&s.css).contains("--modal-background: var(--background-primary);"),
                 "{}: elevated surfaces would keep the Default literal",
                 t.name
             );
