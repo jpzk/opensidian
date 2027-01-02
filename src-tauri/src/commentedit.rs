@@ -158,14 +158,14 @@ async fn bg<R: Send + 'static>(f: impl FnOnce() -> Result<R, String> + Send + 's
 pub(crate) async fn comments_edits(v: tauri::State<'_, Vault>, note: String) -> Result<Vec<Edit>, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let Some(now) = v.index.lock().unwrap_or_else(|e| e.into_inner()).content(&note).map(|t| t.to_string()) else { return Ok(Vec::new()) };
-    bg(move || Ok(edits_of(&root, &note, &now))).await
+    bg(move || Ok(crate::span_timed!("comments_edits", edits_of(&root, &note, &now)))).await
 }
 
 /* gate: vault-confined read; only a version an agent wrote for a comment. */
 #[tauri::command]
 pub(crate) async fn comments_edit_diff(v: tauri::State<'_, Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    bg(move || diff(&root, seq)).await
+    bg(move || crate::span_timed!("comments_edit_diff", diff(&root, seq))).await
 }
 
 /* gate: vault-confined write, asked for by a click of the user; `seq` must name an agent's edit for a
@@ -176,7 +176,7 @@ pub(crate) async fn comments_edit_revert(app: tauri::AppHandle, seq: u64) -> Res
     bg(move || {
         let v = app.state::<Vault>();
         let root = cur_vault(&v).ok_or("no vault open")?;
-        let note = revert(&root, &v.index, seq)?;
+        let note = crate::span_timed!("comments_edit_revert", revert(&root, &v.index, seq))?;
         // own write, invisible to the watcher: an open tab reads the note again
         let _ = app.emit("vault-changed", &crate::watcher::Change { modified: vec![note], ..Default::default() });
         Ok(())

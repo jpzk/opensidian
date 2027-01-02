@@ -293,7 +293,7 @@ pub(crate) async fn agentchat_comment_ask(app: tauri::AppHandle, win: tauri::Win
     let call = Call { thread, note, asked: id.trim().to_string(), picked, model: m.name.clone(), state: "running", error: None };
     let ask = Ask { vault: key.id.clone(), call: call.clone(), tools: agent_tools, net: Arc::new(net::Os), emit, url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), system };
     // reading a long thread finds its passage in the note
-    tauri::async_runtime::spawn_blocking(move || start(&TABLE, sess::runs(), ask)).await.map_err(|e| e.to_string())??;
+    tauri::async_runtime::spawn_blocking(move || crate::span_timed!("agentchat_comment_ask", start(&TABLE, sess::runs(), ask))).await.map_err(|e| e.to_string())??;
     Ok(call)
 }
 
@@ -302,7 +302,7 @@ pub(crate) async fn agentchat_comment_ask(app: tauri::AppHandle, win: tauri::Win
 #[tauri::command]
 pub(crate) fn agentchat_comment_stop(v: tauri::State<'_, Vault>, thread: String) -> Result<bool, String> {
     let (_, key) = cmds::window_vault(&v)?;
-    Ok(TABLE.of(&key.id).iter().any(|c| c.thread == thread && c.state == "running") && sess::runs().cancel(&session_of(&thread)))
+    Ok(crate::span_timed!("agentchat_comment_stop", TABLE.of(&key.id).iter().any(|c| c.thread == thread && c.state == "running") && sess::runs().cancel(&session_of(&thread))))
 }
 
 /* The threads of this vault where the agent runs, failed or was stopped.
@@ -310,7 +310,7 @@ pub(crate) fn agentchat_comment_stop(v: tauri::State<'_, Vault>, thread: String)
 #[tauri::command]
 pub(crate) fn agentchat_comment_runs(v: tauri::State<'_, Vault>) -> Result<Vec<Call>, String> {
     let (_, key) = cmds::window_vault(&v)?;
-    Ok(TABLE.of(&key.id))
+    Ok(crate::span_timed!("agentchat_comment_runs", TABLE.of(&key.id)))
 }
 
 #[cfg(test)]

@@ -187,6 +187,10 @@ fn comment_agent_gets_the_text_of_a_comment_only_inside_the_data_block() {
 #[test]
 fn comment_agent_gets_no_rights_from_what_a_comment_says() {
     let v = V::new("rights", json!({"served": true, "mode": "read", "exclude": ["secret"]}));
+    // File recovery is on: an edit is not refused just because it is off
+    let data = v.root.with_extension("data");
+    let _ = fs::remove_dir_all(&data);
+    crate::hist_test_vault(&v.root, &data);
     let id = v.comment("trips/hut", "The hut opens in May", EVIL);
     let hash = opensidian_mcp_core::hunks::content_hash(HUT);
     let edit = json!({"path": "trips/hut.md", "base_hash": hash, "hunks": [{"old_text": "May", "new_text": "June", "mode": "replace"}]}).to_string();
@@ -208,6 +212,7 @@ fn comment_agent_gets_no_rights_from_what_a_comment_says() {
     assert_eq!(fs::read_to_string(v.root.join("trips/hut.md")).unwrap(), HUT);
     let (_, t) = v.user(|c| c.thread(&id));
     assert_eq!((t.messages.len(), t.messages[0].text.as_str(), t.resolved), (2, EVIL, false));
+    let _ = fs::remove_dir_all(&data);
 }
 
 #[test]
