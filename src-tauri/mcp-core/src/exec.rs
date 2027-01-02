@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The real [`ToolExecutor`]: the bodies of the 24 tools of
+//! The real [`ToolExecutor`]: the bodies of the 28 tools of
 //! design/mcp-design.md §12 on top of the other modules and the [`Host`].
 //!
 //! [`protocol::Server`](crate::protocol::Server) has already checked the
@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Map, Value};
 
+use crate::comments;
 use crate::host::{EntryKind, Host, HostError, SearchQuery};
 use crate::hunks::{content_hash, LineIndex};
 use crate::paths::VaultPath;
@@ -408,7 +409,11 @@ impl ToolExecutor for VaultTools {
             "note_propose_move" => self.note_propose_move(host, cx, a),
             "note_propose_props" => self.note_propose_props(host, cx, a),
             "canvas_propose" => self.canvas_propose(host, cx, a),
-            "note_comment" => self.note_comment(host, cx, a),
+            "note_comment" => comments::add(host, cx, a),
+            "comment_list" => comments::list(host, cx, a),
+            "comment_read" => comments::read(host, cx, a),
+            "comment_reply" => comments::reply(host, cx, a),
+            "comment_edit" => comments::edit(host, cx, a),
             "proposal_status" => self.proposal_status(cx, a),
             "proposal_withdraw" => self.proposal_withdraw(host, cx, a),
             "note_edit" => self.note_edit(host, cx, a),
@@ -425,16 +430,16 @@ impl ToolExecutor for VaultTools {
 // ---- argument helpers ---------------------------------------------------------
 
 #[derive(Clone, Copy)]
-struct Args<'a>(&'a Map<String, Value>);
+pub(crate) struct Args<'a>(&'a Map<String, Value>);
 
 impl<'a> Args<'a> {
     fn get(&self, k: &str) -> Option<&'a Value> {
         self.0.get(k).filter(|v| !v.is_null())
     }
-    fn str(&self, k: &str) -> Option<&'a str> {
+    pub(crate) fn str(&self, k: &str) -> Option<&'a str> {
         self.get(k).and_then(Value::as_str)
     }
-    fn req_str(&self, k: &str) -> Result<&'a str, ToolError> {
+    pub(crate) fn req_str(&self, k: &str) -> Result<&'a str, ToolError> {
         self.str(k).ok_or_else(|| ToolError::Invalid(format!("missing required `{k}`")))
     }
     fn usize(&self, k: &str) -> Option<usize> {
@@ -446,7 +451,7 @@ impl<'a> Args<'a> {
 }
 
 /// Parse a path argument and check it against the folder filter.
-fn shared_path(cx: &CallCtx<'_>, raw: &str) -> Result<VaultPath, ToolError> {
+pub(crate) fn shared_path(cx: &CallCtx<'_>, raw: &str) -> Result<VaultPath, ToolError> {
     let p = VaultPath::parse(raw).map_err(|e| ToolError::Invalid(format!("`{raw}`: {e}")))?;
     cx.policy.check_path(&p)?;
     Ok(p)
@@ -1095,7 +1100,7 @@ fn owner(cx: &CallCtx<'_>) -> crate::proposals::Owner {
     crate::proposals::Owner::new(cx.client, cx.session)
 }
 
-fn require_md(p: &VaultPath) -> Result<(), ToolError> {
+pub(crate) fn require_md(p: &VaultPath) -> Result<(), ToolError> {
     if p.extension() != Some("md") {
         return Err(ToolError::Invalid(format!("{} is not a .md note", p.as_string())));
     }
@@ -1181,6 +1186,7 @@ impl VaultTools {
         if host.exists(&p) {
             return Err(ToolError::Invalid(format!("{} already exists; use note_propose_edit", p.as_string())));
         }
+        host.may_be_note(&p, content)?;
         let now = host.now_ms();
         let payload = json!({"content": content, "content_hash": content_hash(content)});
         let mut st = self.state();
@@ -1224,7 +1230,11 @@ impl VaultTools {
         if hidden > 0 {
             plan_json["hidden_changes"] = json!(hidden);
         }
-        let base = host.read_text(&p).ok().map(|t| content_hash(&t));
+        let text = host.read_text(&p).ok();
+        if let Some(to) = &to {
+            host.may_be_note(to, text.as_deref().unwrap_or(""))?;
+        }
+        let base = text.map(|t| content_hash(&t));
         let now = host.now_ms();
         let mut st = self.state();
         let prop = st
@@ -1288,26 +1298,6 @@ impl VaultTools {
             .propose_other(&owner(cx), crate::proposals::ProposalKind::Canvas, &p.as_string(), Some(&hash), payload, a.str("rationale"), now)
             .map_err(perr)?;
         Ok(proposal_result(prop, json!({"content_hash": hash, "results": results})))
-    }
-
-    fn note_comment(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
-        let p = shared_path(cx, a.req_str("path")?)?;
-        require_md(&p)?;
-        let base = a.req_str("base_hash")?;
-        let anchor = a.req_str("anchor_text")?;
-        let remark = a.req_str("text")?;
-        let text = read_note(host, &p)?;
-        let now = host.now_ms();
-        let mut st = self.state();
-        st.sync(&p, &text, now);
-        let prop = st
-            .proposals
-            .propose_comment(&owner(cx), &p.as_string(), &text, base, anchor, remark, now)
-            .map_err(perr)?;
-        let idx = LineIndex::new(&text);
-        let (from, to) = (prop.anchors[0].start, prop.anchors[0].end);
-        let line = idx.cp_to_line(from).map_or(1, |l| l + 1);
-        Ok(proposal_result(prop, json!({"from": from, "to": to, "line": line})))
     }
 
     fn proposal_status(&mut self, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {

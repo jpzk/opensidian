@@ -114,7 +114,7 @@ One thread per running session; at most one run per session at a time.
   Agent's policy raised to Edit mode with no tool switched off (a refused tool
   is asked about inline, §3), minus `provenance_claim` and `agent_inbox_wait`
   (they belong to external MCP sessions) and minus the proposal tools
-  (`tools::NO_REVIEW`: `note_propose_*`, `canvas_propose`, `note_comment`,
+  (`tools::NO_REVIEW`: `note_propose_*`, `canvas_propose`,
   `proposal_status` / `_withdraw`): the app has no surface yet to review,
   accept or reject a proposal, so for the Agent they were dead ends (live run
   agent-live: "append a line" -> `note_propose_edit`, nothing written, the
@@ -130,6 +130,10 @@ One thread per running session; at most one run per session at a time.
   recovery) per chat session, so rate limits are per session like MCP's. The
   vault state is MCP's runtime state when MCP's runtime exists, otherwise the
   Agent's own in-memory state (it holds no proposals: none are offered).
+- The comment tools (#781: `comment_list`, `comment_read`, `note_comment`,
+  `comment_reply`, `comment_edit`) are offered. The app writes
+  `agent:opensidian` as the author and the model of the request (`Ctx::model`).
+  Commenting does not change a note, so it works while File recovery is off.
 - `notify_user(title, message)` is the one Agent-only tool: an in-app notice,
   an OS notification, and an unread badge on the session. Capped at 200/1000
   chars and 6 per minute per session. OS notification without a new crate:
@@ -156,7 +160,7 @@ One thread per running session; at most one run per session at a time.
   fires, so a pending inline permission ends at once on Stop.
 - The sessions folder (§6) is write-protected for the Agent's own tools: a
   write tool (`note_edit`, `note_create`, `canvas_edit`, the `*_propose_*`
-  tools, `note_comment`) whose path is inside it is refused before the
+  tools) whose path is inside it is refused before the
   executor runs, unless the user switched "Agent may write its own session
   files" on.
   While the sessions folder is in `agent/` (the default is), the rest of `agent/`

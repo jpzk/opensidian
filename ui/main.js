@@ -507,7 +507,7 @@ async function cmdShowProps() {         // #119 "Properties view: Show all prope
    Active tab persisted as rside_tab in ~/.opensidian.json; census
    [side:l1r1:<tab>]. All panes follow the focused group's active note
    (rgFollow) and refresh 200ms after a save lands (rSchedule). */
-const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props", cal: "rpane-cal" };   // goal cal-core: + the Calendar core plugin (its tab shows while it is on)
+const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props", cal: "rpane-cal", cmt: "rpane-cmt" };   // goal cal-core: + the Calendar core plugin (its tab shows while it is on); #781: + Comments (its tab shows once the vault has comments)
 // #119 props: the Properties view (its tab shows once opened)
 let rTab = "bl", rT = null, rpInfo = "";   // rpInfo -> census [rp:...]
 /* F1 (lostwrite-ui) repaint probe -> census [rpn:<n>]: how many times the
@@ -527,12 +527,13 @@ async function setRTab(t, persist = true) {
   if (!RPANES[t]) t = "bl";
   rTab = t;
   if (t === "props") $("rtab-props").hidden = false;   // #119: opened (command / restored rside_tab) -> the tab stays in the strip
+  if (t === "cmt") $("rtab-cmt").hidden = false;       // #781: opened (command, click on a passage): the tab stays in the strip
   for (const [k, id] of Object.entries(RPANES)) {
     $(id).hidden = k !== t;
     $("rtab-" + k).classList.toggle("active", k === t);
   }
   if (PVHOST) PVHOST.sideHide("right");   // plugin-views: a plugin view's pane in the right sidebar hides
-  if (persist && t !== "cal") inv("set_rside_tab", { tab: t }).catch(() => {});   // goal cal-core: the Calendar tab is never restored (its plugin is per vault)
+  if (persist && t !== "cal" && t !== "cmt") inv("set_rside_tab", { tab: t }).catch(() => {});   // goal cal-core: the Calendar tab is never restored (its plugin is per vault); #781: nor is Comments (a vault without any shows no such tab)
   if (!rightOpen) return;
   await rPanesRefresh();
   updateTitle();
@@ -613,6 +614,7 @@ async function rPanesRefresh() {
     else if (rTab === "toc") await rOutline(n);
     else if (rTab === "tags") await rTags();
     else if (rTab === "props") await rPropsView();
+    else if (rTab === "cmt") CMT.render(n);         // #781 comments (ui/comments.js)
     else if (rTab === "cal" && CAL) CAL.render();   // goal cal-core: the active note's day follows
   });
   updateTitle();
@@ -3026,6 +3028,7 @@ function fileMenuRows(R, p, where, o) {
   move();
   bookmark();
   merge();
+  if (k === "md" && CMT.can()) item(I18N.m("Comment on the whole note"), run(() => CMT.addNote()), null, "addComment");   // #781
   if (o.typeRows) o.typeRows();
   sep();
   if (o.midRows) { o.midRows(); sep(); }
@@ -3257,6 +3260,7 @@ async function saveNote(name, content, expect) {
   svqN++; svqB = r.bytes;
   requestAnimationFrame(updateTitle);         // publish [svq:] (one coalesced title per frame)
   saveCleared();
+  CMT.saved(name);                            // #781: the passages of its comments are found again
   return typeof st === "string" && st ? st : true;
 }
 
@@ -7551,6 +7555,7 @@ async function loadActive(g) {
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
   if (rerender && n && m === "reading") await preview(g);   // same text, new render options: no re-read, undo history kept
   if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
+  if (n) CMT.opened(g, n);           // #781: the marks of its comments (a look into a Set for a note without any)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
   treeHighlight();
@@ -8158,6 +8163,7 @@ function hfPut(path, lines) {
 }
 Ed.hfIO = { get: p => hfGet(p), put: (p, a) => hfPut(p, a) };   // the editor's fold plugin reads/writes through these
 function hfMove(from, to) {           // rename/move: the record follows the note; delete: to = null
+  CMT.moved(from, to);               // #781: the same moments count for the comments of the note
   const a = hfold.get(from);
   if (!a) return;
   hfold.delete(from);
@@ -9589,6 +9595,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
       && !P._pvDirty && !pvTouched(P, P._pvObs.takeRecords())) {
     g.pvLines = k.lines;
     pvQuiet(P, () => pvFold(g, P, src));   // fold-heading: the record may have moved while the DOM sat retained
+    pvQuiet(P, () => CMT.preview(g));      // #781: the marks of the comments
     mswpMark("render"); mswpMark("html"); mswpMark("blines"); mswpMark("wire");
     return;
   }
@@ -9671,6 +9678,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
     P._pvObs = new MutationObserver(r => { if (pvTouched(P, r)) P._pvDirty = true; });
     P._pvObs.observe(P, { subtree: true, childList: true, attributes: true, characterData: true });
   }
+  CMT.preview(g);                            // #781: before the records are dropped
   P._pvObs.takeRecords(); P._pvDirty = false;
   if (g.preview === P && g.editor.value === src)
     P._pvk = { src, notes: notesCache, imgs: imgsCache, slb: slbOn, lines: pvL, pp: PPOST ? PPOST.gen : 0, pg: window.Props ? Props.gen : 0 };
@@ -13742,6 +13750,10 @@ const CMDS = [
   ["calendar-core:open-view",          "Calendar: Open view",           [],             () => CAL && CAL.openView(), calOn],
   ["calendar-core:open-weekly-note",   "Calendar: Open Weekly Note",    [],             () => CAL && CAL.openThisWeek(), calOn],
   ["calendar-core:reveal-active-note", "Calendar: Reveal active note",  [],             () => CAL && CAL.reveal(), calOn],
+  // #781 comments (ui/comments.js); the view is offered once the vault has a comment
+  ["comments:add-to-selection", "Comments: Comment on selection",     [],                       () => CMT.addSelection(), () => CMT.canSel()],
+  ["comments:add-to-note",     "Comments: Comment on the whole note", [],                       () => CMT.addNote(), () => CMT.can()],
+  ["comments:show",            "Comments: Show comments",             [],                       () => CMT.show(), () => CMT.any()],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -13836,6 +13848,7 @@ const CMDS = [
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
+for (const c of CMDS) if (c.id.startsWith("comments:")) c.coreOff = () => !CMT.on();   // #781: same rule for Comments
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 for (const c of CMDS) if (c.id.startsWith("templates:")) c.coreOff = c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();   // goal tpl-ui: same rule for Templates; goal defaults-off: insert current date / time follow the core switch
 for (const c of CMDS) if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();   // goal defaults-off: same rule for Bases (off on a fresh vault)
@@ -16561,6 +16574,7 @@ async function enterVault() {
   for (const h of groups()) if (!h.tabs.length) await loadActive(h);
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
+  CMT.boot();                        // #781: asks once, in idle time, which notes have comments
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
   if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the window was mapped at page start under one cover; the whole workspace appears now, in one step
   switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
@@ -16760,6 +16774,7 @@ async function onVaultChanged(c) {
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it
+  CMT.vaultChanged(c);                       // #781
   if (BASES) BASES.vaultChanged(c).catch(e => console.error("[bases] vault-changed:", e));   // goal bases-p2: live re-query + D-5 reapply of an open .base (not awaited: the tree repaints meanwhile)
   await refreshTree();
   await refreshBm();
