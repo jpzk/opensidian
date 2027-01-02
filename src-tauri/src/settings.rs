@@ -187,7 +187,7 @@ pub const VERSION_LABEL: &str = concat!("Version ", env!("CARGO_PKG_VERSION"));
 const VERSION_DESC: &str = "The Opensidian release you are running. Check for updates looks for a newer signed release on GitHub.";
 /// #793: no update check in this build, so no sentence about one
 #[cfg(not(auto_update))]
-const VERSION_DESC: &str = "";
+const VERSION_DESC: &str = "-"; // the transcript's "no description": the UI draws none
 /// the plugin API row, inserted right under the version row
 pub const API_LABEL: &str = concat!("Plugin API version ", crate::compat_app_version!());
 const API_DESC: &str = "Plugin API this build implements; plugins requiring a newer minAppVersion are refused.";
@@ -1053,7 +1053,7 @@ mod tests {
     #[test]
     fn a_build_without_the_update_check_offers_none() {
         let v = rows().iter().find(|r| r.label == VERSION_LABEL).expect("the version row stays");
-        assert_eq!((v.control, v.action, v.key, v.enabled, v.default_shown, v.desc), (Control::None, None, None, false, "", ""));
+        assert_eq!((v.control, v.action, v.key, v.enabled, v.default_shown, v.desc), (Control::None, None, None, false, "", "-"));
         assert!(rows().iter().all(|r| r.key != Some("updateAuto") && r.action != Some("check_updates")));
         assert!(!rows().iter().any(|r| r.label.contains("for updates") || r.label == "Automatic updates"), "a row still offers an update check");
         assert!(!CONFIG_KEYS.contains(&"updateAuto"));
