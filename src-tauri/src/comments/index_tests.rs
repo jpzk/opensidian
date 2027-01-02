@@ -137,3 +137,15 @@ fn comments_index_build_finds_them_on_disk() {
     assert_eq!(ix.comments_on("Target"), [format!("comments/{HUT}")]);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A note is exactly `x.md`. `a.MD` is a file without a note, next to `a.md`, so a
+/// comment on it is not shown on the note `a`.
+#[test]
+fn comments_index_a_comment_on_an_uppercase_extension_is_not_one_on_the_note() {
+    let mut ix = Index::default();
+    ix.upsert("a", "x");
+    ix.upsert("comments/c-00000001", &on("a.MD"));
+    ix.upsert("comments/c-00000002", &on("a.md"));
+    assert_eq!(ix.comments_on("a"), ["comments/c-00000002"]);
+    assert_eq!(ix.comment_note("comments/c-00000001"), None);
+}

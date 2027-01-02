@@ -30,7 +30,8 @@ pub fn locate_all<'a>(now: &NoteText, files: impl IntoIterator<Item = &'a Commen
         let scope = c.scope();
         let mut slow = false;
         let mut base = None;
-        if let (Some(_), Some(b)) = (&scope, c.base()) {
+        // without a range in that version there is nothing to look up in it
+        if let (Some(Scope { base_range: Some(_), .. }), Some(b)) = (&scope, c.base()) {
             let v = versions.entry(b).or_insert_with_key(|b| match version(b).as_deref().and_then(NoteText::from_bytes) {
                 None => Version::Unknown,
                 Some(old) => Base::new(old, now, &mut search_budget()).map_or(Version::TooSlow, |b| Version::Known(Box::new(b))),

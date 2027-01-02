@@ -147,3 +147,23 @@ fn comments_refresh_does_not_undo_an_attach_made_meanwhile() {
     assert!(matches!(w.as_slice(), [(_, Ok(false))]));
     assert_eq!(s.read(&id).unwrap().scope().unwrap(), first);
 }
+
+/// Without `base-range` the version is of no use, so it is not read and compared, and a
+/// comparison that took too long cannot turn "not in the note" into "not known".
+#[test]
+fn comments_refresh_without_a_base_range_the_version_is_not_asked_for() {
+    let note = "The trail is closed. The hut opens in May and sleeps twelve.\n";
+    let (t, s) = vault(note, &["The hut opens in May"]);
+    let id = s.ids().unwrap().remove(0);
+    let p = t.0.join(Folder::default().file(&id));
+    let text = fs::read_to_string(&p).unwrap();
+    let cut: String = text.split_inclusive('\n').filter(|l| !l.starts_with("base-range:")).collect();
+    assert_ne!(cut, text);
+    fs::write(&p, cut).unwrap();
+    let c = s.read(&id).unwrap();
+    assert!(c.base().is_some() && c.scope().unwrap().base_range.is_none());
+    for (now, state) in [(note, State::Attached), ("Something else entirely.\n", State::Orphaned)] {
+        let at = locate_all(&NoteText::new(now), [&c], &mut |_| panic!("the version was asked for"));
+        assert_eq!(at[0].state, state);
+    }
+}

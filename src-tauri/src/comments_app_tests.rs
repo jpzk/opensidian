@@ -323,6 +323,10 @@ fn comments_commands_version_of_a_message() {
     let n = look(&w.id, Some(newer.seq)).unwrap();
     assert_eq!((n["seq"].as_u64(), n["exact"].as_bool(), n["at"]["from"].as_u64()), (Some(newer.seq), Some(false), Some(36)), "{n}");
     assert_eq!(look(&w.id, Some(9999)).unwrap(), serde_json::Value::Null);
+    // a version of another note is not shown as one of this note
+    write_note_inner(&t.v, "other", "Another note. The hut opens in May, too.\n", None).unwrap();
+    let other = FILEHIST.with(&t.root, &hist_locate, |h| h.snapshot_now("other.md", filehist::now_ms()).unwrap().unwrap()).unwrap().0;
+    assert_eq!(look(&w.id, Some(other.seq)).unwrap(), serde_json::Value::Null, "the version of another note");
     assert!(look("c-00000000", None).is_err());
     FILEHIST.with(&t.root, &hist_locate, |h| h.clear().unwrap()).unwrap();
     assert_eq!(look(&w.id, None).unwrap(), serde_json::Value::Null, "history cleared");

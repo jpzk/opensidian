@@ -48,6 +48,7 @@ impl CommentIndex {
             .map(|c| c.note_paths())
             .unwrap_or_default()
             .iter()
+            // not `.MD`: that is a file and no note, and `a` would be the other file `a.md`
             .filter_map(|p| p.strip_suffix(".md").map(str::to_string))
             .collect();
         for n in &notes {

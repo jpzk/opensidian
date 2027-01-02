@@ -192,7 +192,8 @@ pub(crate) fn version_of(c: &Comments<'_>, root: &Path, id: &str, seq: Option<u6
     let path = format!("{note}.md");
     let found = filehist::key(Path::new(&path)).and_then(|k| {
         FILEHIST.with(root, &hist_locate, |h| match seq {
-            Some(n) => h.store.entry(n).cloned().and_then(|e| Some((h.store.read_version(n).ok()?, e))),
+            // only a version of this note, also from before a rename
+            Some(n) => h.store.entry(n).filter(|e| h.store.current_path(&e.path, n) == k).cloned().and_then(|e| Some((h.store.read_version(n).ok()?, e))),
             None => h.version_by_hash(&k, sha.as_deref()?).map(|(e, b)| (b, e)),
         })?
     });
