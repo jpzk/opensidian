@@ -1263,6 +1263,8 @@
   document.addEventListener("keyup", caretSoon, true);
   if (vv) { vv.addEventListener("resize", caretSoon); vv.addEventListener("scroll", caretSoon); }
   document.addEventListener("focusin", () => { setTimeout(caretSoon, 300); setTimeout(caretSoon, 700); });
+  // a rotation settles in steps (viewport, header, keyboard, the caret guard below): follow until it has
+  addEventListener("orientationchange", () => { for (const t of [300, 800, 1600, 2200]) setTimeout(caretSoon, t); });
 
   // M15.12 a rotation keeps the caret: the IME restarts its input on the configuration change and commits the word
   // around the caret, which lands the caret at that word's end — a selection-only change that lands a few ms BEFORE
