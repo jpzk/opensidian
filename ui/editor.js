@@ -842,6 +842,19 @@ const Ed = {
      plain blob: URL exactly as before. Both are blob: URLs (media-src 'self' blob:, csp_by_trust); the bytes are
      the same media_read bytes, read at the same moment (after the press on a restricted page). */
   AUDIO_MSE: { webm: ['audio/webm; codecs="opus"', 'audio/webm; codecs="vorbis"'] },
+  /* #809: a recording an earlier version saved can begin at the computer's uptime instead of 0 (src-tauri/src/webmdur.rs), and
+     the player would wait at 0:00 for sound that starts minutes later. So: the seconds at which a WebM's first Cluster
+     (0x1F43B675) says it begins, by its Timestamp (0xE7, ms); under 1 s is the file's own start. The file is not touched. */
+  audioStart(v) {
+    for (let i = 0, n = Math.min(v.length, 65536) - 24; i < n; i++) {
+      if (v[i] !== 0x1F || v[i + 1] !== 0x43 || v[i + 2] !== 0xB6 || v[i + 3] !== 0x75) continue;
+      const p = i + 4 + Math.clz32(v[i + 4]) - 23;   // after the Cluster's size
+      let t = 0;
+      if (v[p] === 0xE7) for (let k = 0; k < (v[p + 1] & 15); k++) t = t * 256 + v[p + 2 + k];
+      return t < 1000 ? 0 : t / 1000;
+    }
+    return 0;
+  },
   audioUrl(b, rel, a, s, play) {
     const A = Ed._aud, MS = typeof window !== "undefined" ? window.MediaSource : undefined;
     const ext = rel.slice(rel.lastIndexOf(".") + 1).toLowerCase();
@@ -865,7 +878,7 @@ const Ed = {
       sb.addEventListener("updateend", () => {
         try { if (ms.readyState === "open") ms.endOfStream(); keep = null; } catch (_) { back(); }
       }, { once: true });
-      keep.arrayBuffer().then(buf => { try { sb.appendBuffer(buf); } catch (_) { back(); } }, back);
+      keep.arrayBuffer().then(buf => { try { sb.timestampOffset = -Ed.audioStart(new Uint8Array(buf)); sb.appendBuffer(buf); } catch (_) { back(); } }, back);
     }, { once: true });
     return u;
   },
@@ -910,8 +923,8 @@ const Ed = {
     a.controls = true; a.preload = "metadata"; // as before #139; no src (so no load) until go(); restricted flips it to none below
     a.setAttribute("aria-label", s.dataset.alt || rel);
     // #140: the census ([aud:] / [audv:]) carries the player's readyState; nothing else republishes the window
-    // title when a load lands or fails (the audio view has no editor around it), so these do
-    ["loadedmetadata", "error", "emptied"].forEach(n => a.addEventListener(n, () => { if (typeof updateTitle === "function") updateTitle(); }));
+    // title when a load lands or fails, a length changes (#809) or the sound ends (the audio view has no editor around it), so these do
+    ["loadedmetadata", "durationchange", "play", "pause", "error", "emptied"].forEach(n => a.addEventListener(n, () => { if (typeof updateTitle === "function") updateTitle(); }));
     const go = play => {
       if (s.dataset.st) return;
       s.dataset.st = "loading";
